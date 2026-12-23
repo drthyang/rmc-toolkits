@@ -644,7 +644,9 @@ It does **not** assert that the 15 % floor eliminated every ripple-induced extra
 ### Step 9 — Assembling `context.pair_correlations`
 
 **Input:** the **first** entry in `plotFiles` with `plotKind === 'pdf_partials'` and a non-empty
-`plotData.series`. That kind is assigned by file name: `*PDFpartials*.csv`
+`plotData.series`. That kind is assigned by file name: `*PDFpartials.csv`,
+or a `.csv` with `PDFpartials` in its name and no other ending RMCProfile writes
+([run-dashboard.md](run-dashboard.md), Step 2)
 (`detectPlotKind()` in `browserData.js`; `detect_plot_kind()` in
 [`rmc_toolkits/plots.py`](../../rmc_toolkits/plots.py) implements the identical rule for this branch — see
 the last bullet of [Caveats / what this is not](#caveats--what-this-is-not) for the one branch, `stog`,
@@ -2887,7 +2889,7 @@ Flask analyses read ([run-dashboard.md](run-dashboard.md), Step 9).
   - `rwp` — `browserData.js` and `rmc_toolkits/parsers.py` implement the identical unweighted formula,
     the identical column-role resolution (`rwpColumns` / `rwp_columns`) *and* the identical `null`/`None`
     sentinel for the undefined cases. **Exact match** (to floating-point round-off).
-  - `detect_plot_kind` — the `pdf_partials` (`*PDFpartials*.csv`), `npdf`, `xpdf`, `xray_sq`,
+  - `detect_plot_kind` — the `pdf_partials`, `npdf`, `xpdf`, `xray_sq`,
     `neutron_sq`, `bragg`, `exafs_q`, `exafs_r` and `r_value` (`*-NN.log`) branches match exactly, which
     covers everything this section depends on. The **`stog` branch differs**: the JS returns `'stog'` for
     any name matching `/\.(gr|sq|fq)$/i`, while the Python returns `'stog'` only for the three literal

@@ -2,6 +2,7 @@
 # Copyright (C) 2026 Tsung-Han Yang
 
 from pathlib import Path
+import json
 import os
 import tempfile
 import unittest
@@ -24,6 +25,7 @@ from rmc_toolkits.plots import (
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
+PLOT_KINDS = ROOT / "web_app" / "frontend" / "src" / "__tests__" / "fixtures" / "plot_kinds.json"
 
 # The GNSe example dataset is gitignored (see README), so sample-backed tests
 # skip rather than fail when it is not present locally / in CI.
@@ -62,6 +64,14 @@ class PlotTests(unittest.TestCase):
         for filename, expected in cases.items():
             with self.subTest(filename=filename):
                 self.assertEqual(detect_plot_kind(filename), expected)
+
+    def test_plot_kind_follows_the_ending_not_the_run_name(self):
+        # The table browserData.test.js reads too: the engines agree on every name in it.
+        table = json.loads(PLOT_KINDS.read_text(encoding="utf-8"))
+        names = {run + ending: kind for run in table["runs"] for ending, kind in table["endings"].items()}
+        names.update(table["names"])
+        wrong = {name: (detect_plot_kind(name), kind) for name, kind in names.items() if detect_plot_kind(name) != kind}
+        self.assertEqual(wrong, {}, "name: (detected, expected)")
 
     def test_make_plot_supports_exafs_q_output(self):
         with tempfile.TemporaryDirectory() as tmpdir:

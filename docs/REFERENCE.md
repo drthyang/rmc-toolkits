@@ -372,11 +372,15 @@ true. Defaults are in parentheses.
 
 ## Supported File Patterns
 
-- Real-space PDF/G(r): `*_FT_XFQ1.csv`, `*PDF*.csv`
+- Real-space PDF/G(r): `*_FT_XFQ1.csv`, `*_PDF1.csv`, `*_Xray_PDF1.csv`, the calculated-only
+  `*_PDF1_Dummy.csv` and `*_Xray_PDF_Dummy1.csv`, `*_PDFpartials.csv`; also any other `.csv` with `PDF` in its
+  name that does not end as another RMCProfile output does (`box_PDF1_old.csv`)
 - Reciprocal-space S(Q): `*_FQ1.csv`, `*_SQ1.csv`
 - RMCProfile EXAFS dataset outputs: `*-EXAFS-*_Q_OUTPUT.csv` (`k` vs `χ(k) k²`) and
   `*-EXAFS-*_R_OUTPUT.csv` (`r` vs Fourier-transform components)
-- Bragg profiles: `*_bragg.csv`
+- Bragg profiles: `*_bragg.csv`, `*_bragg_<bank>.csv`
+- The ending decides, whatever the run's name holds; every ending, plotted or not, is listed in
+  [run-dashboard.md](algorithms/run-dashboard.md), Step 2
 - χ² logs: `*.log` (the run's `<stem>-NN.log` files; the last column is charted)
 - Structure files: `*.rmc6f`, `Frac*.txt`
 

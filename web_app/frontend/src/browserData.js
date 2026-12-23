@@ -38,19 +38,39 @@ export const configurationSignature = (items) => fileSignature(
     (items || []).filter((file) => file?.type === 'file' && /\.rmc6f$/i.test(file.name || ''))
 );
 
+// What RMCProfile writes after a run's name, with its plot kind; null: an output
+// that is not plotted. The first match wins, so _FT_XFQ<n> stands before
+// _XFQ<n>. Mirrors _OUTPUT_ENDINGS in plots.py.
+const OUTPUT_ENDINGS = [
+    ['exafs_q', /-EXAFS-.+_Q_OUTPUT\.csv$/],
+    ['exafs_r', /-EXAFS-.+_R_OUTPUT\.csv$/],
+    ['xpdf', /_FT_XFQ[0-9]+\.csv$/],
+    ['pdf_partials', /PDFpartials\.csv$/],
+    // _PDF<n>, _Xray_PDF<n> (or no number); calculated only: _PDF<n>_Dummy, _Xray_PDF_Dummy<n>.
+    ['npdf', /PDF(?:[0-9]*|[0-9]+_Dummy|_Dummy[0-9]*)\.csv$/],
+    ['xray_sq', /_FQ[0-9]+\.csv$/],
+    ['neutron_sq', /_SQ[0-9]+\.csv$/],
+    ['bragg', /_bragg\.csv$/],
+    ['r_value', /-[0-9]{2,}\.log$/],
+    [null, /_(?:XFQ[0-9]+|X?[FS]Q[0-9]*partials|X?[FS]Q[0-9]+_Dummy|FT_XFQ_dummy[0-9]*)\.csv$/],
+    [null, /_(?:FT_SQ[0-9]+_[0-9]+|SQ_CONV[0-9]*|Magnetic_SQ[0-9]+_normalized)\.csv$/],
+    [null, /(?:_anglehist_[0-9]+|\.singlecrystal_[0-9]+|_[QR]_OUTPUT)\.csv$/],
+    [null, /_(?:metadata|fit|source_reflections|(?:nuclear|magnetic)_structure_factors)\.csv$/],
+    // A Bragg bank has a free name, so every ending above comes first.
+    ['bragg', /_bragg_(?!.*PDF).+\.csv$/],
+];
+
+// The plot kind of an output file, from its name; null: not plotted. The ending
+// RMCProfile writes decides, whatever the run's own name holds (box_PDF_FQ1.csv
+// is an F(Q)). Only a .csv with none of those endings (box_PDF1_old.csv) is taken
+// by the word PDF in it. Mirrors detect_plot_kind() in plots.py; both are tested
+// on fixtures/plot_kinds.json.
 export const detectPlotKind = (name) => {
-    if (/-EXAFS-.+_Q_OUTPUT\.csv$/.test(name)) return 'exafs_q';
-    if (/-EXAFS-.+_R_OUTPUT\.csv$/.test(name)) return 'exafs_r';
-    if (/_FT_XFQ\d+\.csv$/.test(name)) return 'xpdf';
+    const known = OUTPUT_ENDINGS.find(([, ending]) => ending.test(name));
+    if (known) return known[0];
     if (name.includes('PDF') && name.endsWith('.csv')) {
         return name.includes('PDFpartials') ? 'pdf_partials' : 'npdf';
     }
-    // Reciprocal-space fits of any dataset number (_FQ2, _SQ3, …), like the xPDF
-    // rule and the stem chooser; *_FQ1partials.csv is not one of them.
-    if (/_FQ\d+\.csv$/.test(name)) return 'xray_sq';
-    if (/_SQ\d+\.csv$/.test(name)) return 'neutron_sq';
-    if (/_bragg(?:_.+)?\.csv$/.test(name)) return 'bragg';
-    if (/-\d{2,}\.log$/.test(name)) return 'r_value';
     // Any RMCProfile STOG data file (r-space .gr, reciprocal .sq / .fq), not just the
     // default scale_ft.* names — runs often use descriptive data-file names.
     if (/\.(gr|sq|fq)$/i.test(name)) return 'stog';

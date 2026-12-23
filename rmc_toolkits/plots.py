@@ -28,26 +28,45 @@ class PlotResult:
     metrics: dict[str, float | None] = field(default_factory=dict)
 
 
+# What RMCProfile writes after a run's name, with its plot kind; None: an output
+# that is not plotted. The first match wins, so _FT_XFQ<n> stands before _XFQ<n>.
+# [0-9] and \Z, as \d and $ take more here than in JavaScript (any Unicode digit,
+# a final line break).
+_OUTPUT_ENDINGS = tuple((kind, re.compile(pattern + r"\Z")) for kind, pattern in (
+    ("exafs_q", r"-EXAFS-.+_Q_OUTPUT\.csv"),
+    ("exafs_r", r"-EXAFS-.+_R_OUTPUT\.csv"),
+    ("xpdf", r"_FT_XFQ[0-9]+\.csv"),
+    ("pdf_partials", r"PDFpartials\.csv"),
+    # _PDF<n>, _Xray_PDF<n> (or no number); calculated only: _PDF<n>_Dummy, _Xray_PDF_Dummy<n>.
+    ("npdf", r"PDF(?:[0-9]*|[0-9]+_Dummy|_Dummy[0-9]*)\.csv"),
+    ("xray_sq", r"_FQ[0-9]+\.csv"),
+    ("neutron_sq", r"_SQ[0-9]+\.csv"),
+    ("bragg", r"_bragg\.csv"),
+    ("r_value", r"-[0-9]{2,}\.log"),
+    (None, r"_(?:XFQ[0-9]+|X?[FS]Q[0-9]*partials|X?[FS]Q[0-9]+_Dummy|FT_XFQ_dummy[0-9]*)\.csv"),
+    (None, r"_(?:FT_SQ[0-9]+_[0-9]+|SQ_CONV[0-9]*|Magnetic_SQ[0-9]+_normalized)\.csv"),
+    (None, r"(?:_anglehist_[0-9]+|\.singlecrystal_[0-9]+|_[QR]_OUTPUT)\.csv"),
+    (None, r"_(?:metadata|fit|source_reflections|(?:nuclear|magnetic)_structure_factors)\.csv"),
+    # A Bragg bank has a free name, so every ending above comes first.
+    ("bragg", r"_bragg_(?!.*PDF).+\.csv"),
+))
+
+
 def detect_plot_kind(path: str | Path) -> str | None:
+    """The plot kind of an output file, from its name; ``None``: not plotted.
+
+    The ending RMCProfile writes decides, whatever the run's own name holds
+    (``box_PDF_FQ1.csv`` is an F(Q)). Only a ``.csv`` with none of those endings
+    (``box_PDF1_old.csv``) is taken by the word PDF in it. Mirrors
+    ``detectPlotKind()`` in browserData.js; both are tested on
+    ``fixtures/plot_kinds.json``.
+    """
     name = Path(path).name
-    if re.search(r"-EXAFS-.+_Q_OUTPUT\.csv$", name):
-        return "exafs_q"
-    if re.search(r"-EXAFS-.+_R_OUTPUT\.csv$", name):
-        return "exafs_r"
-    if re.search(r"_FT_XFQ\d+\.csv$", name):
-        return "xpdf"
+    for kind, pattern in _OUTPUT_ENDINGS:
+        if pattern.search(name):
+            return kind
     if "PDF" in name and name.endswith(".csv"):
         return "pdf_partials" if "PDFpartials" in name else "npdf"
-    # Reciprocal-space fits of any dataset number (_FQ2, _SQ3, …), like the
-    # xPDF rule and the stem chooser; *_FQ1partials.csv is not one of them.
-    if re.search(r"_FQ\d+\.csv$", name):
-        return "xray_sq"
-    if re.search(r"_SQ\d+\.csv$", name):
-        return "neutron_sq"
-    if re.search(r"_bragg(?:_.+)?\.csv$", name):
-        return "bragg"
-    if re.search(r"-\d{2,}\.log$", name):
-        return "r_value"
     if name in {"scale_ft.gr", "scale_ft.sq", "scale_ft_rmc.fq"}:
         return "stog"
     return None
