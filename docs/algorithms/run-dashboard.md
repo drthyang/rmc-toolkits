@@ -1177,8 +1177,8 @@ Two things matter for a scientist reading this section:
    Auto StoG charts only — the `<canvas>` KDE/3D panels of Step 15 *do* interpolate (bilinear
    heatmap smoothing) and *do* approximate (5-anchor colormaps).
 2. **The exported figure is not a screenshot.** It is a re-serialisation of the same SVG DOM at a
-   fixed nominal size, with the HTML chrome (legend, title, tooltip, $R_\mathrm{wp}$ chip) left
-   behind. See Step 13 and the "Screen vs. export" list.
+   fixed nominal size, with the legend redrawn above it and the other HTML chrome (title, tooltip,
+   $R_\mathrm{wp}$ chip) left behind. See Step 13 and the "Screen vs. export" list.
 
 A second, matplotlib-based rendering path exists in
 [`rmc_toolkits/plots.py`](../../rmc_toolkits/plots.py). It is the **package-API** figure path
@@ -1914,8 +1914,15 @@ Escape).
    `stroke-opacity`, `paint-order`, `dominant-baseline`, filters). The recursion walks `.children`
    only — it assumes the clone is structurally identical (true for `cloneNode(true)`) and never
    touches text nodes.
-4. Stamps `xmlns`, `width`, `height` attributes. **`width`/`height` are the viewBox numbers**, so the
-   exported SVG's intrinsic size is 720 × 450 (or 1440 × 320) CSS px regardless of how large the
+4. Adds the legend strip (`legendStrip`): the entries of the chart's `.plot-legend` that are not
+   hidden, with their on-screen names, colours, order and swatch kinds, as rows of 22 units plus 4
+   units of padding *above* the figure. The viewBox becomes `0 −h W H+h`, so no coordinate of the
+   figure changes. Rows start at the plot area's left edge and wrap at its right edge; a name wider
+   than the plot area is squeezed into it (`textLength`). Text is measured in the page's font with
+   12 % to spare for another font. A chart that shows no legend entry gets no strip.
+5. Stamps `xmlns`, `width`, `height` attributes. **`width`/`height` are the viewBox numbers**, so the
+   exported SVG's intrinsic size is 720 × 450 (or 1440 × 320) CSS px, plus the strip ($h$ = 26 for one
+   row), regardless of how large the
    chart was on screen. This is the fact the line-weight argument in item 5 of "Screen vs. export"
    rests on.
 
@@ -1926,7 +1933,7 @@ it, but the id is only unique **within one page** (`useId()`), so two exported f
 single host document can collide on the id.
 
 **13b — SVG file.** `svgToSvgString` runs `XMLSerializer().serializeToString(clone)` and prefixes
-`<?xml version="1.0" encoding="UTF-8"?>`. Saved as `<sanitised title>.svg` with MIME
+`<?xml version="1.0" encoding="UTF-8"?>`. Saved as `<run>_<title>.svg` (13d) with MIME
 `image/svg+xml;charset=utf-8`. This is **true vector output** — the same coordinates, to the same
 two decimals, as on screen. No background rectangle is added beyond the chart's own `.plot-bg` rect,
 so the margins are transparent.
@@ -1940,7 +1947,8 @@ so the margins are transparent.
    `Could not rasterize the figure` rejection below.
 2. Load it into an `Image`; a load error rejects with `Could not rasterize the figure`.
 3. Create a canvas of $\lfloor W\cdot\mathrm{scale}\rceil \times \lfloor H\cdot\mathrm{scale}\rceil$ —
-   **1440 × 900** for a grid card, **2880 × 640** for a wide strip, at the default `scale = 2`.
+   **1440 × 900** for a grid card, **2880 × 640** for a wide strip, at the default `scale = 2`, plus
+   twice the legend strip's height (1440 × 952 and 2880 × 692 with one row).
 4. Fill it with opaque `#ffffff` **first**, then `drawImage(image, 0, 0, canvas.width, canvas.height)`.
    Because the fill precedes the draw, the chart's own `.plot-bg` rect composites *over* white rather
    than replacing it. The four-argument `drawImage` stretches the image to the whole canvas box; this
@@ -1963,20 +1971,27 @@ canvas-based KDE/3D panels — Step 15.)
 replaces every run of characters outside `[A-Za-z0-9_.-]` with `_`, trims leading/trailing
 underscores, and falls back to `figure`. Because JS `\w` is ASCII-only, `Å`, `χ` and `µ` are
 replaced by `_`, so filenames are always ASCII-safe. The name passed in is
-`effectivePlot.title || file.name`.
+`effectivePlot.title || file.name`. For a chart, `runFilename`
+([`figureNames.js`](../../web_app/frontend/src/figureNames.js)) puts the run's name first
+(`GTS_250K_F_Q.png`): the stem of the RMCProfile output file the chart draws (`figureRun`, the patterns
+of Step 3; for the χ² history, its first log), which `InteractivePlot` states as `data-figure-run`.
+Each part is cut at 90 characters, a leading dot is dropped, and a Windows device name (`con`, …)
+gets a leading `_`. A chart of no run file (Bond Geometry, Auto StoG) and the canvas panels have no
+run prefix.
 
 **13e — Download.** `downloadBlob` creates an object URL, clicks a synthetic `<a download>`, removes
 it, and revokes the URL on the next tick.
 
 **Code:** `figureExport.js` → `standaloneSvg`, `inlineComputedStyles`, `STYLE_PROPS`,
-`svgToSvgString`, `svgToPngBlob`, `loadImage`, `saveSvgAsPng`, `saveSvgAsSvg`, `saveSvgFigure`,
+`legendStrip`, `svgToSvgString`, `svgToPngBlob`, `loadImage`, `saveSvgAsPng`, `saveSvgAsSvg`, `saveSvgFigure`,
 `sanitizeFilename`, `downloadBlob`; `InteractivePlot.jsx` → `saveFigure`.
 
 ---
 
 ### Step 14 — "Save all figures" → one ZIP
 
-**Inputs:** the live DOM of the dashboard page. **Outputs:** `figures-png.zip` or `figures-svg.zip`.
+**Inputs:** the live DOM of the dashboard page. **Outputs:** `<run>_figures-png.zip` or `<run>_figures-svg.zip` (no
+prefix when the figures belong to several runs).
 
 `Dashboard.jsx` → `handleSaveAllFigures(format)` queries the page root for every `[data-figure-card]`, takes
 its `.interactive-plot svg` node and its `.ui-card__title` text as the name, and hands the list
@@ -1994,9 +2009,9 @@ header). Selection and naming rules:
   the R-value strip is included only when the panel is expanded; and charts hidden via the
   "Loaded N plot files" panel are excluded (they are not rendered).
 
-`saveSvgFiguresAsZip` sanitises each name and disambiguates repeats by appending `_2`, `_3`, …
-from a `Map` of use counts — which can itself collide with a genuine figure whose sanitised title
-already ends in `_2`. It then encodes each figure (`TextEncoder` for SVG, `svgToPngBlob` at the
+`saveSvgFiguresAsZip` names each figure as in 13d and numbers repeats (`distinctNames`): the first
+figure of a name keeps it, and a repeat gets the first of `_2`, `_3`, … that no other figure has, so a
+figure whose own title ends in `_2` is never lost. Names are compared without case. It then encodes each figure (`TextEncoder` for SVG, `svgToPngBlob` at the
 default 2× for PNG) and calls `buildZip`.
 
 **Performance and memory, honestly:** the PNG entries are produced **sequentially** with `await`
@@ -2273,7 +2288,7 @@ re-reads and re-parses the whole file (and re-globs the sibling logs, for R-valu
 | axis label text | per kind (Step 1a) | the same strings: `Q (Å⁻¹)` / `ToF (µs)` x-labels and the `series_titles()` y-labels |
 | legend | HTML chips outside the SVG (not exported) | inside the figure, upper right |
 | interactivity | zoom/hover/legend toggles | none (static PNG) |
-| output size | fixed 1440 × 900 px (PNG) or true vector (SVG) | ≈1012 px wide at dpi 150, then `bbox_inches='tight'` |
+| output size | 1440 × 900 px plus the legend strip (PNG) or true vector (SVG) | ≈1012 px wide at dpi 150, then `bbox_inches='tight'` |
 
 #### 16e — The $R_\mathrm{wp}$ metric
 
@@ -2385,8 +2400,8 @@ rounding matter as much as the formula:
 | --- | --- | --- | --- |
 | chart PNG scale | 2 (never overridden) | × viewBox | `svgToPngBlob` |
 | chart PNG background | `#ffffff`, opaque, filled *before* `drawImage` | — | `svgToPngBlob` |
-| chart PNG size | 1440 × 900 (grid), 2880 × 640 (wide) | px | derived |
-| exported SVG intrinsic size | 720 × 450 or 1440 × 320 (the viewBox numbers) | CSS px | `standaloneSvg` |
+| chart PNG size | 1440 × 900 (grid), 2880 × 640 (wide), plus 2 × the legend strip | px | derived |
+| exported SVG intrinsic size | 720 × 450 or 1440 × 320, plus the legend strip (the viewBox numbers) | CSS px | `standaloneSvg` |
 | inlined style properties | 16, listed in `STYLE_PROPS` | — | `figureExport.js` |
 | canvas panel export | native (`W_c·dpr`) or 3× re-render | px | `save2dPanel`, `captureModelBlob` |
 | KDE slice canvas minimum | 320 × 260 | CSS px | `StructurePage.jsx` |
@@ -2406,10 +2421,9 @@ rounding matter as much as the formula:
 
 ### Screen vs. export: what actually changes
 
-1. **The legend, chart title and $R_\mathrm{wp}$ chip are not in the exported figure.** They are HTML
-   siblings of the `<svg>`; only the SVG is serialised. An exported PNG/SVG therefore has axes,
-   grid, curves and axis labels — **but no legend and no title**. The title survives only as the
-   filename.
+1. **The chart title and $R_\mathrm{wp}$ chip are not in the exported figure; the legend is redrawn.**
+   All three are HTML siblings of the `<svg>`. The export draws the legend's visible entries in a
+   strip above the figure (Step 13a); the title survives only in the filename.
 2. **The hover readout is never exported.** The tooltip is HTML. The crosshair line and hover dots
    are inside the SVG, in a group marked `data-export="omit"`, which `figureExport.js` removes from
    the clone it saves. A mouse's leave clears them before Save anyway; a tap's readout stays up on
@@ -2433,7 +2447,7 @@ rounding matter as much as the formula:
    (14.5 / 16), hence identical user-unit sizes on screen and in the export.
 5. **Relative line weight changes.** `vector-effect: non-scaling-stroke` fixes the stroke at 2 px of
    the current viewport. On screen that is 2 CSS px whatever the panel width; in the exported
-   standalone SVG the viewport is exactly 720 (or 1440) units wide (item 4 of Step 13a), so the same
+   standalone SVG the viewport is exactly 720 (or 1440) units wide (item 5 of Step 13a), so the same
    declaration produces a different line weight relative to the data than a chart displayed at, say,
    480 px.
 6. **The zoom, the legend state and the y-autoscale are baked in.** The export renders exactly the

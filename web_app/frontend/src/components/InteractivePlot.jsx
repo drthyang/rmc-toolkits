@@ -4,6 +4,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { saveSvgFigure } from '../figureExport';
+import { figureRun } from '../figureNames';
 import { markWindow, nearestFiniteIndex, niceDomain } from '../plotDomain';
 import { fetchPlotData } from '../plotDataCache';
 import { GUIDE_STROKE, PLOT_PALETTE } from '../plotPalette';
@@ -907,7 +908,7 @@ const InteractivePlot = ({ file, variant, plotData, refreshKey, legend = true, a
     const actionsElsewhere = actionsTarget !== undefined;
 
     return (
-        <div className={`interactive-plot${wide ? ' interactive-plot--wide' : ''}${fit ? ' interactive-plot--fit' : ''}`}>
+        <div className={`interactive-plot${wide ? ' interactive-plot--wide' : ''}${fit ? ' interactive-plot--fit' : ''}`} data-figure-run={figureRun(file) || undefined}>
             {actionsElsewhere && actionsTarget && createPortal(actions, actionsTarget)}
             {(legend || !actionsElsewhere) && (
                 <div className="plot-toolbar">
