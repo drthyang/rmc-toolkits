@@ -22,10 +22,22 @@
     --density-max-h: max(18rem, calc(var(--viewport-h) - 17rem));
 }
 
+/* The KDE map keeps the plane aspect; its axes, colour scale and caption add a
+   fixed room around it (--figure-x / --figure-y, in rem: FIGURE_INSETS in
+   kdeSliceFigure.js). */
+.kde-figure {
+    container-type: inline-size;
+}
+
+.kde-figure > canvas {
+    border-radius: inherit;
+}
+
 .kde-canvas {
     display: block;
     width: 100%;
-    aspect-ratio: var(--panel-aspect);
+    height: calc((100cqw - var(--figure-x) * 1rem) / var(--panel-aspect) + var(--figure-y) * 1rem);
+    min-height: 260px;
     max-height: var(--density-max-h);
 }
 
