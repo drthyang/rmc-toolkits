@@ -51,7 +51,7 @@ class ServerSettingsTests(unittest.TestCase):
     def test_port_prefers_port_then_rmc_toolkits_port(self):
         self.assertEqual(self.settings(RMC_TOOLKITS_PORT="5050")[1], 5050)
         self.assertEqual(self.settings(PORT="8080", RMC_TOOLKITS_PORT="5050")[1], 8080)
-        for bad in ("abc", "0", "70000", "5.5"):
+        for bad in ("abc", "0", "70000", "5.5", "5_000", "+5000", "-1", "65536"):
             with self.assertRaisesRegex(ValueError, "port"):
                 self.settings(RMC_TOOLKITS_PORT=bad)
 
@@ -63,6 +63,12 @@ class ServerSettingsTests(unittest.TestCase):
         self.assertIn("0.0.0.0:5000", exposed)
         self.assertIn("every network interface", exposed)
         self.assertIn("debug ON", exposed)
+        # 0.0.0.0 and [::] are where it listens, never the address to open.
+        for host in ("0.0.0.0", "::"):
+            line = backend_app.startup_message(host, 5050, False)
+            self.assertIn("open http://localhost:5050/", line)
+            self.assertEqual(line.count("http://"), 1, line)
+        self.assertIn("open http://[::1]:5050/", backend_app.startup_message("::1", 5050, False))
 
     def test_main_block_uses_the_resolved_settings(self):
         source = (ROOT / "web_app" / "backend" / "app.py").read_text(encoding="utf-8")

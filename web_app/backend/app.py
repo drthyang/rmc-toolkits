@@ -4,16 +4,20 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from fnmatch import fnmatchcase
 from pathlib import Path
 import io
+import ipaddress
 import json
 import math
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
 import threading
+import unicodedata
 
 import numpy as np
 from flask import Flask, jsonify, request, send_file, send_from_directory
@@ -149,7 +153,220 @@ class StrictJSONProvider(DefaultJSONProvider):
 
 app = Flask(__name__, static_folder=str(FRONTEND_DIST), static_url_path="")
 app.json = StrictJSONProvider(app)
-CORS(app)
+
+
+# --- Who may call the server --------------------------------------------------
+# The API has no login, so any page open in the user's browser could call it.
+# Origin names the page that sent a scripted cross-site request. It is not enough
+# alone: a foreign name pointed at this machine makes that page same-origin, and
+# only the Host header shows it; and an image, script or frame of another site
+# carries no Origin, only the browser's Sec-Fetch-Site label. All are checked on
+# every request, before any route.
+
+_HOST_RE = re.compile(r"([a-z0-9_-]+(?:\.[a-z0-9_-]+)*|\[[0-9a-f:.]+\])(?::([0-9]{1,5}))?")
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+_LOCAL_ORIGIN_RE = re.compile(
+    r"https?://(?:localhost|127(?:\.[0-9]{1,3}){3}|\[::1\])(?::[0-9]{1,5})?\Z", re.IGNORECASE
+)
+# The IPv6 addresses the server answers to: this machine, public, private, link-local.
+# The rest, and the two ranges after them, are other ways to write an IPv4 address.
+_IPV6_SERVED = [ipaddress.ip_network(net) for net in ("::1/128", "2000::/3", "fc00::/7", "fe80::/10")]
+_IPV6_REFUSED = [ipaddress.ip_network(net) for net in ("2002::/16", "2001::/32")]
+_IPV4_REFUSED = ipaddress.ip_network("0.0.0.0/8")
+
+
+def _address_served(address) -> bool:
+    """Whether a page may be opened at this IP address.
+
+    ``0.0.0.0``, ``[::]`` and ``[::ffff:127.0.0.1]`` also reach a server that listens
+    on this machine only, but a browser does not take them for this machine and
+    leaves out Sec-Fetch-Site, so an image on a foreign page could not be told apart.
+    """
+    if address.version == 4:
+        return address not in _IPV4_REFUSED
+    return any(address in net for net in _IPV6_SERVED) and not any(address in net for net in _IPV6_REFUSED)
+
+
+def _port_number(text: str) -> int | None:
+    """A port, 1-65535, written in plain digits; None for anything else."""
+    port = int(text) if re.fullmatch(r"[0-9]{1,5}", text) else 0
+    return port if 1 <= port <= 65535 else None
+
+
+def _split_host(text: str) -> tuple[str, int | None] | None:
+    """``host[:port]`` as a browser spells it, or None when it is malformed or an
+    address the server does not answer to. The one parser for the Host header,
+    origins and the settings."""
+    match = _HOST_RE.fullmatch(text.lower())
+    if match is None:
+        return None
+    name, port = match[1], None
+    if match[2] is not None:
+        port = _port_number(match[2])
+        if port is None:
+            return None
+    try:
+        if name.startswith("["):
+            address = ipaddress.IPv6Address(name[1:-1])
+            name = f"[{address}]"
+        elif re.fullmatch(r"[0-9]+|0x[0-9a-f]*", name.rpartition(".")[2]):
+            address = ipaddress.IPv4Address(name)  # a browser reads such a name as an address
+        else:
+            return name, port
+    except ValueError:
+        return None
+    return (name, port) if _address_served(address) else None
+
+
+def _split_origin(text: str) -> tuple[str, str, int] | None:
+    """``(scheme, host, port)`` of an http(s) origin, the default port filled in, or None."""
+    scheme, _, rest = text.lower().partition("://")
+    parts = _split_host(rest) if scheme in _DEFAULT_PORTS else None
+    return None if parts is None else (scheme, parts[0], parts[1] or _DEFAULT_PORTS[scheme])
+
+
+def _bind_host(environ) -> str:
+    """``RMC_TOOLKITS_HOST``: one host name or IP address, or "" when unset."""
+    host = (environ.get("RMC_TOOLKITS_HOST") or "").strip()
+    try:
+        address = ipaddress.ip_address(host)
+        valid = address.is_unspecified or _address_served(address)  # may listen on 0.0.0.0 or ::
+    except ValueError:
+        valid = not host or (":" not in host and _split_host(host) is not None)
+    if not valid:
+        raise ValueError(
+            f"RMC_TOOLKITS_HOST must be one host name or IP address, without scheme or port, got {host!r}"
+        )
+    return host
+
+
+def access_settings(environ=None) -> tuple[frozenset[str], list[str]]:
+    """``(host names, origins)`` configured in the environment, in a browser's spelling.
+
+    - ``RMC_TOOLKITS_ALLOWED_HOSTS``: comma-separated names the server is opened
+      by, beside ``localhost`` and IP addresses. A name in ``RMC_TOOLKITS_HOST``
+      (the development server's bind address) counts as listed.
+    - ``RMC_TOOLKITS_ALLOWED_ORIGINS``: comma-separated origins
+      (``https://pages.example.org``) of pages served elsewhere that may call
+      the API, beside this server's own page and pages on this machine.
+
+    A malformed value is a ValueError naming the variable, never a guess.
+    """
+    environ = os.environ if environ is None else environ
+
+    def entries(name: str) -> list[str]:
+        return [item.strip().lower() for item in (environ.get(name) or "").split(",") if item.strip()]
+
+    hosts = entries("RMC_TOOLKITS_ALLOWED_HOSTS")
+    for host in hosts:
+        parts = _split_host(host)
+        if parts is None or parts[1] is not None:
+            raise ValueError(
+                "RMC_TOOLKITS_ALLOWED_HOSTS must list full host names (runs.example.org), separated by "
+                f"commas, without scheme, port or wildcard (no leading dot or *), got {host!r}"
+            )
+    origins = []
+    for origin in entries("RMC_TOOLKITS_ALLOWED_ORIGINS"):
+        page = _split_origin(origin[:-1] if origin.endswith("/") else origin)
+        if page is None:
+            raise ValueError(
+                "RMC_TOOLKITS_ALLOWED_ORIGINS must list full origins (https://pages.example.org), separated "
+                f"by commas, with a valid host and port and without path or wildcard, got {origin!r}"
+            )
+        scheme, name, port = page
+        # A browser leaves the scheme's default port out of the Origin header.
+        origins.append(f"{scheme}://{name}" + ("" if port == _DEFAULT_PORTS[scheme] else f":{port}"))
+    return frozenset((*hosts, _bind_host(environ).lower())), origins
+
+
+def _stop_on_bad_setting(exc: ValueError):
+    print(f"rmc-toolkits backend: error: {exc}", file=sys.stderr)
+    raise SystemExit(2)
+
+
+try:
+    ALLOWED_HOSTS, CONFIGURED_ORIGINS = access_settings()
+except ValueError as _exc:
+    if __name__ != "__main__":  # under Gunicorn the exception stops the server
+        raise
+    _stop_on_bad_setting(_exc)
+
+ALLOWED_ORIGINS = [
+    _LOCAL_ORIGIN_RE,
+    *(re.compile(re.escape(origin) + r"\Z", re.IGNORECASE) for origin in CONFIGURED_ORIGINS),
+]
+CORS(app, origins=ALLOWED_ORIGINS)
+FRAME_POLICY = " ".join(("frame-ancestors 'self'", *CONFIGURED_ORIGINS))
+
+
+def _host_allowed(host: str) -> bool:
+    """``localhost``, an IP address or a configured name (a foreign name pointed at
+    this machine keeps its name in Host, so an address there is never one)."""
+    parts = _split_host(host)
+    if parts is None:
+        return False
+    name = parts[0]
+    # _split_host lets a name end in digits only when it is an IPv4 address.
+    is_address = name.startswith("[") or name.rpartition(".")[2].isdigit()
+    return is_address or name == "localhost" or name in ALLOWED_HOSTS
+
+
+def _origin_allowed(origin: str, host: str) -> bool:
+    """A page of this server (same name and port as Host; the scheme may differ
+    behind a TLS proxy), or one that :func:`access_settings` allows."""
+    page, server = _split_origin(origin), _split_host(host)
+    if page is None or server is None:
+        return False
+    if page[1:] == (server[0], server[1] or _DEFAULT_PORTS[page[0]]):
+        return True
+    return any(pattern.match(origin) for pattern in ALLOWED_ORIGINS)
+
+
+def _foreign_embed(host: str) -> bool:
+    """Whether another site's page embeds or fetches this address without an Origin.
+
+    Opening the app through a link there is fine: the page that opens is ours.
+    Referer names an allowed page; a foreign one can hide it, never forge it.
+    Without the label (plain http anywhere but localhost, 127.x.x.x and [::1];
+    scripts) or with ``same-site`` (a sibling subdomain) the request is served.
+    """
+    if request.headers.get("Sec-Fetch-Site", "").lower() != "cross-site":
+        return False
+    if (request.headers.get("Sec-Fetch-Mode"), request.headers.get("Sec-Fetch-Dest")) == (
+        "navigate", "document"
+    ):
+        return False
+    page = re.match(r"[^/]*//[^/?#]*", request.headers.get("Referer", ""))
+    return page is None or not _origin_allowed(page[0], host)
+
+
+@app.before_request
+def _refuse_foreign_requests():
+    host = request.headers.get("Host", "")
+    if not _host_allowed(host):
+        return jsonify({"error": (
+            f"This server does not answer to the host name {host!r}. Open it as localhost; from another "
+            "machine use this one's IP address, or list its name in RMC_TOOLKITS_ALLOWED_HOSTS."
+        )}), 403
+    origin = request.headers.get("Origin")
+    if origin is not None and not _origin_allowed(origin, host):
+        return jsonify({"error": (
+            f"Pages from {origin!r} may not call this server. To allow them, list the origin in "
+            "RMC_TOOLKITS_ALLOWED_ORIGINS."
+        )}), 403
+    if origin is None and _foreign_embed(host):
+        return jsonify({"error": (
+            "Pages of another site may not embed this server's files. To allow one, list its origin "
+            "in RMC_TOOLKITS_ALLOWED_ORIGINS."
+        )}), 403
+    return None
+
+
+@app.after_request
+def _limit_framing(response):
+    response.headers["Content-Security-Policy"] = FRAME_POLICY
+    return response
+
 
 DATA_ROOT = Path(os.environ.get("RMC_TOOLKITS_DATA_ROOT", PROJECT_ROOT)).expanduser().resolve()
 SELECTED_DATA_ROOTS: set[Path] = set()
@@ -795,6 +1012,21 @@ def plot_data():
         return jsonify({"error": str(exc)}), 500
 
 
+def _name_on_disk(path: Path) -> str:
+    """The name of the file ``path`` opens: a case-insensitive disk (macOS, Windows)
+    finds ``FRAC_A.TXT`` under ``Frac_a.txt``. ``path``'s own name when there is none."""
+    if not path.exists():
+        return path.name
+    names = os.listdir(path.parent)
+    if path.name in names:
+        return path.name
+
+    def folded(name: str) -> str:
+        return unicodedata.normalize("NFC", name).casefold()
+
+    return next((name for name in names if folded(name) == folded(path.name)), path.name)
+
+
 @app.route("/api/convert/frac", methods=["POST"])
 def convert_frac():
     try:
@@ -805,6 +1037,12 @@ def convert_frac():
 
         output_raw = _payload_text(payload, "outputPath")
         output = _resolve_inside_root(output_raw) if output_raw else None
+        # Checked on the resolved path, so a link cannot lead to another file.
+        if output is not None and not fnmatchcase(output.name, "Frac*.txt"):
+            raise ValueError(f"outputPath must name a Frac*.txt file, got {output.name!r}")
+        existing = _name_on_disk(output or source.with_name(f"Frac_coord_{source.stem}.txt"))
+        if not fnmatchcase(existing, "Frac*.txt"):
+            raise ValueError(f"the output would replace {existing!r}, which is not a Frac*.txt file")
         # The shared .rmc6f grammar's report: atom lines skipped (a torn or
         # partial file) are named, never silently left out of the Frac file.
         report = Rmc6fParseReport()
@@ -2115,16 +2353,13 @@ def server_settings(environ=None) -> tuple[str, int, bool]:
     A malformed value is a ValueError naming the variable, never a guess.
     """
     environ = os.environ if environ is None else environ
-    host = (environ.get("RMC_TOOLKITS_HOST") or "").strip() or DEFAULT_HOST
+    host = _bind_host(environ) or DEFAULT_HOST
 
     port_name = "PORT" if (environ.get("PORT") or "").strip() else "RMC_TOOLKITS_PORT"
     raw_port = (environ.get(port_name) or "").strip()
     if raw_port:
-        try:
-            port = int(raw_port)
-        except ValueError:
-            raise ValueError(f"{port_name} must be a port number (1-65535), got {raw_port!r}") from None
-        if not 1 <= port <= 65535:
+        port = _port_number(raw_port)
+        if port is None:
             raise ValueError(f"{port_name} must be a port number (1-65535), got {raw_port!r}")
     else:
         port = DEFAULT_PORT
@@ -2149,13 +2384,14 @@ def _is_loopback(host: str) -> bool:
 def startup_message(host: str, port: int, debug: bool) -> str:
     """The one-line startup notice: where the server listens and whether debug is on."""
     shown = f"[{host}]" if ":" in host else host
+    opened = "localhost" if host in ("0.0.0.0", "::") else shown
     reach = (
         "this machine only"
         if _is_loopback(host)
         else ("every network interface" if host in ("0.0.0.0", "::") else "the network")
     )
     line = (
-        f"rmc-toolkits backend listening on http://{shown}:{port}/ ({reach}; "
+        f"rmc-toolkits backend: open http://{opened}:{port}/ (listening on {shown}:{port}, {reach}; "
         f"debug {'ON' if debug else 'off'}; data root {DATA_ROOT})"
     )
     if debug and not _is_loopback(host):
@@ -2171,7 +2407,6 @@ if __name__ == "__main__":
     try:
         _host, _port, _debug = server_settings()
     except ValueError as exc:
-        print(f"rmc-toolkits backend: error: {exc}", file=sys.stderr)
-        raise SystemExit(2)
+        _stop_on_bad_setting(exc)
     print(startup_message(_host, _port, _debug), flush=True)
     app.run(debug=_debug, host=_host, port=_port)
