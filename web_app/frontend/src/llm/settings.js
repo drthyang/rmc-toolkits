@@ -29,11 +29,6 @@ export const DEFAULT_SETTINGS = {
     watchdogIntervalMin: 5
 };
 
-const withCurrentKey = (settings) => ({
-    ...settings,
-    apiKey: settings.apiKeys[serverAddress(settings.baseUrl)] ?? ''
-});
-
 const setKey = (apiKeys, baseUrl, apiKey) => {
     const address = serverAddress(baseUrl);
     if (!address) return apiKeys;
@@ -42,18 +37,41 @@ const setKey = (apiKeys, baseUrl, apiKey) => {
     return next;
 };
 
+// The address in its one spelling (text that is none stays as typed), and its key.
+const resolve = (settings) => {
+    const address = serverAddress(settings.baseUrl);
+    return {
+        ...settings,
+        baseUrl: address ?? String(settings.baseUrl ?? '').trim(),
+        apiKey: settings.apiKeys[address] ?? ''
+    };
+};
+
+const writeStorage = (settings) => {
+    try {
+        // `apiKey` is derived: JSON leaves an undefined value out.
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...settings, apiKey: undefined }));
+    } catch {
+        // Private mode or quota errors just mean settings do not persist; what
+        // was stored before stays.
+    }
+};
+
 const readStorage = () => {
     try {
         const raw = window.localStorage.getItem(STORAGE_KEY);
         const parsed = raw ? JSON.parse(raw) : null;
-        const settings = {
-            ...DEFAULT_SETTINGS,
-            ...(parsed && typeof parsed === 'object' ? parsed : {})
-        };
         // Up to 0.8.1 one `apiKey` served every address: it moves to the
-        // address in use.
-        if (!parsed?.apiKeys) settings.apiKeys = setKey({}, settings.baseUrl, settings.apiKey);
-        return withCurrentKey(settings);
+        // address in use, and out of the storage.
+        const { apiKey: sharedKey, ...stored } = parsed && typeof parsed === 'object' ? parsed : {};
+        const settings = resolve({ ...DEFAULT_SETTINGS, ...stored, apiKeys: { ...stored.apiKeys } });
+        if (sharedKey === undefined) return settings;
+        const moved = settings.apiKey ? settings : resolve({
+            ...settings,
+            apiKeys: setKey(settings.apiKeys, settings.baseUrl, sharedKey)
+        });
+        writeStorage(moved);
+        return moved;
     } catch {
         return { ...DEFAULT_SETTINGS };
     }
@@ -71,13 +89,8 @@ export const loadSettings = () => {
 export const saveSettings = (patch) => {
     const next = { ...loadSettings(), ...patch };
     if (patch.apiKey !== undefined) next.apiKeys = setKey(next.apiKeys, next.baseUrl, patch.apiKey);
-    snapshot = withCurrentKey(next);
-    try {
-        // `apiKey` is derived: JSON leaves an undefined value out.
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...snapshot, apiKey: undefined }));
-    } catch {
-        // Private mode or quota errors just mean settings do not persist.
-    }
+    snapshot = resolve(next);
+    writeStorage(snapshot);
     listeners.forEach((listener) => listener());
     return snapshot;
 };

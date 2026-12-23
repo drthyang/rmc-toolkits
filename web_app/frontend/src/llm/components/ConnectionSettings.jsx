@@ -4,10 +4,11 @@
 import React, { useState } from 'react';
 import { PROVIDER_PRESETS, isLocalUrl, providerForUrl, serverAddress } from '../provider/presets';
 import { takesNoTemperature } from '../provider/sampling';
+import { useTypedUrl } from './useTypedUrl';
 
 // Connection + model settings drawer: provider presets (local + cloud), base
-// URL (saved, and so probed, on leaving the field or on Test, never while it is
-// typed), an API-key field (the key of the address above it, settings.js), a
+// URL (saved, and so probed, on leaving the field, on Enter or on Test, never
+// while it is typed: useTypedUrl.js), an API-key field (the key of the address above it, settings.js), a
 // data-leaves-your-device warning for cloud providers, connection test with
 // actionable hints, temperature (greyed out
 // for a model that takes none: Claude, provider/sampling.js), whether the
@@ -61,28 +62,22 @@ const APPROVAL_MODES = [
 
 const ConnectionSettings = ({ settings, connection, onSave, onTest, autoApprove = false, onAutoApprove = null }) => {
     const [showGuide, setShowGuide] = useState(false);
-    // The address while it is typed; null when the field shows the saved one.
-    const [typedUrl, setTypedUrl] = useState(null);
-    // The automatic probe does not block Test.
-    const testing = connection.status === 'testing' && connection.manual;
-
-    const saveTypedUrl = () => {
-        if (typedUrl === null) return;
-        onSave({ baseUrl: typedUrl.trim() });
-        setTypedUrl(null);
-    };
+    const url = useTypedUrl(onSave);
+    // A test in progress blocks another one of the same address only; the
+    // automatic probe blocks none.
+    const testing = connection.status === 'testing' && connection.manual && url.typed === null;
 
     // An unreachable server's fixes (CORS origin, Safari) are in the setup
     // guide, so a failed Test opens it.
     const handleTest = async () => {
-        saveTypedUrl();
+        url.save();
         const result = await onTest();
         if (result && !result.ok && result.unreachable) setShowGuide(true);
     };
 
     const activeProvider = providerForUrl(settings.baseUrl);
-    const isCloud = activeProvider ? activeProvider.cloud : !isLocalUrl(settings.baseUrl);
     const hasAddress = serverAddress(settings.baseUrl) !== null;
+    const isCloud = hasAddress && (activeProvider ? activeProvider.cloud : !isLocalUrl(settings.baseUrl));
     const providerLabel = activeProvider?.label || 'this remote server';
     // Claude refuses a temperature: none is sent, so the field is off.
     const noTemperature = takesNoTemperature(settings);
@@ -110,7 +105,7 @@ const ConnectionSettings = ({ settings, connection, onSave, onTest, autoApprove 
                                 key={preset.id}
                                 type="button"
                                 className={`llm-preset${active ? ' is-active' : ''}`}
-                                onClick={() => onSave({ baseUrl: preset.baseUrl })}
+                                onClick={() => { url.drop(); onSave({ baseUrl: preset.baseUrl }); }}
                                 aria-pressed={active}
                             >
                                 <span className="llm-preset-text">
@@ -148,20 +143,15 @@ const ConnectionSettings = ({ settings, connection, onSave, onTest, autoApprove 
                         id="llm-base-url"
                         className="llm-input llm-url-input"
                         type="text"
-                        value={typedUrl ?? settings.baseUrl}
+                        value={url.typed ?? settings.baseUrl}
                         spellCheck="false"
-                        onChange={(event) => setTypedUrl(event.target.value)}
-                        onBlur={saveTypedUrl}
+                        onChange={(event) => url.type(event.target.value)}
+                        onBlur={url.leave}
+                        onKeyDown={(event) => {
+                            if (event.key === 'Enter' && !event.nativeEvent.isComposing && !testing) handleTest();
+                        }}
                     />
-                    {/* Pressing Test must not leave the URL field first: that would save the
-                        address, and the cloud warning it can bring moves the button away. */}
-                    <button
-                        type="button"
-                        className="llm-primary llm-test-btn"
-                        onMouseDown={(event) => event.preventDefault()}
-                        onClick={handleTest}
-                        disabled={testing}
-                    >
+                    <button type="button" className="llm-primary llm-test-btn" onClick={handleTest} disabled={testing}>
                         {testing ? 'Testing…' : 'Test'}
                     </button>
                 </div>
@@ -173,7 +163,7 @@ const ConnectionSettings = ({ settings, connection, onSave, onTest, autoApprove 
                     id="llm-api-key"
                     className="llm-input llm-key-input"
                     type="password"
-                    placeholder={isCloud ? 'Paste your API key' : 'Only if this server needs one'}
+                    placeholder={isCloud || !hasAddress ? 'Paste your API key' : 'Only if this server needs one'}
                     value={settings.apiKey}
                     disabled={!hasAddress}
                     spellCheck="false"

@@ -3,6 +3,13 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { checkConnection, completeChat, listModels, streamChat } from '../provider/client';
+import { probeLimits } from '../provider/contextMeter';
+import {
+    detectServer, forgetServers, lmStudioLoadedContext, ollamaLoadedContext, ollamaMaxContext
+} from '../provider/contextGuard';
+import { streamOllamaChat } from '../provider/ollama';
+import { isAnthropicUrl, isLocalUrl, providerForUrl } from '../provider/presets';
+import { takesNoTemperature } from '../provider/sampling';
 
 // Build a Response-like object whose body streams the given chunks, so the SSE
 // parser is exercised against realistic reads — including chunks that split a
@@ -42,6 +49,62 @@ describe('an address that is not a full http(s) URL', () => {
             expect(await checkConnection(baseUrl, { apiKey: 'fake' })).toMatchObject({ ok: false, unreachable: false });
         }
         expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('is not asked what server it is either', async () => {
+        const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ version: '1' }) }));
+        vi.stubGlobal('fetch', fetchMock);
+        forgetServers();
+        for (const baseUrl of ['', 'http:localhost:11434/v1', 'http:/localhost:11434/v1', 'x:11434']) {
+            expect(await detectServer(baseUrl)).toEqual({ kind: 'openai' });
+            expect(await probeLimits({ baseUrl, model: 'm' })).toEqual({ server: 'openai' });
+            expect(await ollamaLoadedContext(baseUrl, 'm')).toBeNull();
+            expect(await ollamaMaxContext(baseUrl, 'm')).toBeNull();
+            expect(await lmStudioLoadedContext(baseUrl, 'm')).toBeNull();
+            await expect(collect(streamOllamaChat({ baseUrl, model: 'm', messages: [], apiKey: 'fake' }))).rejects.toThrow('full server URL');
+        }
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+});
+
+describe('an address inside invisible spaces', () => {
+    const SPACES = ['\u00a0', '\u2003', '\ufeff', ' '];
+    // Where a browser would send it from a page of the Workbench.
+    const targets = (fetchMock) => fetchMock.mock.calls.map(([url]) => new URL(url, 'https://page.example/app/').href);
+
+    it('is requested at the address itself by every request', async () => {
+        for (const space of SPACES) {
+            const baseUrl = `${space}http://localhost:11434/v1${space}`;
+            const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ version: '1', choices: [{ message: { content: 'x' } }] }) }));
+            vi.stubGlobal('fetch', fetchMock);
+            forgetServers();
+            await listModels(baseUrl);
+            await completeChat({ baseUrl, model: 'm', messages: [] });
+            await collect(streamChat({ baseUrl, model: 'm', messages: [] })).catch(() => {});
+            await detectServer(baseUrl);
+            await ollamaLoadedContext(baseUrl, 'm');
+            await ollamaMaxContext(baseUrl, 'm');
+            await lmStudioLoadedContext(baseUrl, 'm');
+            await collect(streamOllamaChat({ baseUrl, model: 'm', messages: [] })).catch(() => {});
+            expect(targets(fetchMock)).toEqual([
+                '/v1/models', '/v1/chat/completions', '/v1/chat/completions',
+                '/api/version', '/api/ps', '/api/show', '/api/v0/models', '/api/chat'
+            ].map((path) => `http://localhost:11434${path}`));
+        }
+    });
+
+    it('is read as the same server by the headers, the warning and the temperature', async () => {
+        for (const space of SPACES) {
+            const anthropic = `${space}https://api.anthropic.com/v1/${space}`;
+            expect(isAnthropicUrl(anthropic)).toBe(true);
+            expect(providerForUrl(anthropic)?.id).toBe('anthropic');
+            expect(takesNoTemperature({ baseUrl: anthropic, model: 'm' })).toBe(true);
+            expect(isLocalUrl(`${space}http://localhost:4000/v1`)).toBe(true);
+            const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ data: [] }) }));
+            vi.stubGlobal('fetch', fetchMock);
+            await listModels(anthropic, { apiKey: 'fake' });
+            expect(fetchMock.mock.calls[0][1].headers).toHaveProperty('anthropic-version');
+        }
     });
 });
 

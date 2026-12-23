@@ -53,16 +53,13 @@ export const PROVIDER_PRESETS = [
     }
 ];
 
-export const providerForUrl = (baseUrl) => (
-    PROVIDER_PRESETS.find((preset) => preset.baseUrl === baseUrl) || null
-);
-
 /**
  * The one spelling of a server address, or null when `baseUrl` is not a full
- * http(s) address. An API key is saved under it (settings.js), and nothing is
- * requested without it (client.js): `fetch` resolves '', 'http' or 'http:x'
- * against the page, so the request would go to the page's own site. `new URL`
- * accepts 'http:x', hence the test for the slashes.
+ * http(s) address. The settings hold this spelling, an API key is saved under
+ * it (settings.js), every request is built from it (requestUrl) and every
+ * question about an address is asked of it, so none can disagree. `new URL`
+ * accepts 'http:x', hence the test for the slashes, and strips fewer kinds of
+ * space than `trim`.
  */
 export const serverAddress = (baseUrl) => {
     const text = String(baseUrl ?? '').trim();
@@ -74,23 +71,32 @@ export const serverAddress = (baseUrl) => {
     }
 };
 
+/**
+ * The URL of a request to a server: its address and `path`. Throws when there
+ * is no full address: `fetch` resolves '', 'http' or 'http:x' against the
+ * page, so the request would go to the page's own site.
+ */
+export const requestUrl = (baseUrl, path) => {
+    const address = serverAddress(baseUrl);
+    if (!address) throw new Error('Enter the full server URL, starting with http:// or https://.');
+    return `${address}${path}`;
+};
+
+export const providerForUrl = (baseUrl) => {
+    const address = serverAddress(baseUrl);
+    return PROVIDER_PRESETS.find((preset) => preset.baseUrl === address) || null;
+};
+
+const hostnameOf = (baseUrl) => {
+    const address = serverAddress(baseUrl);
+    return address && new URL(address).hostname;
+};
+
 const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]', '::1', '0.0.0.0']);
 
 // A base URL is treated as local (private, no key) when its host is loopback.
 // Anything else is a remote/cloud endpoint that should collect an API key.
-export const isLocalUrl = (baseUrl) => {
-    try {
-        return LOCAL_HOSTNAMES.has(new URL(baseUrl).hostname);
-    } catch {
-        return false;
-    }
-};
+export const isLocalUrl = (baseUrl) => LOCAL_HOSTNAMES.has(hostnameOf(baseUrl));
 
 /** Anthropic's own API (api.anthropic.com): its headers (client.js), and no temperature (sampling.js). */
-export const isAnthropicUrl = (baseUrl) => {
-    try {
-        return new URL(baseUrl).hostname === 'api.anthropic.com';
-    } catch {
-        return false;
-    }
-};
+export const isAnthropicUrl = (baseUrl) => hostnameOf(baseUrl) === 'api.anthropic.com';

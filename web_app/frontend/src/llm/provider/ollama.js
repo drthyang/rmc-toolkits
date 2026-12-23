@@ -17,9 +17,10 @@
 // `{ toolCall }`, `{ finishReason }`), plus `{ usage }` from the last chunk.
 
 import { httpError } from './client';
+import { requestUrl } from './presets';
 
-/** The server root of an OpenAI-style base URL: `http://host:11434/v1` → `http://host:11434`. */
-export const serverOrigin = (baseUrl) => (baseUrl || '').replace(/\/+$/, '').replace(/\/v1$/, '');
+/** The server root of an OpenAI-style base URL: `http://host:11434/v1` → `http://host:11434` (throws as requestUrl does). */
+export const serverOrigin = (baseUrl) => requestUrl(baseUrl, '').replace(/\/v1$/, '');
 
 const parseArguments = (text) => {
     if (text && typeof text === 'object') return text;

@@ -109,14 +109,16 @@ calls `useAssistant({… enabled: true})`, and
 change of `baseUrl`). Merely opening the Copilot therefore issues a `GET /models` to whatever
 endpoint is configured — **including a cloud endpoint, with the API key saved for it attached**, before
 you have typed anything. Switching the selected model does not re-probe; changing the base URL does. A
-typed base URL is saved, and so probed, on leaving its field or on **Test**, never while it is typed. On success,
+typed base URL is saved, and so probed, on leaving its field, on Enter or on **Test**, never while it is
+typed. On success,
 if the currently configured model is not in the returned list, the app silently writes `models[0]` into
 `localStorage` as your selected model (`saveSettings({ model: result.models[0] })`).
 
 `baseUrl` comes from `settings.baseUrl`, persisted in `localStorage` under the key
 `rmc-llm-settings-v1` ([`llm/settings.js`](../../web_app/frontend/src/llm/settings.js)). Default:
 `http://localhost:11434/v1`. One that is not a full `http://` or `https://` address (empty, `http`) is
-refused before any request (`endpoint()` in `client.js`): the browser would resolve it against the page
+refused before any request (`requestUrl()` in `presets.js`, which builds the URL of every request in the
+table, the row 2b probes included): the browser would resolve it against the page
 and send the request to the page's own site.
 
 **What is never transmitted.** No file is ever uploaded. The context builder reads only already-parsed
@@ -176,7 +178,7 @@ is active, the row-1 probe above authenticates with that key on every fresh page
 `localhost` (or browser → the cloud provider you chose) directly. An API key belongs to the address
 it was saved for (`apiKeys` in `settings.js`, one per `serverAddress()`: scheme, host, port and path); a
 request to `baseUrl` carries that address's key or none. The one key that versions up to 0.8.1 kept for
-every address moves to the address in use. Keys are stored only in
+every address moves to the address in use when the page loads. Keys are stored only in
 `localStorage` and sent only as an `Authorization: Bearer …` header, and only when non-empty
 (`authHeaders()`). For `api.anthropic.com` two extra headers are added
 (`anthropic-version: 2023-06-01`, `anthropic-dangerous-direct-browser-access: true`, in

@@ -30,7 +30,7 @@
 
 import { streamChat } from './client';
 import { serverOrigin, streamOllamaChat } from './ollama';
-import { isLocalUrl } from './presets';
+import { isLocalUrl, serverAddress } from './presets';
 
 // A deliberately low characters-per-token ratio, so the estimate errs high:
 // the prompt is English, JSON and numbers (~3–4 characters per token).
@@ -95,11 +95,8 @@ const formatTokens = (count) => Math.round(count).toLocaleString('en-US');
 // Only a server on this machine, or on Ollama's port, is probed: a cloud
 // provider is never sent a request it was not meant to get.
 const probeable = (baseUrl) => {
-    try {
-        return isLocalUrl(baseUrl) || new URL(baseUrl).port === OLLAMA_PORT;
-    } catch {
-        return false;
-    }
+    const address = serverAddress(baseUrl);
+    return address !== null && (isLocalUrl(address) || new URL(address).port === OLLAMA_PORT);
 };
 
 const servers = new Map();

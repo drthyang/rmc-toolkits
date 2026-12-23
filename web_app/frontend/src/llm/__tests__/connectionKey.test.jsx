@@ -94,6 +94,27 @@ describe('the API key and the server address', () => {
         await act(async () => setValue(input, text));
         await settle();
     };
+    // The browser's order for a click on another control: the press moves the
+    // focus (the field is left), then the release, then the click.
+    const press = async (target) => {
+        await act(async () => {
+            target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+            document.activeElement.blur();
+        });
+        await settle();
+    };
+    const release = async (target) => {
+        // One task in a browser, with the page redrawn in between: no timer
+        // runs, and the click must find the page as it was pressed.
+        const html = container.innerHTML;
+        act(() => { target.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); });
+        expect(container.innerHTML).toBe(html);
+        act(() => { target.click(); });
+        await settle();
+    };
+    const pressEnter = (input, init = {}) => act(async () => {
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, ...init }));
+    });
     const keysByUrl = () => requests.map(({ url, key }) => [url, key]);
 
     it('does not send one provider\'s key to another provider or to a local server', async () => {
@@ -221,6 +242,135 @@ describe('the API key and the server address', () => {
         ]) {
             expect(keyAt(other), other).toBe('');
         }
+    });
+
+    // `new URL` and `fetch` strip spaces from the ends, but not these: such an
+    // address, pasted, is relative to the page unless it is trimmed first.
+    it('sends the request and the key to the address inside pasted invisible spaces', async () => {
+        for (const space of ['\u00a0', '\u2003', '\ufeff', ' ']) {
+            await open({ baseUrl: `${space}${ANTHROPIC}${space}`, apiKey: 'fake-anthropic', model: 'm' });
+            const label = `U+${space.codePointAt(0).toString(16)}`;
+            expect(keysByUrl(), label).toEqual([[`${ANTHROPIC}/models`, 'fake-anthropic']]);
+            expect(button('Anthropic').getAttribute('aria-pressed'), label).toBe('true');
+            expect(container.querySelector('.llm-cloud-warning').textContent, label).toContain('Anthropic');
+            requests.length = 0;
+            await type(urlField(), `${space}${PROXY}${space}`);
+            await leave(urlField());
+            expect(keysByUrl(), label).toEqual([[`${PROXY}/models`, null]]);
+            expect(urlField().value, label).toBe(PROXY);
+            act(() => root.unmount());
+            requests.length = 0;
+        }
+    });
+
+    it('removes the shared key of an earlier version from the storage on load', async () => {
+        await open({ baseUrl: OPENAI, apiKey: 'fake-openai', model: 'm' });
+        expect(JSON.parse(localStorage.getItem(STORAGE_KEY))).toMatchObject({ baseUrl: OPENAI, model: 'm', apiKeys: { [OPENAI]: 'fake-openai' } });
+        expect(JSON.parse(localStorage.getItem(STORAGE_KEY))).not.toHaveProperty('apiKey');
+    });
+
+    it('keeps the shared key when the storage cannot be written', async () => {
+        const stored = { baseUrl: OPENAI, apiKey: 'fake-openai', model: 'm' };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
+        const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+        try {
+            await open();
+            expect(write).toHaveBeenCalled();
+            expect(keysByUrl()).toEqual([[`${OPENAI}/models`, 'fake-openai']]);
+            expect(JSON.parse(localStorage.getItem(STORAGE_KEY))).toEqual(stored);
+        } finally {
+            write.mockRestore();
+        }
+    });
+
+    it('adds a shared key an older tab wrote beside the keys, without replacing one', async () => {
+        await open({ baseUrl: PROXY, apiKey: 'older-tab', apiKeys: { [OPENAI]: 'fake-openai' } });
+        expect(settingsModule.loadSettings().apiKeys).toEqual({ [OPENAI]: 'fake-openai', [PROXY]: 'older-tab' });
+        act(() => root.unmount());
+        await open({ baseUrl: OPENAI, apiKey: 'older-tab', apiKeys: { [OPENAI]: 'fake-openai' } });
+        expect(settingsModule.loadSettings().apiKeys).toEqual({ [OPENAI]: 'fake-openai' });
+    });
+
+    it('changes nothing on the page between the press and the release of a click that leaves the field', async () => {
+        for (const id of ['llm-copilot-tools', 'llm-watchdog']) {
+            await open({ baseUrl: OLLAMA });
+            const before = field(id).checked;
+            await type(urlField(), 'https://models.example.org/v1');
+            requests.length = 0;
+            const html = container.innerHTML;
+            await press(field(id));
+            expect(container.innerHTML).toBe(html);
+            expect(requests).toEqual([]);
+            await release(field(id));
+            expect(field(id).checked).toBe(!before);
+            expect(container.querySelector('.llm-cloud-warning')).not.toBeNull();
+            expect(keysByUrl()).toEqual([['https://models.example.org/v1/models', null]]);
+            act(() => root.unmount());
+        }
+    });
+
+    it('saves and asks once when that click is on Test', async () => {
+        await open();
+        requests.length = 0;
+        await type(urlField(), PROXY);
+        await press(button('Test'));
+        await release(button('Test'));
+        expect(keysByUrl()).toEqual([[`${PROXY}/models`, null]]);
+        expect(settingsModule.loadSettings().baseUrl).toBe(PROXY);
+    });
+
+    it('drops the typed address when that click chooses a provider', async () => {
+        await open();
+        requests.length = 0;
+        await type(urlField(), 'https://half-typed');
+        await press(button('LM Studio'));
+        await release(button('LM Studio'));
+        expect(keysByUrl()).toEqual([['http://localhost:1234/v1/models', null]]);
+        expect(urlField().value).toBe('http://localhost:1234/v1');
+    });
+
+    it('saves the typed address when that press ends as a drag', async () => {
+        await open();
+        requests.length = 0;
+        await type(urlField(), PROXY);
+        await press(button('Test'));
+        await act(async () => document.dispatchEvent(new Event('dragend', { bubbles: true })));
+        await settle();
+        expect(keysByUrl()).toEqual([[`${PROXY}/models`, null]]);
+    });
+
+    it('treats Enter in the address field as Test', async () => {
+        await open({ baseUrl: OPENAI, apiKey: 'fake-openai' });
+        requests.length = 0;
+        respond = async () => { throw new TypeError('Failed to fetch'); };
+        await type(urlField(), PROXY);
+        await pressEnter(urlField(), { isComposing: true });
+        expect(requests).toEqual([]);
+        await pressEnter(urlField());
+        await settle();
+        await leave(urlField());
+        expect(keysByUrl()).toEqual([[`${PROXY}/models`, null]]);
+        expect(container.querySelector('[role="alert"]').textContent).toContain(PROXY);
+    });
+
+    it('lets a corrected address be tested while the first one still hangs', async () => {
+        await open();
+        respond = ({ url }) => (url.startsWith(PROXY)
+            ? Promise.resolve({ ok: true, status: 200, json: async () => ({ data: [{ id: 'proxy-model' }] }) })
+            : new Promise(() => {}));
+        await type(urlField(), 'http://localhost:4001/v1');
+        await click('Test');
+        expect(container.querySelector('.llm-test-btn').disabled).toBe(true);
+        await type(urlField(), PROXY);
+        expect(container.querySelector('.llm-test-btn').disabled).toBe(false);
+        await pressEnter(urlField());
+        await settle();
+        expect(container.querySelector('.llm-connection-status.is-ok')).not.toBeNull();
+    });
+
+    it('does not say that data leaves the device for an address nothing is sent to', async () => {
+        await open({ baseUrl: 'http' });
+        expect(container.querySelector('.llm-cloud-warning')).toBeNull();
     });
 
     it('forgets a key when its field is cleared', async () => {

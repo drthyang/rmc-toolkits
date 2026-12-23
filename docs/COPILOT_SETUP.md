@@ -41,7 +41,7 @@ and the **API key** box. The model list (**Select a model…**) is at the top of
 gear.
 
 There is no Save button. A typed **Server URL** is saved, and the server asked for its models, when
-you leave the box or click **Test**; the other settings are saved as you type.
+you leave the box, press Enter or click **Test**; the other settings are saved as you type.
 
 ![The Connection drawer beside the Demo run, connected to a local Ollama](../assets/workbench-copilot-connection.webp)
 
