@@ -995,14 +995,15 @@ and `/api/structure`. One check runs at a time. `silent: true` suppresses the lo
 preserves the user's hidden-chart selection. Freshness is `st_mtime` (seconds, float) plus byte size.
 The structure alone is also re-read (`loadServerStructure({silent: true})`) when App's configuration
 epoch moves — the `dataEpoch` prop ([notation.md](notation.md) §3c). In the other direction the page
-tells App which model each `/api/structure` answer is of (`onServerModel`), and App moves the epoch
-when it is another one than before.
+tells App which model each `/api/structure` answer is of, and for which listing (`onServerRead`): App's
+next check takes it into account.
 
 *Failed and late answers.* Opening another folder clears the page at once, so a folder that cannot be
 listed shows its error and no other run's plots; the next check that can list it opens it. Loads and
-structure requests are numbered, and only the latest one's answer is applied. A failed `/api/structure`
-is asked again at the next check although no file changed, except after a 400 (the server read the
-file and refused it). A failed check leaves the plots with a line in the Problems section, which the
+structure requests are numbered, and only the latest one's answer is applied. A failed
+`/api/structure`, `/api/plot/metadata` or `/api/plot/data` is asked again at the next check although no
+file changed, except after a 400 (the server read the file and refused it); the plots that are there
+cost no request. A failed check leaves the plots with a line in the Problems section, which the
 next good check clears.
 
 **Static mode** (`App.jsx`, the `fsAccess && watchFiles` effect): every 3 s,
@@ -1011,8 +1012,9 @@ next good check clears.
 reflect the current on-disk state; only metadata is read at this stage, not contents. If the
 signature changed, App sets a new `localRun` with the **same `runId`**, which is what tells the
 Dashboard "same run, new files". An unchanged `.rmc6f` keeps its earlier `structureFile` entry
-(`withReadModel()`), so the pages do not read it again. A walk can fail because a file was being
-replaced: Live Data stops, with a message, only after three failures in a row. A folder picked by
+(`withReadModel()` in `modelFile.js`), so the pages do not read it again; if one of them could not read
+it (`markUnread()`), the next change of the folder brings a new entry and one more attempt. A walk can fail because a file was being
+replaced: Live Data stops, with a message, only after three failures in a row on the same folder. A folder picked by
 mistake (nothing readable in it) leaves the open run open and watched.
 
 **In-place refresh (both modes).** When `localRun.runId` matches the previous one, `Dashboard.jsx`

@@ -12,14 +12,16 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { inventedRun } from './fixtures/twoRunFolders';
 
-const state = vi.hoisted(() => ({ static: false, dashboard: null, epoch: null, density: null, copilot: null, demo: null, files: [], asked: [] }));
+const state = vi.hoisted(() => ({ static: false, dashboard: null, epoch: null, density: null, copilot: null, demo: null, files: [], asked: [], hold: null }));
 
 vi.mock('axios', () => ({
     default: {
         get: vi.fn(async (_, { params }) => {
             state.asked.push(params.dir);
-            if (state.files instanceof Error) throw state.files;
-            return { data: { files: state.files } };
+            const { files } = state;
+            if (state.hold) await state.hold;
+            if (files instanceof Error) throw files;
+            return { data: { files } };
         }),
         post: vi.fn(async () => ({ data: { path: '/runs/browsed' } })),
         isCancel: () => false,
@@ -54,7 +56,7 @@ describe('App: the run after a folder change', () => {
         globalThis.IS_REACT_ACT_ENVIRONMENT = true;
         vi.useFakeTimers();
         Object.assign(state, {
-            static: false, dashboard: null, epoch: null, copilot: null, files: [], asked: [],
+            static: false, dashboard: null, epoch: null, copilot: null, files: [], asked: [], hold: null,
             demo: () => makeRunFromEntries(inventedRun('Demo', 'demo', 1.9)),
         });
         container = document.createElement('div');
@@ -221,6 +223,14 @@ describe('App: the run after a folder change', () => {
             name, path: `/runs/data/${name}`, type: 'file', plotKind: null, modified, size: 9
         }));
         const read = (name) => act(async () => { state.dashboard.onServerRead(fileSignature(state.files), `/runs/data/${name}`); });
+        const load = async (path) => {
+            const input = container.querySelector('#data-path');
+            await act(async () => {
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, path);
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+            await click(button('Load'));
+        };
         const watch = async (...entries) => {
             state.files = listing(...entries);
             await start(false);
@@ -259,26 +269,36 @@ describe('App: the run after a folder change', () => {
             expect(state.epoch).toBe(1);
         });
 
-        it('reads the pages again after a first listing that failed, or never came', async () => {
-            state.files = new Error('busy');
+        it('reads the pages again after a first listing that failed', async () => {
             await start(false);
-            await click(button('Atomic Density'));
-            state.files = listing(['other.rmc6f']);
             await click(liveData());
+            await click(button('Atomic Density'));
+            state.files = new Error('busy');
+            await load('/runs/data');
+            await poll();
+            state.files = listing(['other.rmc6f']);
+            await poll();
             expect(state.epoch).toBe(1);
             await poll();
             expect(state.epoch).toBe(1);
         });
 
+        it('reads the pages again when the first listing was given up', async () => {
+            await start(false);
+            await click(button('Atomic Density'));
+            state.hold = new Promise(() => {});
+            await load('/runs/data');
+            state.hold = null;
+            state.files = listing(['other.rmc6f']);
+            await click(liveData());
+            expect(state.epoch).toBe(1);
+        });
+
         it('Load under the Demo, its name still in the box, goes back to the folder before it', async () => {
             await start(false);
-            const input = container.querySelector('#data-path');
-            await act(async () => {
-                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '/runs/typed');
-                input.dispatchEvent(new Event('input', { bubbles: true }));
-            });
-            await click(button('Load'));
+            await load('/runs/typed');
             await click(demoButton());
+            const input = container.querySelector('#data-path');
             expect(input.value).toBe('Demo');
             await click(button('Load'));
             expect([state.dashboard.directory, input.value, state.asked.at(-1)]).toEqual(['/runs/typed', '/runs/typed', '/runs/typed']);

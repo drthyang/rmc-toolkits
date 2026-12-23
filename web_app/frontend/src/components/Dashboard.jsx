@@ -247,7 +247,7 @@ const Dashboard = ({
                         });
                         return [file.path, meta.data];
                     } catch (failure) {
-                        if (mayRecover(failure) && isLatest()) retryRef.current = true;
+                        if (mayRecover(failure)) retryRef.current = true;
                         return [file.path, null];
                     }
                 })

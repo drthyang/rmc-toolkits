@@ -191,6 +191,20 @@ describe('Dashboard: a server folder that changes', () => {
         expect(state.asked).not.toContain('structure a');
     });
 
+    it('says that it loads until the listing is there', async () => {
+        const line = () => container.querySelector('.ui-empty')?.textContent;
+        state.folders.a = { files: [file('a', 'box.rmc6f')], structure: model('a/box.rmc6f') };
+        state.hold = () => true;
+        await show();
+        expect(line()).toBe('Loading…');
+        await release(0);
+        expect(line()).toBe('No plot files in this folder.');
+        await load('typo');
+        expect(line()).toBe('Loading…');
+        await release(2);
+        expect(line()).toBe('Open a run folder.');
+    });
+
     it('drops the failure of a listing after another folder was opened', async () => {
         state.folders.a.files = failed(500, 'busy');
         state.hold = (kind, dir) => dir === 'a';

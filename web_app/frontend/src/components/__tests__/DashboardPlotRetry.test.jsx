@@ -34,7 +34,7 @@ vi.mock('../../llm', async (importOriginal) => ({ ...(await importOriginal()), W
 const { default: Dashboard } = await import('../Dashboard');
 const { IssueScope, IssueStoreProvider } = await import('../../ui');
 const { WATCH_INTERVAL_MS } = await import('../../browserData');
-const { clearPlotDataCache } = await import('../../plotDataCache');
+const { clearPlotDataCache, hasRetryablePlot } = await import('../../plotDataCache');
 
 const FIT = 'a/box_FQ1.csv';
 const PDF = 'a/box_FT_XFQ1.csv';
@@ -97,11 +97,13 @@ describe('Dashboard: a plot request that failed', () => {
 
         await polls[name]();
         expect(state.asked).toEqual([FIT, PDF, FIT]);
+        expect(hasRetryablePlot(state.files)).toBe(true);
         expect(problems()).toEqual(['busy']);
 
         state.data[FIT] = plot('second fit');
         await polls[name]();
         expect(state.asked).toEqual([FIT, PDF, FIT, FIT]);
+        expect(hasRetryablePlot(state.files)).toBe(false);
         expect(container.textContent).toContain('second fit');
         expect(container.textContent).not.toContain('first fit');
         expect(problems()).toEqual([]);

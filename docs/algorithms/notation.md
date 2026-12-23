@@ -469,9 +469,14 @@ that kept its first response (the site table, the slab points) while later reque
 move, a site click) went to a newly saved configuration would mix two configurations in one view.
 In Flask mode `App.jsx` therefore checks the `.rmc6f` entries of `/api/files` (on every **Load**
 or **Select Folder** — of the folder already shown too — then on every Live Data poll,
-`WATCH_INTERVAL_MS`) and, when their `fileSignature()` changes, bumps `configEpoch`. It bumps it too
-when the Dashboard's `/api/structure` answer names another model than before for the same folder: a
-new log or fit file can make another `.rmc6f` the open one though none changed. The Atomic
+`WATCH_INTERVAL_MS`) and bumps `configEpoch` once when the configuration is another one than the pages
+were last told of (`serverConfiguration()` in `modelFile.js`): the `fileSignature()` of those entries,
+and which of them is the open model, since a new log or fit file can open another `.rmc6f` though none
+changed. The listing gives the open model by the server's own rule (`listedModel()`, checked against the
+server on one table, `open_model_fixture.json`). A model without an Atoms section, which the server
+passes over, cannot be told from a listing: when a structure answer for that very listing names another
+model, the next check takes the server's, once. After a first listing that failed, the next good one
+counts as another configuration, because nothing says what the pages have read. The Atomic
 Density, Bond Geometry, PCA Ellipsoid and Displacement Directions pages take it as a `dataEpoch`
 prop that sits in the dependencies of their backend fetches (`useSiteCloud`'s `requestPca` and
 site table — hence the PCA KDE volume and the orientation histogram — and the Atomic Density and
