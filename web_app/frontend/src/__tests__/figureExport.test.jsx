@@ -207,7 +207,8 @@ describe('the legend of a saved chart', () => {
     });
 
     it('is in the PNG, whose canvas grows by the same strip', async () => {
-        const [svg] = render([{ name: 'box_a_FQ1.csv', plotData: PAIR }]);
+        // With a control character in a name: the image must still be valid XML.
+        const [svg] = render([{ name: 'box_a_FQ1.csv', plotData: plot('F(Q)', [series('A\x01-B'), series('F(Q)_RMC')]) }]);
         const seen = {};
         vi.stubGlobal('Image', class {
             set src(value) { seen.svg = parse(decodeURIComponent(value.split(',').slice(1).join(','))); this.onload(); }
@@ -216,7 +217,7 @@ describe('the legend of a saved chart', () => {
         HTMLCanvasElement.prototype.toBlob = function toBlob(done) { seen.size = [this.width, this.height]; done(new Blob(['png'])); };
         await svgToPngBlob(svg);
         delete HTMLCanvasElement.prototype.toBlob;
-        expect(legendOf(seen.svg)).toHaveLength(2);
+        expect(legendOf(seen.svg).map((entry) => entry.text)).toEqual(['A-B', 'F(Q)_RMC']);
         expect(seen.size).toEqual([1440, 2 * Number(seen.svg.getAttribute('height'))]);
         expect(seen.size[1]).toBeGreaterThan(900);
     });
