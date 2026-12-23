@@ -994,19 +994,27 @@ export const chooseRValueGroup = (rValueFiles, structurePath = null) => {
 const folderOf = (path) => splitPath(path).slice(0, -1).join('/');
 
 /**
- * The partial g(r) files of the open model: those in the folder of
- * `structurePath`, the model's own `<stem>_PDFpartials.csv` first, else in the
- * order given. None when that folder has none: another run's partials are never
- * shown as this model's. Every partials file when no model is open.
+ * The partial g(r) file of the open model, as a list of one, or [] when none is
+ * its own: another run's partials are never shown as this model's. From the
+ * whole list of the run's `files`, in the folder of `structurePath`:
+ * `<stem>_PDFpartials.csv` (even an empty one); else one under another stem that
+ * nothing else in the folder belongs to (no .rmc6f, log or other run output), as
+ * a renamed model leaves it. With no model, the only partials file there is.
  */
 export const modelPartials = (files, structurePath = null) => {
-    const partials = (files || []).filter((file) => file.plotKind === 'pdf_partials');
-    if (!structurePath) return partials;
+    const isPartials = (file) => file.plotKind === 'pdf_partials';
+    const only = (list) => (list.length === 1 ? list : []);
+    if (!structurePath) return only((files || []).filter(isPartials));
     const folder = folderOf(structurePath);
-    const own = splitPath(structurePath).pop().replace(/\.rmc6f$/i, '_PDFpartials.csv');
-    return partials
-        .filter((file) => folderOf(file.path) === folder)
-        .sort((a, b) => (b.name === own) - (a.name === own));
+    const beside = (files || []).filter((file) => file.path && folderOf(file.path) === folder);
+    const stem = splitPath(structurePath).pop().replace(/\.rmc6f$/i, '');
+    const own = beside.filter((file) => isPartials(file) && file.name === `${stem}_PDFpartials.csv`);
+    if (own.length) return own;
+    const claimed = new Set(beside.filter((file) => !isPartials(file)).map((file) => (
+        /\.rmc6f$/i.test(file.name) ? file.name.replace(/\.rmc6f$/i, '') : runStemFromOutputName(file.name)?.stem
+    )));
+    claimed.delete(stem);
+    return only(beside.filter((file) => isPartials(file) && !claimed.has(file.name.split(/_?PDFpartials/)[0])));
 };
 
 /**

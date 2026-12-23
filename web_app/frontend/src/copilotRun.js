@@ -92,14 +92,11 @@ export const normalizeView = (view = DEFAULT_VIEW) => {
 /**
  * Every Dashboard plot file in Dashboard order, hidden ones included, but of
  * the partial g(r) files only the open model's (modelPartials): its shells,
- * bond windows and coordination numbers are read from the first one listed.
+ * bond windows and coordination numbers are read from it.
  */
 export const runPlotFiles = (files, structurePath) => {
-    const listed = dashboardPlotFiles(files || []);
-    return [
-        ...listed.filter((file) => file.plotKind !== 'pdf_partials'),
-        ...modelPartials(listed, structurePath ?? null)
-    ];
+    const own = modelPartials(files, structurePath ?? null);
+    return dashboardPlotFiles(files || []).filter((file) => file.plotKind !== 'pdf_partials' || own.includes(file));
 };
 
 /** The χ² history on screen: the visible logs, for the run the structure file names. */

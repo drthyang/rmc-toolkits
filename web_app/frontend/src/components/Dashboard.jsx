@@ -85,7 +85,16 @@ const Dashboard = ({
 }) => {
     const [files, setFiles] = useState([]);
     const [metadata, setMetadata] = useState({});
-    const [structure, setStructure] = useState(null);
+    const [readStructure, setStructure] = useState(null);
+    // A picked folder's model can become another run's under Live Data. The
+    // one read before is then not the open model's: no page part and no
+    // Copilot prop pairs it with the new run's files, while the new one is read
+    // or if it cannot be. (No .rmc6f at all, as while one is being replaced,
+    // keeps the last one read, under its own path.)
+    const openModelPath = localRun?.structureFile?.path ?? null;
+    const structure = openModelPath && readStructure && readStructure.source !== openModelPath ? null : readStructure;
+    // The .rmc6f entry (path, modified, size) last read to the end.
+    const readModelRef = useRef(null);
     const [structureError, setStructureError] = useState(null);
     // Set while a Live Data re-read of the structure came back incomplete and
     // the previous complete summary is being kept on screen (ModelSummary's
@@ -169,6 +178,7 @@ const Dashboard = ({
         // flight is the folder's before.
         if (!silent) {
             structureRequestRef.current += 1;
+            setStructureError(null);
             serverPlotRequestsRef.current = new Map();
             setServerPlots(NO_SERVER_PLOTS);
             setLoading(true);
@@ -244,6 +254,7 @@ const Dashboard = ({
             signatureRef.current = fileSignature(loadedFiles);
 
             if (!sameRun) {
+                readModelRef.current = null;
                 setFiles(loadedFiles);
                 setHiddenPlotPaths(new Set());
                 setMetadata(Object.fromEntries(
@@ -291,14 +302,18 @@ const Dashboard = ({
 
             parsePlots();
 
-            // On a live update only re-parse the structure if the .rmc6f actually changed, and keep
-            // the current model summary visible until the new one is ready (no flash to empty).
-            const prevStructure = prevByPath.get(localRun.structureFile?.path);
-            const structureChanged = !sameRun || (
-                !prevStructure
-                || prevStructure.modified !== localRun.structureFile?.modified
-                || prevStructure.size !== localRun.structureFile?.size
-            );
+            // On a live update re-parse the structure only if the open .rmc6f is not the one last
+            // read (another run's, a new save, or a read cut short), and keep the current summary
+            // of the same model visible until the new one is ready (no flash to empty).
+            const readModel = readModelRef.current;
+            const structureChanged = !sameRun
+                || ['path', 'modified', 'size'].some((key) => readModel?.[key] !== localRun.structureFile?.[key]);
+            if (!structureChanged) {
+                setStructureError(null);
+            } else if (sameRun && localRun.structureFile && readModel?.path !== localRun.structureFile.path) {
+                setStructureStale(false);
+                setStructureError(STRUCTURE_LOADING);
+            }
             let structureWorker = null;
             if (localRun.structureFile && structureChanged) {
                 structureWorker = new Worker(new URL('../workers/localStructureWorker.js', import.meta.url), {
@@ -317,6 +332,7 @@ const Dashboard = ({
                         setStructureStale(true);
                         return;
                     }
+                    readModelRef.current = localRun.structureFile;
                     setStructure(event.data.result);
                     setStructureStale(false);
                     setStructureError(null);
@@ -408,7 +424,7 @@ const Dashboard = ({
     }, [allPlotFiles, hiddenPlotPaths]);
 
     // The run the Model card describes picks which log group is charted.
-    const structurePath = localRun ? localRun.structureFile?.path : structure?.source;
+    const structurePath = openModelPath ?? structure?.source;
     const rValueFile = useMemo(
         () => chartedRValueFile(allPlotFiles, hiddenPlotPaths, structurePath),
         [allPlotFiles, hiddenPlotPaths, structurePath]
@@ -557,14 +573,16 @@ const Dashboard = ({
     // the parsed .dat. Only once the Copilot has been opened, so Dashboard- or
     // KDE-only use does no extra work; the WatchdogBadge below stays on the
     // dashboard. The hidden list keeps its identity while the hidden set does.
-    // In Flask mode the files carry the plot data fetched above.
+    // In Flask mode the files carry the plot data fetched above, and no partial
+    // g(r) until the server has said which model is open (or that none is).
     const hiddenPlots = useMemo(() => [...hiddenPlotPaths], [hiddenPlotPaths]);
+    const modelUnknown = !localRun && !structure && !structureError;
     const publishedRun = useMemo(() => (wantAssistantData ? {
-        files: copilotFiles,
+        files: modelUnknown ? copilotFiles.filter((file) => file.plotKind !== 'pdf_partials') : copilotFiles,
         structure,
         structurePath: structurePath ?? null,
         hiddenPlots,
-    } : null), [wantAssistantData, copilotFiles, structure, structurePath, hiddenPlots]);
+    } : null), [wantAssistantData, modelUnknown, copilotFiles, structure, structurePath, hiddenPlots]);
 
     useEffect(() => {
         onRunChange?.(publishedRun);

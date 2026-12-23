@@ -648,10 +648,11 @@ It does **not** assert that the 15 % floor eliminated every ripple-induced extra
 (`detectPlotKind()` in `browserData.js`; `detect_plot_kind()` in
 [`rmc_toolkits/plots.py`](../../rmc_toolkits/plots.py) implements the identical rule for this branch — see
 the last bullet of [Caveats / what this is not](#caveats--what-this-is-not) for the one branch, `stog`,
-where the two do diverge). `runPlotFiles` (`copilotRun.js`) hands over the partials files of the open
-model's own folder only, the model's `<stem>_PDFpartials.csv` first (`modelPartials` in
-`browserData.js`), so another run in the picked folder is never read as this model's shells; with no
-partials file in the model's folder there is no `pair_correlations` $g(r)$ and no `find_gr_peaks`.
+where the two do diverge). `runPlotFiles` (`copilotRun.js`) hands over the open model's own partials
+file only (`modelPartials` in `browserData.js`, the rule of
+[bond-geometry.md](bond-geometry.md) Step 5), so another run in the picked folder is never read as this
+model's shells; with none there is no `pair_correlations` and no `find_gr_peaks`. In Flask mode none
+is handed over until `/api/structure` has answered.
 
 **Per series:**
 

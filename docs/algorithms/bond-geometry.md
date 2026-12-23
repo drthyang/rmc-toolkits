@@ -714,9 +714,13 @@ normalizations.
 
 The helper plots the run's measured partial pair distribution from `PDFpartials.csv` (loaded via
 the same plot-file path as the Dashboard; both runtimes) so the windows can be set against the
-actual first shell. The file is the open model's own (`modelPartials` in `browserData.js`): from the
-model's folder, `<stem>_PDFpartials.csv` before any other there. A picked folder can hold several run
-folders, and a run without partials shows none rather than another run's:
+actual first shell. The file is the open model's own (`modelPartials` in `browserData.js`):
+`<stem>_PDFpartials.csv` in the model's folder, even when it is empty. Without one, a partials file
+under another stem is used only if it is the only such file and nothing else in that folder belongs
+to its stem (no `.rmc6f`, log or other run output, by the names `runStemFromOutputName` reads), as
+when a model was renamed. Otherwise the page shows none ("No PDFpartials.csv in this run."), never
+another run's. In Flask mode the page asks for the partials once `/api/structure` has named the model;
+if no model can be read, it uses the only partials file of the folder and none of several:
 
 - **Title**: the pair as element chips, B first — "(Ta)–(Se) partial g(r)" — or the whole
   triplet when there are two curves, its bond dashes in the curves' colours. The header's right

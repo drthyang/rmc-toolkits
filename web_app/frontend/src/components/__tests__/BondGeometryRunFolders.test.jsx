@@ -97,6 +97,35 @@ describe('Bond Geometry with two run folders', () => {
         expect(text).toContain('No PDFpartials.csv in this run.');
     });
 
+    it('draws no g(r) of another run of the same folder', async () => {
+        const { model, text, curve } = await openGr([
+            ...inventedRun('picked', 'box_a', 1.97, { withLog: false }),
+            ...inventedRun('picked', 'box_b', 1.77, { withPartials: false })
+        ]);
+        expect(model).toBe('picked/box_b.rmc6f');
+        expect(curve).toBeUndefined();
+        expect(text).toContain('No PDFpartials.csv in this run.');
+    });
+
+    it('drops a read of the run before that lands after the new run\'s', async () => {
+        const [older, newer] = await Promise.all([1.97, 1.77].map((d) => makeRunFromEntries(inventedRun('picked', 'box', d))));
+        // The older run's partials arrive only when released.
+        const file = older.files.find((entry) => entry.plotKind === 'pdf_partials');
+        const body = await file.sourceFile.text();
+        let release;
+        file.sourceFile = { text: () => new Promise((resolve) => { release = () => resolve(body); }) };
+        state.plots = [];
+        await act(async () => { root.render(<BondGeometryPage directory="." localRun={{ ...older, runId: 'local-1' }} />); });
+        await act(async () => { root.render(<BondGeometryPage directory="." localRun={{ ...newer, runId: 'local-2' }} />); });
+        await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 20); }); });
+        await act(async () => { release(); await new Promise((resolve) => { setTimeout(resolve, 5); }); });
+        const tab = [...container.querySelectorAll('button')].find((button) => /g\(r\)/.test(button.textContent));
+        await act(async () => { tab.click(); });
+        const curves = state.plots.flatMap((plot) => plot?.series ?? []).filter((series) => /Kr|Ne/.test(series.label));
+        expect(curves.length).toBeGreaterThan(0);
+        curves.forEach((curve) => expect(Math.abs(firstPeakAt(curve) - 1.77)).toBeLessThan(0.02));
+    });
+
     it('still draws the only run\'s partials', async () => {
         const { curve } = await openGr(inventedRun('picked', 'box', 1.97));
         expect(Math.abs(firstPeakAt(curve) - 1.97)).toBeLessThan(0.02);

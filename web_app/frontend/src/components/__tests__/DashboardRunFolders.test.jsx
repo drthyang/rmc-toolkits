@@ -74,6 +74,14 @@ describe('Dashboard with more than one run folder', () => {
         expect(row.text).toBe('Model from “picked”, charts mixed.');
     });
 
+    it('says so when every chart is of the other folder', async () => {
+        const [model] = inventedRun('picked/newer', 'box', 1.77);
+        const charts = inventedRun('picked/older', 'old', 1.97, { withModel: false });
+        const [row] = await problemsFor([model, ...charts]);
+        expect(row.source).toBe('2 run folders');
+        expect(row.text).toBe('Model from “newer”, charts mixed.');
+    });
+
     it('leaves a folder with only a χ² log to the χ² card, which charts the model\'s', async () => {
         const [log] = inventedRun('picked/third', 'other', 1.9).filter(({ path }) => path.endsWith('.log'));
         expect(await problemsFor([...inventedRun('picked', 'box', 1.77), log])).toEqual([]);

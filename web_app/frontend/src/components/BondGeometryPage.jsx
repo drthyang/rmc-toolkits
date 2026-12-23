@@ -600,9 +600,8 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
                 const listing = await axios.get(`${API_BASE_URL}/api/files`, {
                     params: { dir: directory || '.' }
                 });
-                let [file, ...others] = modelPartials(listing.data.files);
-                // Two runs in one server folder: wait for which model is open.
-                if (others.length) [file] = modelPartials(listing.data.files, await serverModelRef.current);
+                // Whose partials they are takes the model the server opened.
+                const [file] = modelPartials(listing.data.files, await serverModelRef.current);
                 if (!file || cancelled) return;
                 const parsed = await axios.get(`${API_BASE_URL}/api/plot/data`, {
                     params: { path: file.path }

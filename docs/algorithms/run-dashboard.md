@@ -945,6 +945,11 @@ files (χ² logs aside: only the model's are charted) and the model lie in more 
 A subfolder of `stog` data files alone does not count, and Flask lists one folder, so it never shows
 there. Two runs under different stems in *one* folder give no such row.
 
+Under Live Data the open model can become another run's without any `.rmc6f` changing (that run's first
+log appears). The page re-reads the model whenever the open `.rmc6f` is not the one last read to the
+end; until the new one is read, the model card and the Copilot have no structure rather than the
+previous run's beside the new run's files.
+
 Per-file parse failures are non-fatal: the file gets a `parseError` string, its card renders no
 chart, and a dismissible alert shows the message. On the combined R-value strip, when more than one
 chi² log failed, the alert is one counted line ("N chi² logs could not be parsed") and the per-log
