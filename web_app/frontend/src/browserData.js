@@ -38,17 +38,25 @@ export const configurationSignature = (items) => fileSignature(
     (items || []).filter((file) => file?.type === 'file' && /\.rmc6f$/i.test(file.name || ''))
 );
 
+// The plot kind of an output file, from the ending of its name; null: not
+// plotted. The run's own name comes first and may hold any of these words
+// (box_PDF_FQ1.csv is an F(Q)), so every rule is tied to the end of the name.
+// Mirrors detect_plot_kind() in plots.py; both read the names of
+// fixtures/plot_kinds.json in their tests.
 export const detectPlotKind = (name) => {
     if (/-EXAFS-.+_Q_OUTPUT\.csv$/.test(name)) return 'exafs_q';
     if (/-EXAFS-.+_R_OUTPUT\.csv$/.test(name)) return 'exafs_r';
     if (/_FT_XFQ\d+\.csv$/.test(name)) return 'xpdf';
-    if (name.includes('PDF') && name.endsWith('.csv')) {
-        return name.includes('PDFpartials') ? 'pdf_partials' : 'npdf';
-    }
+    if (/PDFpartials\.csv$/.test(name)) return 'pdf_partials';
+    // _PDF<n>, _Xray_PDF<n>, and either without its number.
+    if (/PDF\d*\.csv$/.test(name)) return 'npdf';
     // Reciprocal-space fits of any dataset number (_FQ2, _SQ3, …), like the xPDF
     // rule and the stem chooser; *_FQ1partials.csv is not one of them.
     if (/_FQ\d+\.csv$/.test(name)) return 'xray_sq';
     if (/_SQ\d+\.csv$/.test(name)) return 'neutron_sq';
+    // Outputs that are not plotted; the Bragg rule, open after _bragg_, would
+    // take them in a run named like box_bragg_b.
+    if (/_(?:XFQ\d+|X?[FS]Q\d+partials)\.csv$/.test(name)) return null;
     if (/_bragg(?:_.+)?\.csv$/.test(name)) return 'bragg';
     if (/-\d{2,}\.log$/.test(name)) return 'r_value';
     // Any RMCProfile STOG data file (r-space .gr, reciprocal .sq / .fq), not just the

@@ -244,7 +244,7 @@ All from the bundled public Demo run.
 - `*-NN.log` for the χ² history (the last log column, e.g. `X_ray_(R)1`; restarts of one run are
   concatenated).
 - `*_FQ1.csv` for F(Q) and `*_SQ1.csv` for S(Q) fits (further datasets `_FQ2`, `_SQ2`, … too).
-- `*_FT_XFQ1.csv` and `*PDF*.csv` for PDF/G(r); `*_PDFpartials.csv` for the partial g(r) (Bond
+- `*_FT_XFQ1.csv`, `*_PDF1.csv` and `*_Xray_PDF1.csv` for PDF/G(r); `*_PDFpartials.csv` for the partial g(r) (Bond
   Geometry's g(r) tab and window checks, and the Copilot's coordination shells).
 - `*-EXAFS-*_Q_OUTPUT.csv` and `*-EXAFS-*_R_OUTPUT.csv` for RMCProfile EXAFS dataset Q-space and
   R-space outputs.

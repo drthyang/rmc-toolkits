@@ -29,6 +29,13 @@ class PlotResult:
 
 
 def detect_plot_kind(path: str | Path) -> str | None:
+    """The plot kind of an output file, from the ending of its name; ``None``: not plotted.
+
+    The run's own name comes first in the file name and may hold any of these
+    words (``box_PDF_FQ1.csv`` is an F(Q)), so every rule is tied to the end of
+    the name. Mirrors ``detectPlotKind()`` in browserData.js; both read the names
+    of ``fixtures/plot_kinds.json`` in their tests.
+    """
     name = Path(path).name
     if re.search(r"-EXAFS-.+_Q_OUTPUT\.csv$", name):
         return "exafs_q"
@@ -36,14 +43,21 @@ def detect_plot_kind(path: str | Path) -> str | None:
         return "exafs_r"
     if re.search(r"_FT_XFQ\d+\.csv$", name):
         return "xpdf"
-    if "PDF" in name and name.endswith(".csv"):
-        return "pdf_partials" if "PDFpartials" in name else "npdf"
+    if re.search(r"PDFpartials\.csv$", name):
+        return "pdf_partials"
+    # _PDF<n>, _Xray_PDF<n>, and either without its number.
+    if re.search(r"PDF\d*\.csv$", name):
+        return "npdf"
     # Reciprocal-space fits of any dataset number (_FQ2, _SQ3, …), like the
     # xPDF rule and the stem chooser; *_FQ1partials.csv is not one of them.
     if re.search(r"_FQ\d+\.csv$", name):
         return "xray_sq"
     if re.search(r"_SQ\d+\.csv$", name):
         return "neutron_sq"
+    # Outputs that are not plotted; the Bragg rule, open after _bragg_, would
+    # take them in a run named like box_bragg_b.
+    if re.search(r"_(?:XFQ\d+|X?[FS]Q\d+partials)\.csv$", name):
+        return None
     if re.search(r"_bragg(?:_.+)?\.csv$", name):
         return "bragg"
     if re.search(r"-\d{2,}\.log$", name):
