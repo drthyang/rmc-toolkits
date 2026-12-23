@@ -10,7 +10,7 @@ ellipsoids, displacement directions, atomic density) and **decide the next step*
 analysis, or the next RMC run. An optional **AI Copilot** beside the pages runs those same analyses
 for you and checks its own answers. Nothing to install.
 
-### ▶️ Open the app: [drthyang.github.io/rmc-toolkits](https://drthyang.github.io/rmc-toolkits/)
+### ▶️ Open the app: [drthyang.com/rmc-toolkits](https://drthyang.com/rmc-toolkits/)
 
 1. Open the link above (desktop, iPad or phone).
 2. Press **Demo** for the bundled example run (GaTa₄Se₈, 250 K), or **Select Folder** and pick
@@ -24,8 +24,8 @@ for you and checks its own answers. Nothing to install.
 
 🔒 **Your run files never leave your device.** They are read and rendered in your browser and are
 never uploaded to rmc-toolkits or any project server. (Your browser's picker may say "Upload", but
-nothing is sent.) A cloud AI model, if you choose one, receives summaries and analysis results
-only.
+nothing is sent.) A cloud AI model, if you choose one, receives your questions, summaries, analysis
+results and names (folder or its path, title, material, files), never the files themselves.
 
 ## What it does
 
@@ -158,8 +158,9 @@ Self-hosting, the backend API, file patterns and the Python package:
 
 ## Status
 
-Beta: version **0.8.0** ([changelog](docs/CHANGELOG.md)). The Python package needs Python 3.10 or
-newer. The AI Copilot is experimental: trust its step cards' checks over its own verdict.
+Beta. The [changelog](docs/CHANGELOG.md) lists every release, the latest first. The Python package
+needs Python 3.10 or newer. The AI Copilot is experimental: trust its step cards' checks over its
+own verdict.
 
 ## Documentation
 

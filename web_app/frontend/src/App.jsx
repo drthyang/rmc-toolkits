@@ -9,6 +9,7 @@ import PcaKdePage from './components/PcaKdePage';
 import OrientationPage from './components/OrientationPage';
 import BondGeometryPage from './components/BondGeometryPage';
 import AutoStogPage from './components/AutoStogPage';
+import FirstScreen from './components/FirstScreen';
 import { CopilotChat } from './llm';
 import { copilotSkills } from './copilotSkills';
 import { DEFAULT_VIEW } from './copilotRun';
@@ -43,6 +44,12 @@ const SHOW_AUTO_STOG = false;
 // on its own uploads): opening another run keeps them listed.
 const RUN_INDEPENDENT_PAGES = ['autostog'];
 
+// The tab row scrolls sideways on a phone, and a browser leaves a tab that is
+// half in view where it is: bring one that takes keyboard focus wholly in.
+const showFocusedTab = ({ target }) => {
+  if (target.matches(':focus-visible')) target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+};
+
 function App() {
   const [activePage, setActivePage] = useState('dashboard');
   const [visitedPages, setVisitedPages] = useState({ autostog: false, dashboard: true, structure: false, ellipsoids: false, orientation: false, geometry: false });
@@ -69,6 +76,12 @@ function App() {
   const [copilotLayout, setCopilotLayout] = useState(null);
   const [currentDirectory, setCurrentDirectory] = useState('data');
   const [draftDirectory, setDraftDirectory] = useState('data');
+  // Flask mode starts in "data", which a fresh clone does not have. Until the
+  // user asks for a folder (folderChosen), a missing one is no error: the
+  // first screen shows. 'checking' | 'missing' | 'present'; once present it
+  // was open, so a later loss is the Dashboard's to report.
+  const [folderChosen, setFolderChosen] = useState(false);
+  const [startFolder, setStartFolder] = useState('checking');
   const [browseStatus, setBrowseStatus] = useState(null);
   const [localRun, setLocalRun] = useState(null);
   const [localLoading, setLocalLoading] = useState(false);
@@ -93,6 +106,11 @@ function App() {
   const headerRef = useRef(null);
   const staticMode = isStaticMode();
   const fsAccess = staticMode && supportsFileSystemAccess();
+  // No run is open: in the static build the first screen stands in for the
+  // Dashboard (the other pages have their own hint); in Flask mode, for every
+  // page, since each would ask the server for the missing folder.
+  const noServerFolder = !staticMode && !localRun && !folderChosen && startFolder !== 'present';
+  const firstScreen = noServerFolder || (staticMode && !localRun);
   // The open run's identity: another run clears its one-off problems, starts
   // the AI Copilot on a new conversation and resets the Detected SG pick.
   const runKey = `${currentDirectory}|${localRun?.runId ?? ''}`;
@@ -121,7 +139,8 @@ function App() {
   const copilotRun = useCopilotRun({
     directory: currentDirectory,
     localRun,
-    dashboard: dashboardRun,
+    // Without a Dashboard on screen, what it last published is a closed run's.
+    dashboard: firstScreen ? null : dashboardRun,
     view: { toleranceA: symTolState[0], pcaSites, liveData: watchFiles },
     enabled: copilotOpened,
   });
@@ -302,14 +321,20 @@ function App() {
           params: { dir: currentDirectory || '.' }
         });
         if (cancelled) return;
+        if (!folderChosen) setStartFolder('present');
         const signature = configurationSignature(response.data.files);
         const known = configSignatureRef.current;
         if (known.directory === currentDirectory && known.signature !== null && known.signature !== signature) {
           setConfigEpoch((epoch) => epoch + 1);
         }
         configSignatureRef.current = { directory: currentDirectory, signature };
-      } catch {
-        // Listing errors surface through the Dashboard's own poll.
+      } catch (error) {
+        // Listing errors surface through the Dashboard's own poll, but for a
+        // default folder that is simply not there: the server's own words
+        // (list_files in app.py), not any 404 (a missing route, a proxy).
+        if (cancelled || folderChosen) return;
+        const next = error?.response?.data?.error === 'Directory not found' ? 'missing' : 'present';
+        setStartFolder((current) => (current === 'present' ? current : next));
       } finally {
         inFlight = false;
       }
@@ -323,11 +348,12 @@ function App() {
       cancelled = true;
       window.clearInterval(interval);
     };
-  }, [staticMode, localRun, watchFiles, currentDirectory, loadRequest]);
+  }, [staticMode, localRun, watchFiles, currentDirectory, loadRequest, folderChosen]);
 
   const handleDirectorySubmit = (event) => {
     event.preventDefault();
     const nextDirectory = draftDirectory.trim() || '.';
+    setFolderChosen(true);
     setCurrentDirectory(nextDirectory);
     setLoadRequest((count) => count + 1);
   };
@@ -357,6 +383,7 @@ function App() {
       });
       const nextPath = response.data.path;
       setDraftDirectory(nextPath);
+      setFolderChosen(true);
       setCurrentDirectory(nextPath);
       setLoadRequest((count) => count + 1);
       setBrowseStatus(null);
@@ -427,6 +454,11 @@ function App() {
       setDemoActive(false);
       setCurrentDirectory('data');
       setDraftDirectory('data');
+      setFolderChosen(false);
+      // Pages may unmount here (first screen): keep nothing of the Demo for the
+      // Copilot, and no "Show in" to apply again when a page returns.
+      setPcaSites(null);
+      setPageRequest(null);
       setBrowseStatus(null);
       return;
     }
@@ -520,10 +552,11 @@ function App() {
                 </h1>
               </div>
             </div>
-            <Segmented as="nav" variant="nav" className="page-tabs" aria-label="Workspace pages">
+            <Segmented as="nav" variant="nav" className="page-tabs" aria-label="Workspace pages" onFocus={showFocusedTab}>
               {SHOW_AUTO_STOG && (
                 <SegmentedButton
                   active={activePage === 'autostog'}
+                  aria-current={activePage === 'autostog' ? 'page' : undefined}
                   onClick={() => handlePageChange('autostog')}
                 >
                   Auto StoG
@@ -531,30 +564,35 @@ function App() {
               )}
               <SegmentedButton
                 active={activePage === 'dashboard'}
+                aria-current={activePage === 'dashboard' ? 'page' : undefined}
                 onClick={() => handlePageChange('dashboard')}
               >
                 Dashboard
               </SegmentedButton>
               <SegmentedButton
                 active={activePage === 'structure'}
+                aria-current={activePage === 'structure' ? 'page' : undefined}
                 onClick={() => handlePageChange('structure')}
               >
                 Atomic Density
               </SegmentedButton>
               <SegmentedButton
                 active={activePage === 'geometry'}
+                aria-current={activePage === 'geometry' ? 'page' : undefined}
                 onClick={() => handlePageChange('geometry')}
               >
                 Bond Geometry
               </SegmentedButton>
               <SegmentedButton
                 active={activePage === 'ellipsoids'}
+                aria-current={activePage === 'ellipsoids' ? 'page' : undefined}
                 onClick={() => handlePageChange('ellipsoids')}
               >
                 PCA Ellipsoid
               </SegmentedButton>
               <SegmentedButton
                 active={activePage === 'orientation'}
+                aria-current={activePage === 'orientation' ? 'page' : undefined}
                 onClick={() => handlePageChange('orientation')}
               >
                 Displacement Directions
@@ -690,7 +728,17 @@ function App() {
               </IssueScope>
             </div>
           )}
-          {visitedPages.dashboard && (
+          {firstScreen && (
+            <div
+              className={`workspace-page${noServerFolder || activePage === 'dashboard' ? ' is-active' : ' is-hidden'}`}
+              aria-hidden={!noServerFolder && activePage !== 'dashboard'}
+            >
+              <IssueScope page={noServerFolder ? activePage : 'dashboard'}>
+                <FirstScreen staticMode={staticMode} loading={noServerFolder && startFolder === 'checking'} />
+              </IssueScope>
+            </div>
+          )}
+          {!firstScreen && visitedPages.dashboard && (
             <div
               className={`workspace-page${activePage === 'dashboard' ? ' is-active' : ' is-hidden'}`}
               aria-hidden={activePage !== 'dashboard'}
@@ -708,7 +756,7 @@ function App() {
               </IssueScope>
             </div>
           )}
-          {visitedPages.structure && (
+          {!noServerFolder && visitedPages.structure && (
             <div
               className={`workspace-page${activePage === 'structure' ? ' is-active' : ' is-hidden'}`}
               aria-hidden={activePage !== 'structure'}
@@ -718,7 +766,7 @@ function App() {
               </IssueScope>
             </div>
           )}
-          {visitedPages.ellipsoids && (
+          {!noServerFolder && visitedPages.ellipsoids && (
             <div
               className={`workspace-page${activePage === 'ellipsoids' ? ' is-active' : ' is-hidden'}`}
               aria-hidden={activePage !== 'ellipsoids'}
@@ -728,7 +776,7 @@ function App() {
               </IssueScope>
             </div>
           )}
-          {visitedPages.orientation && (
+          {!noServerFolder && visitedPages.orientation && (
             <div
               className={`workspace-page${activePage === 'orientation' ? ' is-active' : ' is-hidden'}`}
               aria-hidden={activePage !== 'orientation'}
@@ -745,7 +793,7 @@ function App() {
               </IssueScope>
             </div>
           )}
-          {visitedPages.geometry && (
+          {!noServerFolder && visitedPages.geometry && (
             <div
               className={`workspace-page${activePage === 'geometry' ? ' is-active' : ' is-hidden'}`}
               aria-hidden={activePage !== 'geometry'}

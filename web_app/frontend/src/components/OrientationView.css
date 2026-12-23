@@ -136,7 +136,7 @@
 
 .orient-multiview-zone:focus-visible {
     outline: none;
-    box-shadow: var(--focus-ring) inset;
+    box-shadow: var(--focus-ring-inset);
 }
 
 .orient-multiview-label {
@@ -144,6 +144,14 @@
     font-weight: 700;
     font-family: var(--font-mono);
     text-shadow: 0 0 4px var(--canvas-bg), 0 0 4px var(--canvas-bg);
+}
+
+/* On the hover scrim the axis name keeps a light plate of its own (a spread
+   shadow, so nothing moves). */
+.orient-multiview-zone:hover .orient-multiview-label {
+    border-radius: var(--radius-xs);
+    background: var(--canvas-bg);
+    box-shadow: 0 0 0 0.2rem var(--canvas-bg);
 }
 
 /* A short, wide window (a phone in landscape) is past the kit's phone width

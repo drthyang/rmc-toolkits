@@ -188,7 +188,9 @@ validation's live arms are offered compute-only tools: no view or change tool re
    `resultStatus`, from `executeToolCall` (ok, refused, error) or the constructors for a call that
    did not run. A thrown error becomes an error result whose message the model reads.
    `toolMessage()` writes the message the model reads; `fitToBudget()` halves the largest array,
-   recording `*_omitted`, until a result fits. It never trims silently.
+   recording `*_omitted` (or a last item `… n more omitted` in an array inside an array), until a
+   result fits or nothing is left to halve; then it cuts the text. It ends for any data and never
+   trims silently.
 6. **`copilot/agentLoop.js`**: `runCopilotTurn()` is a pure async generator of UI events, the turn
    module's internal module (`copilot/turn.js` is its one production caller). It calls a model
    port, so the tests script the model's replies, and before each model call it emits the request
@@ -1262,9 +1264,9 @@ terminates. A server folder goes to Flask with the request cancelled on abort.
   (`ollama pull qwen3`, `llama3.1`, …). Start the server with this site allowed as an origin:
 
   ```bash
-  OLLAMA_ORIGINS="https://drthyang.github.io" ollama serve
+  OLLAMA_ORIGINS="https://drthyang.com" ollama serve
   # or, for the macOS menu-bar app (then quit and reopen Ollama; resets on logout):
-  launchctl setenv OLLAMA_ORIGINS "https://drthyang.github.io"
+  launchctl setenv OLLAMA_ORIGINS "https://drthyang.com"
   ```
 
   Chrome also asks, the first time, whether the site may access devices on the local network;
@@ -1409,7 +1411,7 @@ This module is designed to be lifted into its own repository:
 - Styling: the module's own CSS lives in `components/Copilot.css` (the conversation, settings,
   watchdog badge, the breathing `[data-copilot-focus]` edge and the card chips) and
   `components/CopilotChat.css` (the dock, rail, sheet and resize handle). A kit token it reads
-  keeps its old literal as a fallback (`var(--warning, #b45309)`). It uses exactly one host UI-kit
+  keeps its old literal as a fallback (`var(--warning, #9a4608)`). It uses exactly one host UI-kit
   class, **by class name only** and never kit JS (see `src/ui/README.md`): `ui-pill`, on a step's
   Show in / Open button. An extracted copy needs a host stylesheet that defines it. The sheet's
   height is a share of `--viewport-h` (100vh without it), at least 19rem. On a touch screen its

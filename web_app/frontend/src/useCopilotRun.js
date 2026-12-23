@@ -148,7 +148,7 @@ export default function useCopilotRun({ directory, localRun, dashboard = null, v
         () => normalizeView({ toleranceA, hiddenPlots, pcaSites, liveData, ladder }),
         [toleranceA, hiddenPlots, pcaSites, liveData, ladder]
     );
-    const plotFiles = useMemo(() => runPlotFiles(files), [files]);
+    const plotFiles = useMemo(() => runPlotFiles(files, structurePath), [files, structurePath]);
     const rValueFile = useMemo(() => runRValueFile(plotFiles, hiddenPlots, structurePath), [plotFiles, hiddenPlots, structurePath]);
     const ladderList = useMemo(() => runLadder(structure, normalized.ladder), [structure, normalized.ladder]);
     const symmetry = useMemo(

@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Tsung-Han Yang
+/* @vitest-environment jsdom */
+
+// Live Data on a picked folder with two run folders: the first χ² log of the
+// other run makes that run's model the open one, though neither .rmc6f changed.
+// The card, the notice and what the Copilot is handed move to it together: a
+// structure is never paired with the other run's partials, at any moment.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { makeRunFromEntries, structureFromRmc6f } from '../../browserData';
+import { copilotRun } from '../../copilotRun';
+import { buildRunContext } from '../../llm/context/runContext';
+import { inventedRun } from '../../__tests__/fixtures/twoRunFolders';
+
+const state = vi.hoisted(() => ({ card: null, stale: false, reads: [] }));
+
+vi.mock('../InteractivePlot', () => ({ default: () => <div className="interactive-plot" /> }));
+vi.mock('../ModelSummary', () => ({
+    default: ({ structure, stale }) => {
+        state.card = structure?.source ?? null;
+        state.stale = stale;
+        return null;
+    },
+}));
+vi.mock('../../llm', async (importOriginal) => ({ ...(await importOriginal()), WatchdogBadge: () => null }));
+
+const { default: Dashboard } = await import('../Dashboard');
+const { IssueScope, IssueStoreProvider } = await import('../../ui');
+
+const A = 'picked/a/aa.rmc6f';
+const B = 'picked/b/bb.rmc6f';
+
+describe('Dashboard Live Data: another run\'s model opens', () => {
+    let container;
+    let root;
+    let published;
+
+    beforeEach(() => {
+        globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+        state.card = null;
+        state.reads = [];
+        published = [];
+        // A structure worker whose reads end when the test says (finish).
+        globalThis.Worker = class {
+            postMessage({ file }) {
+                const read = { path: file.path, ended: false };
+                read.finish = async () => {
+                    const text = await file.sourceFile.text();
+                    if (read.ended) return;
+                    try {
+                        this.onmessage({ data: { result: structureFromRmc6f({ ...file, text }) } });
+                    } catch (error) {
+                        this.onmessage({ data: { error: error.message } });
+                    }
+                };
+                this.read = read;
+                state.reads.push(read);
+            }
+            terminate() { this.read.ended = true; }
+        };
+        container = document.createElement('div');
+        document.body.appendChild(container);
+        root = createRoot(container);
+    });
+
+    afterEach(() => {
+        act(() => root.unmount());
+        container.remove();
+        delete globalThis.Worker;
+    });
+
+    const both = () => [
+        ...inventedRun('picked/a', 'aa', 1.97, { withLog: false }),
+        ...inventedRun('picked/b', 'bb', 1.77, { withLog: false })
+    ];
+    const logOf = (folder, stem) => inventedRun(folder, stem, 1.9).find(({ path }) => path.endsWith('.log'));
+
+    // The folder as Live Data hands it over: the same run id at every change.
+    const show = async (entries, runId = 'local-1') => {
+        const run = { ...(await makeRunFromEntries(entries)), runId };
+        await act(async () => {
+            root.render(
+                <IssueStoreProvider>
+                    <IssueScope page="dashboard">
+                        <Dashboard directory="." localRun={run} wantAssistantData onRunChange={(next) => published.push(next)} />
+                    </IssueScope>
+                </IssueStoreProvider>
+            );
+        });
+        await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 20); }); });
+    };
+    const finish = (index) => act(async () => { await state.reads[index].finish(); });
+    const notice = () => [...container.querySelectorAll('.ui-issue--warning .ui-issue__text')].map((row) => row.textContent);
+    // What the Copilot holds: the folder of its structure, and of its partials.
+    const handed = (run = published.at(-1)) => {
+        const { props } = copilotRun(run);
+        const folder = (path) => path?.split('/')[1] ?? null;
+        return {
+            structure: folder(props.structure?.source),
+            partials: folder(props.plotFiles.find((file) => file.plotKind === 'pdf_partials')?.path),
+            pair: buildRunContext(props).pair_correlations?.find((entry) => entry.pair === 'Kr-Ne')
+        };
+    };
+    const neverMixed = () => published.filter(Boolean).forEach((run) => {
+        const { structure, partials } = handed(run);
+        if (structure && partials) expect(partials).toBe(structure);
+    });
+
+    it('reads the model that is open now, and never pairs one run\'s structure with the other\'s partials', async () => {
+        await show(both());
+        await finish(0);
+        expect(state.card).toBe(A);
+        expect(notice()).toEqual(['Model from “a”, charts mixed.']);
+        expect(handed()).toMatchObject({ structure: 'a', partials: 'a', pair: { avg_structure_d_A: 1.97 } });
+
+        await show([...both(), logOf('picked/b', 'bb')]);
+        // Being read: the notice names b, so a's model is off the page.
+        expect(state.reads.map(({ path }) => path)).toEqual([A, B]);
+        expect(state.card).toBeNull();
+        expect(notice()).toEqual(['Model from “b”, charts mixed.']);
+        expect(handed()).toMatchObject({ structure: null, partials: 'b' });
+
+        await finish(1);
+        expect(state.card).toBe(B);
+        expect(handed()).toMatchObject({ structure: 'b', partials: 'b', pair: { avg_structure_d_A: 1.77 } });
+        neverMixed();
+    });
+
+    it('drops the "previous read" mark of the first model with it', async () => {
+        await show(both());
+        await finish(0);
+        // The first model caught mid-save: its previous read stays, marked.
+        const [model] = both();
+        const text = await model.file.text();
+        const cut = { path: A, file: new File([text.slice(0, text.lastIndexOf('\n'))], 'aa.rmc6f', { lastModified: 2 }) };
+        const saving = [cut, ...both().slice(1)];
+        await show(saving);
+        await finish(1);
+        expect([state.card, state.stale]).toEqual([A, true]);
+        await show([...saving, logOf('picked/b', 'bb')]);
+        expect([state.card, state.stale]).toEqual([null, false]);
+    });
+
+    it('reads the new model again when a folder change cut its read short', async () => {
+        await show(both());
+        await finish(0);
+        const log = logOf('picked/b', 'bb');
+        await show([...both(), log]);
+        await show([...both(), log, logOf('picked/a', 'later')]);
+        expect(state.reads.map(({ path, ended }) => [path, ended])).toEqual([[A, true], [B, true], [B, false]]);
+        await finish(2);
+        expect(state.card).toBe(B);
+        neverMixed();
+    });
+
+    it('reads the first model again when a folder change cut its first read short', async () => {
+        const run = inventedRun('picked', 'box', 1.77, { withLog: false });
+        await show(run);
+        await show([...run, logOf('picked', 'box')]);
+        await finish(1);
+        expect(state.card).toBe('picked/box.rmc6f');
+        // The same folder picked again is a new run: read again, cut short or not.
+        await show(run, 'local-2');
+        await show([...run, logOf('picked', 'box')], 'local-2');
+        expect(state.reads).toHaveLength(4);
+        await finish(3);
+        expect(state.card).toBe('picked/box.rmc6f');
+    });
+
+    it('goes back to the first model, still read, when the other run\'s log is gone again', async () => {
+        await show(both());
+        await finish(0);
+        await show([...both(), logOf('picked/b', 'bb')]);
+        expect(container.textContent).toContain('Loading structure…');
+        await show(both());
+        expect(state.card).toBe(A);
+        expect(container.textContent).not.toContain('Loading structure…');
+        expect(state.reads).toHaveLength(2);
+        neverMixed();
+    });
+
+    it('shows no other run\'s model when the new one cannot be read', async () => {
+        const broken = {
+            path: B, file: new File(['Number of atoms: 1\nAtoms:\n   1   Kr  not a number\n'], 'bb.rmc6f', { lastModified: 1 })
+        };
+        const entries = both().map((entry) => (entry.path === B ? broken : entry));
+        await show(entries);
+        await finish(0);
+        await show([...entries, logOf('picked/b', 'bb')]);
+        await finish(1);
+        expect(state.card).toBeNull();
+        expect(handed()).toMatchObject({ structure: null, partials: 'b' });
+        expect(container.querySelector('.ui-issue--error').textContent).toContain('picked/b/bb.rmc6f');
+    });
+
+    it('does not read an unchanged model again, and keeps it while its file is being replaced', async () => {
+        const charts = inventedRun('picked/older', 'old', 1.97, { withModel: false, withLog: false });
+        const run = () => [...charts, ...inventedRun('picked', 'box', 1.77, { withLog: false })];
+        await show(run());
+        await finish(0);
+        await show([...run(), logOf('picked', 'box')]);
+        expect(state.reads).toHaveLength(1);
+        await show(run().filter(({ path }) => !path.endsWith('.rmc6f')));
+        expect(state.card).toBe('picked/box.rmc6f');
+        // Still beside its own partials.
+        const { avg_structure_d_A: average, gr_peaks_A: [peak] } = handed().pair;
+        expect(average).toBe(1.77);
+        expect(Math.abs(peak.r - 1.77)).toBeLessThan(0.02);
+    });
+
+    it('says that a second run folder appeared while the first is open', async () => {
+        const first = inventedRun('picked/a', 'aa', 1.97);
+        await show(first);
+        expect(notice()).toEqual([]);
+        await show([...first, ...inventedRun('picked/b', 'bb', 1.77, { withLog: false })]);
+        expect(notice()).toEqual(['Model from “a”, charts mixed.']);
+    });
+});

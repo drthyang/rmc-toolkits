@@ -16,7 +16,7 @@ The Copilot is optional. Every page of the Workbench works without it.
 ## 1. What you need
 
 1. **The Workbench in a browser.** Either the hosted site,
-   <https://drthyang.github.io/rmc-toolkits/>, or a copy running on your own computer
+   <https://drthyang.com/rmc-toolkits/>, or a copy running on your own computer
    ([QuickStart](../QuickStart.md)). Use Chrome or Edge if you can; see the browser table in
    [section 3](#3-local-model-ollama-or-lm-studio) for Safari and Firefox.
 2. **One model.** Choose one:
@@ -89,7 +89,13 @@ Then go to [Check it works](#5-check-it-works).
 - Anyone who can use your browser profile can read the keys. On a shared computer, delete them when
   you finish: clear the **API key** box at each provider and address where you saved one.
 - A key is tied to one site address. A key saved on the hosted site is not visible to a local copy
-  of the Workbench, and the other way round.
+  of the Workbench, and the other way round. For the same reason, settings and keys saved while the
+  site was at `https://drthyang.github.io` do not move to `https://drthyang.com`: enter them again.
+- A key saved at the old address stays in that browser as plain text, and its **API key** box can no
+  longer be reached. To remove it, delete the site data of `drthyang.github.io` (this deletes everything
+  saved at that address). Chrome: open `chrome://settings/content/all`, search for the address and
+  delete it. Safari: **Settings** → **Privacy** → **Manage Website Data…**, search for `github.io`
+  and remove the entry.
 
 ## 3. Local model (Ollama or LM Studio)
 
@@ -102,7 +108,7 @@ the hosted site and a local copy of the Workbench:
 | Workbench | Ollama | LM Studio |
 |---|---|---|
 | Local copy (`http://localhost:…`) | Works with no extra step | Turn on CORS |
-| Hosted site (`https://drthyang.github.io`) | Allow the site (step 3 below) | Turn on CORS |
+| Hosted site (`https://drthyang.com`) | Allow the site (step 3 below) | Turn on CORS |
 
 (*CORS* is the browser rule behind this: a web page may read answers from another server only if
 that server says the page is allowed.)
@@ -127,7 +133,7 @@ that server says the page is allowed.)
    On macOS with the Ollama menu-bar app:
 
    ```bash
-   launchctl setenv OLLAMA_ORIGINS "https://drthyang.github.io"
+   launchctl setenv OLLAMA_ORIGINS "https://drthyang.com"
    ```
 
    Then quit Ollama from its menu-bar icon and open it again. The setting is lost when you log
@@ -136,13 +142,21 @@ that server says the page is allowed.)
    If you start Ollama from a terminal instead (macOS or Linux; quit the menu-bar app first):
 
    ```bash
-   OLLAMA_ORIGINS="https://drthyang.github.io" ollama serve
+   OLLAMA_ORIGINS="https://drthyang.com" ollama serve
    ```
 
    Check it. This must print `200`; before the step it prints `403`:
 
    ```bash
-   curl -s -o /dev/null -w "%{http_code}\n" -H "Origin: https://drthyang.github.io" http://localhost:11434/v1/models
+   curl -s -o /dev/null -w "%{http_code}\n" -H "Origin: https://drthyang.com" http://localhost:11434/v1/models
+   ```
+
+   If you allowed the site's old address, `https://drthyang.github.io`, add the new one: the site moved
+   to `https://drthyang.com`, and Ollama refuses it until then. To allow several addresses, put them in
+   one value with a comma and no space between them:
+
+   ```bash
+   launchctl setenv OLLAMA_ORIGINS "https://drthyang.com,https://drthyang.github.io"
    ```
 
 4. In the Workbench, open the **Connection** drawer, click **Ollama** under **Provider**, then
@@ -167,7 +181,7 @@ each question.
    Check it. The answer must contain the line `Access-Control-Allow-Origin: *`:
 
    ```bash
-   curl -s -D - -o /dev/null -H "Origin: https://drthyang.github.io" http://localhost:1234/v1/models
+   curl -s -D - -o /dev/null -H "Origin: https://drthyang.com" http://localhost:1234/v1/models
    ```
 
 3. Load the model with a context length of 32,768 tokens or more. In a terminal (`lms ls` lists
@@ -241,7 +255,7 @@ only and serves one site only.
    import http from 'node:http';
 
    const TARGET = new URL(process.env.TARGET || 'http://localhost:11434');
-   const SITE = process.env.SITE || 'https://drthyang.github.io';
+   const SITE = process.env.SITE || 'https://drthyang.com';
    const PORT = Number(process.env.PORT || 8787);
 
    http.createServer((req, res) => {
@@ -285,12 +299,12 @@ only and serves one site only.
    node copilot-proxy.mjs
    ```
 
-   It prints `Proxy for https://drthyang.github.io -> http://localhost:11434 at http://localhost:8787`.
+   It prints `Proxy for https://drthyang.com -> http://localhost:11434 at http://localhost:8787`.
 
    | Setting | Meaning | Default |
    |---|---|---|
    | `TARGET` | The model server to forward to (`http` only) | `http://localhost:11434` (Ollama) |
-   | `SITE` | The one web page allowed to use the proxy | `https://drthyang.github.io` |
+   | `SITE` | The one web page allowed to use the proxy | `https://drthyang.com` |
    | `PORT` | The port the proxy listens on | `8787` |
 
    For example, for an Ollama on a lab workstation:
@@ -368,10 +382,11 @@ More on what the Copilot sends and how it works: the
 ## How this page was checked
 
 Checked on macOS 27.2 (Apple silicon) with Workbench 0.8.0, Ollama 0.40.16 and LM Studio's server,
-on the hosted site and on a local copy (`npm run preview`). Browsers: Google Chrome 157, and the
-Chromium 149 and WebKit 26.5 builds that ship with Playwright 1.61. WebKit is Safari's engine; Safari
-itself, Edge and Firefox were not run (the Playwright Firefox build did not start on this
-machine). Windows and Linux were not checked.
+on the hosted site (then still at its old address, `https://drthyang.github.io`) and on a local
+copy (`npm run preview`). Browsers: Google Chrome 157, and the Chromium 149 and WebKit 26.5 builds
+that ship with Playwright 1.61. WebKit is Safari's engine; Safari itself, Edge and Firefox were not
+run (the Playwright Firefox build did not start on this machine). Windows and Linux were not
+checked.
 
 **Run live** (the **Test** button, then one question on the Demo, answered correctly):
 

@@ -23,6 +23,10 @@ import fixture from '../../__tests__/fixtures/structure_basis_fixture.json';
 const state = vi.hoisted(() => ({
     structure: null,
     calls: { files: 0, metadata: 0, structure: 0, data: 0 },
+    // Files of the folder beside the model and its F(Q).
+    more: [],
+    noModel: false,
+    failStructure: false,
     // Set: each /api/structure call waits for its resolver in `pending`
     // (each /api/files call in `pendingFiles` with `deferFiles`).
     defer: false,
@@ -53,7 +57,8 @@ vi.mock('axios', () => ({
                         files: [
                             { name: 'GTS_250K.rmc6f', path: '/runs/a/GTS_250K.rmc6f', type: 'file', plotKind: null },
                             { name: 'GTS_250K_FQ1.csv', path: '/runs/a/GTS_250K_FQ1.csv', type: 'file', plotKind: 'xray_sq' },
-                        ],
+                            ...state.more,
+                        ].filter((file) => !state.noModel || !file.name.endsWith('.rmc6f')),
                     },
                 };
                 if (state.deferFiles) return new Promise((done) => state.pendingFiles.push(() => done(listing)));
@@ -65,6 +70,7 @@ vi.mock('axios', () => ({
             }
             if (url.endsWith('/api/structure')) {
                 state.calls.structure += 1;
+                if (state.failStructure) throw Object.assign(new Error('404'), { response: { data: { error: 'No .rmc6f file found' } } });
                 if (state.defer) return new Promise((done) => state.pending.push((data) => done({ data })));
                 return { data: state.structure };
             }
@@ -119,6 +125,9 @@ describe('Dashboard: a server folder\'s structure', () => {
         state.deferFiles = false;
         state.pendingFiles = [];
         state.downloads = [];
+        state.more = [];
+        state.noModel = false;
+        state.failStructure = false;
         published = null;
         container = document.createElement('div');
         document.body.appendChild(container);
@@ -163,6 +172,39 @@ describe('Dashboard: a server folder\'s structure', () => {
         });
         expect(run.props.symmetry).toMatchObject({ spaceGroup: 'F-43m', toleranceA: 0.2 });
         expect(run.tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(['detect_symmetry', 'measure_symmetry_lowering']));
+    });
+
+    it('hands the Copilot no partials until the server says which model is open', async () => {
+        const partials = (dir) => ({
+            name: 'GTS_250K_PDFpartials.csv', path: `${dir}/GTS_250K_PDFpartials.csv`, type: 'file', plotKind: 'pdf_partials'
+        });
+        const handed = () => copilotRun({ ...published, name: 'run', settings: null, engine: null }).props.plotFiles
+            .filter((file) => file.plotKind === 'pdf_partials').map((file) => file.path);
+        state.more = [partials('/runs/a')];
+        state.defer = true;
+        await render();
+        // Its other plots are there already.
+        expect(published.files.map((file) => file.name)).toContain('GTS_250K_FQ1.csv');
+        expect(handed()).toEqual([]);
+        await act(async () => { state.pending[0](serverStructure); });
+        await flush();
+        expect(handed()).toEqual(['/runs/a/GTS_250K_PDFpartials.csv']);
+
+        // A folder without a model hands over its one partials file, as before...
+        state.defer = false;
+        state.failStructure = true;
+        state.noModel = true;
+        state.more = [partials('/runs/b')];
+        await render({ directory: '/runs/b' });
+        expect(published.structure).toBeNull();
+        expect(handed()).toEqual(['/runs/b/GTS_250K_PDFpartials.csv']);
+
+        // ...a folder whose model could not be asked for does not.
+        state.noModel = false;
+        state.more = [partials('/runs/c')];
+        await render({ directory: '/runs/c' });
+        expect(published.structure).toBeNull();
+        expect(handed()).toEqual([]);
     });
 
     it('re-reads the structure on a new configuration, not the plots', async () => {

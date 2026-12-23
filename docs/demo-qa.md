@@ -133,7 +133,7 @@ the judged answer, the history and the validation protocol 2026-11-01.1 are as t
 - **The Copilot on the deployed site with a local Ollama.** Ollama answers only the origins it
   allows, and Chrome asks the user to let a public site reach the local network. Until both, the
   Copilot shows "Connect a model to start" and the console logs the blocked request. Workaround:
-  `launchctl setenv OLLAMA_ORIGINS "https://drthyang.github.io"`, restart Ollama, and allow
+  `launchctl setenv OLLAMA_ORIGINS "https://drthyang.com"`, restart Ollama, and allow
   Chrome's prompt (QuickStart, *4. AI Copilot*); or present the Copilot from a local build on
   `http://localhost`, which Ollama allows by default.
 - **An answer check misreads a pair's coordination.** For "the Ta–Se first shell … coordination

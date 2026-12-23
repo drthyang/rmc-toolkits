@@ -42,8 +42,10 @@ import { siteLabel } from '../siteLabel';
 import {
     CELL_AXIS_COLORS,
     CELL_AXIS_CSS,
+    CELL_AXIS_INKS,
     CELL_AXIS_LABELS,
     PC_CSS_COLORS,
+    PC_CSS_INKS,
     TRIAD_COLORS,
     TRIAD_UP
 } from './sceneAxes';
@@ -263,9 +265,9 @@ export default function OrientationView({
     // plain x/y/z as the fallback.
     const miniAxes = useMemo(() => {
         if (frame === 'pca' || !unitCell) {
-            return { axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], labels: frame === 'pca' ? ['PC1', 'PC2', 'PC3'] : ['x', 'y', 'z'], colors: frame === 'pca' ? PC_CSS_COLORS : ['#8a97a8', '#8a97a8', '#8a97a8'] };
+            return { axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], labels: frame === 'pca' ? ['PC1', 'PC2', 'PC3'] : ['x', 'y', 'z'], colors: frame === 'pca' ? PC_CSS_INKS : ['var(--muted)', 'var(--muted)', 'var(--muted)'] };
         }
-        return { axes: unitCell, labels: CELL_AXIS_LABELS, colors: CELL_AXIS_CSS };
+        return { axes: unitCell, labels: CELL_AXIS_LABELS, colors: CELL_AXIS_INKS };
     }, [frame, unitCell]);
     const miniAxesRef = useRef(miniAxes);
 

@@ -146,6 +146,14 @@ describe('useCopilotRun (the browser adapter)', () => {
         expect(hook.tools).toBe(afterTolerance.tools);
     });
 
+    it('hands over the partials of the model\'s own folder, never another run\'s', async () => {
+        const other = { name: 'GTS_250K_PDFpartials.csv', path: 'A/GTS_250K_PDFpartials.csv', type: 'file', plotKind: 'pdf_partials' };
+        await render(demoProps({ dashboard: { ...published, files: [other, ...published.files] } }));
+        await settle();
+        expect(hook.props.plotFiles.filter((file) => file.plotKind === 'pdf_partials').map((file) => file.path))
+            .toEqual(['Demo/GTS_250K_PDFpartials.csv']);
+    });
+
     // What the Dashboard publishes for a server folder: /api/structure's model
     // with the basis Flask computes (the golden's demo rows), or with none.
     const renderServerFolder = (basis) => {

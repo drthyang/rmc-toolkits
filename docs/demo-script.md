@@ -11,7 +11,7 @@ Total: about 8 minutes, with 2 minutes of slack for questions or a slow model.
 
 - [ ] **The model.** Ollama running with `gemma4:26b` pulled (`ollama list`).
 - [ ] **The connection**, one of:
-  - **Hosted site:** `launchctl setenv OLLAMA_ORIGINS "https://drthyang.github.io"`, then quit and
+  - **Hosted site:** `launchctl setenv OLLAMA_ORIGINS "https://drthyang.com"`, then quit and
     reopen Ollama; open the site in Chrome, open the Copilot, and allow Chrome's prompt to let the
     site access your local network. The gear's **Test** must say it is connected.
   - **Local build** (no origin setting or prompt needed; also the offline fallback):
@@ -49,7 +49,7 @@ Total: about 8 minutes, with 2 minutes of slack for questions or a slow model.
 
 ### 0. Open (0:30)
 
-- Open [drthyang.github.io/rmc-toolkits](https://drthyang.github.io/rmc-toolkits/) (or the local
+- Open [drthyang.com/rmc-toolkits](https://drthyang.com/rmc-toolkits/) (or the local
   build). Press **Demo**.
 - **Say:** "This is an interpretation workbench for RMCProfile runs. It runs entirely in the
   browser; a real run folder is read locally and never uploaded. This is a public example run,
