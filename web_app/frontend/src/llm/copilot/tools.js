@@ -274,15 +274,23 @@ export const severityOf = ({ error, checks }) => {
 export const ran = (result) => RESULT_STATUSES.includes(result?.resultStatus)
     && result.resultStatus !== 'unknown_tool' && result.resultStatus !== 'skipped';
 
+// The note that ends an array nested in an array, for the items cut from it.
+const omittedNote = (count) => `… ${count} more omitted`;
+
 // Trim the largest array found anywhere in `value` to half its length,
 // recording the cut as `<key>_omitted` beside it (or a trailing note for an
 // array nested in an array). Returns false when no array is left to trim.
+// A nested pair that already ends in the note for one item is as short as it
+// gets: cutting it again would give the same pair, for ever. So every call
+// removes an array item or cuts a nested pair for the only time, and the
+// calls on one value are at most its array items plus its arrays.
 const trimLargestArray = (root) => {
     let best = null;
     const visit = (node, parent, key) => {
         if (Array.isArray(node)) {
             const size = JSON.stringify(node).length;
-            if (node.length > 1 && (!best || size > best.size)) best = { node, parent, key, size };
+            const cutAlready = Array.isArray(parent) && node.length === 2 && node[1] === omittedNote(1);
+            if (node.length > 1 && !cutAlready && (!best || size > best.size)) best = { node, parent, key, size };
             node.forEach((child, index) => visit(child, node, index));
         } else if (node && typeof node === 'object') {
             Object.entries(node).forEach(([childKey, child]) => visit(child, node, childKey));
@@ -298,7 +306,7 @@ const trimLargestArray = (root) => {
         const omittedKey = `${best.key}_omitted`;
         best.parent[omittedKey] = (Number(best.parent[omittedKey]) || 0) + omitted;
     } else if (best.parent) {
-        best.parent[best.key] = [...kept, `… ${omitted} more omitted`];
+        best.parent[best.key] = [...kept, omittedNote(omitted)];
     } else {
         return false;
     }
