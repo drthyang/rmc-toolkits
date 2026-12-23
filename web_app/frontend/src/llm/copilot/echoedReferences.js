@@ -31,17 +31,16 @@ const UNIT = [
     `(?:Å|A\\u030a|\\u212b|[Aa]ngstr[oö]ms?)(?:${POWER('[23]', '[²³]')}|${POWER('[-−]1', '⁻¹')})?`,
     `(?:°|deg(?:rees?)?)${POWER('2', '²')}?`, 'σ|sigma', '\\\\?%|percent', '\\p{L}+ per \\p{L}+', '\\p{Lu}\\p{L}*/\\p{Lu}\\p{L}*'
 ].join('|');
-const SPACES = '[ \\t\\u00a0\\u202f*`$]{0,9}';
+const SPACE = ' \\t\\u00a0\\u202f';
+const SPACES = `[${SPACE}*\`$]{0,9}`;
 // ("* " after a line break is a list's mark, not emphasis.)
 const TYPED = new RegExp(`(?<=\\d)(?:(${SPACES})(${UNIT}))?((?:${SPACES}\\n(?!\\s*\\*\\s))?${SPACES})$`, 'u');
-/** A computed number in brackets after a typed one: with it, one number (answerParts.js). */
-export const BRACKETED = new RegExp(`(?<=\\d(?:${SPACES}(?:${UNIT}))?${SPACES})\\([-\\d.e+]+\\)`, 'gu');
 const REFERENCE = /\{\{\s*[^{}]{1,120}?\s*\}\}/g;
 
 // Thousands commas in their full form ("215,252", never "2,3") and a typed "−".
 const GROUPED = /(?<![\p{L}\p{N}.,])\d{1,3}(?:,\d{3})+(?=(?:\.\d+)?$)/u;
 const MINUS = /−(?=[\d,.]+$)/;
-const LONGER = new RegExp(`(?:[\\p{L}\\p{N}\\p{Pd}.,+±^/]|(?:±|\\+/[-−]|\\\\pm) *|\\d *(?:${UNIT})? *[\\p{Pd}−] +)$`, 'u');
+const LONGER = new RegExp(`(?:[\\p{L}\\p{N}\\p{Pd}.,+±^/]|(?:±|\\+/[-−]|\\\\pm)[${SPACE}]*|\\d[${SPACE}]*(?:${UNIT})?[${SPACE}]*[\\p{Pd}−][${SPACE}]+)$`, 'u');
 // Where the space before a left-out number stays: what follows would run into the typed one.
 const KEEPS_SPACE = /^(?:[\p{L}(]|[*_~`$]*\p{N}|[.,]\d)/u;
 

@@ -8,7 +8,6 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { answerParts } from '../components/answerParts';
 import MarkdownMessage from '../components/MarkdownMessage';
 import { displayReferences } from '../components/referenceDisplay';
 import { fillForDock } from '../copilot/echoedReferences';
@@ -72,6 +71,9 @@ const SENTENCES = [
     ['3.23 +/- 0.02 Å {0.02}', '3.23 +/- 0.02 Å (0.02)'],
     ['$3.23 \\pm 0.02 {0.02}$', '$3.23 \\pm 0.02 (0.02)$'],
     ['3.1 – 3.23 {3.23}', '3.1 – 3.23 (3.23)'],
+    ['3.23 ±\u00a00.02 Å {0.02}', '3.23 ±\u00a00.02 Å (0.02)'],
+    ['3.1\u00a0–\u00a03.23 Å {3.23}', '3.1\u00a0–\u00a03.23 Å (3.23)'],
+    ['3.1\u202fÅ\u202f–\u202f3.23 Å {3.23}', '3.1\u202fÅ\u202f–\u202f3.23 Å (3.23)'],
     ['3.1 - 3.23 Å {3.23}', '3.1 - 3.23 Å (3.23)'],
     ['3.1 Å – 3.23 Å {3.23}', '3.1 Å – 3.23 Å (3.23)'],
     ['3.1 − 3.23 {3.23}', '3.1 − 3.23 (3.23)'],
@@ -134,6 +136,7 @@ const SENTENCES = [
     ['2,{3}', '2,3'],
     ['3.23 Å {3.23} Å', '3.23 Å Å'],
     ['25 K {25}', '25 K 25'],
+    ['**3.1** – 3.23 Å {3.23}', '**3.1** – 3.23 Å'],
     ['2.64 **{2.637}**Å', '2.64 **(2.637)**Å'],
     ['`{"d": 2.64 {2.637}}`', '`{"d": 2.64 (2.637)}`'],
     ['[x](https://y.z/2{6})', '[x](https://y.z/2 (6))'],
@@ -193,16 +196,6 @@ describe('a typed number directly before a computed one', () => {
         ['**3.23 Å {3.23}**/x', '<strong>3.23 Å</strong>/x'], ['3.23   {3.23}\nNext', '3.23<br/>\nNext']
     ])('keeps the marks around a left-out number working: %s', (example, expected) => {
         expect(html(example)).toBe(`<p>${expected}</p>`);
-    });
-
-    it('a pair counts as one number where a long answer folds', () => {
-        const pairs = 'The octahedra are slightly distorted.\n\nThe analysis gives a mean distance of 2.64 Å {2.637}, a second shell at 3.41 {3.412} Å, '
-            + 'a contact of **3.34 Å** {3.338}, an angle spread of 4.1° {4.12}, and a displacement of 0.12 Å {0.124} for the site.';
-        expect(shown(pairs)).toContain('2.64 Å (2.637), a second shell at 3.41 (3.412) Å, a contact of **3.34 Å** (3.338)');
-        expect(answerParts(shown(pairs)).rest).toBe('');
-        // Other numbers in brackets still count.
-        expect(answerParts(shown(pairs).replace(/ \(/g, ' x (')).rest).not.toBe('');
-        expect(answerParts(shown(pairs).replace(/ \(/g, ' (n = ')).rest).not.toBe('');
     });
 
     it.each([
