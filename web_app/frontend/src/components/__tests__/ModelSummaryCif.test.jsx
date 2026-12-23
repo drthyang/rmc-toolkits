@@ -100,4 +100,37 @@ describe('Detected SG CIF download', () => {
         expect(downloads).toHaveLength(1);
         expect(problems()).not.toMatch(/CIF/);
     });
+
+    it('refuses a file that would lose atoms, says why, and offers no download', () => {
+        // Pb split 0.3 Å over two half-filled sites: P4mm (the default 0.2 Å) would halve it.
+        const site = (el, frac, copies) => ({ el, frac, count: copies, elementCounts: { [el]: copies } });
+        const split = {
+            source: 'split.rmc6f',
+            latticeVectors: [[7.8, 0, 0], [0, 7.8, 0], [0, 0, 8.3]],
+            supercell: [2, 2, 2],
+            totalAtoms: 40,
+            elementCounts: { Pb: 8, Ti: 8, O: 24 },
+            basis: [site('Pb', [0.0385, 0, 0], 4), site('Pb', [0.9615, 0, 0], 4), site('Ti', [0.5, 0.5, 0.54], 8),
+                site('O', [0.5, 0.5, 0.97], 8), site('O', [0.5, 0, 0.48], 8), site('O', [0, 0.5, 0.48], 8)],
+        };
+        act(() => root.render(
+            <IssueStoreProvider>
+                <IssueScope page="dashboard">
+                    <PageIssues />
+                    <ModelSummary structure={split} />
+                </IssueScope>
+            </IssueStoreProvider>,
+        ));
+        const problems = () => container.querySelector('.ui-issues')?.textContent ?? '';
+        expect(cifButton().textContent).toBe('⤓CIF · P4mm');
+        click(cifButton());
+        expect(downloads).toHaveLength(0);
+        expect(problems()).toMatch(/CIF · P4mm.*was not written.*Pb 0\.5 instead of 1\b/);
+
+        // The tighter group keeps the two halves apart, and its file is written.
+        click(bricks()[0]);
+        click(cifButton());
+        expect(downloads).toHaveLength(1);
+        expect(problems()).not.toMatch(/CIF/);
+    });
 });

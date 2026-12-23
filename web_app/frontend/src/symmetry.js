@@ -18,7 +18,9 @@
 //   2. For each R, candidate translations are seeded from atom images, t = x_b − R·x_a0,
 //      refined by least squares over every site, and kept when {R|t} maps every atom
 //      onto a same-element atom within `tol` (cartesian Å); the residual is the worst site.
-//   3. Along the tolerance ladder only CLOSED groups are reported (groupsByThreshold).
+//   3. Along the tolerance ladder only sets CLOSED within the operations' residuals are
+//      reported (groupsByThreshold). At a loose tolerance in a small cell such a set need
+//      not be a true group (productTable); the CIF export checks that (averageStructure.js).
 //   4. A group is named by spaceGroupSymbol.js in a standard setting it searches for
 //      (axis orders, cells built from the symmetry elements, supercell reduction), reading
 //      the screw/glide part of each t, and checked against the 230-group table of
@@ -368,7 +370,9 @@ export function operationEstimate(A, basis, tol, limit = Infinity) {
  * The operations kept at a residual threshold are only a CANDIDATE set: with noise
  * every operation of the true group has its own residual, so a threshold keeps an
  * arbitrary subset of it, and a subset of the right size is not a group. Only a set
- * closed under composition (modulo lattice translations) is ever classified. */
+ * closed under composition (modulo lattice translations) is ever classified. Products are
+ * matched within the residuals (productTable), so "closed" is approximate: in practice a
+ * group for a tight set, not guaranteed for a loose one in a small cell. */
 
 const rotKey = (R) => R.flat().join(',');
 

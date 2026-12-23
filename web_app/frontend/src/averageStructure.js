@@ -40,16 +40,21 @@
 //      the standard cell of the group (setting.Q from spaceGroupSymbol.js), the metric is
 //      averaged over the point group (Rᵀ·G·R), and each orbit is written once, at the image
 //      that fits its tabulated Wyckoff form when there is one.
+//   5. Refusals. A set of operations that is not a closed group is not exported (exactGroup),
+//      nor a file whose atoms per cell differ from the box's, element by element on every
+//      site (atomCountErrors): an average can put two close sites on one position, or
+//      spread one over several. Equal counts do not prove the structure right.
 //
 // Fractional coordinates are COLUMN vectors, as in symmetry.js: x' = R·x + t; cell rows
 // A = [a, b, c] (Å). Covariances are fractional (cell fractions²) until the CIF's U_ij.
 
 import { analyseSymmetry } from './symmetryModel.js';
 import { applySetting, POINT_GROUP_SYSTEM } from './spaceGroupSymbol.js';
-import { inv3 } from './symmetry.js';
+import { inv3, isClosedSet } from './symmetry.js';
 import { wyckoffPositions, fitsForm } from './wyckoff.js';
 import { ORIGIN_CHOICE_2, itaGenerators, itaOperations } from './itaOperations.js';
 import { itaOriginShift } from './itaOrigin.js';
+import { occupancyTexts } from './cifWriter.js';
 
 const I3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 const ZERO3 = () => [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
@@ -83,9 +88,14 @@ export const cellRows = (A, Q) => [0, 1, 2].map((i) => [0, 1, 2].map((k) => Q[0]
 
 /* ── 1. exact operations ─────────────────────────────────────────────────── */
 
+// Two exact translations are the same within this (cell fractions): round-off only.
+const EXACT_EPS = 1e-6;
+
 /**
- * The exact space group nearest a detected one. `ops` is a closed group {R, t} in the
- * fractional basis of A (rows, Å), t the refined translations (any lift).
+ * The exact space group nearest a detected one. `ops` is the detected set {R, t} in the
+ * fractional basis of A (rows, Å), t the refined translations (any lift). The finder matches
+ * products within the operations' residuals (symmetry.js productTable), so at a loose
+ * tolerance its set need not be a group: that is checked here, on the exact operations.
  *
  * @returns {{ ops:{R,t}[], s:number[][], origin:number[], lifts:number[][], defect:number }|null}
  *   ops    — exact operations, same order (t unwrapped: s + (R − I)·origin)
@@ -94,8 +104,8 @@ export const cellRows = (A, Q) => [0, 1, 2].map((i) => [0, 1, 2].map((k) => Q[0]
  *   lifts  — the detected translations the cocycle was computed from
  *   defect — the largest |t_g + R_g·t_h − t_gh − n(g,h)|, cell fractions: how far the
  *            detected set is from closing exactly
- * null when a product's rotation is missing or the products miss by a quarter of a cell or
- * more (not a group).
+ * null when the set is not a group: a product's rotation is missing, the products miss by a
+ * quarter of a cell or more, or the exact operations do not close or are not all distinct.
  */
 export function exactGroup(ops, A) {
   const n = ops.length;
@@ -134,8 +144,12 @@ export function exactGroup(ops, A) {
   const sum = [0, 0, 0];
   ops.forEach((o, g) => { for (let q = 0; q < 3; q++) sum[q] += o.t[q] - s[g][q]; });
   const origin = sum.map((v) => -v / n);
+  const exact = ops.map((o, g) => ({ R: o.R, t: add(s[g], sub(mulV(o.R, origin), origin)) }));
+  const distinct = [...byR.values()].every((same) => same.every((g, i) => same.slice(0, i)
+    .every((h) => exact[g].t.some((v, q) => Math.abs(cyc(v - exact[h].t[q])) > EXACT_EPS))));
+  if (!distinct || !isClosedSet(exact, EXACT_EPS)) return null;
   return {
-    ops: ops.map((o, g) => ({ R: o.R, t: add(s[g], sub(mulV(o.R, origin), origin)) })),
+    ops: exact,
     s,
     origin,
     lifts: ops.map((o) => o.t.slice()),
@@ -384,11 +398,62 @@ function exactWyckoffLetter(number, images) {
   return rows.length === 1 ? rows[0].letter : null;
 }
 
+// 'Pb 0.5 instead of 1', to four significant digits. A refused count is off by more than a
+// part in 400 (a site has at most MAX_SYMMETRY_OPS = 384 images), so the two always differ.
+const differenceText = (element, file, box) => {
+  const text = (v) => String(Number(v.toPrecision(4)));
+  return `${element} ${text(file)} instead of ${text(box)}`;
+};
+
+/**
+ * Where the file's atoms per cell differ from the box's: one text per site and element, such
+ * as 'Pb 0.5 instead of 1', in the CIF's cell. Two comparisons. The multiplicity times the
+ * exact occupancy must equal the box's count to round-off: no lost or gained position can hide
+ * in the rounding. The multiplicity times the occupancy AS PRINTED then guards the printing: it
+ * may miss by half a unit of the last printed digit, plus, for a share the writer adjusted
+ * (occupancyTexts), the amount of that adjustment, and never by more than half a percent
+ * (three significant digits). Each site is compared by itself, so a loss on one cannot hide a
+ * gain on another, of the same element or not.
+ * `written` holds { elements:{element, occupancy}[], multiplicity, boxAtoms: Record<string, number> }.
+ */
+function atomCountErrors(written) {
+  return written.flatMap(({ elements, multiplicity, boxAtoms }) => {
+    const printed = occupancyTexts(elements);
+    return elements.flatMap(({ element, occupancy }, i) => {
+      const box = boxAtoms[element];
+      const exact = multiplicity * occupancy;
+      if (Math.abs(exact - box) > 1e-6 * box) return [differenceText(element, exact, box)];
+      const { text, adjusted } = printed[i];
+      const file = multiplicity * Number(text);
+      const rounding = multiplicity * (0.5 * 10 ** -text.split('.')[1].length + adjusted);
+      const allowed = Math.min(rounding, 0.005 * box) * (1 + 1e-6);
+      return Math.abs(file - box) > allowed ? [differenceText(element, file, box)] : [];
+    });
+  });
+}
+
+// The tolerance (Å) of the ladder's first, tightest rung (symmetryCif.js brickTolerance at 0).
+const TIGHTEST_TOL = 1e-6;
+
+// What to do about a refusal at `tol`. "Tighter" is advice only when the tightest rung can be
+// written; two reference numbers at one position, for one, are merged at every tolerance.
+function refusalAdvice(structure, tol) {
+  const cause = 'Sites of one element at the same position with different reference numbers can cause this.';
+  if (tol <= TIGHTEST_TOL) return `This is already the tightest group on the ladder. ${cause}`;
+  try {
+    symmetryAveragedStructure(structure, TIGHTEST_TOL);
+  } catch {
+    return `The tightest group on the ladder cannot be written either. ${cause}`;
+  }
+  return 'Pick a tighter tolerance.';
+}
+
 /**
  * The symmetry-averaged structure of `structure` (browserData.structureFromRmc6f) in the
  * space group the finder reports at `tol` (Å) — what the Detected SG card shows when that
  * tolerance is picked. Throws an Error with a user-facing message when there is nothing to
- * export (no basis, a structure the finder skips, no operation, a set that is not a group).
+ * export (no basis, a structure the finder skips, no operation, a set that is not a group)
+ * or when the file would not hold the box's atoms per cell (atomCountErrors).
  *
  * @returns {{
  *   spaceGroup: { label, symbol, number, pointGroup, system, centring, standard },
@@ -408,8 +473,16 @@ export function symmetryAveragedStructure(structure, tol) {
   if (analysis.skipped) throw new Error(analysis.reason);
   const { A, sg, found, positions } = analysis;
   if (!sg.ops.length || !found.length) throw new Error('No symmetry operation fits at this tolerance.');
+  // Atoms without a reference number are on no average site, so the file would lack them.
+  const unplaced = (structure.totalAtoms ?? 0) - structure.basis.reduce((n, b) => n + (b.count ?? 1), 0);
+  if (unplaced > 0) {
+    throw new Error(`The CIF was not written, atoms without a reference number: ${unplaced}. They are on no average site, so the file would lack them.`);
+  }
   const exact = exactGroup(sg.ops, A);
-  if (!exact) throw new Error(`The operations of ${sg.spaceGroup} do not close into an exact group.`);
+  if (!exact) {
+    throw new Error('The CIF was not written: the symmetry operations found at this tolerance do not form '
+      + `a closed group. ${refusalAdvice(structure, tol)}`);
+  }
 
   // The output cell: the standard cell the group was named in, else the .rmc6f unit cell.
   const standard = !!sg.setting;
@@ -455,6 +528,7 @@ export function symmetryAveragedStructure(structure, tol) {
   let shiftSq = 0;
   let shiftWeight = 0;
   let unmatched = 0;
+  const written = [];
   const sites = found.map((orbit, i) => {
     const members = orbit.index.map((k) => {
       const b = structure.basis[k];
@@ -491,6 +565,8 @@ export function symmetryAveragedStructure(structure, tol) {
       .filter(([, c]) => c > 0)
       .sort(([p, cp], [q, cq]) => cq - cp || (p < q ? -1 : 1))
       .map(([element, c]) => ({ element, occupancy: c / (members.length * nCells) }));
+    const boxAtoms = Object.fromEntries(Object.entries(counts).map(([el, c]) => [el, (c / nCells) * setting.ratio]));
+    written.push({ elements, multiplicity: images.length, boxAtoms });
     return {
       element: elements[0]?.element ?? orbit.element,
       elements,
@@ -501,6 +577,13 @@ export function symmetryAveragedStructure(structure, tol) {
       Ueq,
     };
   });
+
+  const errors = atomCountErrors(written);
+  if (errors.length) {
+    throw new Error(`The CIF of ${sg.spaceGroup} was not written: its atoms per cell would differ from the box's `
+      + `(${errors.join(', ')}). At this tolerance the group merges or multiplies sites that lie close together. `
+      + refusalAdvice(structure, tol));
+  }
 
   // Write order: by element, then special positions first, then coordinates.
   sites.sort((p, q) => (p.element < q.element ? -1 : p.element > q.element ? 1 : 0)

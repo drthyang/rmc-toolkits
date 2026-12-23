@@ -112,9 +112,10 @@ function lettersInSetting(sg, found, basis, A, tol) {
  * The finder's full result at a cartesian tolerance `tol` (Å), for callers that need more
  * than the card's summary (the symmetry-averaged CIF export, averageStructure.js):
  *   { A, sg, found, positions }
- * A = the conventional cell (rows, Å); sg = spaceGroupAtTolerance's closed group with its
- * operations {R, t, residual} in A's fractional basis and the standard `setting` it was
- * named in (null when there is none); found = siteOrbits (index lists into
+ * A = the conventional cell (rows, Å); sg = spaceGroupAtTolerance's group (closed within
+ * its residuals, not always exactly: symmetry.js productTable) with its operations
+ * {R, t, residual} in A's fractional basis and the standard `setting` it was named in
+ * (null when there is none); found = siteOrbits (index lists into
  * structure.basis); positions = one { letter, multiplicity } per orbit in that setting.
  * Returns null without a basis, and the card's 'not analysed' description (skipped: true)
  * when the structure is too large (its basis, or a server folder's `basisOmitted` count,
@@ -142,7 +143,7 @@ export function analyseSymmetry(structure, tol = 0.2) {
   }
   // Detected in the ladder's own pass (pairing and near-duplicate radii of LADDER_TOL_MAX),
   // then walked to tol: the headline is then exactly the ladder's group at tol.
-  const sg = spaceGroupAtTolerance(A, structure.basis, tol, Math.max(tol, LADDER_TOL_MAX));   // a closed group, or 'undetermined'
+  const sg = spaceGroupAtTolerance(A, structure.basis, tol, Math.max(tol, LADDER_TOL_MAX));   // closed within its residuals, or 'undetermined'
   // No operation at all (a broken lattice): no orbits either — not one orbit per site.
   const found = sg.ops.length ? siteOrbits(A, structure.basis, sg.ops, tol) : [];
   const positions = lettersInSetting(sg, found, structure.basis, A, tol);

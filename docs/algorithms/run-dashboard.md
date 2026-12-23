@@ -3738,7 +3738,9 @@ With noise, every operation of the true group has its own residual, so the opera
 $\varrho \le r$ are an arbitrary **subset** of the group — and a subset of the right *size* is not a
 group. (Before 0.6.0 only the size was checked, and the ladder of the bundled demo showed sets such as
 `{E, 2, m, m'}` with a missing product as "P2 (No. 3)".) Nothing is classified unless it is
-**closed under composition** modulo lattice translations.
+**closed under composition** modulo lattice translations, with products matched within the
+operations' residuals. At tight tolerances that is a group; at loose ones it need not be (see
+"What closed means here" below).
 
 **Products.** $\{R_a|\mathbf t_a\}\{R_b|\mathbf t_b\} = \{R_aR_b\,|\,R_a\mathbf t_b+\mathbf t_a\}$ (`composeOps()`),
 matched to the detected operation $k$ with the same rotation and the nearest translation, accepted
@@ -3765,8 +3767,15 @@ $H$ (which starts as the identity):
    $H$, it replaces $H$ (growth from a smaller group cannot reach a group that does not contain it).
 
 A group closed at a tighter threshold is still a closed subset at a looser one, so the reported
-group never shrinks as the tolerance loosens. Both procedures are greedy: the result is always
-closed, and maximal in practice, but maximality is not proven.
+group never shrinks as the tolerance loosens. Both procedures are greedy: the result is closed
+within the product match, and maximal in practice, but maximality is not proven.
+
+**What closed means here.** The match allows $\varrho_a+\varrho_b+\varrho_k$, which can approach
+3 Å on the last rungs of the 1 Å ladder. In a small cell almost any translation is that close to a
+detected one, so a set can pass and still not be a group. In a sweep of random boxes (cells of
+4.5–7.5 Å, at most 12 atoms, half of them noisy) 73 of 15,442 rungs were not groups. Such rungs
+have been seen from about 0.5 Å. Most read `not a group`, but some carried a symbol, such as `P4/nmm`. The card and its
+ladder do not test for this; the CIF export does, and refuses (Step C1).
 
 **Cardinality pre-filter.** `isValidGroup(cls)` additionally requires
 
@@ -4072,8 +4081,10 @@ on the data's own origin, is
 $$\hat{\mathbf t}_g = \mathbf s_g + (R_g - I)\,\mathbf o .$$
 
 `defect` $=\max|\mathbf t_g + R_g\mathbf t_h - \mathbf t_{gh} - n(g,h)|$ measures the detected set's
-closure error; a product whose rotation is missing, or a defect $\ge \tfrac14$, refuses the export
-("do not close into an exact group").
+closure error. The walk of Step 11 matches products within the residuals, so its set need not be a
+group. The export is refused ("do not form a closed group") when a product's rotation is missing,
+when the defect is $\ge \tfrac14$, or when the exact operations are not all distinct or do not close
+to $10^{-6}$ of a cell (`isClosedSet`).
 
 **Where the elements end up.** Step 9 fits each translation by least squares over **all** sites, each
 reference site counting once. A distortion carried by a few sites therefore pulls the symmetry
@@ -4160,8 +4171,8 @@ orbit about the symmetrized position: the within-site spread plus the scatter of
 A distortion the picked group averages away therefore appears in $U$, not in the positions. Its
 population normalization (÷ $N$) differs from the PCA page's $n-1$ by $1/n$ (≤ 1 % above 100 copies).
 `maxShift` / `rmsShift` report how far the member means lie from their symmetrized positions (Å,
-through $A$); a member no operation reaches (`unmatched`, not expected for a closed group) does not
-enter the average.
+through $A$); a member no operation reaches (`unmatched`, rare, but seen below the
+default 0.2 Å too) does not enter the average, and the file's header says so.
 
 #### Step C4. Output cell, metric, $U_{ij}$, occupancy
 
@@ -4185,6 +4196,28 @@ Occupancy per element is $\sum_{s}\texttt{elementCounts}_s[e] / (\text{members}\
 mixed site is several rows at one position, and a site with missing copies is below 1. $Z$ is the gcd
 of the cell's atom counts when they are integers, else the gcd of the multiplicities.
 
+**Atoms per cell, file against box (`atomCountErrors`).** The occupancy divides by the orbit's
+members, but the file repeats a site once per *image*. The two numbers differ when the average puts
+close sites on one position (atoms are lost) or spreads one site over several (atoms are gained). For
+a Pb site split over two half-filled positions 0.30 Å apart, `P4mm` at the default 0.2 Å has two
+members and one image, and would hold half the Pb. So for every orbit and every element the file's
+$\text{images}\times\text{occupancy}$ is compared with the box's
+$\sum_s\texttt{elementCounts}_s[e]\,/\prod_i N_i$ times the cell ratio, twice. With the exact occupancy
+the two must agree to $10^{-6}$ relative, so no lost or gained position can hide in the rounding. With
+the occupancy **as printed** (Step C5) the comparison guards the printing: it may be off by half a unit
+of the last digit, and for a share adjusted in Step C5 by the amount of that adjustment as well, but
+never by more than 0.5 %. A larger difference in either refuses the export, and the message lists it
+("Pb 0.5 instead of 1"). Each orbit is judged by itself, so a loss on one cannot hide a gain on another. A box with atoms that have no reference number is refused too: they
+are on no average site.
+
+A split held under one reference number exports. With two reference numbers, a tighter brick exports
+when its group keeps the two positions apart. When they coincide, or already merge in the ladder's
+first brick, no tolerance helps, so the message advises a tighter tolerance only after checking that
+the first brick can be written (`refusalAdvice`).
+
+The check is about the number of atoms only. Equal counts do not show that the coordinates, the
+site each atom is on, or $U_{ij}$ are right.
+
 #### Step C5. The file (`writeCif`)
 
 CIF 1.1, ASCII only (Å, ×, ≥ are spelled out). The file calls itself an "average-structure model of an
@@ -4197,9 +4230,20 @@ $U$ and the occupancy. Then come `_cell_*`, `_space_group_crystal_system`,
 `F d -3 m :2` for origin choice 2, `R 3 m :H`), `_space_group_IT_number` /
 `_symmetry_Int_Tables_number`, the
 `_space_group_symop_operation_xyz` loop, the `_atom_site_*` loop (label, type, multiplicity,
-Wyckoff letter or `?`, x y z to 6 decimals, occupancy, $U_\mathrm{eq}$, `Uani`, or `Uiso` when
+Wyckoff letter or `?`, x y z to 6 decimals, occupancy to 4 decimals or, below 0.01, to three
+significant digits (one atom among 21,952 sites is 0.0000456), $U_\mathrm{eq}$,
+`Uani`, or `Uiso` when
 $U_\mathrm{eq}\le10^{-8}$ Å²) and the `_atom_site_aniso_*` loop. The file is named
 `<rmc6f stem>_<symbol>.cif`.
+
+**Occupancies of a mixed site (`occupancyTexts`).** A site with an element below 0.01 prints all its
+elements with the decimals that element needs (the most any of them needs). If rounding then takes the
+printed total above 1 while the true total is not, the most abundant element gives up the excess in the
+last digit. So 7999 Na and 1 K on one site of an 8000-cell box print as 0.999875 and 0.000125. Some CIF
+readers refuse a site whose total is above 1. A total below 1 (vacancies) is never raised. Sites with
+every occupancy at 0.01 or above keep four decimals and are not adjusted, so three rounded-up shares
+can still print a total of 1.0001. The counts in `_chemical_formula_sum` are rounded separately, from the
+unrounded occupancies: they agree with the printed occupancies within rounding, not exactly.
 
 **Tests.** `averageStructure.test.js` checks every export for an exactly closed group, translations
 on the 1/48 grid, position and $U$ invariance under each site's stabilizer, and an atom within the
@@ -4208,12 +4252,16 @@ rutile's measured 4f x, R3m on its hexagonal cell, a supercell, a primitive cell
 mixed occupancy, P1 identity, the pooled distortion and every rung of the demo ladder (each on ITA's
 origin, every site lettered). It also runs all 230 groups as noisy models on random origins: each is
 written on ITA's origin with exactly ITA's operations and a letter for every site. A further case
-checks that diamond built on origin choice 1 lands on choice 2's 8a. `itaOrigin.test.js` checks
-the diagonal form, the solver on all 230 groups, the nearest origin and polar axes; `itaOperations.test.js`
+checks that diamond built on origin choice 1 lands on choice 2's 8a. `cifAtomCount.test.js` reads
+written files back with its own CIF expander and compares the atoms per cell with the box. It covers
+split and fully occupied pairs, six noisy boxes that lose or gain atoms, errors that cancel between
+elements and between sites of one element, an error of a fifth, rare elements, the advice, and a set
+that is not a group. `cifAsWritten.test.js` checks that the count uses the printed occupancies.
+`itaOrigin.test.js` checks the diagonal form, the solver on all 230 groups, the nearest origin and polar axes; `itaOperations.test.js`
 checks the table against spglib. `cifWriter.test.js` checks the spelling (`:2`, `:H`), the CIF 1.1
 syntax and a read-back of the demo F-43m file.
-`ModelSummaryCif.test.jsx` checks that the button follows the selection, the download and the
-Problems row.
+`ModelSummaryCif.test.jsx` checks that the button follows the selection, the download, and the
+Problems row, including the refusal of a file that would lose atoms.
 
 ### Parameters and defaults — model summary and symmetry
 
@@ -4247,9 +4295,11 @@ Problems row.
 | `ELIMINATION_MAX_OPS` | `symmetry.js` | `256` | operations | the quadratic elimination of Step 11 runs only up to this many candidate operations |
 | $\tau_\mathrm{CIF}$ | `symmetryCif.js` `brickTolerance()` | brick `from` $+10^{-6}$ | Å | tolerance of a brick's CIF: orbits, site symmetries and the stabilizer projection (Part C) |
 | closure defect limit | `averageStructure.js` `exactGroup()` | `0.25` | cell fractions | a detected set whose products miss by this much is not exported |
+| `EXACT_EPS` | `averageStructure.js` `exactGroup()` | `1e-6` | cell fractions | the exact operations must be distinct and closed to this, or nothing is exported |
+| atom-count match | `averageStructure.js` `atomCountErrors()` | exact occupancy `1e-6`; printed: half the last digit (plus a share's own adjustment), at most `0.005` | relative | file against box, per orbit and element; a larger difference refuses the export |
 | translation grid | `averageStructure.js` `niceDenominator()` | divisors of 48, within `1e-6` | cell fractions | the denominators the CIF's operations are put on by the origin shift (Step C2) |
 | ridge | `averageStructure.js` `leastSquaresPoint()` | `1e-10` | — | keeps the point-on-an-element solve well posed along a rotation axis or mirror plane |
-| CIF digits | `cifWriter.js` | x y z 6, cell 5, angles 4, $U$ 5, occupancy 4 | — | fixed-point output; `Uiso` (no aniso row) when $U_\mathrm{eq}\le10^{-8}$ Å² |
+| CIF digits | `cifWriter.js` | x y z 6, cell 5, angles 4, $U$ 5, occupancy 4 (below 0.01: three significant digits, as is a formula count below 0.01) | — | fixed-point output; `Uiso` (no aniso row) when $U_\mathrm{eq}\le10^{-8}$ Å² |
 | ITA settings | `itaOperations.js` | origin choice 2 (24 groups), hexagonal R, monoclinic b / cell choice 1 | — | the settings Step C2b matches to; the Wyckoff table's |
 | match tolerance | `itaOrigin.js` | `1e-6` | cell fractions | a shifted translation equals ITA's; also the Wyckoff form fit on ITA's origin |
 
@@ -4284,8 +4334,10 @@ Problems row.
   $\tau$, and the default 0.2 Å is a UI convenience, not a physical constant.
 - **The acceptance test is a covering test, not a bijection.** Distinct sites may map onto the same
   partner without being rejected. There is no check that an accepted operation permutes the basis.
-- **Closure is enforced, maximality is heuristic.** Every reported operation set is closed under
-  composition (Step 11), but the largest closed group at a threshold is found greedily (growth, plus
+- **Closure is matched within the residuals, maximality is heuristic.** A reported operation set is
+  closed under composition only as far as its residuals allow (Step 11). At loose tolerances in a
+  small cell it may not be a group, whether the card reads `not a group` or a symbol; the CIF export
+  refuses such a set (Step C1). The largest closed set at a threshold is found greedily (growth, plus
   elimination for up to 256 operations), not by enumerating subgroups.
 - **Minimum image is component-wise.** `cartDist()` rounds each fractional component independently,
   which is exact for orthogonal cells and can over-estimate distances for strongly oblique ones.
