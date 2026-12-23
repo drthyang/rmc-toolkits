@@ -92,6 +92,7 @@ web_app/frontend/src/
   atomColors.js                  the one element-colour map per model (CPK/Jmol table + fallbacks, placed by abundance, similar colours separated in OKLab incl. simulated colour-blind vision; speciesCounts, elementColorNote) — every page that draws atoms
   plotPalette.js                 InteractivePlot series colours (its own module for Fast Refresh)
   figureExport.js                PNG/SVG figure export (a chart's visible legend drawn in a strip above it) and downloadBlob/sanitizeFilename
+  kdeSliceFigure.js              what stands around the KDE Slice map, drawn on its canvas: axis names and ticks (planeAxis: the in-plane lattice direction, else the vector's own components), the colour scale of the drawn vmin..vmax, the caption above the map; it never chooses a range
   figureNames.js                 saved figures' file names: the run's stem first (figureRun, runFilename), one name per figure in a ZIP (distinctNames)
   zipArchive.js                  dependency-free store-only ZIP writer ("Save all figures", Auto StoG export)
   moveStats.js                   per-atom sampling ratios from the .rmc6f move counters (Model information card)

@@ -2101,7 +2101,7 @@ $|\det| < 10^{-12}$. This is what the slab drag handler uses.
 
 **Heatmap drawing** (`drawKdeSlice`). The heatmap branch runs **only** when
 `density && grid > 0 && kde.vmax > kde.vmin`; otherwise no heatmap is drawn at all and the panel
-shows the text "Computing KDE…" or "No atoms in this slab". A perfectly flat density field therefore
+shows a short text instead (structure.md, "An empty canvas says why"). A perfectly flat density field therefore
 renders **empty, not uniform**. When it does run:
 
 1. `span = vmax - vmin || 1`; each cell is normalised, quantised to the 256 LUT levels with

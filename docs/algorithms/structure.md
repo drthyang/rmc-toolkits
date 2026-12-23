@@ -81,7 +81,7 @@ worker.
 > **Read blob shapes with care.** The smoothing kernel is $f^2\times$ the covariance of the slab's
 > atoms, so its shape follows how the slab's *sites* are laid out, not how the atoms move: an
 > isotropic Ga site in the element-filtered GaNb₄Se₈ layer is drawn 2 : 1 elongated at the defaults.
-> The map prints the kernel's $\sigma$ in Å and flags sub-grid and strongly anisotropic kernels. See
+> The caption above the map prints the kernel's $\sigma$ in Å and flags sub-grid and strongly anisotropic kernels. See
 > [*The kernel's shape follows the slab's site layout*](#the-kernels-shape-follows-the-slabs-site-layout-read-this-before-reading-blob-shapes).
 
 The app says so itself: the KDE Slice header shows the runtime (`browser` or `server`), and for a
@@ -1126,8 +1126,8 @@ sit at exactly $-12$. Identical constant and identical formula in both runtimes
 (`np.log10(density + 1e-12)` / `Math.log10(density[y][x] + 1e-12)`).
 
 `vmin`/`vmax` are computed **after** the log transform in both paths, so the colormap and the
-contour levels operate on log density when the switch is on. The canvas prints `log10 density` as
-an overlay label in that case.
+contour levels operate on log density when the switch is on. The colour scale is titled
+`log₁₀ density` in that case, `density` otherwise.
 
 **Code.** `rmc_toolkits/kde.py` → `kde_slice()` (`if log:` branch); `localKdeWorker.js` →
 `computeKde()` min/max loop.
@@ -1258,20 +1258,33 @@ the reader must know:
   switch off, linear in $\log_{10}\rho$ with it on (the default).
 * The scale is **re-normalized on every recompute**. Moving the slider, changing the element,
   changing the bandwidth, or changing the grid all rescale the colours. **Colours are not comparable
-  between two screenshots.** There is no colorbar and no numeric legend anywhere on the panel — only
-  the text overlay giving `slabCount`, `fitCount`, $z_c$, $\Delta z$, `bw` and the kernel's $\sigma$ in Å.
+  between two screenshots.** The colour scale beside the
+  map gives this slice's own range: the same LUT, $v_{\min}$ at the bottom, $v_{\max}$ at the top, five
+  evenly spaced labels, titled *density* or *log₁₀ density* `(per unit fractional area)` (the unit of
+  $\rho$, Step 6: area in the orthonormal $(u,v)$ coordinates).
+
+**Axes, colour scale and caption** ([`kdeSliceFigure.js`](../../web_app/frontend/src/kdeSliceFigure.js);
+all part of the canvas, so of the saved PNG too). The axes run along the lower and left edges of the
+section's own $(u,v)$ bounding box, sheared like the cell, in fractional units. `planeAxis()` names each
+by its lattice direction $\mathbf{D}$ = the smallest integer triple (indices up to 20) parallel to
+$\hat{\mathbf u}$ or $\hat{\mathbf v}$, and its ticks are $t = u/\lVert\mathbf D\rVert$, so a position is
+$t\,\mathbf{D}$ plus the slice's constant offset: `a`, `b`, `c` for the presets; `[1 -1 0]` and
+`[0 0 -1]` for the $(1\,1\,0)$ plane. For integer $(hkl)$ both axes are always lattice directions, in
+any cell. A direction without a triple that small is not given one: the axis is labelled with its own
+components, e.g. `u = [-0.316 0.949 0]`, and keeps the coordinate $u$. The caption (`slabCount`,
+`fitCount`, $z_c$, $\Delta z$, `bw`, the kernel's $\sigma$ in Å) stands above the map, never on it.
 
 #### An empty canvas says why
 
 The draw gate is `density && grid > 0 && kde.vmax > kde.vmin` and no `unresolved` warning (Step 9).
 When it fails the canvas prints
-`"Computing KDE…"` while a request is in flight, `"No atoms in this slab"` when the result has
-`slabCount = 0`, and `"No density drawn for this slab"` when the slab has atoms but the estimator
-declined it (Step 6); before the first result, or after a KDE error (listed in the page's Problems section), it prints
+`"Computing KDE…"` while the settings on screen have no answer yet, `"No atoms in this slab"` when
+their answer has `slabCount = 0`, and `"No density drawn for this slab"` when the slab has atoms but the estimator
+declined it (Step 6); after a KDE error (listed in the page's Problems section), it prints
 nothing. A declined slab gets one short note under the canvas keyed on the payload's `messageCode`
 (e.g. *"Slab atoms collinear in this plane — no kernel."*), with the payload's `message` — the same
 string from either runtime — as its tooltip; a code the page does not know shows the `message`
-itself. The overlay still prints `"{slabCount} atoms in slab (fit 0)"`, and
+itself. The caption still prints `"{slabCount} atoms in slab (fit 0)"`, and
 `fitCount = 0` with a non-zero `slabCount` always means "declined", never "empty". An `unresolved`
 map (Step 9) also prints `"No density drawn for this slab"`, with a non-zero fit count and the
 `unresolved` warning's short note (keyed on `warning.code`, full sentence in its tooltip) under the
@@ -1306,8 +1319,9 @@ fractional space; the drawing puts it on the true cell parallelogram:
    $\cos\theta = \mathbf{u}\!\cdot\!\mathbf{v}/(\lVert\mathbf{u}\rVert\lVert\mathbf{v}\rVert)$
    clamped to $[-1,1]$. **So the drawn parallelogram has the correct real-space aspect ratio and
    shear.**
-3. `makePlaneMapper()` fits that parallelogram into the canvas with an 18 px padding and uniform
-   isotropic scaling (`Math.min` of the two fit factors), centred. It also exposes `invert()`, used
+3. `makePlaneMapper()` fits that parallelogram into the canvas, inside the room kept for the axes,
+   colour scale and caption (`FIGURE_INSETS`; 18–30 px around Slab In Cell), with uniform isotropic
+   scaling (`Math.min` of the two fit factors), centred in it. It also exposes `invert()`, used
    by the Slab-In-Cell drag handler.
 4. The $G\times G$ density is written into an offscreen `ImageData` of exactly $G\times G$ pixels,
    then blitted with `ctx.transform(...)` built from the images of $(x_{\min},y_{\min})$,
@@ -1448,16 +1462,23 @@ Both panels use the same per-element palette (`atomColors.js` → `buildElementC
 * **Determinism.** Given the same file, element, normal, $z_c$, $\Delta z$, $f$, grid and log flag,
   each runtime returns a bit-reproducible result on the CPU path (the subsample seed is fixed at 0
   in both). The GPU path is deterministic per device but float32.
-* **Error handling differs, and one path deliberately keeps stale pixels on screen.**
+* **A result belongs to its request.** `kdeResult` holds the answer together with the `kdeRequest`
+  object (structure, element, plane, slice, thickness, bandwidth, grid, log) it was computed for; it is
+  current only while that is still the request on screen. From the first redraw after a change, before
+  the debounce has sent anything, the page is *pending*. If only a slider, the grid or the log switch
+  changed, the previous map stays, drawn faint under its own numbers and scale and marked *"previous
+  map shown"*; after a change of structure, element or plane, or if the previous slab drew no map, the
+  canvas says `"Computing KDE…"`. *Save* on the KDE panel refuses while pending, since the file name
+  follows the settings.
+* **Error handling differs.**
   * *Browser worker.* `self.onmessage` wraps `computeKde` in `try/catch` and posts
     `{ id, error: error.message || 'Browser KDE computation failed' }`; a worker-level failure
-    (`worker.onerror`) sets `'Browser KDE worker failed'`. Both set `kde = null`, which makes the
-    canvas fall back to the $[-0.5,0.5]$ extent and print `"No atoms in this slab"`.
+    (`worker.onerror`) sets `'Browser KDE worker failed'`. Both leave
+    `kde` null, which makes the canvas fall back to the $[-0.5,0.5]$ extent, without axes or text.
   * *Flask.* A failed request surfaces `err.response?.data?.error || 'KDE computation failed'` and
     clears `kde`. **Cancellations are swallowed** (`axios.isCancel(err) || err.code ===
-    'ERR_CANCELED'` skips both `setKde(null)` and `setKdeError`), so an aborted request — every
-    debounced slider move — intentionally leaves the *previous* density visible rather than blanking
-    the panel.
+    'ERR_CANCELED'` stores no result), so an aborted request leaves the previous one in place,
+    marked as above.
 
 #### The two JSON payloads are not the same shape
 
@@ -2011,7 +2032,7 @@ Conversion from a fractional triple to Å (or to normalized scene units) is
 ### Step 3 — Defining the slice: normal, in-plane basis, depth range
 
 **Inputs:** the `Normal` control (`a`, `b`, `c`, or *Plane (hkl)* with three numeric fields
-$h,k,l$, default $(1\,1\,0)$). **Output:** `sliceConfig = { key, label, normal, u, v, uLabel, vLabel,
+$h,k,l$, default $(1\,1\,0)$). **Output:** `sliceConfig = { key, label, normal, u, v,
 range }` (plus `fileLabel` for a custom plane), built by `makeSliceConfig()`.
 
 #### 3a. Presets
@@ -2167,8 +2188,9 @@ corners in the **local** basis:
 - the **3D** panel uses $\max(\texttt{planeAspect},\,1)$.
 
 [StructurePage.css](../../web_app/frontend/src/components/StructurePage.css) consumes `--panel-aspect` as
-`aspect-ratio` on `.kde-canvas`, `.slab-panel canvas` and `.three-mount`. Because the CSS aspect comes
-from the cube corners in the local basis while the KDE canvas fits the exact section polygon in the
+`aspect-ratio` on `.slab-panel canvas` and `.three-mount`; `.kde-canvas` applies it to the map alone and
+adds the fixed room of the axes, colour scale and caption (`FIGURE_INSETS`, in rem). Because the CSS aspect comes
+from the cube corners in the local basis while the KDE canvas fits the $(u,v)$ box of the exact section polygon in the
 *server's* basis and the slab canvas fits corners **plus** band corners, the CSS box is only an
 approximation of the drawn extent — the mapper letterboxes the content, never stretches it.
 
@@ -2321,15 +2343,12 @@ sub-pixel bias, irrelevant for reading the figure but present. Markers are drawn
 > the slab is clipped at a cell face ($z_c$ near 0 or 1): the KDE density wraps and stays correct,
 > while this panel and the 3D view highlight only the part of the layer that lies inside the cell.
 
-**Step 5.6 — labels.** Four `fillText` labels in `--text`, 12 px:
+**Step 5.6 — labels.** Three `fillText` labels in `--text`, 12 px:
 
-- the in-plane axis label `sliceConfig.uLabel` near $(u_{\max}, d_{\min})$, at
-  $\big(\min(W_{px}-24,\ X+4),\ \min(H_{px}-8,\ Y+14)\big)$;
-- the normal label near $(u_{\min}, d_{\max})$, at $\big(\max(8,\ X-12),\ \max(16,\ Y-6)\big)$;
-- the two band labels at a **fixed $x = 10$** (the canvas's left edge, not the band's), vertically
-  anchored to $\texttt{map}(u_{\min},\ d_\mathrm{start})$ — which, because the mapper flips $Y$, is the
-  band's **lower** edge on screen: `<label>=<zCenter>` at $\max(30,\ Y-6)$ and `d=<thickness>` at
-  $\min(H_{px}-16,\ Y+18)$.
+- the in-plane axis name (`planeAxis()`, KDE Step 10), right-aligned in the strip under the cell;
+- the normal label near $(u_{\min}, d_{\max})$, at $\big(\max(8,\ X-12),\ \max(14,\ Y-6)\big)$;
+- the band's `<label>=<zCenter>   d=<thickness>` at $x = 10$ in the same strip, 18 px below the cell
+  outline, so it never covers atoms.
 
 The panel header separately shows the clamped interval
 $[\max(0, z_c - \Delta z/2),\ \min(1, z_c + \Delta z/2)]$.
@@ -2585,24 +2604,24 @@ machinery, plus a set of fallbacks worth knowing when a panel looks empty. **Cod
    field is a bilinear interpolation between grid cells**: visible structure finer than the grid pitch
    is interpolation, not data.
 4. Contour polylines are mapped point-by-point through the same `mapper.map` (1 px, `themeVars.contour`).
-   They are drawn inside the same branch as the heatmap, and they are *not* clipped to the cell polygon.
+   They are drawn inside the same branch as the heatmap and clipped to the same cell polygon.
 5. When the gate in (3) fails, the panel instead shows a single placeholder string in `--muted`,
-   `500 13px Inter`, at $(14, 28)$: `Computing KDE…` while a request is in flight,
+   `500 13px Inter`, at the centre of the outline: `Computing KDE…` while the settings on screen have
+   no answer yet,
    `No density drawn for this slab` when the slab has atoms but the estimator declined it (a short
    note keyed on the payload's `messageCode` is then shown under the canvas, the `message` as its
-   tooltip), `No atoms in this slab` when the result's `slabCount` is 0, and nothing before the first
-   result or after a KDE error.
-6. Overlay text (drawn with a dark stroke `rgba(13, 18, 28, 0.62)`, `lineWidth 3`, under a white fill,
-   so it stays legible over any colormap) reports `<slabCount> atoms in slab (fit <fitCount>)` at
-   $(12,22)$, `<label>=<center>  d=<thickness> (<Å> Å)  bw=<bw>` at $(12,40)$ (the Å value from
-   `slabThicknessAngstrom()`, KDE Step 4), `kernel σ <minor> × <major> Å`
-   at $(12,58)$ when a kernel was drawn (KDE Step 6), and `log10 density` on the next line (18 px
-   lower) when the log toggle is on. The engine's `warnings` and the page's kernel-anisotropy note are
+   tooltip), `No atoms in this slab` when the result's `slabCount` is 0, and nothing after a
+   KDE error.
+6. The caption above the map (12 px, `--text`) reports `<slabCount> atoms in slab (fit <fitCount>)` on
+   its own line, then `<label>=<center>`, `d=<thickness> (<Å> Å)` (the Å value from
+   `slabThicknessAngstrom()`, KDE Step 4), `bw=<bw>` and, when a kernel was drawn (KDE Step 6),
+   `kernel σ <minor> × <major> Å`, wrapped to the canvas width. The axes and the colour scale are
+   described in KDE Step 10. The engine's `warnings` and the page's kernel-anisotropy note are
    shown under the canvas. Recall from Step 3c/5.5 that `slabCount` counts unique source
    atoms of the **periodic-image-augmented** set, not the markers highlighted in the Slab panel.
 
-**Fixed draw order:** background fill → heatmap (clipped) → contours → cell outline → overlay text, so
-the outline and the text always sit on top of the density.
+**Fixed draw order:** background fill → heatmap (clipped) → contours → colour scale → cell outline → axes →
+caption.
 
 ---
 
@@ -2621,7 +2640,7 @@ and `png3x` (labelled 3×).
 - **2D, 3×** — a fresh offscreen canvas of exactly $3W_{px} \times 3H_{px}$ device pixels with
   `setTransform(3,0,0,3,0,0)`, then the **same draw function** is re-run
   (`drawKdeSlice` / `drawSlab`). Because the draw code works in CSS-pixel units, every element —
-  including the 2 px atom markers, the 18 px padding and the 12 px labels — scales proportionally;
+  including the 2 px atom markers, the margins and the labels — scales proportionally;
   the result is genuinely higher-resolution, not an upscaled bitmap. Minimum logical sizes are
   320 × 260 (KDE) and 220 × 260 (slab) CSS px.
 - **3D, 1×** — reads the live WebGL canvas out of the mount (possible only because of
@@ -2677,7 +2696,7 @@ file `KDE_Slice__1_1_0.png`, locale-dependent.)
 | In-slab / out-of-slab marker | `drawSlab` | 2×2 / 1×1 | — | CSS px |
 | Out-of-slab colour | `drawSlab` | `rgba(166,176,188,0.22)` | — | — |
 | Band fill / stroke | `drawSlab` | `rgba(79,140,255,0.18)` / `#74a7ff` | — | — |
-| KDE placeholder text | `drawKdeSlice` | `Computing KDE…` / `No density drawn for this slab` / `No atoms in this slab` (none without a result) at (14, 28), `500 13px Inter`, `--muted` | — | CSS px |
+| KDE placeholder text | `drawKdeSlice` | `Computing KDE…` / `No density drawn for this slab` / `No atoms in this slab` (none after an error) at the centre of the outline, `500 13px Inter`, `--muted` | — | CSS px |
 | 3D point size | `PointsMaterial` | 0.018, `sizeAttenuation: true` | — | normalized cell units ($\ell_{\max}=1$) |
 | 3D position precision | `Float32Array` | single precision | ~10⁻⁷ relative | ≈10⁻⁶ Å for a 10 Å cell |
 | 3D cell edge / slab edge / slab face colour | Three.js materials | `#737c86` / `#8c96a3` (α 0.95) / `#4f8cff` (α 0.12) | — | — |

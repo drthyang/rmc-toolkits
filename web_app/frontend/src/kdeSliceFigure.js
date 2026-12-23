@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Tsung-Han Yang
+
+// What stands around the KDE map on the Atomic Density page: the names and
+// ticks of its two in-plane axes, the colour scale and the caption. It only
+// describes the map it is given (its frame, its vmin / vmax, its lookup table)
+// and never chooses a range. The canvas context is passed in, so the live
+// canvas and the saved PNG get the same figure.
+
+// Room kept free around the map, in design px (times uiScale; StructurePage.css
+// adds the same room to the canvas, in rem). The caption makes `top` larger
+// when it needs more lines.
+export const FIGURE_INSETS = { left: 54, right: 76, top: 62, bottom: 46 };
+
+const LINE = 16;
+const TICK = 4;
+const MAX_INDEX = 20;
+const AXIS_LETTERS = { '1 0 0': 'a', '0 1 0': 'b', '0 0 1': 'c' };
+
+// The lattice direction of an in-plane unit vector (fractional components):
+// { name, length }. A position on the axis is t * [direction] with
+// t = coordinate / length, so `a` runs 0..1 over the cell and [1 -1 0] counts
+// whole [1 -1 0] vectors. A vector along no direction with indices up to
+// MAX_INDEX keeps its own components as its name and its own coordinate.
+export const planeAxis = (unit, letter) => {
+    const largest = Math.max(...unit.map(Math.abs));
+    for (let k = 1; k <= MAX_INDEX; k += 1) {
+        const scaled = unit.map((value) => (value * k) / largest);
+        const indices = scaled.map((value) => Math.round(value) + 0);
+        if (scaled.every((value, i) => Math.abs(value - indices[i]) < 1e-6)) {
+            const key = indices.join(' ');
+            return { name: AXIS_LETTERS[key] ?? `[${key}]`, length: Math.hypot(...indices) };
+        }
+    }
+    const components = unit.map((value) => String(Number(value.toFixed(3)) + 0)).join(' ');
+    return { name: `${letter} = [${components}]`, length: 1 };
+};
+
+// Round tick values inside [min, max], at most `most` intervals.
+export const axisTicks = (min, max, most = 5) => {
+    const span = max - min;
+    if (!(span > 0)) return [];
+    const power = 10 ** Math.floor(Math.log10(span / most));
+    const step = [1, 2, 5, 10].map((m) => m * power).find((s) => span / s <= most + 1e-9);
+    const digits = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
+    const ticks = [];
+    for (let i = Math.ceil(min / step - 1e-9); i * step <= max + step * 1e-9; i += 1) {
+        ticks.push({ value: i * step, label: (i * step).toFixed(digits).replace(/^-(0(\.0*)?)$/, '$1') });
+    }
+    return ticks;
+};
+
+// Colour-scale ticks: evenly spaced, the first and last being the map's own
+// vmin and vmax, with as many digits as it takes to tell them apart.
+export const scaleTicks = (vmin, vmax, count = 5) => {
+    const values = Array.from({ length: count }, (_, i) => (
+        i === count - 1 ? vmax : vmin + ((vmax - vmin) * i) / (count - 1)
+    ));
+    const text = (value, digits) => {
+        if (value === 0) return '0';
+        const size = Math.abs(value);
+        return size >= 1e4 || size < 1e-3 ? value.toExponential(digits - 1) : value.toPrecision(digits);
+    };
+    let labels = [];
+    for (let digits = 3; digits <= 15; digits += 1) {
+        labels = values.map((value) => text(value, digits));
+        if (new Set(labels).size === count) break;
+    }
+    return values.map((value, i) => ({ value, label: labels[i] }));
+};
+
+export const scaleTitle = (log) => `${log ? 'log₁₀ density' : 'density'} (per unit fractional area)`;
+
+// The first entry has a line of its own; the rest fill lines up to `maxWidth`.
+export const captionLines = (ctx, [first, ...pieces], maxWidth) => {
+    const lines = [first];
+    pieces.forEach((piece, index) => {
+        const joined = `${lines[lines.length - 1]}   ${piece}`;
+        if (index > 0 && ctx.measureText(joined).width <= maxWidth) lines[lines.length - 1] = joined;
+        else lines.push(piece);
+    });
+    return lines;
+};
+
+export const captionFont = (s) => `500 ${12 * s}px Inter, system-ui`;
+export const captionHeight = (lines, s) => (lines.length * LINE + 14) * s;
+
+export const drawCaption = (ctx, lines, { x, s, color }) => {
+    ctx.save();
+    ctx.font = captionFont(s);
+    ctx.fillStyle = color;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    lines.forEach((line, index) => ctx.fillText(line, x, (index * LINE + 18) * s));
+    ctx.restore();
+};
+
+// Axes along the lower and left edges of the frame [uMin, uMax, vMin, vMax]
+// (`map` takes plane coordinates to the canvas; the left edge leans in an
+// oblique cell and its ticks and name follow it).
+export const drawAxes = (ctx, { map, frame, uAxis, vAxis, s, color, lineColor }) => {
+    const [uMin, uMax, vMin, vMax] = frame;
+    ctx.save();
+    ctx.font = `500 ${11 * s}px Inter, system-ui`;
+    ctx.fillStyle = color;
+    ctx.strokeStyle = lineColor;
+    ctx.lineWidth = 1;
+    const origin = map(uMin, vMin);
+    const uEnd = map(uMax, vMin);
+    const vEnd = map(uMin, vMax);
+    const line = (from, to) => {
+        ctx.beginPath();
+        ctx.moveTo(from.x, from.y);
+        ctx.lineTo(to.x, to.y);
+        ctx.stroke();
+    };
+    line(origin, uEnd);
+    line(origin, vEnd);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    axisTicks(uMin / uAxis.length, uMax / uAxis.length).forEach(({ value, label }) => {
+        const at = map(value * uAxis.length, vMin);
+        line(at, { x: at.x, y: at.y + TICK * s });
+        ctx.fillText(label, at.x, at.y + (TICK + 3) * s);
+    });
+    ctx.fillText(`${uAxis.name} (fractional)`, (origin.x + uEnd.x) / 2, origin.y + 24 * s);
+
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    let widest = 0;
+    axisTicks(vMin / vAxis.length, vMax / vAxis.length).forEach(({ value, label }) => {
+        const at = map(uMin, value * vAxis.length);
+        line(at, { x: at.x - TICK * s, y: at.y });
+        ctx.fillText(label, at.x - (TICK + 3) * s, at.y);
+        widest = Math.max(widest, ctx.measureText(label).width);
+    });
+    const dx = vEnd.x - origin.x;
+    const dy = vEnd.y - origin.y;
+    const length = Math.hypot(dx, dy) || 1;
+    const outward = { x: dy / length, y: -dx / length };
+    const clear = (widest + (TICK + 3) * s) * Math.abs(outward.x) + 6 * s * Math.abs(outward.y) + 10 * s;
+    ctx.translate((origin.x + vEnd.x) / 2 + outward.x * clear, (origin.y + vEnd.y) / 2 + outward.y * clear);
+    ctx.rotate(Math.atan2(dy, dx));
+    ctx.textAlign = 'center';
+    ctx.fillText(`${vAxis.name} (fractional)`, 0, 0);
+    ctx.restore();
+};
+
+// The colour scale of the map on screen: `lut` is the table its pixels were
+// painted with, entry 0 at vmin (bottom) and entry 255 at vmax (top).
+export const drawColorScale = (ctx, { x, top, bottom, height, lut, vmin, vmax, log, s, color, lineColor }) => {
+    const strip = document.createElement('canvas');
+    strip.width = 1;
+    strip.height = 256;
+    const stripCtx = strip.getContext('2d');
+    const image = stripCtx.createImageData(1, 256);
+    for (let row = 0; row < 256; row += 1) {
+        const entry = (255 - row) * 3;
+        image.data.set([lut[entry], lut[entry + 1], lut[entry + 2], 255], row * 4);
+    }
+    stripCtx.putImageData(image, 0, 0);
+    const barWidth = 12 * s;
+    ctx.save();
+    ctx.drawImage(strip, 0, 0, 1, 256, x, top, barWidth, bottom - top);
+    ctx.strokeStyle = lineColor;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x, top, barWidth, bottom - top);
+    ctx.font = `500 ${11 * s}px Inter, system-ui`;
+    ctx.fillStyle = color;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    let widest = 0;
+    scaleTicks(vmin, vmax).forEach(({ label }, index, all) => {
+        const y = bottom - ((bottom - top) * index) / (all.length - 1);
+        ctx.fillText(label, x + barWidth + 4 * s, y);
+        widest = Math.max(widest, ctx.measureText(label).width);
+    });
+    // Beside the bar, moved only as far as the canvas edge asks on a short map.
+    const title = scaleTitle(log);
+    const half = ctx.measureText(title).width / 2 + 4 * s;
+    const middle = Math.max(half, Math.min(height - half, (top + bottom) / 2));
+    ctx.translate(x + barWidth + widest + 13 * s, middle);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = 'center';
+    ctx.fillText(title, 0, 0);
+    ctx.restore();
+};
