@@ -2,12 +2,13 @@
 // Copyright (C) 2026 Tsung-Han Yang
 
 import { asModelPort, ToolsUnsupportedError } from '../provider/model';
+import { readReplyEnd } from '../provider/replyEnd';
 import { ASK_USER, MAX_QUESTIONS } from './askUser';
 import { resolveClarification } from './clarify';
 import { effectOf, isChangeTool } from './effects';
 import { beforeStall, repeatsItself, textToolCalls, withDeadlines } from './robustness';
 import {
-    accumulateToolCall, canonicalJson, finalizeToolCalls, parseToolArguments, validateToolArguments
+    accumulateToolCall, arrivedWhole, canonicalJson, finalizeToolCalls, hasWholeArguments, parseToolArguments, validateToolArguments
 } from './toolCalls';
 import {
     compactToolMessage, executeToolCall, questionResult, repeatedCall, severityOf, skippedCall, toolCards, toolLabel,
@@ -106,13 +107,11 @@ import { createVerification } from './verification';
 //                                                  outcome: computed from the checks (verification/verdict.js)
 // Errors (HTTP, network) and aborts are thrown to the caller.
 //
-// A reply that did not arrive whole (cut at the length limit, stopped by a
-// content filter, or ended without its finish marker) runs none of its calls,
-// a whole one beside a cut one included: which calls the model meant to make
-// is not known, and a call cut after its name would run with the defaults.
-// What is left of the reply goes to the policy as any other. From a server
-// that never marks the end of a reply ('unmarked'), a call that is not whole
-// is what says so.
+// A reply that did not arrive whole (provider/replyEnd.js decides, from every
+// fragment as it arrived) runs none of its calls, a whole one beside a cut one
+// included: which calls the model meant to make is not known, and a call cut
+// after its name would run with the defaults. What is left of the reply goes
+// to the policy as any other.
 //
 // Budgets: at most `maxRounds` model requests with tool calls and
 // `maxCallsPerRound` calls in each; one call may take `toolTimeoutMs`; after
@@ -232,9 +231,6 @@ const addNote = (messages, note) => {
 
 // How often (in new characters) a streaming reply is checked for a loop.
 const LOOP_CHECK_CHARS = 400;
-
-// Whether a call's arguments arrived whole: a JSON object, not nothing.
-const hasWholeArguments = (call) => Boolean(call.arguments?.trim()) && parseToolArguments(call.arguments).ok;
 
 // The turn's clock when none is given (ms).
 const DEFAULT_CLOCK = Object.freeze({ now: () => Date.now() });
@@ -369,7 +365,7 @@ export async function* runCopilotTurn({
         let looped = false;
         let checkedAt = 0;
         let finishReason = null;
-        let unfinished = null;
+        let ending = null;
         const fragments = [];
         // The request's own signal: aborted with the turn, or by a deadline.
         const request = new AbortController();
@@ -401,9 +397,9 @@ export async function* runCopilotTurn({
                     reasoning += chunk.reasoning;
                     yield { type: 'reasoning', delta: chunk.reasoning };
                 }
-                if (chunk.toolCall) accumulateToolCall(fragments, chunk.toolCall);
+                if (chunk.toolCall) fragments.push(chunk.toolCall);
                 if (chunk.finishReason) finishReason = chunk.finishReason;
-                if (chunk.unfinished) unfinished = chunk.unfinished;
+                if (chunk.unfinished) ending = chunk.unfinished;
                 if (text.length + reasoning.length - checkedAt >= LOOP_CHECK_CHARS) {
                     checkedAt = text.length + reasoning.length;
                     if (repeatsItself(reasoning) || repeatsItself(text)) {
@@ -443,19 +439,20 @@ export async function* runCopilotTurn({
         // sent); this guards the providers that take the field but are not
         // verified to honour it (LM Studio, Gemini, Anthropic).
         const callsAllowed = step.toolChoice === 'auto';
-        let calls = callsAllowed ? finalizeToolCalls(fragments, `${step.round}_`) : [];
-        const cut = finishReason === 'length';
-        if (finishReason === 'content_filter') unfinished = 'content_filter';
-        else if (unfinished === 'unmarked') unfinished = calls.every(hasWholeArguments) ? null : 'no_marker';
+        let calls = callsAllowed ? finalizeToolCalls(fragments.reduce(accumulateToolCall, []), `${step.round}_`) : [];
+        let written = [];
         // A call written as JSON text (small local models do that) is run.
         if (!calls.length && callsAllowed && text.trim()) {
-            const written = textToolCalls(text, [...byName.keys()]);
+            written = textToolCalls(text, [...byName.keys()]);
             if (written.length) {
                 calls = written.map((call, index) => ({ id: `call_text_${step.round}_${index}`, name: call.name, arguments: call.arguments, extraContent: null }));
                 text = '';
                 yield { type: 'retract' };
             }
         }
+        const { cut, unfinished } = readReplyEnd({
+            finishReason, ending, callsWhole: () => arrivedWhole(fragments) && written.every(hasWholeArguments)
+        });
         if (cut || unfinished) calls = [];
         // The policy reads the reply: a reminder, a send-back, the end, or the
         // calls to run. A last request that came back as tool calls only (a

@@ -34,6 +34,8 @@ const collect = async (iterator) => {
 };
 
 afterEach(() => {
+    // Which servers have sent a finish marker is remembered for the page.
+    forgetServers();
     vi.unstubAllGlobals();
 });
 

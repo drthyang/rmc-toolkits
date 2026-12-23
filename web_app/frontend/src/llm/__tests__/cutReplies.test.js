@@ -9,12 +9,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runCopilotTurn } from '../copilot/agentLoop';
 import { explainModelError } from '../copilot/robustness';
-import { completeChat } from '../provider/client';
+import { completeChat, streamChat } from '../provider/client';
 import { forgetServers } from '../provider/contextGuard';
 import { providerModel } from '../provider/model';
 
 const NO_MARKER = 'the reply ended without the server marking it finished';
 const FILTERED = 'the provider\'s content filter stopped the reply';
+const STOPPED = 'the server stopped the reply before it was finished';
+const LENGTH = 'the reply was cut at the length limit';
 
 const SERVERS = {
     ollama: 'http://localhost:11434/v1',
@@ -291,14 +293,141 @@ describe('an error sent as an array', () => {
     });
 });
 
-describe('the watchdog\'s request (completeChat)', () => {
-    const complete = (finish) => {
-        vi.stubGlobal('fetch', vi.fn(async () => Response.json({ choices: [{ message: { content: 'STATUS: conv' }, finish_reason: finish }] })));
-        return completeChat({ baseUrl: SERVERS.openai, model: 'm', messages: [] });
+describe('the finish reason, as servers write it', () => {
+    const half = { text: '', calls: [['measure', '']] };
+
+    it('a reason that says the reply was cut is read whatever its case and what follows it', async () => {
+        const cases = [
+            ['content_filter: RECITATION', FILTERED], ['function_call_filter: MALFORMED_FUNCTION_CALL', FILTERED], ['CONTENT_FILTER', FILTERED],
+            ['error', STOPPED], ['abort', STOPPED], ['cancelled', STOPPED], ['insufficient_system_resource', STOPPED],
+            ['MAX_TOKENS', null], ['max_tokens: 8192', null], ['Length', null]
+        ];
+        for (const [finish, reason] of cases) {
+            const { done } = await ask('gemini', [{ text: 'The fit is good, but the', finish }]);
+            expect(done, finish).toMatchObject({ cut: reason === null, reason, outcome: { status: 'partial', reasons: [reason ?? LENGTH] } });
+            const { ran } = await ask('gemini', [{ ...half, finish }]);
+            expect(ran, finish).toEqual([]);
+        }
+        // Ollama's own word for it is kept too.
+        expect((await ask('ollama', [{ text: 'The', finish: 'error' }])).done.reason).toBe(STOPPED);
+    });
+
+    it('a reason that says the reply is whole is read the same way', async () => {
+        for (const finish of ['stop', 'STOP', 'stop: end of text', 'tool_calls', 'function_call', 'end_turn', 'stop_sequence', 'eos', 'tool_use']) {
+            expect((await ask('gemini', [{ text: 'Fine.', finish }])).done, finish).toMatchObject({ cut: false, reason: null, outcome: { status: 'achieved' } });
+            // Marked as whole, a call without arguments is one that needs none.
+            expect((await ask('gemini', [{ ...half, finish }])).ran, finish).toEqual([{}]);
+        }
+    });
+
+    it('any other word: no notice, and the calls run only when each one is whole', async () => {
+        for (const server of ['gemini', 'ollama']) {
+            expect((await ask(server, [{ text: 'Fine.', finish: 'paused' }])).done, server).toMatchObject({ cut: false, reason: null });
+        }
+        expect((await ask('gemini', [{ calls: [['measure', '{"site": 3}']], finish: 'paused' }])).ran).toEqual([{ site: 3 }]);
+        expect((await ask('gemini', [{ calls: [['measure', '{"site": 3}'], ['measure', '']], finish: 'paused' }])).ran).toEqual([]);
+    });
+});
+
+describe('what arrived decides, before anything is dropped', () => {
+    const event = (toolCall) => `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [toolCall] } }] })}\n\n`;
+    const whole = event({ index: 0, id: 'c0', function: { name: 'measure', arguments: '{"site": 3}' } });
+
+    it('a second call that has no name yet stops the first one too', async () => {
+        const seconds = [
+            { index: 1 }, { index: 1, id: 'c1' }, { id: 'c1' }, { index: 1, function: { arguments: '' } },
+            // The index used again for the next call: its id, or its name, is what is new.
+            { index: 0, id: 'c1' }, { index: 0, function: { name: 'measure', arguments: '' } }, { function: { arguments: '{"si' } }
+        ];
+        for (const second of seconds) {
+            const { ran, done } = await ask('other', [whole + event(second)]);
+            expect(ran, JSON.stringify(second)).toEqual([]);
+            expect(done.text).toBe('Final.');
+            forgetServers();
+        }
+        // The same call in pieces is one whole call.
+        const pieces = [{ index: 0, id: 'c0', function: { name: 'measure', arguments: '' } }, { index: 0, function: { arguments: '{"site"' } }, { index: 0, function: { arguments: ': 3}' } }];
+        expect((await ask('other', [pieces.map(event).join('')])).ran).toEqual([{ site: 3 }]);
+    });
+
+    it('calls written as text are read the same way', async () => {
+        const good = '{"name": "measure", "arguments": {"site": 3}}';
+        for (const text of [`[${good}, {"name": "measure", "arguments": "{\\"si"}]`, `[${good}, {"name": "measure"}]`, '{"name": "measure"}', '{"name": "measure", "arguments": ""}']) {
+            const { ran, done, events } = await ask('other', [{ text }]);
+            expect(ran, text).toEqual([]);
+            expect(events.map((item) => item.type), text).toContain('retract');
+            expect(done.text, text).toBe('Final.');
+            forgetServers();
+        }
+        expect((await ask('other', [{ text: `[${good}]` }])).ran).toEqual([{ site: 3 }]);
+        // From a reply marked as whole, a name alone still is a call that needs no arguments.
+        expect((await ask('other', [{ text: '{"name": "measure"}', finish: 'stop' }])).ran).toEqual([{}]);
+    });
+
+    it('a data line that cannot be read proves the cut, on any server', async () => {
+        const next = event({ index: 1, id: 'c1', function: { name: 'measure', arguments: '{"site": 4}' } });
+        for (const rest of [next.slice(0, 40), `${next.slice(0, 40)}\n\n`, 'data:', 'da']) {
+            const { ran, bodies } = await ask('other', [whole + rest]);
+            expect(ran, JSON.stringify(rest)).toEqual([]);
+            expect(bodies).toHaveLength(2);
+            forgetServers();
+        }
+        const text = await ask('other', [`${wire('other', { text: 'The fit' })}${next.slice(0, 40)}`]);
+        expect(text.done).toMatchObject({ text: 'The fit', reason: NO_MARKER, outcome: { status: 'partial' } });
+        // Not a data line, or after the reply was marked as whole: nothing was lost.
+        for (const [reply, reason] of [[`${wire('other', { text: 'Fine.' })}: keep-alive`, null], [`${wire('openai', { text: 'Fine.', finish: 'stop' }).replace('data: [DONE]\n\n', '')}data: {"usa`, null]]) {
+            forgetServers();
+            expect((await ask('other', [reply])).done.reason).toBe(reason);
+        }
+    });
+
+    it('either marker is remembered, [DONE] alone and a finish reason alone', async () => {
+        const text = `data: ${JSON.stringify({ choices: [{ delta: { content: 'Fine.' } }] })}\n\n`;
+        for (const reply of [`${text}data: [DONE]\n\n`, `data: ${JSON.stringify({ choices: [{ delta: { content: 'Fine.' }, finish_reason: 'stop' }] })}\n\n`]) {
+            forgetServers();
+            expect((await ask('other', [reply])).done.reason).toBeNull();
+            expect((await ask('other', [text])).done.reason).toBe(NO_MARKER);
+        }
+    });
+});
+
+describe('Stop and a cancelled request keep their own error', () => {
+    const read = async (error, signal) => {
+        vi.stubGlobal('fetch', vi.fn(async () => new Response(brokenBody('data: {}\n\n', { error }))));
+        for await (const part of streamChat({ baseUrl: SERVERS.other, model: 'm', messages: [], signal })) expect(part).toBeNull();
     };
-    it('refuses a reply cut at the length limit or by a content filter, so the badge keeps its own text', async () => {
-        await expect(complete('length')).rejects.toThrow('The model\'s reply was cut off (length)');
-        await expect(complete('content_filter')).rejects.toThrow('The model\'s reply was cut off (content_filter)');
-        for (const finish of ['stop', null, undefined]) expect(await complete(finish)).toBe('STATUS: conv');
+    it('an AbortError from a request the caller cannot see, and any error once its own signal is aborted', async () => {
+        const abort = new DOMException('The user aborted a request.', 'AbortError');
+        await expect(read(abort)).rejects.toBe(abort);
+        const controller = new AbortController();
+        controller.abort();
+        const other = new TypeError('Load failed');
+        await expect(read(other, controller.signal)).rejects.toBe(other);
+    });
+});
+
+describe('the watchdog\'s request (completeChat)', () => {
+    const complete = (finish, { server = 'openai', ...options } = {}) => {
+        vi.stubGlobal('fetch', vi.fn(async () => Response.json({ choices: [{ message: { content: 'STATUS: conv' }, finish_reason: finish }] })));
+        return completeChat({ baseUrl: SERVERS[server], model: 'm', messages: [], ...options });
+    };
+
+    it('refuses a reply that was cut off, so the badge keeps its own text', async () => {
+        for (const finish of ['length', 'MAX_TOKENS', 'content_filter: SAFETY', 'error']) {
+            await expect(complete(finish), finish).rejects.toThrow('The model\'s reply was cut off');
+            await expect(complete(finish, { server: 'other' }), finish).rejects.toThrow('The model\'s reply was cut off');
+        }
+        for (const finish of ['stop', 'end_turn', 'paused']) expect(await complete(finish), finish).toBe('STATUS: conv');
+    });
+
+    it('refuses one without a finish marker where a marker is expected', async () => {
+        for (const finish of [null, undefined]) {
+            await expect(complete(finish)).rejects.toThrow('The model\'s reply was cut off');
+            await expect(complete(finish, { server: 'lmstudio', marksEnd: true })).rejects.toThrow('The model\'s reply was cut off');
+            forgetServers();
+            expect(await complete(finish, { server: 'other' })).toBe('STATUS: conv');
+            await complete('stop', { server: 'other' });
+            await expect(complete(finish, { server: 'other' })).rejects.toThrow('The model\'s reply was cut off');
+        }
     });
 });

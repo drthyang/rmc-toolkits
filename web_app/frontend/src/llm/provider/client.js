@@ -7,6 +7,7 @@
 // file and adds zero runtime dependencies.
 
 import { isAnthropicUrl, providerForUrl, requestUrl, serverAddress } from './presets';
+import { readReplyEnd } from './replyEnd';
 
 // Cloud providers (OpenAI, Gemini, …) authenticate with a Bearer token; local
 // servers need none, so the header is only added when a key is present.
@@ -175,10 +176,12 @@ export const readBody = async (reader, signal) => {
 // a call's provider-specific `extra_content`, which Gemini requires back), and the choice's
 // `finish_reason`, when a chunk carries one, as `{ finishReason }`.
 //
-// A reply whose stream ends with neither a `finish_reason` nor `[DONE]` ends
-// on `{ unfinished }`: 'no_marker' from a server known to send one (it was cut
-// off; `marksEnd`: the caller knows this one does), or 'unmarked' from any
-// other (it may be whole). A whole reply yields no such part.
+// A reply whose stream ends before `[DONE]` ends on `{ unfinished }` when
+// something speaks against its being whole: 'unreadable' (a data line that is
+// not whole JSON: part of the reply was lost), or, with no `finish_reason`,
+// 'no_marker' from a server known to send one (`marksEnd`: the caller knows
+// this one does) and 'unmarked' from any other. What it means is
+// replyEnd.js's, with the reason as the server wrote it.
 //
 // `temperature` null sends none (an absent one is 0.2); `maxTokens` caps the
 // reply as `max_tokens`, only when given.
@@ -189,6 +192,7 @@ export async function* streamChat({ baseUrl, model, messages, temperature = 0.2,
     const decoder = new TextDecoder();
     let buffer = '';
     let marked = false;
+    let unreadable = false;
     try {
         for (let ended = false; !ended;) {
             const { done, value } = await readBody(reader, signal);
@@ -198,9 +202,16 @@ export async function* streamChat({ baseUrl, model, messages, temperature = 0.2,
             // The last line may come without its newline: whole once the stream ends.
             buffer = done ? '' : lines.pop() ?? '';
             for (const line of lines) {
-                if (!line.startsWith('data:')) continue;
+                if (!line.startsWith('data:')) {
+                    // The stream stopped inside the word.
+                    if (done && line && 'data:'.startsWith(line)) unreadable = true;
+                    continue;
+                }
                 const data = line.slice(5).trim();
-                if (!data) continue;
+                if (!data) {
+                    if (done) unreadable = true;
+                    continue;
+                }
                 if (data === '[DONE]') {
                     markedServers.add(serverAddress(baseUrl));
                     return;
@@ -209,6 +220,7 @@ export async function* streamChat({ baseUrl, model, messages, temperature = 0.2,
                 try {
                     parsed = unwrapped(JSON.parse(data));
                 } catch {
+                    unreadable = true;
                     continue;
                 }
                 // A failure after the 200 arrives as an event of its own,
@@ -260,7 +272,8 @@ export async function* streamChat({ baseUrl, model, messages, temperature = 0.2,
                 }
             }
         }
-        if (!marked) yield { unfinished: marksEnd || sendsFinishMarkers(baseUrl) ? 'no_marker' : 'unmarked' };
+        if (unreadable) yield { unfinished: 'unreadable' };
+        else if (!marked) yield { unfinished: marksEnd || sendsFinishMarkers(baseUrl) ? 'no_marker' : 'unmarked' };
     } finally {
         reader.cancel().catch(() => {});
     }
@@ -269,11 +282,14 @@ export async function* streamChat({ baseUrl, model, messages, temperature = 0.2,
 // Non-streaming completion, used where the whole reply is parsed at once
 // (watchdog status lines, report narrative fallback). A reply that was cut off
 // throws, as one with no content does: the caller has no way to mark it.
-export const completeChat = async ({ baseUrl, model, messages, temperature = 0, signal, apiKey }) => {
+// `marksEnd` as for streamChat.
+export const completeChat = async ({ baseUrl, model, messages, temperature = 0, signal, apiKey, marksEnd = false }) => {
     const response = await postChat({ baseUrl, model, messages, temperature, stream: false, signal, apiKey });
     const payload = await response.json();
-    const { message, finish_reason: finish } = payload.choices?.[0] ?? {};
-    if (finish === 'length' || finish === 'content_filter') throw new Error(`The model's reply was cut off (${finish})`);
+    const { message, finish_reason: finishReason = null } = payload.choices?.[0] ?? {};
+    const end = readReplyEnd({ finishReason, ending: !finishReason && (marksEnd || sendsFinishMarkers(baseUrl)) ? 'no_marker' : null });
+    if (finishReason) markedServers.add(serverAddress(baseUrl));
+    if (end.cut || end.unfinished) throw new Error(`The model's reply was cut off (${finishReason ?? 'no finish marker'})`);
     const content = message?.content;
     if (typeof content !== 'string') throw new Error('The model returned no message content');
     return content;

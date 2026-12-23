@@ -294,12 +294,12 @@ import { buildRunPolicy, noteContextUsed } from './runPolicy';
 // skills and the scoring are unchanged; a run under 2026-10-24.6 whose
 // verdict held a {{rN.data.…}} reference scores differently now. Arms A, A+
 // and D send no requests and are unaffected.
-// 2026-12-22.1: cut-off replies (the owner's decision D-73, 2026-12-22: one
+// 2026-12-22.1: cut-off replies (the owner's decision, 2026-12-22: one
 // fix for the dock and the arms) — a reply that did not arrive whole runs none
 // of its calls (a call cut after its name ran with the tool's defaults), a
 // last line without its newline is read, and `final.reason` says why an answer
-// may be incomplete (no finish marker, a content filter; `final.cut` stays the
-// length limit). What a complete reply sends and records is unchanged
+// may be incomplete (no finish marker, a content filter, stopped by the server;
+// `final.cut` stays the length limit). What a complete reply sends and records is unchanged
 // (src/__tests__/completeReplies.test.js). Records of 2026-11-01.1 and of this
 // version are not strictly comparable. Arms A, A+ and D send no requests.
 export const PROTOCOL_VERSION = '2026-12-22.1';

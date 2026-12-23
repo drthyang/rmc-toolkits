@@ -100,6 +100,28 @@ export const parseToolArguments = (text) => {
     return { ok: true, value };
 };
 
+/** Whether a call's arguments arrived whole: a JSON object, not nothing. */
+export const hasWholeArguments = (call) => Boolean(call.arguments?.trim()) && parseToolArguments(call.arguments).ok;
+
+/**
+ * Whether every call these fragments open arrived whole: named, with whole
+ * arguments, and no sign of a further one, which finalizeToolCalls would drop
+ * or accumulateToolCall fold into the call before it: an id no call took, or a
+ * name that comes again for a call that was whole already.
+ */
+export const arrivedWhole = (fragments) => {
+    const calls = [];
+    for (const fragment of fragments) {
+        const count = calls.length;
+        const wasWhole = Boolean(fragment.name) && count > 0 && calls.every(hasWholeArguments);
+        accumulateToolCall(calls, fragment);
+        if (wasWhole && calls.length === count) return false;
+    }
+    const ids = new Set(calls.map((call) => call.id));
+    return calls.every((call) => call.name && hasWholeArguments(call))
+        && fragments.every((fragment) => !fragment.id || ids.has(fragment.id));
+};
+
 const describeType = (value) => (value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value);
 
 // One property against its schema. Numeric strings are accepted for number /

@@ -29,7 +29,7 @@
 // or one skipped by the budget.
 // Pure, no React.
 
-import { STOPPED_BY } from '../turnPolicy';
+import { CUT_AT_LIMIT, STOPPED_BY } from '../turnPolicy';
 
 export const VERDICT_STATUSES = ['achieved', 'partial', 'not verified', 'not achieved'];
 
@@ -76,14 +76,16 @@ const LOWER = ['achieved', 'partial', 'not achieved'];
 export const computeOutcome = ({ text = '', steps = [], findings = [], stoppedBy = 'answer', cut = false, incomplete = null, modelOutcome = null } = {}) => {
     const reasons = [];
     let status = null;
+    // Said with whatever else holds: an incomplete answer is never only that.
+    const why = cut ? CUT_AT_LIMIT : incomplete;
     if (findings.length) {
         status = 'not verified';
-        reasons.push(findingReason(findings));
+        reasons.push(findingReason(findings), ...(why ? [why] : []));
     }
     const analyses = steps.filter(isAnalysis);
     if (!status && analyses.length && analyses.every((step) => step.status === 'failed' || step.error)) {
         status = 'not achieved';
-        reasons.push(`no analysis succeeded (${listNames(analyses)})`);
+        reasons.push(`no analysis succeeded (${listNames(analyses)})`, ...(why ? [why] : []));
     }
     if (!status) {
         // A failure counts until the same analysis later succeeds.
@@ -91,8 +93,7 @@ export const computeOutcome = ({ text = '', steps = [], findings = [], stoppedBy
             && !analyses.slice(index + 1).some((later) => later.name === step.name && later.status !== 'failed'));
         const warned = analyses.filter((step) => step.status === 'warn');
         if (STOPPED_BY[stoppedBy]?.cutShort) reasons.push('the analyses were cut short before the answer');
-        if (cut) reasons.push('the reply was cut at the length limit');
-        if (incomplete) reasons.push(incomplete);
+        if (why) reasons.push(why);
         if (unresolved.length) reasons.push(`${listNames(unresolved)} failed`);
         if (warned.length) reasons.push(`${listNames(warned)} warned: its result holds with the stated caveat`);
         if (reasons.length) status = 'partial';

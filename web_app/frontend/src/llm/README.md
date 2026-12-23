@@ -947,16 +947,21 @@ each analysis adds up to 3,000 characters more.
   request reads 0.74 of it, the cut one above 0.18) the turn stops with an error that says the
   reply did not see all of its instructions.
 - **A cut reply says so.** An answer that did not arrive whole ends with one line, "This answer may
-  be incomplete.", its Outcome is at most partial, and the Outcome's note says why: the length limit
-  (`done_reason` / `finish_reason` `length`), a content filter (`content_filter`), or no finish
-  marker (neither a `finish_reason` nor `[DONE]`; on Ollama no `done` chunk). A missing marker counts
-  only where one is expected: Ollama, LM Studio, the cloud presets, and a server that has sent one
-  since the page was opened. Any other server may never send one, so its answers get no line.
+  be incomplete.", its Outcome is at most partial, and the Outcome's note says why. One function
+  decides it, from what arrived (`provider/replyEnd.js` `readReplyEnd`; the watchdog's request asks it
+  too): the finish reason, whatever its case and what follows a colon (the length limit; a filter; an
+  error or an abort), a data line that cannot be read, or no finish marker (neither a
+  `finish_reason` nor `[DONE]`; on Ollama no `done` chunk). A missing marker counts only where one is
+  expected: Ollama, LM Studio, the cloud presets, and a server that has sent one since the page was
+  opened. Any other server may never send one, so its answers get no line; nor does a finish reason
+  that is no known word.
 - **No call from an incomplete reply runs**, a whole call beside a cut one included: which calls the
   model meant is not known, and a call cut after its name would run with the tool's defaults. With
-  no text left, the model gets the one reminder an empty reply gets. From a server whose markers are
-  not known, a call that is not a whole JSON object (no arguments at all included) marks the reply as
-  incomplete. A connection that breaks ends the turn with an error, and no call runs.
+  no text left, the model gets the one reminder an empty reply gets. Where the end of the reply does
+  not settle it (a server whose markers are not known, a finish reason that is no known word), a call
+  that did not arrive whole marks the reply as incomplete: no name, no arguments, or half of them, as
+  a tool call or written as text (`toolCalls.js` `arrivedWhole`). So a server that marks only some of
+  its replies is held to it after the first: its unmarked calls stop running. A connection that breaks ends the turn with an error, and no call runs.
 - **How large a window.** The worst realistic turn (two skills read whole, a full round of
   analyses, the reply reserve) does not fit 32k: at 32k the guard can refuse it
   (`src/__tests__/contextBudget.test.js`; the fix, on-demand skill references, waits for the

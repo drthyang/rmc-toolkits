@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { completeChat } from '../provider/client';
+import { detectServer } from '../provider/contextGuard';
 import { temperatureFor } from '../provider/sampling';
 import { buildWatchdogMessages, parseWatchdogReply } from '../prompts/templates';
 import { classifyRun, significantChange, watchdogRunStats } from './heuristics';
@@ -78,14 +79,16 @@ export const useWatchdog = ({ rValueFile, settings }) => {
         inFlightRef.current = true;
         const controller = new AbortController();
         abortRef.current = controller;
-        completeChat({
+        // Ollama and LM Studio always mark the end of a reply.
+        detectServer(baseUrl, { signal: controller.signal }).then((server) => completeChat({
+            marksEnd: server.kind !== 'openai',
             baseUrl,
             model,
             apiKey,
             messages: buildWatchdogMessages(stats, status, lastLlmRef.current.status, column),
             temperature: temperatureFor({ baseUrl, model }, 0),
             signal: controller.signal
-        }).then((reply) => {
+        })).then((reply) => {
             const parsed = parseWatchdogReply(reply);
             setState((current) => ({
                 ...current,

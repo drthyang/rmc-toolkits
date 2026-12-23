@@ -1896,8 +1896,8 @@ else is sent unchanged (`client.js`).
   (`truncating input prompt limit=2051 prompt=5694 keep=5` at 4,096); the model then answers
   without the rules or the run.
 - A reply that stops at the length limit (`done_reason` / `finish_reason` `length`) sets `cut` on
-  the turn; one a content filter stopped, or that ended without the finish marker its server is
-  known to send, sets `reason` (`turnPolicy.js` `UNFINISHED`). The dock then shows "This answer may be
+  the turn; one a filter or an error stopped, that lost a data line, or that ended without the finish
+  marker its server is known to send (`provider/replyEnd.js`), sets `reason` (`turnPolicy.js` `UNFINISHED`). The dock then shows "This answer may be
   incomplete." No call from such a reply runs (llm README, *A cut reply says so*).
 
 **The verdict.** The prompt asks every answer to end with `Outcome: <one sentence>` — what the

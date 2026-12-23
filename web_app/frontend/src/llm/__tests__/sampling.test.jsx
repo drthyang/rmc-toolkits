@@ -15,6 +15,7 @@ import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ConnectionSettings from '../components/ConnectionSettings';
 import { takesNoTemperature, temperatureFor } from '../provider/sampling';
+import { forgetServers } from '../provider/contextGuard';
 import { useWatchdog } from '../watchdog/useWatchdog';
 
 const ANTHROPIC = 'https://api.anthropic.com/v1';
@@ -101,6 +102,29 @@ describe('the watchdog\'s request (useWatchdog → completeChat)', () => {
             const { body } = await watch(baseUrl, model);
             expect(body.temperature).toBe(0);
         }
+    });
+
+    it('a note without a finish marker is taken only from a server that may never send one', async () => {
+        const noteFrom = async (baseUrl) => {
+            forgetServers();
+            vi.stubGlobal('fetch', vi.fn(async (url) => {
+                const { pathname } = new URL(url);
+                if (pathname === '/api/version') return Response.json(baseUrl === OLLAMA ? { version: '0.40.2' } : {});
+                if (pathname === '/api/v0/models') return Response.json({ data: [{ id: 'm', state: 'loaded' }] });
+                return Response.json({ choices: [{ message: { content: 'STATUS: improving\nNOTE: Still fall' } }] });
+            }));
+            const Badge = () => useWatchdog({
+                rValueFile, settings: { baseUrl, model: 'm', apiKey: '', watchdogEnabled: true, watchdogIntervalMin: 5 }
+            }).note;
+            await act(async () => { root.render(<Badge />); });
+            for (let i = 0; i < 5; i += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+            const note = container.textContent;
+            act(() => root.unmount());
+            root = createRoot(container);
+            return note;
+        };
+        expect(await noteFrom('http://box.test/v1')).toContain('Still fall');
+        for (const baseUrl of [OLLAMA, LMSTUDIO, ANTHROPIC]) expect(await noteFrom(baseUrl), baseUrl).toBe('');
     });
 });
 

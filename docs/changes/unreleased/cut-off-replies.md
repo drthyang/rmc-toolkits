@@ -1,10 +1,12 @@
 ### Copilot: a cut-off reply is no longer taken for a whole one
 
 - An answer that did not arrive whole now ends with "This answer may be incomplete." and is at most
-  **Partial**; the Outcome says why: the length limit, a content filter, or a reply that ended without
-  the server marking it finished. Before, only the length limit was noticed.
+  **Partial**; the Outcome says why: the length limit, a content filter, an error on the
+  server, or a reply that ended without the server marking it finished. Before, only the length limit was noticed.
 - Some servers never mark the end of a reply. Their answers get no notice, so a cut-off answer from
-  one of them can still go unnoticed.
+  one of them can still go unnoticed. A server that marks some replies and not others is treated as
+  one that does after its first marked reply: from then on its unmarked answers get the notice and
+  its unmarked analysis requests are not run.
 - An analysis request that was only partly received is never run. Before, one cut off after its name
   ran with the default settings.
 - The last line of a reply is kept when the server ends it without a line break.

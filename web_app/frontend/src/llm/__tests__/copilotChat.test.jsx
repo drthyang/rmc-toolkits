@@ -690,6 +690,19 @@ describe('CopilotChat', () => {
                 'the reply was cut at the length limit.', 'the reply ended without the server marking it finished.'
             ]);
         });
+
+        it('an empty reply is no answer: its own note says why, without the line', async () => {
+            const empty = () => ndjson([{ message: { content: '' }, done: false }]);
+            ollama({ replies: [empty(), empty()] });
+            saveSettings({ model: 'gemma4:26b' });
+            act(() => root.render(chat()));
+            await openChat();
+            await ask('Cut?');
+            await settleUntil(() => container.querySelector('.llm-turn-footer'));
+            expect(container.querySelector('.llm-turn-incomplete')).toBeNull();
+            expect(container.querySelector('.llm-turn-footer').textContent)
+                .toContain('The model returned an empty reply: the model wrote no answer, even after a reminder; the reply ended without the server marking it finished.');
+        });
     });
 
     describe('the temperature, per model', () => {

@@ -1210,21 +1210,26 @@ send no requests and are unaffected.
 **Protocol 2026-12-22.1 (cut-off replies).** A reply that did not arrive whole was taken for a whole
 one: an answer whose stream ended early, or that a content filter stopped, was "achieved"; a last
 line without its newline was lost; and a tool call cut after its name ran with the tool's defaults.
-The owner decided on one fix for the dock and the arms (D-73, 2026-12-22). What changes for an arm,
+One fix for the dock and the arms is the owner's decision (2026-12-22). What changes for an arm,
 for such replies only:
-- no call from an incomplete reply runs (cut at the length limit, stopped by a content filter, or
-  without the finish marker its server is known to send), a whole call beside a cut one included. If
-  the reply holds no text, the model gets the existing reminder for an empty reply, so its next
-  request differs from the one 2026-11-01.1 sent;
+- no call from an incomplete reply runs, a whole call beside a cut one included. If the reply holds
+  no text, the model gets the existing reminder for an empty reply, so its next request differs from
+  the one 2026-11-01.1 sent. One function decides whether a reply is whole, from what arrived
+  (`src/llm/provider/replyEnd.js`): the finish reason (cut at the length limit, stopped by a filter,
+  an error or an abort, in any spelling), a data line that cannot be read, or no finish marker from a
+  server known to send one. Where a server may never send one, or its reason is not a known word, the
+  calls run only when every one of them arrived whole;
 - a last line without its newline is read, so an answer or a call's arguments can be longer;
 - an error a provider sends as an array keeps its text, and one that says the model takes no tools
   starts the existing retry without them.
 
 The record tells the reasons apart with the keys it had: `final.cut` stays the length limit;
 `final.reason`, until now only for an empty reply, also says "the reply ended without the server
-marking it finished" or "the provider's content filter stopped the reply"; a connection that broke
-is `stopped_by` `error` with "The connection closed before the reply was finished (…)." in `error`.
-The Outcome of an incomplete answer is at most partial.
+marking it finished", "the provider's content filter stopped the reply" or "the server stopped the
+reply before it was finished". Both belong to the answer the record holds, one that was sent back and
+stands included. A connection that broke is `stopped_by` `error` with "The connection closed before the reply was finished (…)." in `error`.
+The Outcome of an incomplete answer is at most partial, and its note names the reason beside any
+other (a finding, no analysis that succeeded).
 
 A complete reply sends and records exactly what it did, apart from the protocol
 (`src/__tests__/completeReplies.test.js`, its digests written with the code before the change). The

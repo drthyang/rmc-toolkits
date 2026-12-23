@@ -20,6 +20,7 @@
 
 import { httpError, readBody } from './client';
 import { requestUrl } from './presets';
+import { readFinishReason } from './replyEnd';
 
 /** The server root of an OpenAI-style base URL: `http://host:11434/v1` → `http://host:11434` (throws as requestUrl does). */
 export const serverOrigin = (baseUrl) => requestUrl(baseUrl, '').replace(/\/v1$/, '');
@@ -146,7 +147,10 @@ export async function* streamOllamaChat({
                     doneReason: chunk.done_reason || null
                 }
             };
-            yield { finishReason: chunk.done_reason === 'length' ? 'length' : (calls ? 'tool_calls' : 'stop') };
+            // Its own word, unless it says the reply is whole (or, in older
+            // versions, says nothing).
+            const whole = !chunk.done_reason || readFinishReason(chunk.done_reason) === 'whole';
+            yield { finishReason: whole ? (calls ? 'tool_calls' : 'stop') : chunk.done_reason };
         }
     };
     try {
