@@ -1216,8 +1216,10 @@ for such replies only:
   no text, the model gets the existing reminder for an empty reply, so its next request differs from
   the one 2026-11-01.1 sent. One function decides whether a reply is whole, from what arrived
   (`src/llm/provider/replyEnd.js`): the finish reason (cut at the length limit, stopped by a filter,
-  an error or an abort, in any spelling), a data line that cannot be read, or no finish marker from a
-  server known to send one. Where a server may never send one, or its reason is not a known word, the
+  an error or an abort, in any spelling), a data line before it that cannot be read, or no finish
+  marker from a server known to send one. An unreadable line means that part of the reply is missing,
+  so a marker that follows it does not make the reply whole; a keep-alive word such as `ping` is no
+  content, and after the finish reason none is left to lose. Where a server may never send one, or its reason is not a known word, the
   calls run only when every one of them arrived whole;
 - a last line without its newline is read, so an answer or a call's arguments can be longer;
 - an error a provider sends as an array keeps its text, and one that says the model takes no tools
@@ -1225,8 +1227,8 @@ for such replies only:
 
 The record tells the reasons apart with the keys it had: `final.cut` stays the length limit;
 `final.reason`, until now only for an empty reply, also says "the reply ended without the server
-marking it finished", "the provider's content filter stopped the reply" or "the server stopped the
-reply before it was finished". Both belong to the answer the record holds, one that was sent back and
+marking it finished", "the provider's content filter stopped the reply", "the server stopped the
+reply before it was finished" or "part of the reply could not be read". Both belong to the answer the record holds, one that was sent back and
 stands included. A connection that broke is `stopped_by` `error` with "The connection closed before the reply was finished (…)." in `error`.
 The Outcome of an incomplete answer is at most partial, and its note names the reason beside any
 other (a finding, no analysis that succeeded).

@@ -137,16 +137,24 @@ const postChat = async ({ baseUrl, model, messages, temperature, maxTokens, stre
 };
 
 // The servers that have ended a reply with a finish marker since the page was
-// opened (a `finish_reason`, or `[DONE]`), by address.
-const markedServers = new Set();
+// opened (a `finish_reason`, or `[DONE]`), by address: streamed replies and
+// plain ones apart, since a server may mark only one kind.
+const markedStreams = new Set();
+const markedPlain = new Set();
 
 /** Forget which servers send finish markers (tests; contextGuard.js forgetServers). */
-export const forgetFinishMarkers = () => markedServers.clear();
+export const forgetFinishMarkers = () => {
+    markedStreams.clear();
+    markedPlain.clear();
+};
 
 // Whether a reply from this server without a finish marker was cut off: the
 // cloud presets always send one, and so does a server that has sent one
 // before. Of any other server it cannot be told.
-const sendsFinishMarkers = (baseUrl) => Boolean(providerForUrl(baseUrl)?.cloud) || markedServers.has(serverAddress(baseUrl));
+const sendsFinishMarkers = (baseUrl, marked) => Boolean(providerForUrl(baseUrl)?.cloud) || marked.has(serverAddress(baseUrl));
+
+// Data lines some servers send only to keep the connection open.
+const KEEP_ALIVE = /^(ping|keep-?alive|heartbeat)$/i;
 
 /**
  * One read of a reply's body. A connection that breaks says so in the same
@@ -176,12 +184,12 @@ export const readBody = async (reader, signal) => {
 // a call's provider-specific `extra_content`, which Gemini requires back), and the choice's
 // `finish_reason`, when a chunk carries one, as `{ finishReason }`.
 //
-// A reply whose stream ends before `[DONE]` ends on `{ unfinished }` when
-// something speaks against its being whole: 'unreadable' (a data line that is
-// not whole JSON: part of the reply was lost), or, with no `finish_reason`,
-// 'no_marker' from a server known to send one (`marksEnd`: the caller knows
-// this one does) and 'unmarked' from any other. What it means is
-// replyEnd.js's, with the reason as the server wrote it.
+// A reply ends on `{ unfinished }` when something speaks against its being
+// whole: 'unreadable' (a data line before the finish reason was not whole JSON:
+// part of the reply was lost, even if a marker follows), or, with neither a
+// `finish_reason` nor `[DONE]`, 'no_marker' from a server known to send one
+// (`marksEnd`: the caller knows this one does) and 'unmarked' from any other.
+// What it means is replyEnd.js's, with the reason as the server wrote it.
 //
 // `temperature` null sends none (an absent one is 0.2); `maxTokens` caps the
 // reply as `max_tokens`, only when given.
@@ -208,19 +216,22 @@ export async function* streamChat({ baseUrl, model, messages, temperature = 0.2,
                     continue;
                 }
                 const data = line.slice(5).trim();
+                if (KEEP_ALIVE.test(data)) continue;
                 if (!data) {
                     if (done) unreadable = true;
                     continue;
                 }
                 if (data === '[DONE]') {
-                    markedServers.add(serverAddress(baseUrl));
+                    markedStreams.add(serverAddress(baseUrl));
+                    if (unreadable) yield { unfinished: 'unreadable' };
                     return;
                 }
                 let parsed;
                 try {
                     parsed = unwrapped(JSON.parse(data));
                 } catch {
-                    unreadable = true;
+                    // After the finish reason no content is left to lose.
+                    if (!marked) unreadable = true;
                     continue;
                 }
                 // A failure after the 200 arrives as an event of its own,
@@ -267,13 +278,13 @@ export async function* streamChat({ baseUrl, model, messages, temperature = 0.2,
                 }
                 if (choice?.finish_reason) {
                     marked = true;
-                    markedServers.add(serverAddress(baseUrl));
+                    markedStreams.add(serverAddress(baseUrl));
                     yield { finishReason: choice.finish_reason };
                 }
             }
         }
         if (unreadable) yield { unfinished: 'unreadable' };
-        else if (!marked) yield { unfinished: marksEnd || sendsFinishMarkers(baseUrl) ? 'no_marker' : 'unmarked' };
+        else if (!marked) yield { unfinished: marksEnd || sendsFinishMarkers(baseUrl, markedStreams) ? 'no_marker' : 'unmarked' };
     } finally {
         reader.cancel().catch(() => {});
     }
@@ -287,8 +298,8 @@ export const completeChat = async ({ baseUrl, model, messages, temperature = 0, 
     const response = await postChat({ baseUrl, model, messages, temperature, stream: false, signal, apiKey });
     const payload = await response.json();
     const { message, finish_reason: finishReason = null } = payload.choices?.[0] ?? {};
-    const end = readReplyEnd({ finishReason, ending: !finishReason && (marksEnd || sendsFinishMarkers(baseUrl)) ? 'no_marker' : null });
-    if (finishReason) markedServers.add(serverAddress(baseUrl));
+    const end = readReplyEnd({ finishReason, ending: !finishReason && (marksEnd || sendsFinishMarkers(baseUrl, markedPlain)) ? 'no_marker' : null });
+    if (finishReason) markedPlain.add(serverAddress(baseUrl));
     if (end.cut || end.unfinished) throw new Error(`The model's reply was cut off (${finishReason ?? 'no finish marker'})`);
     const content = message?.content;
     if (typeof content !== 'string') throw new Error('The model returned no message content');

@@ -134,7 +134,8 @@ export const CUT_AT_LIMIT = 'the reply was cut at the length limit';
 export const UNFINISHED = Object.freeze({
     no_marker: 'the reply ended without the server marking it finished',
     content_filter: 'the provider\'s content filter stopped the reply',
-    stopped: 'the server stopped the reply before it was finished'
+    stopped: 'the server stopped the reply before it was finished',
+    unreadable: 'part of the reply could not be read'
 });
 
 /** The ending of a turn that threw: Stop (an AbortError) or any other error. */

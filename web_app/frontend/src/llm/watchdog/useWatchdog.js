@@ -20,6 +20,15 @@ import { classifyRun, significantChange, watchdogRunStats } from './heuristics';
 // provider/sampling.js).
 
 const MS_PER_MINUTE = 60000;
+// How long the question what kind of server it is may take.
+const SERVER_KIND_MS = 2000;
+
+// Whether the server always marks the end of a reply: Ollama and LM Studio do.
+// One that does not say in time what it is counts as any other.
+const marksReplyEnd = (baseUrl, signal) => Promise.race([
+    detectServer(baseUrl, { signal }).then((server) => server.kind !== 'openai'),
+    new Promise((resolve) => { setTimeout(resolve, SERVER_KIND_MS, false); })
+]);
 
 export const useWatchdog = ({ rValueFile, settings }) => {
     const enabled = Boolean(settings?.watchdogEnabled);
@@ -54,9 +63,15 @@ export const useWatchdog = ({ rValueFile, settings }) => {
     // Last LLM call bookkeeping for the throttle gate.
     const lastLlmRef = useRef({ status: null, stats: null, at: 0 });
 
-    useEffect(() => () => abortRef.current?.abort(), []);
-
     const { baseUrl, model, apiKey, watchdogIntervalMin = 5 } = settings || {};
+
+    // A request belongs to the server and model it was sent to: another one
+    // (or leaving the page) ends it, so it never holds up the next.
+    useEffect(() => () => {
+        abortRef.current?.abort();
+        abortRef.current = null;
+        inFlightRef.current = false;
+    }, [baseUrl, model, apiKey]);
 
     useEffect(() => {
         if (!enabled || nSteps < 2) return;
@@ -79,9 +94,8 @@ export const useWatchdog = ({ rValueFile, settings }) => {
         inFlightRef.current = true;
         const controller = new AbortController();
         abortRef.current = controller;
-        // Ollama and LM Studio always mark the end of a reply.
-        detectServer(baseUrl, { signal: controller.signal }).then((server) => completeChat({
-            marksEnd: server.kind !== 'openai',
+        marksReplyEnd(baseUrl, controller.signal).then((marksEnd) => completeChat({
+            marksEnd,
             baseUrl,
             model,
             apiKey,
@@ -89,6 +103,7 @@ export const useWatchdog = ({ rValueFile, settings }) => {
             temperature: temperatureFor({ baseUrl, model }, 0),
             signal: controller.signal
         })).then((reply) => {
+            if (abortRef.current !== controller) return;
             const parsed = parseWatchdogReply(reply);
             setState((current) => ({
                 ...current,
@@ -100,6 +115,7 @@ export const useWatchdog = ({ rValueFile, settings }) => {
             // Unreachable server or a malformed reply: the heuristic badge is
             // already correct, so failures are silent by design.
         }).finally(() => {
+            if (abortRef.current !== controller) return;
             // Record the attempt either way so a broken server is retried on
             // the throttle schedule instead of every poll.
             lastLlmRef.current = { status, stats, at: Date.now() };

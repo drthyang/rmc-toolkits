@@ -16,7 +16,8 @@
 // fragments as client.js streamChat (`{ content }`, `{ reasoning }`,
 // `{ toolCall }`, `{ finishReason }`), plus `{ usage }` from the last chunk.
 // Ollama always sends that last chunk: without it the reply was cut off, and
-// ends on `{ unfinished: 'no_marker' }`.
+// ends on `{ unfinished: 'no_marker' }`; a line before it that is not whole JSON
+// lost part of the reply (`{ unfinished: 'unreadable' }`), as in client.js.
 
 import { httpError, readBody } from './client';
 import { requestUrl } from './presets';
@@ -105,6 +106,7 @@ export async function* streamOllamaChat({
     let buffer = '';
     let calls = 0;
     let finished = false;
+    let unreadable = false;
     const handle = function* (line) {
         const text = line.trim();
         if (!text) return;
@@ -112,6 +114,7 @@ export async function* streamOllamaChat({
         try {
             chunk = JSON.parse(text);
         } catch {
+            if (!finished) unreadable = true;
             return;
         }
         if (chunk?.error) {
@@ -164,7 +167,8 @@ export async function* streamOllamaChat({
         }
         buffer += decoder.decode();
         yield* handle(buffer);
-        if (!finished) yield { unfinished: 'no_marker' };
+        if (unreadable) yield { unfinished: 'unreadable' };
+        else if (!finished) yield { unfinished: 'no_marker' };
     } finally {
         reader.cancel().catch(() => {});
     }

@@ -105,18 +105,11 @@ export const hasWholeArguments = (call) => Boolean(call.arguments?.trim()) && pa
 
 /**
  * Whether every call these fragments open arrived whole: named, with whole
- * arguments, and no sign of a further one, which finalizeToolCalls would drop
- * or accumulateToolCall fold into the call before it: an id no call took, or a
- * name that comes again for a call that was whole already.
+ * arguments, and no id that no call took (a further call's, which had no name
+ * yet and was folded into the one before it).
  */
 export const arrivedWhole = (fragments) => {
-    const calls = [];
-    for (const fragment of fragments) {
-        const count = calls.length;
-        const wasWhole = Boolean(fragment.name) && count > 0 && calls.every(hasWholeArguments);
-        accumulateToolCall(calls, fragment);
-        if (wasWhole && calls.length === count) return false;
-    }
+    const calls = fragments.reduce(accumulateToolCall, []);
     const ids = new Set(calls.map((call) => call.id));
     return calls.every((call) => call.name && hasWholeArguments(call))
         && fragments.every((fragment) => !fragment.id || ids.has(fragment.id));

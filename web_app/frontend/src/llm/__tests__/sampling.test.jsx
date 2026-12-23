@@ -126,6 +126,62 @@ describe('the watchdog\'s request (useWatchdog → completeChat)', () => {
         expect(await noteFrom('http://box.test/v1')).toContain('Still fall');
         for (const baseUrl of [OLLAMA, LMSTUDIO, ANTHROPIC]) expect(await noteFrom(baseUrl), baseUrl).toBe('');
     });
+
+    describe('a server that does not answer', () => {
+        const never = () => new Promise(() => {});
+        const note = () => Response.json({ choices: [{ message: { content: 'STATUS: improving\nNOTE: Still falling.' }, finish_reason: 'stop' }] });
+        const Badge = ({ baseUrl }) => useWatchdog({
+            rValueFile, settings: { baseUrl, model: 'm', apiKey: '', watchdogEnabled: true, watchdogIntervalMin: 5 }
+        }).note;
+        const show = async (baseUrl, ms = 0) => {
+            await act(async () => { root.render(<Badge baseUrl={baseUrl} />); });
+            await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+        };
+        const serve = (answer) => {
+            const chats = [];
+            vi.stubGlobal('fetch', vi.fn(async (url) => {
+                if (/chat/.test(url)) chats.push(new URL(url).host);
+                return answer(String(url));
+            }));
+            return chats;
+        };
+        beforeEach(() => { forgetServers(); vi.useFakeTimers(); });
+        afterEach(() => vi.useRealTimers());
+
+        it('the question what it is has a time limit: the note is asked for without the answer', async () => {
+            const chats = serve((url) => (/chat/.test(url) ? note() : never()));
+            await show(OLLAMA, 1000);
+            expect(chats).toEqual([]);
+            await show(OLLAMA, 1500);
+            expect(chats).toEqual(['localhost:11434']);
+            expect(container.textContent).toContain('Still falling.');
+        });
+
+        it('a late note from the address before is not shown, and does not end the request that runs now', async () => {
+            const waiting = {};
+            const chats = serve((url) => (/chat/.test(url) ? new Promise((resolve) => { waiting[new URL(url).host] = resolve; }) : Response.json({})));
+            await show(OLLAMA);
+            await show('http://box.test/v1');
+            await act(async () => { waiting['localhost:11434'](note()); await vi.advanceTimersByTimeAsync(0); });
+            expect(container.textContent).toBe('');
+            await act(async () => { waiting['box.test'](note()); await vi.advanceTimersByTimeAsync(0); });
+            expect(container.textContent).toContain('Still falling.');
+            expect(chats).toEqual(['localhost:11434', 'box.test']);
+        });
+
+        it('another address is asked at once, whatever the first one was still doing', async () => {
+            for (const hangs of [/api/, /11434.*chat/]) {
+                forgetServers();
+                act(() => root.unmount());
+                root = createRoot(container);
+                const chats = serve((url) => (hangs.test(url) ? never() : (/chat/.test(url) ? note() : Response.json({}))));
+                await show(OLLAMA);
+                await show('http://box.test/v1');
+                expect(chats.at(-1), String(hangs)).toBe('box.test');
+                expect(container.textContent).toContain('Still falling.');
+            }
+        });
+    });
 });
 
 describe('the settings drawer\'s temperature field', () => {

@@ -145,7 +145,7 @@ describe('streamChat', () => {
         expect(parts).toEqual([{ content: 'split-delta' }]);
     });
 
-    it('skips malformed JSON lines and empty deltas', async () => {
+    it('skips malformed JSON lines, saying so at the end, and empty deltas', async () => {
         vi.stubGlobal('fetch', vi.fn(async () => streamResponse([
             'data: {not json}\n',
             `data: ${JSON.stringify({ choices: [{ delta: {} }] })}\n`,
@@ -153,7 +153,7 @@ describe('streamChat', () => {
             'data: [DONE]\n'
         ])));
         const parts = await collect(streamChat({ baseUrl: 'http://x/v1', model: 'm', messages: [] }));
-        expect(parts).toEqual([{ content: 'ok' }]);
+        expect(parts).toEqual([{ content: 'ok' }, { unfinished: 'unreadable' }]);
     });
 
     it('throws on an error event sent mid-stream, after the 200', async () => {

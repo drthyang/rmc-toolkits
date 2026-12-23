@@ -15,6 +15,7 @@ import { providerModel } from '../provider/model';
 
 const NO_MARKER = 'the reply ended without the server marking it finished';
 const FILTERED = 'the provider\'s content filter stopped the reply';
+const UNREADABLE = 'part of the reply could not be read';
 const STOPPED = 'the server stopped the reply before it was finished';
 const LENGTH = 'the reply was cut at the length limit';
 
@@ -300,7 +301,8 @@ describe('the finish reason, as servers write it', () => {
         const cases = [
             ['content_filter: RECITATION', FILTERED], ['function_call_filter: MALFORMED_FUNCTION_CALL', FILTERED], ['CONTENT_FILTER', FILTERED],
             ['error', STOPPED], ['abort', STOPPED], ['cancelled', STOPPED], ['insufficient_system_resource', STOPPED],
-            ['MAX_TOKENS', null], ['max_tokens: 8192', null], ['Length', null]
+            ['SAFETY', FILTERED], ['RECITATION', FILTERED], ['refusal', FILTERED], ['MALFORMED_FUNCTION_CALL', STOPPED],
+            ['model_context_window_exceeded', null], ['MAX_TOKENS', null], ['max_tokens: 8192', null], ['Length', null]
         ];
         for (const [finish, reason] of cases) {
             const { done } = await ask('gemini', [{ text: 'The fit is good, but the', finish }]);
@@ -313,7 +315,7 @@ describe('the finish reason, as servers write it', () => {
     });
 
     it('a reason that says the reply is whole is read the same way', async () => {
-        for (const finish of ['stop', 'STOP', 'stop: end of text', 'tool_calls', 'function_call', 'end_turn', 'stop_sequence', 'eos', 'tool_use']) {
+        for (const finish of ['stop', 'STOP', 'stop: end of text', 'tool_calls', 'function_call', 'end_turn', 'stop_sequence', 'eos', 'eos_token', 'tool_use']) {
             expect((await ask('gemini', [{ text: 'Fine.', finish }])).done, finish).toMatchObject({ cut: false, reason: null, outcome: { status: 'achieved' } });
             // Marked as whole, a call without arguments is one that needs none.
             expect((await ask('gemini', [{ ...half, finish }])).ran, finish).toEqual([{}]);
@@ -336,8 +338,10 @@ describe('what arrived decides, before anything is dropped', () => {
     it('a second call that has no name yet stops the first one too', async () => {
         const seconds = [
             { index: 1 }, { index: 1, id: 'c1' }, { id: 'c1' }, { index: 1, function: { arguments: '' } },
-            // The index used again for the next call: its id, or its name, is what is new.
-            { index: 0, id: 'c1' }, { index: 0, function: { name: 'measure', arguments: '' } }, { function: { arguments: '{"si' } }
+            // Its arguments whole, its name lost.
+            { index: 1, id: 'c1', function: { arguments: '{"site": 4}' } }, { index: 1, function: { arguments: '{"site": 4}' } },
+            // The index used again for the next call: its id is what is new.
+            { index: 0, id: 'c1' }, { index: 0, id: 'c1', function: { name: 'measure', arguments: '' } }, { function: { arguments: '{"si' } }
         ];
         for (const second of seconds) {
             const { ran, done } = await ask('other', [whole + event(second)]);
@@ -345,6 +349,17 @@ describe('what arrived decides, before anything is dropped', () => {
             expect(done.text).toBe('Final.');
             forgetServers();
         }
+        // The same call named again, with white space or nothing, is still that call.
+        for (const again of [' ', '\n', '']) {
+            for (const identity of [{ index: 0, id: 'c0' }, { id: 'c0' }, { index: 0 }]) {
+                const { ran } = await ask('other', [whole + event({ ...identity, function: { name: 'measure', arguments: again } })]);
+                expect(ran, JSON.stringify([identity, again])).toEqual([{ site: 3 }]);
+                forgetServers();
+            }
+        }
+        const named = ['{"si', 'te":', ' 3}'].map((piece) => event({ index: 0, id: 'c0', function: { name: 'measure', arguments: piece } }));
+        expect((await ask('other', [named.join('')])).ran).toEqual([{ site: 3 }]);
+        forgetServers();
         // The same call in pieces is one whole call.
         const pieces = [{ index: 0, id: 'c0', function: { name: 'measure', arguments: '' } }, { index: 0, function: { arguments: '{"site"' } }, { index: 0, function: { arguments: ': 3}' } }];
         expect((await ask('other', [pieces.map(event).join('')])).ran).toEqual([{ site: 3 }]);
@@ -373,12 +388,46 @@ describe('what arrived decides, before anything is dropped', () => {
             forgetServers();
         }
         const text = await ask('other', [`${wire('other', { text: 'The fit' })}${next.slice(0, 40)}`]);
-        expect(text.done).toMatchObject({ text: 'The fit', reason: NO_MARKER, outcome: { status: 'partial' } });
+        expect(text.done).toMatchObject({ text: 'The fit', reason: UNREADABLE, outcome: { status: 'partial', reasons: [UNREADABLE] } });
         // Not a data line, or after the reply was marked as whole: nothing was lost.
         for (const [reply, reason] of [[`${wire('other', { text: 'Fine.' })}: keep-alive`, null], [`${wire('openai', { text: 'Fine.', finish: 'stop' }).replace('data: [DONE]\n\n', '')}data: {"usa`, null]]) {
             forgetServers();
             expect((await ask('other', [reply])).done.reason).toBe(reason);
         }
+    });
+
+    it('a line lost in the middle is a cut whatever marker comes after it; one lost after the finish reason is not', async () => {
+        const text = (content) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`;
+        const broken = 'data: {"choices":[{"delta":{"content":" not\n\n';
+        const ends = [wire('openai', { finish: 'stop' }), wire('openai', { finish: 'stop' }).replace('data: [DONE]\n\n', ''), 'data: [DONE]\n\n'];
+        for (const server of ['openai', 'other']) {
+            for (const end of ends) {
+                const { done } = await ask(server, [text('The fit is') + broken + text(' good.') + end]);
+                expect(done, end).toMatchObject({ text: 'The fit is good.', cut: false, reason: UNREADABLE, outcome: { status: 'partial', reasons: [UNREADABLE] } });
+                expect((await ask(server, [whole + broken + end])).ran, end).toEqual([]);
+            }
+        }
+        const line = (chunk) => `${JSON.stringify(chunk)}\n`;
+        const call = line({ message: { tool_calls: [{ function: { name: 'measure', arguments: { site: 3 } } }] }, done: false });
+        const last = line({ message: { content: '' }, done: true, done_reason: 'stop' });
+        expect((await ask('ollama', [`${call}{"message":{"con\n${last}`])).ran).toEqual([]);
+        expect((await ask('ollama', [`${wire('ollama', { text: 'Fine.' })}{"message":{"con\n${last}`])).done.reason).toBe(UNREADABLE);
+        expect((await ask('ollama', [`${call}${last}{"mess`])).ran).toEqual([{ site: 3 }]);
+        const after = `${whole}${wire('openai', { finish: 'tool_calls' }).replace('data: [DONE]\n\n', '')}${broken}data: [DONE]\n\n`;
+        expect((await ask('openai', [after])).ran).toEqual([{ site: 3 }]);
+    });
+
+    it('a keep-alive line is no content; any other word that cannot be read is', async () => {
+        for (const word of ['ping', 'PING', 'keep-alive', 'keepalive', 'heartbeat']) {
+            forgetServers();
+            const { ran, done } = await ask('other', [`${whole}data: ${word}\n\n`, `${wire('other', { text: 'Fine.' })}data: ${word}\n\n`]);
+            expect(ran, word).toEqual([{ site: 3 }]);
+            expect(done, word).toMatchObject({ text: 'Fine.', reason: null, outcome: { status: 'achieved' } });
+        }
+        forgetServers();
+        expect((await ask('other', [`${whole}data: pi`])).ran).toEqual([]);
+        forgetServers();
+        expect((await ask('other', [`${whole}data: oops\n\n`])).ran).toEqual([]);
     });
 
     it('either marker is remembered, [DONE] alone and a finish reason alone', async () => {
@@ -426,7 +475,12 @@ describe('the watchdog\'s request (completeChat)', () => {
             await expect(complete(finish, { server: 'lmstudio', marksEnd: true })).rejects.toThrow('The model\'s reply was cut off');
             forgetServers();
             expect(await complete(finish, { server: 'other' })).toBe('STATUS: conv');
+            // A marker on a streamed reply says nothing about a plain one, nor the reverse.
+            await ask('other', [ANSWER]);
+            expect(await complete(finish, { server: 'other' })).toBe('STATUS: conv');
+            forgetServers();
             await complete('stop', { server: 'other' });
+            expect((await ask('other', [{ text: 'One' }])).done.reason).toBeNull();
             await expect(complete(finish, { server: 'other' })).rejects.toThrow('The model\'s reply was cut off');
         }
     });
