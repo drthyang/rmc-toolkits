@@ -155,6 +155,7 @@ web_app/frontend/src/
     SiteStructurePanel.jsx       clickable unit-cell site picker (thermal-ellipsoid markers, bonds, a/b/c gizmo) shared by the PCA Ellipsoid and Orientation pages; sized by UnitCellPanel.css (shared with FoldedCellPanel)
     sceneAxes.js                 shared axis palettes (PC tricolor, a/b/c) + triad/rod builders for every Three.js panel
     pageVisibility.js            isDisplayed(element): false inside a hidden workspace page; every Three.js panel's render loop draws nothing while its page is hidden
+    useSceneRenderer.js          the WebGL renderer of one 3D view (every Three.js panel gets its own here): open / close (dispose + forceContextLoss), `state` ok | lost | unavailable from the canvas's context events, `redraw` ("Draw again": a new scene, `build` in the panel's effect dependencies, then restoreCamera), assertDrawn (a save of a stopped view throws); LostView.jsx is the line and the button over the stage
     PlotViewer.jsx, FileExplorer.jsx   UNUSED — imported nowhere (PlotViewer's "Generate Frac_coord" button was the only UI caller of /api/convert/frac)
   workers/
     localStructureWorker.js      off-thread structureFromRmc6f for browser-parsed runs (a picked folder or the Demo, in either runtime) on the Dashboard, Atomic Density and Bond Geometry pages; maxPoints read as /api/structure reads it

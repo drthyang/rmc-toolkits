@@ -27,6 +27,8 @@ import {
 import useCopilotViewer from '../useCopilotViewer';
 import './UnitCellPanel.css';
 import { isDisplayed } from './pageVisibility';
+import useSceneRenderer from './useSceneRenderer';
+import LostView from './LostView';
 
 const SAVE_OPTIONS = [
     { id: 'png', label: 'Standard PNG', hint: '1×' },
@@ -79,6 +81,10 @@ export default function SiteStructurePanel({
 
     const structureMountRef = useRef(null);
     const structureSceneRef = useRef(null);
+    // The Copilot's halos outlive a scene that is drawn again.
+    const copilotRefs = useRef([]);
+    const view = useSceneRenderer(structureSceneRef);
+    const { build, open, close, restoreCamera, assertDrawn } = view;
     const selectRef = useRef(null);
     // Keep the click handler pointing at the current callback without
     // re-creating the (once-mounted) scene.
@@ -95,7 +101,8 @@ export default function SiteStructurePanel({
         const camera = new THREE.PerspectiveCamera(40, width / height, 0.01, 1000);
         // preserveDrawingBuffer so the figure can be captured for PNG export at
         // any time (matches the main viewport's renderer).
-        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+        const renderer = open({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+        if (!renderer) return undefined;
         renderer.setPixelRatio(window.devicePixelRatio || 1);
         renderer.setSize(width, height);
         mount.appendChild(renderer.domElement);
@@ -175,7 +182,7 @@ export default function SiteStructurePanel({
 
         structureSceneRef.current = {
             scene, camera, renderer, controls, sitesGroup, bondsGroup, cellGroup, cellAxesGroup, highlightGroup,
-            copilotGroup, copilotRefs: [], sitePositions: new Map(), unit: null,
+            copilotGroup, copilotRefs: copilotRefs.current, sitePositions: new Map(), unit: null,
             framed: false, center: null, defaultRadius: 1
         };
 
@@ -187,15 +194,11 @@ export default function SiteStructurePanel({
             renderer.domElement.removeEventListener('pointermove', onPointerMove);
             controls.dispose();
             clearGroup(copilotGroup);
-            renderer.dispose();
-            // dispose() frees GPU resources but not the WebGL context itself;
-            // without this, scene rebuilds and remounts pile up contexts until the browser drops
-            // the oldest ('Too many active WebGL contexts').
-            renderer.forceContextLoss();
-            if (renderer.domElement.parentNode === mount) mount.removeChild(renderer.domElement);
+            close(renderer);
+            copilotRefs.current = structureSceneRef.current.copilotRefs;
             structureSceneRef.current = null;
         };
-    }, []);
+    }, [build, open, close]);
 
     // Rebuild the site markers + bonds + unit-cell box, and re-highlight selection.
     useEffect(() => {
@@ -449,8 +452,12 @@ export default function SiteStructurePanel({
         }
         controls.update();
         drawCopilotHalos(handle);
-    }, [sites, selectedRef, selectedEllipsoid, elementColors, showCellAxes, bondSets]);
+    }, [sites, selectedRef, selectedEllipsoid, elementColors, showCellAxes, bondSets, build]);
 
+    // "Draw again" after a lost context: the camera of before, last of all.
+    useEffect(() => {
+        restoreCamera();
+    }, [build, restoreCamera]);
 
     // Re-fit the canvas to its mount whenever sibling panels sharing the column
     // change height: content lands in stages, each collapsing the shared row a
@@ -524,6 +531,7 @@ export default function SiteStructurePanel({
     const saveStructureView = useCallback(async (format) => {
         const handle = structureSceneRef.current;
         // A save that cannot happen says so (SaveMenu lists it), never passes as done.
+        assertDrawn();
         if (!handle) throw new Error('Nothing to save yet: the view has not been drawn');
         const { renderer, scene, camera } = handle;
         const name = 'PCA_Site_ellipsoids';
@@ -539,12 +547,13 @@ export default function SiteStructurePanel({
             renderer.render(scene, camera);
             // A failed capture must say so (SaveMenu lists it), not do nothing.
             if (!blob) throw new Error('Could not capture the 3D view');
+            assertDrawn();
             downloadBlob(blob, `${sanitizeFilename(name)}.png`);
         } else {
             renderer.render(scene, camera);
             await saveCanvasAsPng(renderer.domElement, name);
         }
-    }, []);
+    }, [assertDrawn]);
 
     return (
         <Card roundEnds className="pca-unitcell-panel" data-copilot-card={cardId || undefined}>
@@ -604,7 +613,9 @@ export default function SiteStructurePanel({
                     </>
                 )}
             />
-            <div className="ui-stage ui-stage--glow-soft ui-stage--divided ui-stage--orbit pca-structure" ref={structureMountRef} />
+            <div className="ui-stage ui-stage--glow-soft ui-stage--divided ui-stage--orbit pca-structure" ref={structureMountRef}>
+                <LostView view={view} />
+            </div>
             {sites?.elements?.length > 0 && (
                 <div className="ui-legend">
                     {showCellAxes && (

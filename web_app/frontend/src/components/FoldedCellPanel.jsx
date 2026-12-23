@@ -37,6 +37,8 @@ import { wedgeMesh } from './angleArcs';
 import useCopilotViewer from '../useCopilotViewer';
 import './UnitCellPanel.css';
 import { isDisplayed } from './pageVisibility';
+import useSceneRenderer from './useSceneRenderer';
+import LostView from './LostView';
 
 const SAVE_OPTIONS = [
     { id: 'png', label: 'Standard PNG', hint: '1×' },
@@ -105,6 +107,8 @@ const FoldedCellPanel = ({
     const [showCellAxes, setShowCellAxes] = useState(true);
     const mountRef = useRef(null);
     const sceneRef = useRef(null);
+    const view = useSceneRenderer(sceneRef);
+    const { build, open, close, restoreCamera, assertDrawn } = view;
 
     // The bonds to draw, from the average sites of one unit cell.
     const ownNetwork = useMemo(
@@ -119,14 +123,15 @@ const FoldedCellPanel = ({
         const mount = mountRef.current;
         if (!mount) return undefined;
 
-        const scene = new THREE.Scene();
-        const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 5000);
         const quality = renderQuality();
-        const renderer = new THREE.WebGLRenderer({
+        const renderer = open({
             antialias: quality.antialias,
             alpha: true,
             preserveDrawingBuffer: true
         });
+        if (!renderer) return undefined;
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 5000);
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality.maxPixelRatio));
         mount.replaceChildren(renderer.domElement);
 
@@ -185,15 +190,10 @@ const FoldedCellPanel = ({
             cancelAnimationFrame(frame);
             observer.disconnect();
             controls.dispose();
-            renderer.dispose();
-            // dispose() frees GPU resources but not the WebGL context itself;
-            // without this, scene rebuilds and remounts pile up contexts until the browser drops
-            // the oldest ('Too many active WebGL contexts').
-            renderer.forceContextLoss();
-            mount.replaceChildren();
+            close(renderer);
             sceneRef.current = null;
         };
-    }, []);
+    }, [build, open, close]);
 
     // Rebuild the cloud, the cell box and the bond network.
     useEffect(() => {
@@ -309,7 +309,7 @@ const FoldedCellPanel = ({
         // at the origin.
         controls.saveState();
         handle.resize();
-    }, [structure, sites, network, elementColors, showCellAxes]);
+    }, [structure, sites, network, elementColors, showCellAxes, build]);
 
     // The range's (or hovered bin's) triplets: their bonds as opaque tubes in
     // their bond-role colours (A–B, then B–C), each as thick and as strong in
@@ -349,7 +349,12 @@ const FoldedCellPanel = ({
                 highlightGroup.add(wedges);
             }
         }
-    }, [highlight, network, structure, sites, elementColors, showCellAxes]);
+    }, [highlight, network, structure, sites, elementColors, showCellAxes, build]);
+
+    // "Draw again" after a lost context: the camera of before, last of all.
+    useEffect(() => {
+        restoreCamera();
+    }, [build, restoreCamera]);
 
     const resetView = useCallback(() => {
         const handle = sceneRef.current;
@@ -373,6 +378,7 @@ const FoldedCellPanel = ({
     const saveFigure = useCallback(async (format) => {
         const handle = sceneRef.current;
         // A save that cannot happen says so (SaveMenu lists it), never passes as done.
+        assertDrawn();
         if (!handle) throw new Error('Nothing to save yet: the view has not been drawn');
         const { renderer, scene, camera } = handle;
         const name = 'Folded_Unit_Cell';
@@ -388,12 +394,13 @@ const FoldedCellPanel = ({
             renderer.render(scene, camera);
             // A failed capture must say so (SaveMenu lists it), not do nothing.
             if (!blob) throw new Error('Could not capture the 3D view');
+            assertDrawn();
             downloadBlob(blob, `${sanitizeFilename(name)}.png`);
         } else {
             renderer.render(scene, camera);
             await saveCanvasAsPng(renderer.domElement, name);
         }
-    }, []);
+    }, [assertDrawn]);
 
     return (
         <Card
@@ -477,6 +484,7 @@ const FoldedCellPanel = ({
             />
             <div className="ui-stage ui-stage--glow-soft ui-stage--orbit pca-structure pca-structure--overlaid">
                 <div className="pca-structure__mount" ref={mountRef} />
+                <LostView view={view} />
                 {(Object.keys(elementColors).length > 0 || legendExtras) && (
                     <div className="ui-legend ui-legend--overlay" aria-label="Atom colors by element">
                         {Object.entries(elementColors).map(([element, color]) => (
