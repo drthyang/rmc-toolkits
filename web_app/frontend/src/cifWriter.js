@@ -18,6 +18,13 @@ export const fixed = (value, digits) => {
   return /^-0\.?0*$/.test(text) ? text.slice(1) : text;
 };
 
+/**
+ * An occupancy as the file prints it: four decimals, and below 0.01 as many as three
+ * significant digits take, so that one atom in a large box is not printed as none.
+ */
+export const occupancyText = (value) => fixed(value, value > 0 && value < 0.01
+  ? 2 - Math.floor(Math.log10(value)) : DIGITS.occupancy);
+
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 
 /** A translation component as a reduced fraction ('1/2', '3/4'), '' for 0, else decimals. */
@@ -95,6 +102,7 @@ const basisText = (Q) => ['a', 'b', 'c'].map((name, j) => {
 const formulaText = (counts) => Object.entries(counts)
   .sort(([p], [q]) => (p < q ? -1 : 1))
   .map(([el, n]) => {
+    if (n > 0 && n < 0.01) return `${el}${occupancyText(n).replace(/0+$/, '')}`;
     const rounded = Math.abs(n - Math.round(n)) < 1e-3 ? String(Math.round(n)) : fixed(n, 3).replace(/0+$/, '');
     return rounded === '1' ? el : `${el}${rounded}`;
   })
@@ -201,7 +209,7 @@ export function writeCif(model, { dataName = 'rmc_average', date = null, tolRang
       String(site.multiplicity).padStart(3),
       site.wyckoff ?? '?',
       ...site.x.map((v) => fixed(v, DIGITS.xyz).padStart(9)),
-      fixed(occupancy, DIGITS.occupancy),
+      occupancyText(occupancy),
       fixed(site.Ueq, DIGITS.U),
       anisotropic(site) ? 'Uani' : 'Uiso',
     ].join(' '));

@@ -80,7 +80,8 @@ function expectSameAtoms(structure, text) {
 const CELL = [3.9, 3.9, 4.15];
 
 /**
- * A tetragonal PbTiO3-like box (4x4x4) as .rmc6f text, its Pb split `d` Å apart along a: in
+ * A 4x4x4 box as .rmc6f text: a tetragonal cell (3.90, 3.90, 4.15 Å) with Pb near the corner, Ti
+ * near the centre and O near the three face centres. The Pb is split `d` Å apart along a: in
  * alternate cells (half-filled), or in every cell (`full`). `oneReference` gives both
  * positions one reference number; `noise` is the Gaussian displacement in Å.
  */
@@ -106,16 +107,25 @@ function splitPb({ d = 0.3, full = false, oneReference = false, noise = 0, seed 
     return structureFromRmc6f({ path: 'split.rmc6f', text });
 }
 
-/** A box of 2x2x2 orthogonal cells from average sites [element, fraction, copies]. */
-function boxOf(cell, sites) {
+/**
+ * A box of n x n x n orthogonal cells from average sites [element, fraction, copies]; `copies`
+ * is a number, or the atoms of each element on a mixed site.
+ */
+function boxOf(cell, sites, n = 2) {
+    const basis = sites.map(([el, frac, copies], i) => {
+        const elementCounts = typeof copies === 'number' ? { [el]: copies } : copies;
+        return { el, frac, referenceNumber: i + 1, count: Object.values(elementCounts).reduce((p, c) => p + c, 0), elementCounts };
+    });
     return {
         source: 'box.rmc6f',
-        latticeVectors: cell.map((c, i) => [0, 1, 2].map((j) => (i === j ? 2 * c : 0))),
-        supercell: [2, 2, 2],
-        totalAtoms: sites.reduce((n, [, , copies]) => n + copies, 0),
-        basis: sites.map(([el, frac, copies], i) => ({ el, frac, referenceNumber: i + 1, count: copies, elementCounts: { [el]: copies } })),
+        latticeVectors: cell.map((c, i) => [0, 1, 2].map((j) => (i === j ? n * c : 0))),
+        supercell: [n, n, n],
+        totalAtoms: basis.reduce((sum, site) => sum + site.count, 0),
+        basis,
     };
 }
+
+const message = (write) => { try { write(); } catch (err) { return err.message; } return ''; };
 
 describe('atoms per cell in the CIF', () => {
     it('refuses to halve a half-filled split site at the default tolerance', () => {
@@ -134,13 +144,11 @@ describe('atoms per cell in the CIF', () => {
         for (let seed = 1; seed <= 40; seed++) {
             const structure = splitPb({ d: 0.26, noise: 0.06, seed });
             const { write } = exportAt(structure, 0.2);
-            let text = null;
-            let message = '';
-            try { text = write(); } catch (err) { message = err.message; }
-            if (text) { expectSameAtoms(structure, text); outcomes.written += 1; }
-            else if (/Pb 0\.5 instead of 1\b/.test(message)) outcomes.lost += 1;
-            else if (/Pb 2 instead of 1\b/.test(message)) outcomes.gained += 1;
-            else throw new Error(`seed ${seed}: ${message}`);
+            const refusal = message(write);
+            if (!refusal) { expectSameAtoms(structure, write()); outcomes.written += 1; }
+            else if (/Pb 0\.5 instead of 1\b/.test(refusal)) outcomes.lost += 1;
+            else if (/Pb 2 instead of 1\b/.test(refusal)) outcomes.gained += 1;
+            else throw new Error(`seed ${seed}: ${refusal}`);
         }
         expect(outcomes).toEqual({ written: 1, lost: 33, gained: 6 });
     });
@@ -186,6 +194,64 @@ describe('atoms per cell in the CIF', () => {
             const ladder = toleranceLadder(structure);
             expect(ladder.length).toBeGreaterThan(0);
             for (const brick of ladder) expectSameAtoms(structure, brickCif(structure, brick, { date: null }).text);
+        }
+    });
+});
+
+describe('an error of a fifth', () => {
+    it('is refused: one of four equivalent sites split over two half-filled positions', () => {
+        // Four O per cell about the 4-fold axis; five reference numbers on four positions.
+        const structure = boxOf([5, 5, 6], [['O', [0.3, 0.02, 0], 4], ['O', [0.3, 0.98, 0], 4], ['O', [0.7, 0, 0], 8],
+            ['O', [0, 0.3, 0], 8], ['O', [0, 0.7, 0], 8], ['Ti', [0, 0, 0.3], 8]]);
+        const { group, write } = exportAt(structure, 0.4);
+        expect(group).toBe('P4mm');
+        expect(write).toThrow(/O 3\.2 instead of 4\b/);
+    });
+});
+
+describe('occupancies as the file prints them', () => {
+    // A cubic cell, Na at the corner and Cl at the centre, `k` of the Na replaced by K.
+    const mixed = (n, k) => boxOf([4.1, 4.1, 4.1], [['Na', [0, 0, 0], { Na: n ** 3 - k, K: k }], ['Cl', [0.5, 0.5, 0.5], n ** 3]], n);
+    const printed = (text, el) => text.split('\n').find((l) => new RegExp(`^${el}1\\s`).test(l)).trim().split(/\s+/)[7];
+
+    it.each([[28, 1, '0.0000456'], [20, 1, '0.000125'], [10, 9, '0.00900'], [10, 10, '0.0100'], [10, 123, '0.1230']])(
+        'a %i^3 box with %i K prints its occupancy as %s', (n, k, occupancy) => {
+            const text = exportAt(mixed(n, k), 0.2).write();
+            expect(printed(text, 'K')).toBe(occupancy);
+            // Read back from the text, the file holds the box's K to three significant digits.
+            expect(Math.abs((readBack(text).atoms.K * n ** 3) / k - 1)).toBeLessThanOrEqual(0.005 + 1e-9);
+            expect(printed(text, 'Na')).toMatch(/^\d\.\d{4}$/);
+            expect(text).toMatch(/^_chemical_formula_sum .*\bK0\.\d*[1-9]/m);
+        });
+
+    it('names two different numbers in a refusal, however small they are', () => {
+        // Half-filled halves 0.3 Å apart, with one Ba among them in a 20^3 box.
+        const half = 4000;
+        const structure = boxOf(CELL, [['Pb', [0.0385, 0, 0], { Pb: half - 1, Ba: 1 }], ['Pb', [0.9615, 0, 0], half],
+            ['Ti', [0.5, 0.5, 0.54], 2 * half], ['O', [0.5, 0.5, 0.97], 2 * half], ['O', [0.5, 0, 0.48], 2 * half], ['O', [0, 0.5, 0.48], 2 * half]], 20);
+        const pairs = [...message(exportAt(structure, 0.2).write).matchAll(/([A-Z][a-z]?) (\S+) instead of ([^\s,)]+)/g)];
+        expect(pairs.map((m) => m[1])).toEqual(['Pb', 'Ba']);
+        for (const [, el, file, box] of pairs) expect(Number(file) / Number(box), el).toBeCloseTo(0.5, 2);
+    });
+});
+
+describe('the advice in a refusal', () => {
+    it('is a tighter tolerance only where one can be written', () => {
+        const structure = splitPb();
+        expect(message(exportAt(structure, 0.2).write)).toMatch(/Pick a tighter tolerance\.$/);
+        expect(() => exportAt(structure, 0.1).write()).not.toThrow();
+    });
+
+    it('is not a tighter tolerance when the tightest group is refused too', () => {
+        // Two half-filled reference numbers at exactly one position.
+        const structure = splitPb({ d: 0 });
+        const ladder = toleranceLadder(structure);
+        expect(ladder[0].from).toBeLessThan(1e-6);
+        for (const brick of ladder) {
+            const text = message(() => brickCif(structure, brick, { date: null }));
+            expect(text).toMatch(/Pb 0\.5 instead of 1\b/);
+            expect(text).not.toMatch(/Pick a tighter/);
+            expect(text).toMatch(brick === ladder[0] ? /already the tightest group/ : /tightest group .* cannot be written either/);
         }
     });
 });

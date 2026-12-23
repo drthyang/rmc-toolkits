@@ -54,6 +54,7 @@ import { inv3, isClosedSet } from './symmetry.js';
 import { wyckoffPositions, fitsForm } from './wyckoff.js';
 import { ORIGIN_CHOICE_2, itaGenerators, itaOperations } from './itaOperations.js';
 import { itaOriginShift } from './itaOrigin.js';
+import { occupancyText } from './cifWriter.js';
 
 const I3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 const ZERO3 = () => [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
@@ -397,18 +398,46 @@ function exactWyckoffLetter(number, images) {
   return rows.length === 1 ? rows[0].letter : null;
 }
 
+// 'Pb 0.5 instead of 1', to four significant digits. A refused count is off by more than a
+// part in 400 (a site has at most MAX_SYMMETRY_OPS = 384 images), so the two always differ.
+const differenceText = (element, file, box) => {
+  const text = (v) => String(Number(v.toPrecision(4)));
+  return `${element} ${text(file)} instead of ${text(box)}`;
+};
+
 /**
  * Where the file's atoms per cell differ from the box's: one text per site and element, such
- * as 'Pb 0.5 instead of 1', in the CIF's cell. Each site is compared by itself, so a loss on
- * one cannot hide a gain on another, of the same element or not. `written` holds
- * { elements:{element, occupancy}[], multiplicity, boxAtoms: Record<string, number> }.
+ * as 'Pb 0.5 instead of 1', in the CIF's cell. The file's count is the multiplicity times the
+ * occupancy AS PRINTED; it may miss the box's by the rounding of the last printed digit, and
+ * never by more than half a percent (three significant digits). Each site is compared by
+ * itself, so a loss on one cannot hide a gain on another, of the same element or not.
+ * `written` holds { elements:{element, occupancy}[], multiplicity, boxAtoms: Record<string, number> }.
  */
 function atomCountErrors(written) {
-  const text = (v) => String(Number(v.toFixed(3)));
-  return written.flatMap(({ elements, multiplicity, boxAtoms }) => elements
-    .map(({ element, occupancy }) => ({ element, file: multiplicity * occupancy, box: boxAtoms[element] }))
-    .filter(({ file, box }) => Math.abs(file - box) > 1e-6 * box)
-    .map(({ element, file, box }) => `${element} ${text(file)} instead of ${text(box)}`));
+  return written.flatMap(({ elements, multiplicity, boxAtoms }) => elements.flatMap(({ element, occupancy }) => {
+    const printed = occupancyText(occupancy);
+    const file = multiplicity * Number(printed);
+    const box = boxAtoms[element];
+    const rounding = multiplicity * 0.5 * 10 ** -(printed.split('.')[1] ?? '').length;
+    const allowed = Math.min(rounding, 0.005 * box) * (1 + 1e-6);
+    return Math.abs(file - box) > allowed ? [differenceText(element, file, box)] : [];
+  }));
+}
+
+// The tolerance (Å) of the ladder's first, tightest rung (symmetryCif.js brickTolerance at 0).
+const TIGHTEST_TOL = 1e-6;
+
+// What to do about a refusal at `tol`. "Tighter" is advice only when the tightest rung can be
+// written; two reference numbers at one position, for one, are merged at every tolerance.
+function refusalAdvice(structure, tol) {
+  const cause = 'Sites of one element at the same position with different reference numbers can cause this.';
+  if (tol <= TIGHTEST_TOL) return `This is already the tightest group on the ladder. ${cause}`;
+  try {
+    symmetryAveragedStructure(structure, TIGHTEST_TOL);
+  } catch {
+    return `The tightest group on the ladder cannot be written either. ${cause}`;
+  }
+  return 'Pick a tighter tolerance.';
 }
 
 /**
@@ -444,7 +473,7 @@ export function symmetryAveragedStructure(structure, tol) {
   const exact = exactGroup(sg.ops, A);
   if (!exact) {
     throw new Error('The CIF was not written: the symmetry operations found at this tolerance do not form '
-      + 'a closed group. Pick a tighter tolerance.');
+      + `a closed group. ${refusalAdvice(structure, tol)}`);
   }
 
   // The output cell: the standard cell the group was named in, else the .rmc6f unit cell.
@@ -545,7 +574,7 @@ export function symmetryAveragedStructure(structure, tol) {
   if (errors.length) {
     throw new Error(`The CIF of ${sg.spaceGroup} was not written: its atoms per cell would differ from the box's `
       + `(${errors.join(', ')}). At this tolerance the group merges or multiplies sites that lie close together. `
-      + 'Pick a tighter tolerance.');
+      + refusalAdvice(structure, tol));
   }
 
   // Write order: by element, then special positions first, then coordinates.

@@ -3773,8 +3773,8 @@ within the product match, and maximal in practice, but maximality is not proven.
 **What closed means here.** The match allows $\varrho_a+\varrho_b+\varrho_k$, which can approach
 3 Å on the last rungs of the 1 Å ladder. In a small cell almost any translation is that close to a
 detected one, so a set can pass and still not be a group. In a sweep of random boxes (cells of
-4.5–7.5 Å, at most 12 atoms, half of them noisy) 73 of 15,442 rungs were not groups, the lowest from
-0.57 Å. Most read `not a group`, but some carried a symbol, such as `P4/nmm`. The card and its
+4.5–7.5 Å, at most 12 atoms, half of them noisy) 73 of 15,442 rungs were not groups. Such rungs
+have been seen from about 0.5 Å. Most read `not a group`, but some carried a symbol, such as `P4/nmm`. The card and its
 ladder do not test for this; the CIF export does, and refuses (Step C1).
 
 **Cardinality pre-filter.** `isValidGroup(cls)` additionally requires
@@ -4171,8 +4171,8 @@ orbit about the symmetrized position: the within-site spread plus the scatter of
 A distortion the picked group averages away therefore appears in $U$, not in the positions. Its
 population normalization (÷ $N$) differs from the PCA page's $n-1$ by $1/n$ (≤ 1 % above 100 copies).
 `maxShift` / `rmsShift` report how far the member means lie from their symmetrized positions (Å,
-through $A$); a member no operation reaches (`unmatched`, rare and seen only at loose tolerances) does
-not enter the average, and the file's header says so.
+through $A$); a member no operation reaches (`unmatched`, rare, but seen below the
+default 0.2 Å too) does not enter the average, and the file's header says so.
 
 #### Step C4. Output cell, metric, $U_{ij}$, occupancy
 
@@ -4201,12 +4201,17 @@ members, but the file repeats a site once per *image*. The two numbers differ wh
 close sites on one position (atoms are lost) or spreads one site over several (atoms are gained). For
 a Pb site split over two half-filled positions 0.30 Å apart, `P4mm` at the default 0.2 Å has two
 members and one image, and would hold half the Pb. So for every orbit and every element the file's
-$\text{images}\times\text{occupancy}$ is compared with the box's
-$\sum_s\texttt{elementCounts}_s[e]\,/\prod_i N_i$ times the cell ratio, to $10^{-6}$ relative. Any
-difference refuses the export, and the message lists it ("Pb 0.5 instead of 1"). Each orbit is judged
-by itself, so a loss on one cannot hide a gain on another. A box with atoms that have no reference
-number is refused too: they are on no average site. A tighter brick that keeps the sites apart still
-exports, and so does a split held under one reference number.
+$\text{images}\times\text{occupancy}$, with the occupancy **as printed** (Step C5), is compared with
+the box's $\sum_s\texttt{elementCounts}_s[e]\,/\prod_i N_i$ times the cell ratio. They may differ by the
+rounding of the last printed digit, and never by more than 0.5 %. A larger difference refuses the
+export, and the message lists it ("Pb 0.5 instead of 1"). Each orbit is judged by itself, so a loss on
+one cannot hide a gain on another. A box with atoms that have no reference number is refused too: they
+are on no average site.
+
+A split held under one reference number exports. With two reference numbers, a tighter brick exports
+when its group keeps the two positions apart. When they coincide, or already merge in the ladder's
+first brick, no tolerance helps, so the message advises a tighter tolerance only after checking that
+the first brick can be written (`refusalAdvice`).
 
 The check is about the number of atoms only. Equal counts do not show that the coordinates, the
 site each atom is on, or $U_{ij}$ are right.
@@ -4223,7 +4228,9 @@ $U$ and the occupancy. Then come `_cell_*`, `_space_group_crystal_system`,
 `F d -3 m :2` for origin choice 2, `R 3 m :H`), `_space_group_IT_number` /
 `_symmetry_Int_Tables_number`, the
 `_space_group_symop_operation_xyz` loop, the `_atom_site_*` loop (label, type, multiplicity,
-Wyckoff letter or `?`, x y z to 6 decimals, occupancy, $U_\mathrm{eq}$, `Uani`, or `Uiso` when
+Wyckoff letter or `?`, x y z to 6 decimals, occupancy to 4 decimals or, below 0.01, to three
+significant digits (`occupancyText`: one atom among 21,952 sites is 0.0000456), $U_\mathrm{eq}$,
+`Uani`, or `Uiso` when
 $U_\mathrm{eq}\le10^{-8}$ Å²) and the `_atom_site_aniso_*` loop. The file is named
 `<rmc6f stem>_<symbol>.cif`.
 
@@ -4237,8 +4244,9 @@ written on ITA's origin with exactly ITA's operations and a letter for every sit
 checks that diamond built on origin choice 1 lands on choice 2's 8a. `cifAtomCount.test.js` reads
 written files back with its own CIF expander and compares the atoms per cell with the box. It covers
 split and fully occupied pairs, 40 noisy boxes that lose or gain atoms, errors that cancel between
-elements and between sites of one element, and a set that is not a group. `itaOrigin.test.js` checks
-the diagonal form, the solver on all 230 groups, the nearest origin and polar axes; `itaOperations.test.js`
+elements and between sites of one element, an error of a fifth, rare elements, the advice, and a set
+that is not a group. `cifAsWritten.test.js` checks that the count uses the printed occupancies.
+`itaOrigin.test.js` checks the diagonal form, the solver on all 230 groups, the nearest origin and polar axes; `itaOperations.test.js`
 checks the table against spglib. `cifWriter.test.js` checks the spelling (`:2`, `:H`), the CIF 1.1
 syntax and a read-back of the demo F-43m file.
 `ModelSummaryCif.test.jsx` checks that the button follows the selection, the download, and the
@@ -4277,10 +4285,10 @@ Problems row, including the refusal of a file that would lose atoms.
 | $\tau_\mathrm{CIF}$ | `symmetryCif.js` `brickTolerance()` | brick `from` $+10^{-6}$ | Å | tolerance of a brick's CIF: orbits, site symmetries and the stabilizer projection (Part C) |
 | closure defect limit | `averageStructure.js` `exactGroup()` | `0.25` | cell fractions | a detected set whose products miss by this much is not exported |
 | `EXACT_EPS` | `averageStructure.js` `exactGroup()` | `1e-6` | cell fractions | the exact operations must be distinct and closed to this, or nothing is exported |
-| atom-count match | `averageStructure.js` `atomCountErrors()` | `1e-6` | relative | file against box, per orbit and element; a larger difference refuses the export |
+| atom-count match | `averageStructure.js` `atomCountErrors()` | half the last printed digit, at most `0.005` | relative | printed file against box, per orbit and element; a larger difference refuses the export |
 | translation grid | `averageStructure.js` `niceDenominator()` | divisors of 48, within `1e-6` | cell fractions | the denominators the CIF's operations are put on by the origin shift (Step C2) |
 | ridge | `averageStructure.js` `leastSquaresPoint()` | `1e-10` | — | keeps the point-on-an-element solve well posed along a rotation axis or mirror plane |
-| CIF digits | `cifWriter.js` | x y z 6, cell 5, angles 4, $U$ 5, occupancy 4 | — | fixed-point output; `Uiso` (no aniso row) when $U_\mathrm{eq}\le10^{-8}$ Å² |
+| CIF digits | `cifWriter.js` | x y z 6, cell 5, angles 4, $U$ 5, occupancy 4 (below 0.01: three significant digits, as is a formula count below 0.01) | — | fixed-point output; `Uiso` (no aniso row) when $U_\mathrm{eq}\le10^{-8}$ Å² |
 | ITA settings | `itaOperations.js` | origin choice 2 (24 groups), hexagonal R, monoclinic b / cell choice 1 | — | the settings Step C2b matches to; the Wyckoff table's |
 | match tolerance | `itaOrigin.js` | `1e-6` | cell fractions | a shifted translation equals ITA's; also the Wyckoff form fit on ITA's origin |
 

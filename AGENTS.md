@@ -662,10 +662,12 @@ web_app/frontend/src/
   Two things refuse the export with a message in the page's Problems section: operations that are
   not an exact closed group, and atoms per cell that differ from the box's on any orbit or element
   (a split site merged or multiplied at a loose tolerance). `cifAtomCount.test.js` reads the files
-  back with its own expander. The count check does not prove the structure right; never say it does.
+  back with its own expander. The count uses the occupancies as printed (`cifWriter.js`
+  `occupancyText`: four decimals, three significant digits below 0.01). The
+  check does not prove the structure right; never say it does.
 - **What the Detected SG card's number rests on.** A reported operation set is closed only within its
-  operations' residuals (`productTable`). At loose tolerances in a small cell (0.57 Å was the lowest
-  seen) it may not be a true group, even under a symbol; only the CIF export checks this exactly.
+  operations' residuals (`productTable`). At loose tolerances in a small cell (seen from about
+  0.5 Å) it may not be a true group, even under a symbol; only the CIF export checks this exactly.
   A symbol or ITA number is accepted only when it belongs to the detected class and
   centring in a standard setting. Otherwise the card shows the crystal class, a "≥" lower bound,
   "undetermined" or "not analysed" (number null, no Wyckoff letters). Wyckoff labels are
