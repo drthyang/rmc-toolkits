@@ -19,6 +19,9 @@ import tempfile
 import unittest
 from unittest import mock
 
+from werkzeug.test import EnvironBuilder, run_wsgi_app
+from werkzeug.wrappers import Response
+
 
 ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "web_app" / "backend"
@@ -57,8 +60,13 @@ class AccessTests(unittest.TestCase):
         self.client = backend_app.app.test_client()
 
     def get(self, host="127.0.0.1:5000", origin=None, client=None, path="/api/health", **kwargs):
+        # Straight to the app: the test client parses the Host header itself, and newer
+        # Pythons raise there on a malformed one, before the app is asked.
         headers = {"Host": host, **({} if origin is None else {"Origin": origin})}
-        return (client or self.client).open(path, headers=headers, **kwargs)
+        builder = EnvironBuilder(path, headers=headers, **kwargs)
+        self.addCleanup(builder.close)
+        app = (client or self.client).application
+        return Response(*run_wsgi_app(app, builder.get_environ(), buffered=True))
 
     def assert_refused(self, response, fragment):
         self.assertEqual(response.status_code, 403, response.get_data(as_text=True))
@@ -75,6 +83,8 @@ class AccessTests(unittest.TestCase):
             "http://127.0.0.1.evil.example:5000",
             "http://evil.example/http://localhost:5173",
             "http://localhost:5173\\@evil.example",
+            "http://[:::]:5173",
+            "http://[",
             "file://localhost",
         ):
             with self.subTest(origin=origin):
@@ -157,12 +167,11 @@ class AccessTests(unittest.TestCase):
                      "[::ffff:0:0]", "[::ffff:192.168.1.20]", "[::127.0.0.1]", "[::ffff:0:7f00:1]",
                      "[64:ff9b::7f00:1]", "[64:ff9b:1::7f00:1]", "[2002:7f00:1::]", "[2001:0:7f00:1::]",
                      "0", "127.1", "0x7f.0.0.1", "0x7f000001", "2130706433", "127.0.0.01", "localhost.",
-                     "x.localhost", "[::1%lo0]", "[:::]", "localhost:0"):
+                     "x.localhost", "[::1%lo0]", "[:::]", "[", "[::1", "localhost:0", "localhost:65536"):
             for client in (self.client, bound, bound_v6):
                 with self.subTest(host=host):
-                    address = host if ":" in host and "[" not in host else f"{host}:5000"
+                    address = host if host.startswith("localhost:") else f"{host}:5000"
                     self.assert_refused(self.get(host=address, client=client), "Open it as localhost")
-        self.assertFalse(backend_app._host_allowed("localhost:65536"))  # the test client cannot send it
 
     def test_a_proxy_with_its_own_upstream_name_needs_both_settings(self):
         both = {"RMC_TOOLKITS_ALLOWED_HOSTS": "rmc-backend",
@@ -227,6 +236,7 @@ class AccessTests(unittest.TestCase):
                            ("navigate", "embed"), ("navigate", ""), ("cors", "document")):
             for referer in ({}, {"Referer": "https://evil.example/"}, {"Referer": "not a url"},
                             {"Referer": "https://evil.example/http://localhost:5173/"},
+                            {"Referer": "http://[:::]/"}, {"Referer": "http://["},
                             {"Referer": "http://localhost:5173@evil.example/"}):
                 with self.subTest(mode=mode, dest=dest, **referer):
                     self.assert_refused(
