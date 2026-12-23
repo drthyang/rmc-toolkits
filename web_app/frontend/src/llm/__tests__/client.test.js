@@ -30,6 +30,21 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
+describe('an address that is not a full http(s) URL', () => {
+    it('is refused before any request, which the browser would send to the page\'s own site', async () => {
+        const fetchMock = vi.fn();
+        vi.stubGlobal('fetch', fetchMock);
+        for (const baseUrl of ['', 'http', 'http:v1', 'localhost:4000/v1', undefined]) {
+            const request = { baseUrl, model: 'm', messages: [], apiKey: 'fake' };
+            await expect(listModels(baseUrl, { apiKey: 'fake' })).rejects.toThrow('full server URL');
+            await expect(completeChat(request)).rejects.toThrow('full server URL');
+            await expect(collect(streamChat(request))).rejects.toThrow('full server URL');
+            expect(await checkConnection(baseUrl, { apiKey: 'fake' })).toMatchObject({ ok: false, unreachable: false });
+        }
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+});
+
 describe('streamChat', () => {
     it('yields content deltas and stops at [DONE]', async () => {
         vi.stubGlobal('fetch', vi.fn(async () => streamResponse([

@@ -2,12 +2,14 @@
 // Copyright (C) 2026 Tsung-Han Yang
 
 import React, { useState } from 'react';
-import { PROVIDER_PRESETS, isLocalUrl, providerForUrl } from '../provider/presets';
+import { PROVIDER_PRESETS, isLocalUrl, providerForUrl, serverAddress } from '../provider/presets';
 import { takesNoTemperature } from '../provider/sampling';
 
 // Connection + model settings drawer: provider presets (local + cloud), base
-// URL, an API-key field and data-leaves-your-device warning for cloud
-// providers, connection test with actionable hints, temperature (greyed out
+// URL (saved, and so probed, on leaving the field or on Test, never while it is
+// typed), an API-key field (the key of the address above it, settings.js), a
+// data-leaves-your-device warning for cloud providers, connection test with
+// actionable hints, temperature (greyed out
 // for a model that takes none: Claude, provider/sampling.js), whether the
 // Copilot may run analyses, how its changes to a page's inputs are approved
 // (Ask first, the default, or Auto: `autoApprove`, the dock's, never saved, so
@@ -59,17 +61,28 @@ const APPROVAL_MODES = [
 
 const ConnectionSettings = ({ settings, connection, onSave, onTest, autoApprove = false, onAutoApprove = null }) => {
     const [showGuide, setShowGuide] = useState(false);
-    const testing = connection.status === 'testing';
+    // The address while it is typed; null when the field shows the saved one.
+    const [typedUrl, setTypedUrl] = useState(null);
+    // The automatic probe does not block Test.
+    const testing = connection.status === 'testing' && connection.manual;
+
+    const saveTypedUrl = () => {
+        if (typedUrl === null) return;
+        onSave({ baseUrl: typedUrl.trim() });
+        setTypedUrl(null);
+    };
 
     // An unreachable server's fixes (CORS origin, Safari) are in the setup
     // guide, so a failed Test opens it.
     const handleTest = async () => {
+        saveTypedUrl();
         const result = await onTest();
         if (result && !result.ok && result.unreachable) setShowGuide(true);
     };
 
     const activeProvider = providerForUrl(settings.baseUrl);
     const isCloud = activeProvider ? activeProvider.cloud : !isLocalUrl(settings.baseUrl);
+    const hasAddress = serverAddress(settings.baseUrl) !== null;
     const providerLabel = activeProvider?.label || 'this remote server';
     // Claude refuses a temperature: none is sent, so the field is off.
     const noTemperature = takesNoTemperature(settings);
@@ -135,37 +148,45 @@ const ConnectionSettings = ({ settings, connection, onSave, onTest, autoApprove 
                         id="llm-base-url"
                         className="llm-input llm-url-input"
                         type="text"
-                        value={settings.baseUrl}
+                        value={typedUrl ?? settings.baseUrl}
                         spellCheck="false"
-                        onChange={(event) => onSave({ baseUrl: event.target.value })}
+                        onChange={(event) => setTypedUrl(event.target.value)}
+                        onBlur={saveTypedUrl}
                     />
-                    <button type="button" className="llm-primary llm-test-btn" onClick={handleTest} disabled={testing}>
+                    {/* Pressing Test must not leave the URL field first: that would save the
+                        address, and the cloud warning it can bring moves the button away. */}
+                    <button
+                        type="button"
+                        className="llm-primary llm-test-btn"
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={handleTest}
+                        disabled={testing}
+                    >
                         {testing ? 'Testing…' : 'Test'}
                     </button>
                 </div>
             </div>
 
-            {isCloud && (
-                <div className="llm-field">
-                    <label className="llm-field-label" htmlFor="llm-api-key">API key</label>
-                    <input
-                        id="llm-api-key"
-                        className="llm-input llm-key-input"
-                        type="password"
-                        placeholder="Paste your API key"
-                        value={settings.apiKey}
-                        spellCheck="false"
-                        autoComplete="off"
-                        title="Stored only in this browser"
-                        onChange={(event) => onSave({ apiKey: event.target.value })}
-                    />
-                    {activeProvider?.keyUrl && (
-                        <span className="llm-field-hint">
-                            <a href={activeProvider.keyUrl} target="_blank" rel="noreferrer">Get a key ↗</a>
-                        </span>
-                    )}
-                </div>
-            )}
+            <div className="llm-field">
+                <label className="llm-field-label" htmlFor="llm-api-key">API key</label>
+                <input
+                    id="llm-api-key"
+                    className="llm-input llm-key-input"
+                    type="password"
+                    placeholder={isCloud ? 'Paste your API key' : 'Only if this server needs one'}
+                    value={settings.apiKey}
+                    disabled={!hasAddress}
+                    spellCheck="false"
+                    autoComplete="off"
+                    title="Stored only in this browser, and sent only to the server URL above"
+                    onChange={(event) => onSave({ apiKey: event.target.value })}
+                />
+                {activeProvider?.keyUrl && (
+                    <span className="llm-field-hint">
+                        <a href={activeProvider.keyUrl} target="_blank" rel="noreferrer">Get a key ↗</a>
+                    </span>
+                )}
+            </div>
 
             {connection.status === 'ok' && (
                 <div className="llm-connection-status is-ok" role="status">

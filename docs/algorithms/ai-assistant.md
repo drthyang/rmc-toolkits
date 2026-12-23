@@ -95,7 +95,7 @@ This subsection is normative: it is derived from every `fetch()` in the module �
 
 | # | When | Request | Run-derived payload |
 |---|------|---------|---------------------|
-| 1 | AI Copilot dock first opened (automatic, once per base URL; at load when it was left open), or **Test** pressed | `GET {baseUrl}/models` → `listModels()` | **None.** Only the API key, if one is set. |
+| 1 | AI Copilot dock first opened (automatic, once per base URL; at load when it was left open), or **Test** pressed | `GET {baseUrl}/models` → `listModels()` | **None.** Only the API key saved for that address, if there is one. |
 | 2 | You send a question | `POST {baseUrl}/chat/completions` (`stream: true`) → `postChat()` via `streamChat()` | The summarized context JSON (target ≤ ~6,500 chars, best-effort; Step 12), the system prompt, the last 8 memory messages (questions and final answers only) and your question. With analyses on, the tool definitions (names, descriptions, argument schemas). |
 | 2a | The model asked for analyses (repeats ≤ 6 times per question, plus one last request) | the same `POST`, same body grown by the exchange | Row 2's body, plus the model's own tool calls echoed back and one `tool` message per call: the analysis summary and its checks. Each is ≤ 3,000 chars and ≤ 12,000 per question; older results are compacted to their checks. Step 17 lists what each analysis sends. |
 | 2b | Before each Copilot request to a server on this machine or on port 11434 (once per base URL for the kind, per request for the context) | `GET {origin}/api/version`, else `GET {origin}/api/v0/models`; for Ollama `GET {origin}/api/ps` and `POST {origin}/api/show` `{model}` (`contextGuard.js`) | **None** but the model name: they read the server's kind, the model's loaded and maximum context. A cloud URL is never probed. |
@@ -105,16 +105,19 @@ This subsection is normative: it is derived from every `fetch()` in the module �
 **Row 1 fires without you asking.** The dock's panel (`CopilotChat.jsx`) mounts on first open (or at
 load, when the dock was left open: its open state persists) and
 calls `useAssistant({… enabled: true})`, and
-`useAssistant.js` runs `probe(false)` from an effect guarded only by `autoTestedRef` (one probe per
-distinct `baseUrl`). Merely opening the Copilot therefore issues a `GET /models` to whatever
-endpoint is configured — **including a cloud endpoint, with your API key attached**, before you have
-typed anything. Switching the selected model does not re-probe; changing the base URL does. On success,
+`useAssistant.js` runs `probe(false)` from an effect guarded only by `probedUrlRef` (one probe per
+change of `baseUrl`). Merely opening the Copilot therefore issues a `GET /models` to whatever
+endpoint is configured — **including a cloud endpoint, with the API key saved for it attached**, before
+you have typed anything. Switching the selected model does not re-probe; changing the base URL does. A
+typed base URL is saved, and so probed, on leaving its field or on **Test**, never while it is typed. On success,
 if the currently configured model is not in the returned list, the app silently writes `models[0]` into
 `localStorage` as your selected model (`saveSettings({ model: result.models[0] })`).
 
 `baseUrl` comes from `settings.baseUrl`, persisted in `localStorage` under the key
 `rmc-llm-settings-v1` ([`llm/settings.js`](../../web_app/frontend/src/llm/settings.js)). Default:
-`http://localhost:11434/v1`.
+`http://localhost:11434/v1`. One that is not a full `http://` or `https://` address (empty, `http`) is
+refused before any request (`endpoint()` in `client.js`): the browser would resolve it against the page
+and send the request to the page's own site.
 
 **What is never transmitted.** No file is ever uploaded. The context builder reads only already-parsed
 in-memory summaries; it never touches `File` objects, file text, or the filesystem. Specifically absent
@@ -161,7 +164,8 @@ and numbers:
 Gemini, and Anthropic as `cloud: true`. `isLocalUrl()` classifies any base URL whose hostname is in
 `{localhost, 127.0.0.1, [::1], ::1, 0.0.0.0}` as local. When the active provider is cloud, the settings
 drawer renders a "Run data leaves your device — sent to *provider*, with the results of the analyses
-the Copilot runs" banner (its tooltip points to a local provider), an API-key field and the *Let the
+the Copilot runs" banner (its tooltip points to a local provider). For any provider it has an API-key
+field (a local proxy may need one) and the *Let the
 Copilot run analyses* switch (`copilotTools`, default on; off sends no tool definitions and runs no
 analysis) ([`ConnectionSettings.jsx`](../../web_app/frontend/src/llm/components/ConnectionSettings.jsx)).
 Cloud use is opt-in: the user must select the preset and paste a key — but note that once a cloud preset
@@ -169,7 +173,10 @@ is active, the row-1 probe above authenticates with that key on every fresh page
 
 **No rmc-toolkits server is ever contacted.** There is no telemetry, no proxy, no relay. On GitHub Pages
 (static mode) the page is served from `drthyang.github.io` but the model traffic goes browser →
-`localhost` (or browser → the cloud provider you chose) directly. The API key is stored only in
+`localhost` (or browser → the cloud provider you chose) directly. An API key belongs to the address
+it was saved for (`apiKeys` in `settings.js`, one per `serverAddress()`: scheme, host, port and path); a
+request to `baseUrl` carries that address's key or none. The one key that versions up to 0.8.1 kept for
+every address moves to the address in use. Keys are stored only in
 `localStorage` and sent only as an `Authorization: Bearer …` header, and only when non-empty
 (`authHeaders()`). For `api.anthropic.com` two extra headers are added
 (`anthropic-version: 2023-06-01`, `anthropic-dangerous-direct-browser-access: true`, in
@@ -2760,7 +2767,7 @@ Flask analyses read ([run-dashboard.md](run-dashboard.md), Step 9).
 | `temperature` (chat) | 0.2 (editable 0–2, step 0.1) | — | `settings.js`, `ConnectionSettings.jsx` | Sampling temperature |
 | `temperature` (watchdog) | 0 | — | `useWatchdog.js` | Fixed |
 | `baseUrl` | `http://localhost:11434/v1` | — | `settings.js` | Default endpoint (Ollama) |
-| `model`, `apiKey` | `''` (empty) | — | `settings.js` | `model` may be auto-set to `models[0]` by the mount probe |
+| `model`, `apiKey` | `''` (empty) | — | `settings.js` | `model` may be auto-set to `models[0]` by the mount probe; `apiKey` is the entry of `apiKeys` for `baseUrl` |
 | symmetry tolerance | 0.2 **initial**, then user-set | Å | `App.jsx` (`SymTolContext`), `ModelSummary.jsx` | Shared "Detected SG" tolerance; changes the whole `symmetry` block |
 | ladder max tolerance | 1.0 | Å | `Dashboard.jsx` | `toleranceLadder(structure, 1.0)` |
 | PCA cluster distance | 1.5 (slider 0.4–2.5, step 0.1) | Å | `PcaKdePage.jsx` | Only for reconstructed sites; re-numbers `ref` when moved |

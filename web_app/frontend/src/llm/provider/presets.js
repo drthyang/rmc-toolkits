@@ -57,6 +57,23 @@ export const providerForUrl = (baseUrl) => (
     PROVIDER_PRESETS.find((preset) => preset.baseUrl === baseUrl) || null
 );
 
+/**
+ * The one spelling of a server address, or null when `baseUrl` is not a full
+ * http(s) address. An API key is saved under it (settings.js), and nothing is
+ * requested without it (client.js): `fetch` resolves '', 'http' or 'http:x'
+ * against the page, so the request would go to the page's own site. `new URL`
+ * accepts 'http:x', hence the test for the slashes.
+ */
+export const serverAddress = (baseUrl) => {
+    const text = String(baseUrl ?? '').trim();
+    if (!/^https?:\/\//i.test(text)) return null;
+    try {
+        return new URL(text).href.replace(/\/+$/, '');
+    } catch {
+        return null;
+    }
+};
+
 const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]', '::1', '0.0.0.0']);
 
 // A base URL is treated as local (private, no key) when its host is loopback.

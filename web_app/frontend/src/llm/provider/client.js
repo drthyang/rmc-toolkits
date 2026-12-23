@@ -6,9 +6,14 @@
 // SDK, no SSE library — so the whole provider surface stays readable in one
 // file and adds zero runtime dependencies.
 
-import { isAnthropicUrl } from './presets';
+import { isAnthropicUrl, serverAddress } from './presets';
 
 const trimBase = (baseUrl) => (baseUrl || '').replace(/\/+$/, '');
+
+const endpoint = (baseUrl, path) => {
+    if (!serverAddress(baseUrl)) throw new Error('Enter the full server URL, starting with http:// or https://.');
+    return `${trimBase(baseUrl)}${path}`;
+};
 
 // Cloud providers (OpenAI, Gemini, …) authenticate with a Bearer token; local
 // servers need none, so the header is only added when a key is present.
@@ -83,7 +88,7 @@ const httpHint = (status) => {
 };
 
 export const listModels = async (baseUrl, { signal, apiKey } = {}) => {
-    const response = await fetch(`${trimBase(baseUrl)}/models`, { signal, headers: requestHeaders(baseUrl, apiKey) });
+    const response = await fetch(endpoint(baseUrl, '/models'), { signal, headers: requestHeaders(baseUrl, apiKey) });
     if (!response.ok) throw await httpError(response);
     const payload = await response.json();
     return (payload.data || []).map((entry) => entry.id).filter(Boolean);
@@ -124,7 +129,7 @@ const postChat = async ({ baseUrl, model, messages, temperature, maxTokens, stre
         body.tools = tools;
         if (toolChoice) body.tool_choice = toolChoice;
     }
-    const response = await fetch(`${trimBase(baseUrl)}/chat/completions`, {
+    const response = await fetch(endpoint(baseUrl, '/chat/completions'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...requestHeaders(baseUrl, apiKey) },
         body: JSON.stringify(body),
