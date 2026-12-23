@@ -19,6 +19,8 @@ const state = vi.hoisted(() => ({
     held: [],
     asked: [],
     card: null,
+    metadataFails: [],
+    workers: [],
 }));
 
 const kindOf = (url) => url.split('/api/')[1];
@@ -27,7 +29,15 @@ vi.mock('axios', () => ({
     default: {
         get: vi.fn(async (url, { params }) => {
             const kind = kindOf(url);
-            if (kind === 'plot/metadata') return { data: { title: params.path } };
+            if (kind === 'plot/metadata') {
+                const dir = params.path.split('/')[0];
+                state.asked.push(`metadata ${dir}`);
+                const status = state.metadataFails.shift();
+                if (status) throw Object.assign(new Error('failed'), { response: { status, data: {} } });
+                const answer = { data: { title: `title of ${params.path}` } };
+                if (!state.hold?.('metadata', dir)) return answer;
+                return new Promise((resolve) => { state.held.push(() => resolve(answer)); });
+            }
             state.asked.push(`${kind} ${params.dir}`);
             const folder = state.folders[params.dir];
             const answer = kind === 'files' ? folder?.files : folder?.structure;
@@ -61,7 +71,7 @@ vi.mock('../../llm', () => ({ WatchdogBadge: () => null }));
 
 const { default: Dashboard } = await import('../Dashboard');
 const { IssueScope, IssueStoreProvider } = await import('../../ui');
-const { WATCH_INTERVAL_MS } = await import('../../browserData');
+const { fileSignature, WATCH_INTERVAL_MS } = await import('../../browserData');
 
 const file = (dir, name, modified = 1) => ({
     name, path: `${dir}/${name}`, type: 'file', plotKind: name.endsWith('.csv') ? 'xray_sq' : null, modified, size: 10,
@@ -87,9 +97,16 @@ describe('Dashboard: a server folder that changes', () => {
         state.held = [];
         state.asked = [];
         state.card = null;
+        state.metadataFails = [];
+        state.workers = [];
         models = [];
-        const onServerModel = (dir, path) => models.push([dir, path]);
-        props = { directory: 'a', localRun: null, loadRequest: 0, onServerModel };
+        const onServerRead = (listing, path) => models.push([listing, path]);
+        globalThis.Worker = class {
+            constructor() { state.workers.push(this); }
+            postMessage() {}
+            terminate() { this.ended = true; }
+        };
+        props = { directory: 'a', localRun: null, loadRequest: 0, onServerRead };
         container = document.createElement('div');
         document.body.appendChild(container);
         root = createRoot(container);
@@ -98,6 +115,7 @@ describe('Dashboard: a server folder that changes', () => {
     afterEach(() => {
         act(() => root.unmount());
         container.remove();
+        delete globalThis.Worker;
         vi.useRealTimers();
     });
 
@@ -114,6 +132,8 @@ describe('Dashboard: a server folder that changes', () => {
     const poll = () => act(async () => { await vi.advanceTimersByTimeAsync(WATCH_INTERVAL_MS); });
     const release = async (index) => { await act(async () => { state.held[index](); }); await settle(); };
     const plots = () => [...container.querySelectorAll('.interactive-plot')].map((plot) => plot.textContent);
+    const button = (label) => [...container.querySelectorAll('button')]
+        .find((element) => element.getAttribute('aria-label') === label || element.textContent.trim() === label);
     const problems = () => [...container.querySelectorAll('.ui-issue__text')].map((row) => row.textContent);
 
     it('shows no plot of the run before when the folder is not there', async () => {
@@ -161,6 +181,43 @@ describe('Dashboard: a server folder that changes', () => {
         expect(state.card).toBe('b/box.rmc6f');
     });
 
+    it('never shows the folder before\'s model when its plot titles answer late', async () => {
+        state.hold = (kind, dir) => kind === 'metadata' && dir === 'a';
+        await show();
+        await load('b');
+        await release(0);
+        expect([plots(), state.card]).toEqual([['b/box_FQ1.csv'], 'b/box.rmc6f']);
+        expect(container.textContent).toContain('title of b/box_FQ1.csv');
+        expect(state.asked).not.toContain('structure a');
+    });
+
+    it('drops the failure of a listing after another folder was opened', async () => {
+        state.folders.a.files = failed(500, 'busy');
+        state.hold = (kind, dir) => dir === 'a';
+        await show();
+        await load('b');
+        await release(0);
+        expect([plots(), problems()]).toEqual([['b/box_FQ1.csv'], []]);
+    });
+
+    it('starts another folder without the problems and hidden charts of the one before', async () => {
+        state.folders.a.structure = failed(400, 'No atoms could be read');
+        await show();
+        act(() => button('Show').click());
+        act(() => button('Hide box_FQ1.csv chart').click());
+        await load('typo');
+        expect(problems()).toEqual(['Directory not found']);
+        await load('a');
+        expect(plots()).toEqual(['a/box_FQ1.csv']);
+    });
+
+    it('asks once for the listing of a folder that is loaded', async () => {
+        await show();
+        state.asked = [];
+        await load('b');
+        expect(state.asked).toEqual(['files b', 'metadata b', 'structure b']);
+    });
+
     it('drops a listing that answers after another folder was opened', async () => {
         state.hold = (kind, dir) => dir === 'a';
         await show();
@@ -193,6 +250,23 @@ describe('Dashboard: a server folder that changes', () => {
         expect(container.textContent).not.toContain('a/box_FQ1.csv');
     });
 
+    it('drops a server structure that answers after the Demo was opened, and the Demo\'s model after a folder was', async () => {
+        const demo = { runId: 1, files: [], structureFile: { ...file('Demo', 'box.rmc6f'), sourceFile: {} } };
+        state.hold = (kind) => kind === 'structure';
+        await show();
+        await show({ localRun: demo });
+        const [worker] = state.workers;
+        act(() => worker.onmessage({ data: { result: model('Demo/box.rmc6f') } }));
+        await release(0);
+        expect(state.card).toBe('Demo/box.rmc6f');
+
+        state.hold = null;
+        await show({ localRun: { ...demo, runId: 2 } });
+        await show({ localRun: null, directory: 'b' });
+        act(() => state.workers[1].onmessage({ data: { result: model('Demo/box.rmc6f') } }));
+        expect([state.workers[1].ended, state.card]).toEqual([true, 'b/box.rmc6f']);
+    });
+
     it.each([
         ['no answer', undefined, 'Could not reach the server for the model structure'],
         ['a server error', 500, 'busy'],
@@ -219,6 +293,37 @@ describe('Dashboard: a server folder that changes', () => {
         expect(state.card).toBe('a/box.rmc6f');
     });
 
+    it('asks again for a plot title that failed, not for one the server refused', async () => {
+        state.metadataFails = [500];
+        await show({ watchFiles: true });
+        expect(container.textContent).not.toContain('title of');
+        await poll();
+        expect(container.textContent).toContain('title of a/box_FQ1.csv');
+        state.metadataFails = [400];
+        state.folders.a = folder('a', [file('a', 'new.csv')]);
+        await poll();
+        state.asked = [];
+        await poll();
+        expect(state.asked).toEqual(['files a']);
+    });
+
+    it('a quiet poll asks for the listing alone, once, with a model or without', async () => {
+        state.folders.b = { files: [file('b', 'box_FQ1.csv')], structure: failed(404, 'No .rmc6f file found') };
+        for (const directory of ['a', 'b']) {
+            await show({ directory, watchFiles: true });
+            state.asked = [];
+            await poll();
+            await poll();
+            expect(state.asked).toEqual([`files ${directory}`, `files ${directory}`]);
+        }
+        // A slow listing is not asked for over again.
+        state.asked = [];
+        state.hold = () => true;
+        await poll();
+        await poll();
+        expect(state.asked).toEqual(['files b']);
+    });
+
     it('clears a failed poll\'s line at the next good one', async () => {
         await show({ watchFiles: true });
         const { files } = state.folders.a;
@@ -232,8 +337,6 @@ describe('Dashboard: a server folder that changes', () => {
 
     it('Load of the same folder brings its new plots, keeping a hidden chart hidden', async () => {
         await show();
-        const button = (label) => [...container.querySelectorAll('button')]
-            .find((element) => element.getAttribute('aria-label') === label || element.textContent.trim() === label);
         act(() => button('Show').click());
         act(() => button('Hide box_FQ1.csv chart').click());
         state.folders.a = folder('a', [file('a', 'box_FQ2.csv')]);
@@ -245,11 +348,12 @@ describe('Dashboard: a server folder that changes', () => {
         expect(state.asked).toEqual(['files a']);
     });
 
-    it('tells the app which model the server read', async () => {
+    it('tells the app which model the server read, and for which listing', async () => {
         await show({ watchFiles: true });
+        const before = fileSignature(state.folders.a.files);
         state.folders.a = { files: [...state.folders.a.files, file('a', 'other-00.log')], structure: model('a/other.rmc6f') };
         await poll();
-        expect(models).toEqual([['a', 'a/box.rmc6f'], ['a', 'a/other.rmc6f']]);
+        expect(models).toEqual([[before, 'a/box.rmc6f'], [fileSignature(state.folders.a.files), 'a/other.rmc6f']]);
     });
 
     it('keeps a previous read only of the same model', async () => {

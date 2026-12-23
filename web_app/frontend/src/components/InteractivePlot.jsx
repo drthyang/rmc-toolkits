@@ -213,7 +213,7 @@ const ribbonPath = (series, sigma, xDomain, sx, sy) => {
     }).join(' ');
 };
 
-const InteractivePlot = ({ file, variant, plotData, refreshKey, legend = true, actionsTarget, marks = null, ribbon = null, onHoverX = null,
+const InteractivePlot = ({ file, variant, plotData, refreshKey, attempt = 0, legend = true, actionsTarget, marks = null, ribbon = null, onHoverX = null,
     range = null, onRangeChange = null, rangeStep = null }) => {
     const wide = variant === 'wide';
     // 'fit' takes its viewBox from the rendered box instead of a fixed aspect,
@@ -267,16 +267,17 @@ const InteractivePlot = ({ file, variant, plotData, refreshKey, legend = true, a
     // Flask mode: the file's data from /api/plot/data, through the cache the
     // Dashboard's Copilot run shares (plotDataCache.js: one request per file
     // and refreshKey). An answer for a file or version no longer shown is dropped.
+    // `attempt` moves when a failed request is worth another.
     useEffect(() => {
         if (plotData) {
             return undefined;
         }
         let cancelled = false;
         const fetchData = async () => {
-            setError(null);
             try {
                 const payload = await fetchPlotData(file.path, refreshKey);
                 if (cancelled) return;
+                setError(null);
                 if (loadedPathRef.current !== file.path) {
                     setHidden(new Set());
                     setXDomain(null);
@@ -295,7 +296,7 @@ const InteractivePlot = ({ file, variant, plotData, refreshKey, legend = true, a
         };
         fetchData();
         return () => { cancelled = true; };
-    }, [file.path, plotData, refreshKey]);
+    }, [file.path, plotData, refreshKey, attempt]);
 
     // Reset view state (zoom, hover, hidden series) when direct plotData is
     // swapped for a different dataset, honoring per-series defaultHidden flags.

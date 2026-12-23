@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import API_BASE_URL from './api';
 import { isStaticMode } from './browserData';
+import { markUnread } from './modelFile';
 import { unitCellVectors } from './pcaCrystalFrame';
 import { analysisRoute } from './workers/requestGuards';
 
@@ -136,6 +137,7 @@ export default function useSiteCloud({ directory, localRun, probability = 0.5, c
             localFile.text().then((text) => {
                 if (!cancelled) setLoadedText({ file: localFile, text });
             }).catch(() => {
+                markUnread(localFile);
                 if (!cancelled) { setLoadedText({ file: null, text: null }); setSitesError('Could not read the structure file.'); }
             });
         } else {

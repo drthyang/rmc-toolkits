@@ -129,20 +129,12 @@ export const structureFileProblem = async (file) => {
 // differently from the backend and the CLI.
 const byCodePoint = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
-// The run's configuration, by the rule of parsers.find_run_configuration():
-// the usable .rmc6f whose stem matches the highest-priority run output (ties by
-// lower-cased output name), else the first usable one by path.
-const chooseStructureFile = async (files) => {
-    const allRmc6f = files
-        .filter((file) => file.name.endsWith('.rmc6f'))
-        .sort((a, b) => byCodePoint(a.path, b.path));
-    if (!allRmc6f.length) return { file: null, skipped: [] };
-    const problems = await Promise.all(allRmc6f.map(structureFileProblem));
-    const skipped = allRmc6f
-        .map((file, index) => (problems[index] ? `${file.name} (${problems[index]})` : null))
-        .filter(Boolean);
-    const rmc6fFiles = allRmc6f.filter((_, index) => !problems[index]);
-    if (!rmc6fFiles.length) return { file: null, skipped };
+// The run's configuration among `candidates` (the usable .rmc6f files of
+// `files`), by the rule of parsers.find_run_configuration(): the one whose stem
+// matches the highest-priority run output (ties by lower-cased output name),
+// else the first by path. Undefined with no candidate.
+export const pickStructureFile = (files, candidates) => {
+    const rmc6fFiles = [...candidates].sort((a, b) => byCodePoint(a.path, b.path));
     const rmc6fByLocationAndStem = new Map(
         rmc6fFiles.map((file) => [`${dirname(file.path)}/${file.name.replace(/\.rmc6f$/, '')}`, file])
     );
@@ -163,9 +155,20 @@ const chooseStructureFile = async (files) => {
 
     for (const output of outputStems) {
         const match = rmc6fByLocationAndStem.get(`${output.directory}/${output.stem}`);
-        if (match) return { file: match, skipped };
+        if (match) return match;
     }
-    return { file: rmc6fFiles[0], skipped };
+    return rmc6fFiles[0];
+};
+
+const chooseStructureFile = async (files) => {
+    const allRmc6f = files
+        .filter((file) => file.name.endsWith('.rmc6f'))
+        .sort((a, b) => byCodePoint(a.path, b.path));
+    const problems = await Promise.all(allRmc6f.map(structureFileProblem));
+    const skipped = allRmc6f
+        .map((file, index) => (problems[index] ? `${file.name} (${problems[index]})` : null))
+        .filter(Boolean);
+    return { file: pickStructureFile(files, allRmc6f.filter((_, index) => !problems[index])) ?? null, skipped };
 };
 
 // The RMCProfile run-control file: <structure stem>.dat, `KEY :: value` lines

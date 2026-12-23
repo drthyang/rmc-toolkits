@@ -28,6 +28,7 @@ import {
   supportsFileSystemAccess,
   WATCH_INTERVAL_MS,
 } from './browserData';
+import { serverConfiguration, withReadModel } from './modelFile';
 import { SymTolContext, useRunTolerance } from './symTolContext';
 import {
   IconButton, IssueScope, IssueStoreProvider, IssueWatcher, PageIssues, Segmented, SegmentedButton
@@ -46,14 +47,6 @@ const SHOW_AUTO_STOG = false;
 // Pages whose one-off failures do not depend on the open run (Auto StoG works
 // on its own uploads): opening another run keeps them listed.
 const RUN_INDEPENDENT_PAGES = ['autostog'];
-
-// A Live Data read of the folder gives new File objects for every file. The model
-// keeps the one the pages have read while it is the same save, so a log that
-// grows beside it does not make them read it again.
-const withReadModel = (run, current) => {
-  const [next, read] = [run.structureFile, current?.structureFile];
-  return next && read && fileSignature([next]) === fileSignature([read]) ? { ...run, structureFile: read } : run;
-};
 
 // The tab row scrolls sideways on a phone, and a browser leaves a tab that is
 // half in view where it is: bring one that takes keyboard focus wholly in.
@@ -99,8 +92,8 @@ function App() {
   // Whether the bundled demo run is the one currently loaded (drives the header toggle).
   const [demoActive, setDemoActive] = useState(false);
   const [watchFiles, setWatchFiles] = useState(false);
-  // Flask-mode configuration epoch: bumped when the run's .rmc6f changes on disk
-  // or another one becomes the open model (see the effect below); the analysis pages take it as `dataEpoch` and
+  // Flask-mode configuration epoch: bumped when the open folder's configuration
+  // changes, a new .rmc6f save or another open model (see the effect below); the analysis pages take it as `dataEpoch` and
   // re-read their data in place when it changes, and the Dashboard its structure.
   const [configEpoch, setConfigEpoch] = useState(0);
   // Bumped by every Load / Select Folder, even of the folder already shown:
@@ -111,9 +104,10 @@ function App() {
   const directoryInputRef = useRef(null);
   const dirHandleRef = useRef(null);
   const lastSignatureRef = useRef('');
-  const configSignatureRef = useRef({ directory: null, signature: null });
-  // The model the server last read for the open folder (handleServerModel).
-  const serverModelRef = useRef({ directory: null, path: null });
+  // The configuration the pages were last told of (serverConfiguration), and
+  // the Dashboard's word on which model the server read for which listing.
+  const configurationRef = useRef({ directory: null });
+  const serverReadRef = useRef(null);
   // Counts the server folders opened: a Demo still loading then is dropped.
   const serverOpensRef = useRef(0);
   const runIdRef = useRef(0);
@@ -147,7 +141,7 @@ function App() {
   const modelRun = useMemo(
     () => localRun,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [localRun?.runId, localRun?.structureFile, localRun?.structureError]
+    [localRun?.structureFile, localRun?.structureError]
   );
   const configKey = localRun ? `local|${localConfiguration}` : `epoch|${configEpoch}`;
   // Shared "Detected SG" tolerance, so the ladder selection persists across
@@ -284,14 +278,14 @@ function App() {
     if (!fsAccess || !watchFiles) return undefined;
     let cancelled = false;
     let inFlight = false;
-    let failedReads = 0;
+    let failed = { handle: null, reads: 0 };
     const poll = async () => {
       const handle = dirHandleRef.current;
       if (inFlight || cancelled || !handle) return;
       inFlight = true;
       try {
         const nextRun = await buildLocalRunFromHandle(handle);
-        failedReads = 0;
+        failed = { handle, reads: 0 };
         const signature = fileSignature(nextRun.files);
         if (!cancelled && dirHandleRef.current === handle && signature !== lastSignatureRef.current) {
           lastSignatureRef.current = signature;
@@ -300,8 +294,8 @@ function App() {
           setLocalRun((current) => ({ ...withReadModel(nextRun, current), runId }));
         }
       } catch (error) {
-        failedReads += 1;
-        if (!cancelled && dirHandleRef.current === handle && failedReads >= MAX_FAILED_READS) {
+        failed = { handle, reads: failed.handle === handle ? failed.reads + 1 : 1 };
+        if (!cancelled && dirHandleRef.current === handle && failed.reads >= MAX_FAILED_READS) {
           setWatchFiles(false);
           setBrowseStatus({
             kind: 'error',
@@ -325,10 +319,13 @@ function App() {
   // reads the file currently on disk: after RMCProfile saves a new .rmc6f, a page
   // left alone would keep its old site table / slab points while its next request
   // (a slider move, a site click) came from the new configuration — two
-  // configurations mixed in one view. So watch the .rmc6f signature in the same
+  // configurations mixed in one view. So watch the configuration in the same
   // listing (checked on every Load of a folder -- the same one included -- then
-  // every poll while Live Data is on) and bump configEpoch when it changes: the
-  // pages receive it as `dataEpoch`, which is in the dependencies of their
+  // every poll while Live Data is on): the .rmc6f saves and which of them is the
+  // open model, which a new log or fit file can change too. configEpoch is bumped
+  // here alone, once per change, against what the pages were last told; after a
+  // listing that failed they may have read anything, so the next one counts as
+  // new. The pages receive it as `dataEpoch`, which is in the dependencies of their
   // backend fetches, so they re-read everything from the one new file in
   // place — keeping the picks and view settings that still apply, as static
   // mode does when a picked folder's files change (docs/algorithms/notation.md
@@ -340,6 +337,10 @@ function App() {
     if (staticMode || localRun) return undefined;
     let cancelled = false;
     let inFlight = false;
+    // The pages have read this folder, and no listing says what.
+    const markUnknown = () => {
+      if (configurationRef.current.directory !== currentDirectory) configurationRef.current = { directory: currentDirectory };
+    };
     const check = async () => {
       if (inFlight || cancelled) return;
       inFlight = true;
@@ -349,17 +350,19 @@ function App() {
         });
         if (cancelled) return;
         if (!folderChosen) setStartFolder('present');
-        const signature = configurationSignature(response.data.files);
-        const known = configSignatureRef.current;
-        if (known.directory === currentDirectory && known.signature !== null && known.signature !== signature) {
+        const known = configurationRef.current;
+        const next = serverConfiguration(known, currentDirectory, response.data.files || [], serverReadRef.current);
+        configurationRef.current = next;
+        if (known.directory === currentDirectory && (known.saves !== next.saves || known.path !== next.path)) {
           setConfigEpoch((epoch) => epoch + 1);
         }
-        configSignatureRef.current = { directory: currentDirectory, signature };
       } catch (error) {
         // Listing errors surface through the Dashboard's own poll, but for a
         // default folder that is simply not there: the server's own words
         // (list_files in app.py), not any 404 (a missing route, a proxy).
-        if (cancelled || folderChosen) return;
+        if (cancelled) return;
+        markUnknown();
+        if (folderChosen) return;
         const next = error?.response?.data?.error === 'Directory not found' ? 'missing' : 'present';
         setStartFolder((current) => (current === 'present' ? current : next));
       } finally {
@@ -367,25 +370,16 @@ function App() {
       }
     };
     check();
-    if (!watchFiles) {
-      return () => { cancelled = true; };
-    }
-    const interval = window.setInterval(check, WATCH_INTERVAL_MS);
+    const interval = watchFiles ? window.setInterval(check, WATCH_INTERVAL_MS) : null;
     return () => {
       cancelled = true;
+      markUnknown();
       window.clearInterval(interval);
     };
   }, [staticMode, localRun, watchFiles, currentDirectory, loadRequest, folderChosen]);
 
-  // Which .rmc6f is the open model also depends on the logs and fit files beside
-  // it, and the server decides it. The Dashboard reads the structure after every
-  // change of the listing and says which model it got: another one than before
-  // for the same folder is a new configuration, though no .rmc6f changed.
-  const handleServerModel = useCallback((directory, path) => {
-    const known = serverModelRef.current;
-    serverModelRef.current = { directory, path };
-    if (known.directory === directory && known.path !== path) setConfigEpoch((epoch) => epoch + 1);
-  }, []);
+  // Kept for the next check, which decides (above).
+  const handleServerRead = useCallback((listing, path) => { serverReadRef.current = { listing, path }; }, []);
 
   // Open a server folder (the one shown already, too). It replaces the Demo.
   const openServerFolder = (directory) => {
@@ -394,12 +388,15 @@ function App() {
     setDemoActive(false);
     setFolderChosen(true);
     setCurrentDirectory(directory);
+    setDraftDirectory(directory);
     setLoadRequest((count) => count + 1);
   };
 
   const handleDirectorySubmit = (event) => {
     event.preventDefault();
-    openServerFolder(draftDirectory.trim() || '.');
+    const typed = draftDirectory.trim() || '.';
+    // The Demo's name in the box is no folder: Load goes back to the one before it.
+    openServerFolder(demoActive && typed === currentDirectory ? configurationRef.current.directory ?? 'data' : typed);
   };
 
   // A Copilot step's "Show in <page>": switch there and hand the page what to
@@ -425,9 +422,7 @@ function App() {
       const response = await axios.post(`${API_BASE_URL}/api/dialog/folder`, {
         dir: draftDirectory || currentDirectory || '.'
       });
-      const nextPath = response.data.path;
-      setDraftDirectory(nextPath);
-      openServerFolder(nextPath);
+      openServerFolder(response.data.path);
       setBrowseStatus(null);
     } catch (err) {
       const message = err.response?.data?.error || 'Could not open the folder picker';
@@ -801,7 +796,7 @@ function App() {
                   wantAssistantData={copilotOpened}
                   onRunChange={setDashboardRun}
                   loadRequest={loadRequest}
-                  onServerModel={handleServerModel}
+                  onServerRead={handleServerRead}
                 />
               </IssueScope>
             </div>

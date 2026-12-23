@@ -12,11 +12,15 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { inventedRun } from './fixtures/twoRunFolders';
 
-const state = vi.hoisted(() => ({ static: false, dashboard: null, epoch: null, density: null, copilot: null, demo: null }));
+const state = vi.hoisted(() => ({ static: false, dashboard: null, epoch: null, density: null, copilot: null, demo: null, files: [], asked: [] }));
 
 vi.mock('axios', () => ({
     default: {
-        get: vi.fn(async () => ({ data: { files: [] } })),
+        get: vi.fn(async (_, { params }) => {
+            state.asked.push(params.dir);
+            if (state.files instanceof Error) throw state.files;
+            return { data: { files: state.files } };
+        }),
         post: vi.fn(async () => ({ data: { path: '/runs/browsed' } })),
         isCancel: () => false,
     },
@@ -39,7 +43,8 @@ vi.mock('../useCopilotRun', () => ({
 }));
 
 const { default: App } = await import('../App');
-const { makeRunFromEntries, WATCH_INTERVAL_MS } = await import('../browserData');
+const { fileSignature, makeRunFromEntries, WATCH_INTERVAL_MS } = await import('../browserData');
+const { markUnread } = await import('../modelFile');
 
 describe('App: the run after a folder change', () => {
     let container;
@@ -49,7 +54,7 @@ describe('App: the run after a folder change', () => {
         globalThis.IS_REACT_ACT_ENVIRONMENT = true;
         vi.useFakeTimers();
         Object.assign(state, {
-            static: false, dashboard: null, epoch: null, copilot: null,
+            static: false, dashboard: null, epoch: null, copilot: null, files: [], asked: [],
             demo: () => makeRunFromEntries(inventedRun('Demo', 'demo', 1.9)),
         });
         container = document.createElement('div');
@@ -137,6 +142,30 @@ describe('App: the run after a folder change', () => {
             expect(container.querySelector('.ui-status').textContent).toContain('could not be found');
         });
 
+        it('counts the failures of one folder, not of the one before', async () => {
+            await start(true);
+            const [first, second] = [handleOf('picked', run()), handleOf('picked', run())];
+            await pick(first);
+            await click(liveData());
+            first.fail = 2;
+            await poll();
+            await poll();
+            await pick(second);
+            second.fail = 2;
+            await poll();
+            await poll();
+            expect(liveData().checked).toBe(true);
+            // The third failure in a row, but of a folder that was closed meanwhile.
+            second.fail = 1;
+            let end;
+            const walk = second.entries;
+            second.entries = async function* late() { await new Promise((resolve) => { end = resolve; }); yield* walk(); };
+            await poll();
+            await pick(handleOf('picked', run()));
+            await act(async () => { end(); await vi.advanceTimersByTimeAsync(1); });
+            expect(liveData().checked).toBe(true);
+        });
+
         it('is a new configuration when a log makes another model the open one', async () => {
             await start(true);
             const two = [...run(), ...inventedRun('picked', 'other', 1.97, { withLog: false })];
@@ -172,27 +201,87 @@ describe('App: the run after a folder change', () => {
             await poll();
             expect(state.dashboard.localRun.structureFile.sourceFile).toBe(open.list[0].file);
             expect(state.density).toBe(state.dashboard.localRun);
+            // A page could not read it: a new object at the next change, to try again.
+            markUnread(open.list[0].file);
+            const again = new File([model.file], model.file.name, { lastModified: 2 });
+            open.list = [{ ...model, file: again }, ...others, logOf('box')];
+            await poll();
+            expect(state.density.structureFile.sourceFile).toBe(again);
+            // No usable model any more: the page's line says why.
+            open.list = others;
+            await poll();
+            open.list = [{ ...model, file: new File([], 'box.rmc6f') }, ...others];
+            await poll();
+            expect(state.density.structureError).toContain('box.rmc6f (empty');
         });
     });
 
     describe('a server folder', () => {
-        const read = (directory, path) => act(async () => { state.dashboard.onServerModel(directory, path); });
-
-        it('is a new configuration for every page when the server reads another model', async () => {
+        const listing = (...entries) => entries.map(([name, modified = 1]) => ({
+            name, path: `/runs/data/${name}`, type: 'file', plotKind: null, modified, size: 9
+        }));
+        const read = (name) => act(async () => { state.dashboard.onServerRead(fileSignature(state.files), `/runs/data/${name}`); });
+        const watch = async (...entries) => {
+            state.files = listing(...entries);
             await start(false);
             await click(button('Atomic Density'));
+            await click(liveData());
+        };
+
+        it('is a new configuration for every page when a log opens another model, before any structure answer', async () => {
+            await watch(['box.rmc6f'], ['other.rmc6f']);
             const { runKey, configKey } = state.copilot;
-            await read('data', '/runs/data/box.rmc6f');
-            await read('data', '/runs/data/box.rmc6f');
-            expect([state.epoch, state.copilot]).toEqual([0, { runKey, configKey }]);
-            await read('data', '/runs/data/other.rmc6f');
-            expect(state.epoch).toBe(1);
-            expect(state.dashboard.dataEpoch).toBe(1);
+            state.files = listing(['box.rmc6f'], ['other.rmc6f'], ['other-00.log']);
+            await poll();
+            expect([state.epoch, state.dashboard.dataEpoch]).toEqual([1, 1]);
             expect(state.copilot.runKey).toBe(runKey);
             expect(state.copilot.configKey).not.toBe(configKey);
-            // Another folder's model is another run's, not a new configuration.
-            await read('elsewhere', '/runs/elsewhere/box.rmc6f');
+            await read('other.rmc6f');
+            await poll();
             expect(state.epoch).toBe(1);
+        });
+
+        it('is one new configuration when a new model and its log arrive together', async () => {
+            await watch(['box.rmc6f']);
+            await read('box.rmc6f');
+            state.files = listing(['box.rmc6f'], ['other.rmc6f'], ['other-00.log']);
+            await poll();
+            await read('other.rmc6f');
+            await poll();
+            expect(state.epoch).toBe(1);
+        });
+
+        it('settles once where the server read another model than the listing says', async () => {
+            await watch(['box.rmc6f'], ['other.rmc6f']);
+            await read('other.rmc6f');
+            await poll();
+            await poll();
+            expect(state.epoch).toBe(1);
+        });
+
+        it('reads the pages again after a first listing that failed, or never came', async () => {
+            state.files = new Error('busy');
+            await start(false);
+            await click(button('Atomic Density'));
+            state.files = listing(['other.rmc6f']);
+            await click(liveData());
+            expect(state.epoch).toBe(1);
+            await poll();
+            expect(state.epoch).toBe(1);
+        });
+
+        it('Load under the Demo, its name still in the box, goes back to the folder before it', async () => {
+            await start(false);
+            const input = container.querySelector('#data-path');
+            await act(async () => {
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '/runs/typed');
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+            await click(button('Load'));
+            await click(demoButton());
+            expect(input.value).toBe('Demo');
+            await click(button('Load'));
+            expect([state.dashboard.directory, input.value, state.asked.at(-1)]).toEqual(['/runs/typed', '/runs/typed', '/runs/typed']);
         });
 
         it.each([['Load', '/runs/typed'], ['Select Folder', '/runs/browsed']])('%s closes the Demo', async (label, path) => {
