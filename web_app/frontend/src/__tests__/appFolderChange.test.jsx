@@ -12,7 +12,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { inventedRun } from './fixtures/twoRunFolders';
 
-const state = vi.hoisted(() => ({ static: false, dashboard: null, epoch: null, density: null, copilot: null, demo: null, files: [], asked: [], hold: null }));
+const state = vi.hoisted(() => ({ static: false, dashboard: null, epoch: null, density: null, page: null, copilot: null, demo: null, files: [], asked: [], hold: null }));
 
 vi.mock('axios', () => ({
     default: {
@@ -34,7 +34,7 @@ vi.mock('../browserData', async (importOriginal) => ({
     loadDemoRun: () => state.demo(),
 }));
 vi.mock('../components/Dashboard', () => ({ default: (props) => { state.dashboard = props; return null; } }));
-vi.mock('../components/StructurePage', () => ({ default: ({ dataEpoch, localRun }) => { state.epoch = dataEpoch; state.density = localRun; return null; } }));
+vi.mock('../components/StructurePage', () => ({ default: ({ dataEpoch, localRun, directory }) => { Object.assign(state, { epoch: dataEpoch, density: localRun, page: directory }); return null; } }));
 vi.mock('../components/BondGeometryPage', () => ({ default: () => null }));
 vi.mock('../components/PcaKdePage', () => ({ default: () => null }));
 vi.mock('../components/OrientationPage', () => ({ default: () => null }));
@@ -249,6 +249,109 @@ describe('App: the run after a folder change', () => {
             await read('other.rmc6f');
             await poll();
             expect(state.epoch).toBe(1);
+        });
+
+        // One listing that waits: `answer()` sends it, with the files of the moment it was asked for.
+        const holdListing = () => {
+            let answer;
+            state.hold = new Promise((resolve) => { answer = resolve; });
+            return async () => { state.hold = null; await act(async () => { answer(); await vi.advanceTimersByTimeAsync(1); }); };
+        };
+
+        it('is handed to the pages after its listing, so a change in between is seen', async () => {
+            await watch(['box.rmc6f']);
+            state.files = listing(['a.rmc6f'], ['b.rmc6f']);
+            const answer = holdListing();
+            await load('/runs/two');
+            // Nothing of the new folder is asked for by a page yet.
+            expect([state.page, state.dashboard.directory]).toEqual(['data', 'data']);
+            state.files = listing(['a.rmc6f'], ['b.rmc6f'], ['b-00.log']);
+            await answer();
+            // The pages may read either model now; the check that follows settles it.
+            expect(state.page).toBe('/runs/two');
+            await poll();
+            expect(state.epoch).toBe(1);
+            await poll();
+            expect(state.epoch).toBe(1);
+        });
+
+        it('is no new configuration only because another folder opens', async () => {
+            await watch(['box.rmc6f']);
+            state.files = listing(['other.rmc6f']);
+            await load('/runs/two');
+            await poll();
+            expect([state.page, state.epoch]).toEqual(['/runs/two', 0]);
+        });
+
+        it('opens the folder asked for last, whichever listing comes first', async () => {
+            await start(false);
+            const answer = holdListing();
+            await load('/runs/slow');
+            state.hold = null;
+            await load('/runs/fast');
+            await answer();
+            expect([state.dashboard.directory, container.querySelector('#data-path').value]).toEqual(['/runs/fast', '/runs/fast']);
+        });
+
+        it('says that a slow folder opens, and opens one that cannot be listed', async () => {
+            await start(false);
+            const answer = holdListing();
+            await load('/runs/slow');
+            expect(container.querySelector('.ui-status')).toBeNull();
+            await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+            expect(container.querySelector('.ui-status').textContent).toContain('Opening the folder…');
+            await answer();
+            expect(container.querySelector('.ui-status')).toBeNull();
+            state.files = new Error('busy');
+            await load('/runs/gone');
+            expect(state.dashboard.directory).toBe('/runs/gone');
+        });
+
+        it('a check that answers late tells nothing about what was opened meanwhile', async () => {
+            await watch(['box.rmc6f']);
+            state.files = listing(['box.rmc6f', 2]);
+            const late = holdListing();
+            await poll();
+            state.hold = null;
+            await click(demoButton());
+            await late();
+            expect([state.dashboard.localRun.name, state.epoch]).toEqual(['Demo', 0]);
+            // The same for a folder: the check does not replace its listing.
+            await load('/runs/two');
+            const older = holdListing();
+            await poll();
+            state.hold = null;
+            await load('/runs/two');
+            state.files = listing(['box.rmc6f', 3]);
+            await older();
+            const { epoch } = state;
+            await poll();
+            expect(state.epoch).toBe(epoch + 1);
+        });
+
+        it('is told at once when the server read another model for the last listing', async () => {
+            state.files = listing(['box.rmc6f'], ['other.rmc6f']);
+            await start(false);
+            await click(button('Atomic Density'));
+            await read('box.rmc6f');
+            expect(state.epoch).toBe(0);
+            // With Live Data off, no later check would.
+            await read('other.rmc6f');
+            await read('other.rmc6f');
+            expect(state.epoch).toBe(1);
+        });
+
+        it('leaves the Demo for the default folder after listing it', async () => {
+            await start(false);
+            await click(demoButton());
+            state.asked = [];
+            const answer = holdListing();
+            await click(demoButton());
+            expect(state.dashboard.localRun.name).toBe('Demo');
+            await answer();
+            expect(state.asked).toEqual(['data']);
+            expect(state.dashboard).toMatchObject({ localRun: null, directory: 'data' });
+            expect(demoButton().getAttribute('aria-pressed')).toBe('false');
         });
 
         it('is one new configuration when a new model and its log arrive together', async () => {

@@ -12,10 +12,12 @@
   be read three times in a row.
 - **When a new log makes another `.rmc6f` the open model** (local server), the analysis pages follow, as
   the Dashboard did, and the Copilot marks its earlier answers as about the previous model.
-- **A plot whose request failed once** (local server) is asked for again at the next Live Data check or
-  **Load**. The old curve and the error stayed until the file changed.
+- **A plot, title or structure whose request failed** (local server) is asked for again by Live Data, less
+  and less often while it keeps failing, or by **Load**. The old curve and the error stayed until the
+  file changed.
 - **Load** of the folder already shown brings its new plots too, not only its new model. Loading a folder
-  while the Demo is open closes the Demo; it stayed on screen under the new folder's name. With the Demo's name still in the box, **Load** goes
-  back to the folder before it.
+  while the Demo is open closes the Demo; it stayed on screen under the new folder's name. With the
+  Demo's name still in the box, **Load** goes back to the folder before it. The run on screen stays
+  until the new folder is listed.
 - An answer for the folder opened before never replaces the one opened after it. A model kept on screen
   because its file cannot be read, or is gone, is marked *previous read*.

@@ -51,7 +51,11 @@ export const plotDataFromServer = (payload) => ({
 
 const failure = (message, invalidPayload = false) => Object.assign(new Error(message), { invalidPayload });
 
-// Paths whose last request failed in a way the next one may not.
+// Whether a failed request is worth another though no file changed. 400: the
+// server read the file and refused it, so it has to change first.
+export const mayRecover = (error) => error.response?.status !== 400;
+
+// Paths whose last answer was a failure worth another request.
 const retryable = new Set();
 
 const request = (path) => axios.get(`${API_BASE_URL}/api/plot/data`, { params: { path } }).then(
@@ -63,9 +67,14 @@ const request = (path) => axios.get(`${API_BASE_URL}/api/plot/data`, { params: {
         return plotDataFromServer(response.data);
     },
     (error) => {
-        // 400: the server read the file and refused it, so it has to change first.
-        if (error.response?.status !== 400) retryable.add(path);
-        throw failure(error.response?.data?.error || 'Failed to load interactive plot');
+        throw Object.assign(failure(error.response?.data?.error || 'Failed to load interactive plot'), { response: error.response });
+    }
+).then(
+    (plotData) => { retryable.delete(path); return plotData; },
+    (error) => {
+        if (mayRecover(error)) retryable.add(path);
+        else retryable.delete(path);
+        throw error;
     }
 );
 
@@ -75,7 +84,6 @@ const request = (path) => axios.get(`${API_BASE_URL}/api/plot/data`, { params: {
  * (`invalidPayload` set when the server's answer was not plot data).
  */
 export const fetchPlotData = (path, version) => {
-    retryable.delete(path);
     if (version == null) return request(path);
     const cached = entries.get(path);
     if (cached && cached.version === version) return cached.promise;
@@ -89,7 +97,7 @@ export const fetchPlotData = (path, version) => {
     return promise;
 };
 
-/** Whether the last request for one of these files failed and is worth another. */
+/** Whether the last answer for one of these files was a failure worth another request. */
 export const hasRetryablePlot = (files) => files.some((file) => retryable.has(file.path));
 
 /** Forget every cached payload (tests). */

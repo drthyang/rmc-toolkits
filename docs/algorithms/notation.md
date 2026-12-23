@@ -475,7 +475,9 @@ and which of them is the open model, since a new log or fit file can open anothe
 changed. The listing gives the open model by the server's own rule (`listedModel()`, checked against the
 server on one table, `open_model_fixture.json`). A model without an Atoms section, which the server
 passes over, cannot be told from a listing: when a structure answer for that very listing names another
-model, the next check takes the server's, once. After a first listing that failed, the next good one
+model, the server's counts (so the pages can read such a folder twice). A folder is listed *before* it is
+handed to the pages (`openServerFolder()`), so nothing they read is older than what the checks compare
+with, however slow that listing is. If it fails, the folder opens all the same, and the next good listing
 counts as another configuration, because nothing says what the pages have read. The Atomic
 Density, Bond Geometry, PCA Ellipsoid and Displacement Directions pages take it as a `dataEpoch`
 prop that sits in the dependencies of their backend fetches (`useSiteCloud`'s `requestPca` and

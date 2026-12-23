@@ -12,15 +12,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 
-const state = vi.hoisted(() => ({ files: [], data: {}, asked: [] }));
+const state = vi.hoisted(() => ({ files: [], data: {}, asked: [], wait: null }));
 
 vi.mock('axios', () => ({
     default: {
         get: vi.fn(async (url, { params }) => {
-            if (url.endsWith('/api/files')) return { data: { files: state.files } };
+            if (url.endsWith('/api/files')) return { data: { files: params.dir === 'a' ? state.files : [] } };
             if (url.endsWith('/api/plot/metadata')) return { data: { title: params.path, metrics: {} } };
             if (url.endsWith('/api/structure')) return { data: { source: 'a/box.rmc6f' } };
             state.asked.push(params.path);
+            if (state.wait) await state.wait();
             const answer = state.data[params.path];
             if (typeof answer === 'number') throw Object.assign(new Error('x'), { response: { status: answer, data: { error: 'busy' } } });
             return { data: answer };
@@ -55,7 +56,7 @@ describe('Dashboard: a plot request that failed', () => {
         globalThis.IS_REACT_ACT_ENVIRONMENT = true;
         vi.useFakeTimers();
         clearPlotDataCache();
-        Object.assign(state, { files: files(), data: { [FIT]: plot('first fit'), [PDF]: plot('first pdf') }, asked: [] });
+        Object.assign(state, { files: files(), data: { [FIT]: plot('first fit'), [PDF]: plot('first pdf') }, asked: [], wait: null });
         published = null;
         loads = 0;
         container = document.createElement('div');
@@ -68,11 +69,11 @@ describe('Dashboard: a plot request that failed', () => {
         vi.useRealTimers();
     });
 
-    const show = async (watchFiles) => {
+    const show = async (watchFiles, directory = 'a') => {
         act(() => root.render(
             <IssueStoreProvider><IssueScope page="dashboard">
                 <Dashboard
-                    directory="a" localRun={null} watchFiles={watchFiles} loadRequest={loads} wantAssistantData
+                    directory={directory} localRun={null} watchFiles={watchFiles} loadRequest={loads} wantAssistantData
                     onRunChange={(run) => { published = run; }}
                 />
             </IssueScope></IssueStoreProvider>
@@ -102,6 +103,8 @@ describe('Dashboard: a plot request that failed', () => {
 
         state.data[FIT] = plot('second fit');
         await polls[name]();
+        // Live Data lets a check pass before the second attempt; a Load does not.
+        if (name === 'a poll') await polls[name]();
         expect(state.asked).toEqual([FIT, PDF, FIT, FIT]);
         expect(hasRetryablePlot(state.files)).toBe(false);
         expect(container.textContent).toContain('second fit');
@@ -112,6 +115,42 @@ describe('Dashboard: a plot request that failed', () => {
 
         await polls[name]();
         expect(state.asked).toHaveLength(4);
+    });
+
+    it.each([['broken JSON', '{"series": [NaN'], ['no series', { title: 'x' }]])('is asked for again after an answer with %s', async (_, answer) => {
+        state.data[FIT] = answer;
+        await show(true);
+        expect(problems()).toHaveLength(1);
+        await polls['a poll']();
+        expect(state.asked.filter((path) => path === FIT)).toHaveLength(2);
+        state.data[FIT] = plot('whole fit');
+        await polls['a poll']();
+        await polls['a poll']();
+        expect(container.textContent).toContain('whole fit');
+        expect(problems()).toEqual([]);
+    });
+
+    it('asks once while an answer is on its way, and keeps to the intervals', async () => {
+        state.data[FIT] = 500;
+        await show(true);
+        state.asked = [];
+        const release = [];
+        state.wait = () => new Promise((resolve) => { release.push(resolve); });
+        for (let check = 0; check < 6; check += 1) await polls['a poll']();
+        expect(state.asked).toEqual([FIT]);
+        state.wait = null;
+        await act(async () => { release[0](); await vi.advanceTimersByTimeAsync(1); });
+        // The seventh check is the third attempt's.
+        await polls['a poll']();
+        expect(state.asked).toEqual([FIT, FIT]);
+    });
+
+    it('hands the Copilot the plots of a folder that is opened a second time', async () => {
+        await show(false);
+        expect(handed(FIT).plotData.title).toBe('first fit');
+        await show(false, 'b');
+        await show(false);
+        expect(handed(FIT).plotData?.title).toBe('first fit');
     });
 
     it('brings the xPDF ribbon with its chart', async () => {

@@ -35,8 +35,8 @@ export const listedModel = (listing) => {
 };
 
 /**
- * What the pages show of a server folder: { directory, saves, listed, path },
- * the saves of its .rmc6f files and the open model, by the listing (`listed`)
+ * What the pages show of a server folder: { directory, listing, saves, listed,
+ * path }, the listing's signature, the saves of its .rmc6f files and the open model, by the listing (`listed`)
  * and as it counts (`path`). `read` is what the server last read, { listing,
  * path }: for this very listing it counts over `listed`, whatever the reason
  * they differ. While it is about an older listing, the path moves only with
@@ -45,6 +45,7 @@ export const listedModel = (listing) => {
 export const serverConfiguration = (known, directory, listing, read) => {
     const listed = listedModel(listing);
     const same = known.directory === directory && known.listed === listed;
-    const path = read?.listing === fileSignature(listing) ? read.path : same ? known.path : listed;
-    return { directory, saves: configurationSignature(listing), listed, path };
+    const signature = fileSignature(listing);
+    const path = read?.listing === signature ? read.path : same ? known.path : listed;
+    return { directory, listing: signature, saves: configurationSignature(listing), listed, path };
 };

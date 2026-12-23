@@ -41,6 +41,8 @@ const STATUS_TIMEOUT_MS = 15000;
 // Live Data on a picked folder stops when this many reads of it fail in a row:
 // one can fail because a file was being replaced just then.
 const MAX_FAILED_READS = 3;
+// A server folder that takes longer than this to list says that it opens.
+const SLOW_OPEN_MS = 300;
 // Auto StoG is still under development; flip to true to expose the tab again.
 const SHOW_AUTO_STOG = false;
 
@@ -108,8 +110,9 @@ function App() {
   // the Dashboard's word on which model the server read for which listing.
   const configurationRef = useRef({ directory: null });
   const serverReadRef = useRef(null);
-  // Counts the server folders opened: a Demo still loading then is dropped.
-  const serverOpensRef = useRef(0);
+  // Counts the server folders and Demos opened: an answer from before the last
+  // one (a folder's listing, a Demo still loading) is dropped.
+  const opensRef = useRef(0);
   const runIdRef = useRef(0);
   const shellRef = useRef(null);
   const headerRef = useRef(null);
@@ -320,12 +323,11 @@ function App() {
   // left alone would keep its old site table / slab points while its next request
   // (a slider move, a site click) came from the new configuration — two
   // configurations mixed in one view. So watch the configuration in the same
-  // listing (checked on every Load of a folder -- the same one included -- then
-  // every poll while Live Data is on): the .rmc6f saves and which of them is the
+  // listing (checked on every Load of a folder -- the same one included, by
+  // openServerFolder -- then every poll while Live Data is on): the .rmc6f saves and which of them is the
   // open model, which a new log or fit file can change too. configEpoch is bumped
-  // here alone, once per change, against what the pages were last told; after a
-  // listing that failed they may have read anything, so the next one counts as
-  // new. The pages receive it as `dataEpoch`, which is in the dependencies of their
+  // by tellPages alone, once per change, against what the pages were last told.
+  // The pages receive it as `dataEpoch`, which is in the dependencies of their
   // backend fetches, so they re-read everything from the one new file in
   // place — keeping the picks and view settings that still apply, as static
   // mode does when a picked folder's files change (docs/algorithms/notation.md
@@ -333,70 +335,92 @@ function App() {
   // Detected SG card, and the basis the Copilot's symmetry tools read); its plots
   // follow its own check of the listing. A browser-loaded run (Demo, picked
   // folder) is a snapshot and is not watched here.
+  const tellPages = useCallback((next) => {
+    const known = configurationRef.current;
+    configurationRef.current = next;
+    if (known.directory === next.directory && (known.saves !== next.saves || known.path !== next.path)) {
+      setConfigEpoch((epoch) => epoch + 1);
+    }
+  }, []);
+
+  // The Dashboard's word on which model the server read, and for which listing:
+  // it settles the last check's if that saw the same listing, else the next one's.
+  const handleServerRead = useCallback((listing, path) => {
+    serverReadRef.current = { listing, path };
+    const known = configurationRef.current;
+    if (known.listing === listing) tellPages({ ...known, path });
+  }, [tellPages]);
+
+  // Open a server folder (the one shown already, too); it replaces the Demo. It
+  // is listed first and handed to the pages after, so that nothing they read is
+  // older than what App compares with: a change in between is seen by the next
+  // check. A folder that cannot be listed opens as well, and the Dashboard says
+  // why. `chosen` is false for the default folder.
+  const openServerFolder = useCallback(async (directory, chosen = true) => {
+    opensRef.current += 1;
+    const open = opensRef.current;
+    const slow = window.setTimeout(() => setBrowseStatus({ kind: 'loading', text: 'Opening the folder…' }), SLOW_OPEN_MS);
+    let files = null;
+    let failure = null;
+    try {
+      files = (await axios.get(`${API_BASE_URL}/api/files`, { params: { dir: directory } })).data.files || [];
+    } catch (error) {
+      failure = error?.response?.data?.error;
+    }
+    window.clearTimeout(slow);
+    if (open !== opensRef.current) return;
+    setBrowseStatus(null);
+    if (files) tellPages(serverConfiguration(configurationRef.current, directory, files, serverReadRef.current));
+    // No listing says what the pages will read: the next good one counts as new.
+    else if (configurationRef.current.directory !== directory) configurationRef.current = { directory };
+    if (!chosen) {
+      // Only the server's own words for a folder that is not there (list_files
+      // in app.py), not any 404 (a missing route, a proxy).
+      const next = failure === 'Directory not found' ? 'missing' : 'present';
+      setStartFolder((current) => (current === 'present' ? current : next));
+    }
+    setLocalRun(null);
+    setDemoActive(false);
+    setFolderChosen(chosen);
+    setCurrentDirectory(directory);
+    setLoadRequest((count) => count + 1);
+  }, [tellPages]);
+
   useEffect(() => {
-    if (staticMode || localRun) return undefined;
-    let cancelled = false;
+    if (!staticMode) openServerFolder('data', false);
+  }, [staticMode, openServerFolder]);
+
+  useEffect(() => {
+    if (staticMode || localRun || !watchFiles) return undefined;
     let inFlight = false;
-    // The pages have read this folder, and no listing says what.
-    const markUnknown = () => {
-      if (configurationRef.current.directory !== currentDirectory) configurationRef.current = { directory: currentDirectory };
-    };
     const check = async () => {
-      if (inFlight || cancelled) return;
+      if (inFlight) return;
       inFlight = true;
+      const open = opensRef.current;
       try {
-        const response = await axios.get(`${API_BASE_URL}/api/files`, {
-          params: { dir: currentDirectory || '.' }
-        });
-        if (cancelled) return;
+        const { files } = (await axios.get(`${API_BASE_URL}/api/files`, { params: { dir: currentDirectory } })).data;
+        // Not once anything else was opened, or is about to be.
+        if (open !== opensRef.current) return;
+        tellPages(serverConfiguration(configurationRef.current, currentDirectory, files || [], serverReadRef.current));
         if (!folderChosen) setStartFolder('present');
-        const known = configurationRef.current;
-        const next = serverConfiguration(known, currentDirectory, response.data.files || [], serverReadRef.current);
-        configurationRef.current = next;
-        if (known.directory === currentDirectory && (known.saves !== next.saves || known.path !== next.path)) {
-          setConfigEpoch((epoch) => epoch + 1);
-        }
-      } catch (error) {
-        // Listing errors surface through the Dashboard's own poll, but for a
-        // default folder that is simply not there: the server's own words
-        // (list_files in app.py), not any 404 (a missing route, a proxy).
-        if (cancelled) return;
-        markUnknown();
-        if (folderChosen) return;
-        const next = error?.response?.data?.error === 'Directory not found' ? 'missing' : 'present';
-        setStartFolder((current) => (current === 'present' ? current : next));
+      } catch {
+        // The Dashboard's own check lists the failure.
       } finally {
         inFlight = false;
       }
     };
     check();
-    const interval = watchFiles ? window.setInterval(check, WATCH_INTERVAL_MS) : null;
-    return () => {
-      cancelled = true;
-      markUnknown();
-      window.clearInterval(interval);
-    };
-  }, [staticMode, localRun, watchFiles, currentDirectory, loadRequest, folderChosen]);
-
-  // Kept for the next check, which decides (above).
-  const handleServerRead = useCallback((listing, path) => { serverReadRef.current = { listing, path }; }, []);
-
-  // Open a server folder (the one shown already, too). It replaces the Demo.
-  const openServerFolder = (directory) => {
-    serverOpensRef.current += 1;
-    setLocalRun(null);
-    setDemoActive(false);
-    setFolderChosen(true);
-    setCurrentDirectory(directory);
-    setDraftDirectory(directory);
-    setLoadRequest((count) => count + 1);
-  };
+    const interval = window.setInterval(check, WATCH_INTERVAL_MS);
+    return () => window.clearInterval(interval);
+  }, [staticMode, localRun, watchFiles, currentDirectory, folderChosen, tellPages]);
 
   const handleDirectorySubmit = (event) => {
     event.preventDefault();
     const typed = draftDirectory.trim() || '.';
     // The Demo's name in the box is no folder: Load goes back to the one before it.
-    openServerFolder(demoActive && typed === currentDirectory ? configurationRef.current.directory ?? 'data' : typed);
+    const directory = typed === currentDirectory ? configurationRef.current.directory ?? 'data' : typed;
+    setDraftDirectory(directory);
+    openServerFolder(directory);
   };
 
   // A Copilot step's "Show in <page>": switch there and hand the page what to
@@ -422,8 +446,8 @@ function App() {
       const response = await axios.post(`${API_BASE_URL}/api/dialog/folder`, {
         dir: draftDirectory || currentDirectory || '.'
       });
-      openServerFolder(response.data.path);
-      setBrowseStatus(null);
+      setDraftDirectory(response.data.path);
+      await openServerFolder(response.data.path);
     } catch (err) {
       const message = err.response?.data?.error || 'Could not open the folder picker';
       if (message !== 'Folder selection cancelled') {
@@ -486,29 +510,31 @@ function App() {
   const handleToggleDemo = async () => {
     // Second click: tear the demo run back down and return to the empty state.
     if (demoActive) {
-      dirHandleRef.current = null;
-      lastSignatureRef.current = '';
-      setLocalRun(null);
-      setDemoActive(false);
-      setCurrentDirectory('data');
       setDraftDirectory('data');
-      setFolderChosen(false);
       // Pages may unmount here (first screen): keep nothing of the Demo for the
       // Copilot, and no "Show in" to apply again when a page returns.
       setPcaSites(null);
       setPageRequest(null);
       setBrowseStatus(null);
+      if (!staticMode) {
+        openServerFolder('data', false);
+        return;
+      }
+      setLocalRun(null);
+      setDemoActive(false);
+      setCurrentDirectory('data');
       return;
     }
     setLocalLoading(true);
     setBrowseStatus({ kind: 'loading', text: 'Loading demo dataset…' });
-    const serverOpens = serverOpensRef.current;
+    const opens = opensRef.current;
     try {
       const nextRun = await loadDemoRun();
-      if (serverOpens !== serverOpensRef.current) {
+      if (opens !== opensRef.current) {
         setBrowseStatus(null);
         return;
       }
+      opensRef.current += 1;
       // The Demo replaces a picked folder: Live Data stops watching that folder.
       dirHandleRef.current = null;
       lastSignatureRef.current = '';

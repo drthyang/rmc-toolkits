@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
     asked: [],
     card: null,
     metadataFails: [],
+    titleFails: null,
     workers: [],
 }));
 
@@ -32,7 +33,7 @@ vi.mock('axios', () => ({
             if (kind === 'plot/metadata') {
                 const dir = params.path.split('/')[0];
                 state.asked.push(`metadata ${dir}`);
-                const status = state.metadataFails.shift();
+                const status = state.titleFails === params.path ? 500 : state.metadataFails.shift();
                 if (status) throw Object.assign(new Error('failed'), { response: { status, data: {} } });
                 const answer = { data: { title: `title of ${params.path}` } };
                 if (!state.hold?.('metadata', dir)) return answer;
@@ -98,6 +99,7 @@ describe('Dashboard: a server folder that changes', () => {
         state.asked = [];
         state.card = null;
         state.metadataFails = [];
+        state.titleFails = null;
         state.workers = [];
         models = [];
         const onServerRead = (listing, path) => models.push([listing, path]);
@@ -282,12 +284,14 @@ describe('Dashboard: a server folder that changes', () => {
     });
 
     it.each([
-        ['no answer', undefined, 'Could not reach the server for the model structure'],
+        ['no answer', undefined, 'No usable answer from the server about the model structure'],
+        ['a cut-off answer', 'cut', 'No usable answer from the server about the model structure'],
         ['a server error', 500, 'busy'],
     ])('reads the structure at a later poll after %s, though no file changed', async (_, status, line) => {
-        state.folders.a.structure = failed(status, 'busy');
+        state.folders.a.structure = status === 'cut' ? '{"source": "a/bo' : failed(status, 'busy');
         await show({ watchFiles: true });
         expect([state.card, problems()]).toEqual([null, [line]]);
+        expect(models).toEqual([]);
         state.folders.a.structure = model('a/box.rmc6f');
         await poll();
         expect([state.card, problems()]).toEqual(['a/box.rmc6f', []]);
@@ -319,6 +323,61 @@ describe('Dashboard: a server folder that changes', () => {
         state.asked = [];
         await poll();
         expect(state.asked).toEqual(['files a']);
+    });
+
+    it('asks for a lasting failure less and less often, and only for what failed', async () => {
+        const names = ['one.csv', 'two.csv', 'three.csv'];
+        state.folders.a = { files: [file('a', 'box.rmc6f'), ...names.map((name) => file('a', name))], structure: failed(500, 'busy') };
+        state.titleFails = 'a/two.csv';
+        await show({ watchFiles: true });
+        // The checks, 3 s apart, at which anything but the listing is asked for.
+        const asked = [];
+        for (let check = 1; check <= 36; check += 1) {
+            state.asked = [];
+            await poll();
+            const [listing, ...rest] = state.asked;
+            expect(listing).toBe('files a');
+            if (rest.length) {
+                expect(rest).toEqual(['metadata a', 'structure a']);
+                asked.push(check);
+            }
+        }
+        expect(asked).toEqual([1, 3, 7, 15, 25, 35]);
+
+        // A Load asks at once, and what works again is not asked for any more.
+        state.titleFails = null;
+        state.asked = [];
+        await load('a');
+        expect(state.asked).toEqual(['files a', 'metadata a', 'structure a']);
+        expect(container.textContent).toContain('title of a/two.csv');
+        state.folders.a.structure = model('a/box.rmc6f');
+        await poll();
+        await poll();
+        expect(state.card).toBe('a/box.rmc6f');
+        state.asked = [];
+        await poll();
+        expect(state.asked).toEqual(['files a']);
+
+        // The next failure starts over.
+        state.folders.a = { files: [...state.folders.a.files, file('a', 'four.csv')], structure: failed(500, 'busy') };
+        await poll();
+        state.asked = [];
+        await poll();
+        expect(state.asked).toEqual(['files a', 'structure a']);
+    });
+
+    it('drops the titles of a folder closed while they were asked for again', async () => {
+        state.titleFails = 'a/box_FQ1.csv';
+        state.folders.a.structure = failed(500, 'busy');
+        await show({ watchFiles: true });
+        state.titleFails = null;
+        state.hold = (kind) => kind === 'metadata';
+        await poll();
+        state.hold = null;
+        await load('b');
+        await release(0);
+        expect(state.card).toBe('b/box.rmc6f');
+        expect(state.asked.at(-1)).toBe('structure b');
     });
 
     it('a quiet poll asks for the listing alone, once, with a model or without', async () => {

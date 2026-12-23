@@ -24,7 +24,7 @@ import { attachFtUncertainty } from '../ftUncertaintyRun';
 import { WatchdogBadge } from '../llm';
 import { ribbonIssues, ribbonProp, ribbonSources } from '../grRibbon';
 import { isSameSave, markUnread } from '../modelFile';
-import { fetchPlotData, hasRetryablePlot } from '../plotDataCache';
+import { fetchPlotData, hasRetryablePlot, mayRecover } from '../plotDataCache';
 import { RibbonNote, RibbonToggle } from './GrRibbon';
 import { isIncompleteStructure } from '../structureReport';
 import InteractivePlot from './InteractivePlot';
@@ -45,9 +45,13 @@ const CHART_SAVE_OPTIONS = [
 
 const STRUCTURE_LOADING = 'Loading structure…';
 
-// Whether a failed request is worth another though no file changed. 400: the
-// server read the file and refused it, so it has to change first.
-const mayRecover = (failure) => failure.response?.status !== 400;
+// What of the listing on screen could not be had: the plot files without their
+// title, and whether the structure is missing.
+const NOTHING_FAILED = Object.freeze({ titles: [], structure: false });
+const FIRST_RETRY = Object.freeze({ attempts: 0, pass: 0 });
+// The checks to let pass between two requests for what failed: 3, 6, 12, 24 s
+// apart with Live Data, then every 30 s.
+const checksToPass = (attempts) => Math.min(2 ** attempts, 10) - 1;
 
 // Structure messages that only say "there is none (yet)": with no plots the
 // single empty-state line covers them. Anything else is a real failure.
@@ -140,9 +144,9 @@ const Dashboard = ({
     // The loads of a server folder are numbered in the same way: an answer that
     // arrives after a newer load began, or after another run was opened, is dropped.
     const dashboardLoadRef = useRef(0);
-    // A structure or metadata request for the listing on screen failed in a way
-    // the next one may not: the next check loads the folder again, in place.
-    const retryRef = useRef(false);
+    // What failed and may not the next time, and when a check asks for it again.
+    const failedRef = useRef(NOTHING_FAILED);
+    const retryRef = useRef(FIRST_RETRY);
     // Moved by the check that finds a failed plot request worth another: every
     // reader of plot data asks again, and only the failed ones cost a request.
     const [plotAttempt, setPlotAttempt] = useState(0);
@@ -185,6 +189,9 @@ const Dashboard = ({
                 params: { dir: directory || '.', maxPoints: DASHBOARD_MAX_POINTS }
             });
             if (request !== structureRequestRef.current) return;
+            // A cut-off body arrives as a raw string.
+            if (!structureResponse.data?.source) throw new Error('not a structure');
+            failedRef.current = { ...failedRef.current, structure: false };
             onServerRead?.(listing, structureResponse.data.source);
             if (silent && structureRef.current?.source === structureResponse.data.source
                 && isIncompleteStructure(structureResponse.data)) {
@@ -198,17 +205,33 @@ const Dashboard = ({
             if (request !== structureRequestRef.current) return;
             setStructure(null);
             setStructureStale(false);
-            if (mayRecover(structureErr) && hasModelFile(filesRef.current)) retryRef.current = true;
+            failedRef.current = { ...failedRef.current, structure: mayRecover(structureErr) && hasModelFile(filesRef.current) };
             setStructureError(structureErr.response?.data?.error
-                || (structureErr.response ? 'No model structure detected' : 'Could not reach the server for the model structure'));
+                || (structureErr.response ? 'No model structure detected' : 'No usable answer from the server about the model structure'));
         }
     }, [directory, onServerRead]);
+
+    // Every plot file's title and Rwp, or null where the request failed.
+    const loadTitles = useCallback(async (plotFiles, isLatest) => {
+        const failed = [];
+        const entries = await Promise.all(plotFiles.map(async (file) => {
+            try {
+                const meta = await axios.get(`${API_BASE_URL}/api/plot/metadata`, { params: { path: file.path } });
+                return [file.path, meta.data];
+            } catch (failure) {
+                if (mayRecover(failure)) failed.push(file);
+                return [file.path, null];
+            }
+        }));
+        if (!isLatest()) return;
+        failedRef.current = { ...failedRef.current, titles: failed };
+        setMetadata((current) => ({ ...current, ...Object.fromEntries(entries) }));
+    }, []);
 
     const loadServerDashboard = useCallback(async ({ silent = false, loadedFiles: knownFiles = null } = {}) => {
         dashboardLoadRef.current += 1;
         const load = dashboardLoadRef.current;
         const isLatest = () => load === dashboardLoadRef.current;
-        retryRef.current = false;
         // A (non-silent) load of a folder: a structure or plot data still in
         // flight is the folder's before, and so is everything on screen. It goes
         // now, so a folder that cannot be listed does not show another's run.
@@ -216,6 +239,7 @@ const Dashboard = ({
             structureRequestRef.current += 1;
             serverPlotRequestsRef.current = new Map();
             signatureRef.current = null;
+            failedRef.current = NOTHING_FAILED;
             setServerPlots(NO_SERVER_PLOTS);
             setFiles([]);
             setHiddenPlotPaths(new Set());
@@ -238,30 +262,14 @@ const Dashboard = ({
             filesRef.current = loadedFiles;
             setFiles(loadedFiles);
             setLoading(false);
-            const plotFiles = loadedFiles.filter(isDashboardPlotFile);
-            const metadataEntries = await Promise.all(
-                plotFiles.map(async (file) => {
-                    try {
-                        const meta = await axios.get(`${API_BASE_URL}/api/plot/metadata`, {
-                            params: { path: file.path }
-                        });
-                        return [file.path, meta.data];
-                    } catch (failure) {
-                        if (mayRecover(failure)) retryRef.current = true;
-                        return [file.path, null];
-                    }
-                })
-            );
-            if (!isLatest()) return;
-            setMetadata(Object.fromEntries(metadataEntries));
-
-            await loadServerStructure({ silent });
+            await loadTitles(loadedFiles.filter(isDashboardPlotFile), isLatest);
+            if (isLatest()) await loadServerStructure({ silent });
         } catch (err) {
             if (!isLatest()) return;
             setError(err.response?.data?.error || 'Could not list the run folder');
             setLoading(false);
         }
-    }, [directory, loadServerStructure]);
+    }, [directory, loadServerStructure, loadTitles]);
 
     // Flask mode: App's configuration epoch moves when the run's .rmc6f changes
     // on disk (seen by a Load of the same folder or a Live Data poll) or another
@@ -442,13 +450,25 @@ const Dashboard = ({
                 });
                 if (cancelled) return;
                 const loadedFiles = response.data.files || [];
-                // Failed answers are asked again, though no file changed.
-                if (hasRetryablePlot(loadedFiles)) setPlotAttempt((count) => count + 1);
-                if (fileSignature(loadedFiles) !== signatureRef.current || retryRef.current) {
+                // What failed is asked for again though no file changed, and only that.
+                const plotFailed = hasRetryablePlot(loadedFiles);
+                const { titles, structure: structureFailed } = failedRef.current;
+                const hasFailed = plotFailed || structureFailed || titles.length > 0;
+                const { attempts, pass } = hasFailed ? retryRef.current : FIRST_RETRY;
+                const isDue = hasFailed && pass === 0;
+                retryRef.current = isDue
+                    ? { attempts: attempts + 1, pass: checksToPass(attempts + 1) }
+                    : { attempts, pass: Math.max(0, pass - 1) };
+                if (isDue && plotFailed) setPlotAttempt((count) => count + 1);
+                if (fileSignature(loadedFiles) !== signatureRef.current) {
                     await loadServerDashboard({ silent: true, loadedFiles });
                     return;
                 }
                 setError(null);
+                if (!isDue) return;
+                const load = dashboardLoadRef.current;
+                if (titles.length) await loadTitles(titles, () => load === dashboardLoadRef.current);
+                if (structureFailed && load === dashboardLoadRef.current) await loadServerStructure({ silent: true });
             } catch (err) {
                 if (!cancelled) setError(err.response?.data?.error || 'Failed to monitor dashboard files');
             } finally {
@@ -456,13 +476,16 @@ const Dashboard = ({
             }
         };
 
-        if (loaded.loadRequest !== loadRequest && loaded.directory === directory) checkFolder();
+        if (loaded.loadRequest !== loadRequest) {
+            retryRef.current = FIRST_RETRY;
+            if (loaded.directory === directory) checkFolder();
+        }
         const interval = watchFiles ? window.setInterval(checkFolder, WATCH_INTERVAL_MS) : null;
         return () => {
             cancelled = true;
             window.clearInterval(interval);
         };
-    }, [directory, loadRequest, loadServerDashboard, localRun, watchFiles]);
+    }, [directory, loadRequest, loadServerDashboard, loadServerStructure, loadTitles, localRun, watchFiles]);
 
     // Every plot file in the Dashboard's order, hidden ones included (browserData:
     // the Copilot's run module reads the same list).

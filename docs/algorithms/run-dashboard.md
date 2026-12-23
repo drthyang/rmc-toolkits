@@ -995,15 +995,15 @@ and `/api/structure`. One check runs at a time. `silent: true` suppresses the lo
 preserves the user's hidden-chart selection. Freshness is `st_mtime` (seconds, float) plus byte size.
 The structure alone is also re-read (`loadServerStructure({silent: true})`) when App's configuration
 epoch moves — the `dataEpoch` prop ([notation.md](notation.md) §3c). In the other direction the page
-tells App which model each `/api/structure` answer is of, and for which listing (`onServerRead`): App's
-next check takes it into account.
+tells App which model each `/api/structure` answer is of, and for which listing (`onServerRead`).
 
 *Failed and late answers.* Opening another folder clears the page at once, so a folder that cannot be
 listed shows its error and no other run's plots; the next check that can list it opens it. Loads and
 structure requests are numbered, and only the latest one's answer is applied. A failed
-`/api/structure`, `/api/plot/metadata` or `/api/plot/data` is asked again at the next check although no
-file changed, except after a 400 (the server read the file and refused it); the plots that are there
-cost no request. A failed check leaves the plots with a line in the Problems section, which the
+`/api/structure`, `/api/plot/metadata` or `/api/plot/data`, or one with an unusable body, is asked again
+although no file changed, except after a 400 (the server read the file and refused it). Only what
+failed is asked again, at the next check and then 6, 12, 24 s and every 30 s later while something
+keeps failing, or at once on a **Load**; a folder where nothing failed costs the listing alone. A failed check leaves the plots with a line in the Problems section, which the
 next good check clears.
 
 **Static mode** (`App.jsx`, the `fsAccess && watchFiles` effect): every 3 s,
