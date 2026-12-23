@@ -160,7 +160,7 @@
 .llm-dock-rail-chevron {
     margin-left: auto;
     display: grid;
-    color: var(--muted, #667085);
+    color: var(--muted, #4f5a6f);
     transform: rotate(180deg);
 }
 
@@ -285,7 +285,7 @@
     width: 1.75rem;
     height: 1.75rem;
     border-radius: 50%;
-    color: var(--accent);
+    color: var(--accent-strong);
     background: var(--accent-soft);
 }
 

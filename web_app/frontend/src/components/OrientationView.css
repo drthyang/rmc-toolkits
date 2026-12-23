@@ -136,7 +136,7 @@
 
 .orient-multiview-zone:focus-visible {
     outline: none;
-    box-shadow: var(--focus-ring) inset;
+    box-shadow: var(--focus-ring-inset);
 }
 
 .orient-multiview-label {

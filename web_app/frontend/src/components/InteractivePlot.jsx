@@ -917,6 +917,7 @@ const InteractivePlot = ({ file, variant, plotData, refreshKey, legend = true, a
                                 key={series.label}
                                 type="button"
                                 className={hidden.has(series.label) ? 'muted' : ''}
+                                aria-pressed={!hidden.has(series.label)}
                                 onClick={() => {
                                     setHidden((current) => {
                                         const next = new Set(current);
@@ -941,6 +942,7 @@ const InteractivePlot = ({ file, variant, plotData, refreshKey, legend = true, a
                             <button
                                 type="button"
                                 className={hidden.has(ribbon.label) ? 'muted' : ''}
+                                aria-pressed={!hidden.has(ribbon.label)}
                                 onClick={() => {
                                     setHidden((current) => {
                                         const next = new Set(current);

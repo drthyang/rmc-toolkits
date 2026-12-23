@@ -524,6 +524,7 @@ function App() {
               {SHOW_AUTO_STOG && (
                 <SegmentedButton
                   active={activePage === 'autostog'}
+                  aria-current={activePage === 'autostog' ? 'page' : undefined}
                   onClick={() => handlePageChange('autostog')}
                 >
                   Auto StoG
@@ -531,30 +532,35 @@ function App() {
               )}
               <SegmentedButton
                 active={activePage === 'dashboard'}
+                aria-current={activePage === 'dashboard' ? 'page' : undefined}
                 onClick={() => handlePageChange('dashboard')}
               >
                 Dashboard
               </SegmentedButton>
               <SegmentedButton
                 active={activePage === 'structure'}
+                aria-current={activePage === 'structure' ? 'page' : undefined}
                 onClick={() => handlePageChange('structure')}
               >
                 Atomic Density
               </SegmentedButton>
               <SegmentedButton
                 active={activePage === 'geometry'}
+                aria-current={activePage === 'geometry' ? 'page' : undefined}
                 onClick={() => handlePageChange('geometry')}
               >
                 Bond Geometry
               </SegmentedButton>
               <SegmentedButton
                 active={activePage === 'ellipsoids'}
+                aria-current={activePage === 'ellipsoids' ? 'page' : undefined}
                 onClick={() => handlePageChange('ellipsoids')}
               >
                 PCA Ellipsoid
               </SegmentedButton>
               <SegmentedButton
                 active={activePage === 'orientation'}
+                aria-current={activePage === 'orientation' ? 'page' : undefined}
                 onClick={() => handlePageChange('orientation')}
               >
                 Displacement Directions

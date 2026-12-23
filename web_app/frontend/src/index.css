@@ -32,8 +32,6 @@
   --danger-soft: rgba(239, 118, 116, 0.13);
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.32);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 14px rgba(0, 0, 0, 0.22);
-  --focus-ring: 0 0 0 3px rgba(76, 125, 240, 0.32);
-  --focus-ring-danger: 0 0 0 3px rgba(239, 118, 116, 0.3);
   --plot-bg: #f8fafc;
   --plot-area-opacity: 0.22;
   --tint-chip: 20%;
@@ -50,20 +48,18 @@
   --canvas-bg: #f8fafc;
   --text: #344054;
   --text-strong: #101828;
-  --muted: #667085;
-  --subtle: #98a2b3;
+  --muted: #4f5a6f;
+  --subtle: #5c667b;
   --border: #e6e9ee;
   --border-strong: #d0d5dd;
   --accent: #2563eb;
   --accent-strong: #1d4ed8;
   --accent-soft: rgba(37, 99, 235, 0.1);
-  --success: #16794c;
+  --success: #126b43;
   --danger: #b42318;
   --danger-soft: rgba(180, 35, 24, 0.07);
   --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.05);
   --shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 4px 12px rgba(16, 24, 40, 0.05);
-  --focus-ring: 0 0 0 3px rgba(37, 99, 235, 0.16);
-  --focus-ring-danger: 0 0 0 3px rgba(180, 35, 24, 0.16);
   --plot-bg: #ffffff;
   --plot-area-opacity: 0.14;
   --tint-chip: 14%;
@@ -80,18 +76,24 @@
   --brand-strong: #1d4ed8;
   --brand-glow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 2px 6px rgba(29, 78, 216, 0.35);
   --on-accent: #fff;
+  /* keyboard focus: a solid line with a gap, so it shows on a filled button
+     too. The inset form is for a control whose container clips it (the page
+     tabs, the plot legend, the symmetry ladder). */
+  --focus-ring: 0 0 0 2px var(--panel-bg), 0 0 0 4px var(--accent);
+  --focus-ring-danger: 0 0 0 2px var(--panel-bg), 0 0 0 4px var(--danger);
+  --focus-ring-inset: inset 0 0 0 2px var(--accent-strong), inset 0 0 0 4px var(--panel-bg);
   /* shadows */
   --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.18);
   --shadow-tab: 0 1px 3px rgba(16, 24, 40, 0.09);
   --shadow-thumb: 0 1px 3px rgba(16, 24, 40, 0.25);
   --shadow-knob: 0 1px 2px rgba(16, 24, 40, 0.3);
   /* status colors without a theme token */
-  --warning: #b45309;
+  --warning: #9a4608;
   --warn-ink: #8a6100;
   --warn-line: #d9a13d;
   --flag: #d98a2b;
   --ok: #3ba776;
-  --crystal: #b5842a;
+  --crystal: #8f651c;
   --scrim: #0b0f16;
   /* plot kinds (loaded-file chips) */
   --kind-r-value: #2563eb;
@@ -307,7 +309,7 @@ select {
 }
 
 input[type='text']:focus,
-select:focus {
+select:focus-visible {
   outline: none;
   border-color: var(--accent);
   box-shadow: var(--focus-ring);
@@ -318,6 +320,8 @@ button:focus-visible {
   box-shadow: var(--focus-ring);
 }
 
+a:focus-visible,
+summary:focus-visible,
 input[type='range']:focus-visible,
 input[type='checkbox']:focus-visible {
   outline: 2px solid var(--accent);

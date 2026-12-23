@@ -11,11 +11,14 @@ export const TRIAD_COLORS = [0xd64545, 0x3fa34d, 0x3f7fd6]; // PC1 red, PC2 gree
 // CSS twins of TRIAD_COLORS, used to tint PC rows/labels so they read as the
 // same axes shown by the 3D triads.
 export const PC_CSS_COLORS = ['#d64545', '#3fa34d', '#3f7fd6'];
+// The same hues, dark enough to read as text (4.5 : 1 on a panel): axis names.
+export const PC_CSS_INKS = ['#c23333', '#2a7a38', '#2a66bb'];
 
 // Crystallographic-axis palette — deliberately different from the PC tricolor
 // so the two frames never read as the same thing. gold a, teal b, orchid c.
 export const CELL_AXIS_COLORS = [0xe0a419, 0x18a3a0, 0xb15ad8];
 export const CELL_AXIS_CSS = ['#e0a419', '#18a3a0', '#b15ad8'];
+export const CELL_AXIS_INKS = ['#8a6100', '#0f7573', '#9440bb'];
 export const CELL_AXIS_LABELS = ['a', 'b', 'c'];
 
 // Contrast highlight for the selected atom in the unit-cell view — a warm color

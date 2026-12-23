@@ -313,8 +313,18 @@
 }
 
 .plot-legend button.muted {
-    opacity: 0.42;
+    color: var(--muted);
     text-decoration: line-through;
+}
+
+/* Off: the swatch fades, the name stays legible. */
+.plot-legend button.muted span {
+    opacity: 0.42;
+}
+
+/* Inset: the legend scrolls, which would clip the ring. */
+.plot-legend button:focus-visible {
+    box-shadow: var(--focus-ring-inset);
 }
 
 .plot-legend span {
