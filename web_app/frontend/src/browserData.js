@@ -1277,18 +1277,67 @@ const DEMO_FILES = [
     'GTS_250K_XFQ1.csv'
 ];
 
-export const loadDemoRun = async () => {
-    const base = import.meta.env.BASE_URL || '/';
-    const entries = await Promise.all(DEMO_FILES.map(async (name) => {
-        const response = await fetch(`${base}demo/${name}`);
-        if (!response.ok) {
-            throw new Error(`Could not load demo file ${name} (${response.status})`);
-        }
+// One Demo file: { name, blob }, or { name, problem } when it did not come. Some
+// network filters answer with a page of their own and status 200: none of the
+// Demo's files begins with "<", as every HTML page does (after a byte order
+// mark, which text() drops, and blank space).
+const fetchDemoFile = async (name) => {
+    try {
+        const response = await fetch(`${import.meta.env.BASE_URL || '/'}demo/${name}`);
+        if (!response.ok) return { name, problem: String(response.status) };
         const blob = await response.blob();
+        const start = (await blob.slice(0, 1024).text()).trimStart();
+        if (!start) return { name, problem: 'empty' };
+        return start.startsWith('<') ? { name, problem: 'a web page came instead' } : { name, blob };
+    } catch {
+        return { name, problem: 'no connection' };
+    }
+};
+
+const listed = (items) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items[0]);
+
+// The line for a Demo opened without the files `missing` ({ name, problem }):
+// which, why, and what the app then lacks.
+const demoNotice = (missing) => {
+    const gone = (ending) => missing.some(({ name }) => name.endsWith(ending));
+    const problems = [...new Set(missing.map(({ problem }) => problem))];
+    const files = problems.map((problem) => (
+        `${listed(missing.filter((file) => file.problem === problem).map(({ name }) => name))} (${problem})`
+    ));
+    const logs = missing.filter(({ name }) => name.endsWith('.log')).length;
+    const noHistory = logs === DEMO_FILES.filter((name) => name.endsWith('.log')).length;
+    const lost = [
+        gone('.dat') && 'the run settings',
+        noHistory && 'the χ² history',
+        gone('_FQ1.csv') && 'the F(Q) plot',
+        gone('_FT_XFQ1.csv') && 'the xPDF plot',
+        // Read from either F(Q) file (ftUncertaintyRun.js, ripplesRun.js).
+        gone('250K_XFQ1.csv') && gone('_FQ1.csv') && !gone('_FT_XFQ1.csv') && 'the check of the xPDF transform',
+        gone('_PDFpartials.csv') && 'the partial g(r)'
+    ].filter(Boolean);
+    const costs = [
+        lost.length && `${listed(lost)} ${lost.length > 1 || gone('.dat') ? 'are' : 'is'} missing`,
+        logs && !noHistory && 'the χ² history is incomplete'
+    ].filter(Boolean);
+    return `The Demo opened without ${listed(files)}: ${
+        costs.join(', and ') || `no plot or analysis needs ${missing.length > 1 ? 'them' : 'it'}`}.`;
+};
+
+/**
+ * The Demo as a run (makeRunFromEntries). A file that cannot be loaded is left
+ * out, as from a picked folder that lacks it, and `demoNotice` says so; without
+ * the model it is an error.
+ */
+export const loadDemoRun = async () => {
+    const answers = await Promise.all(DEMO_FILES.map(fetchDemoFile));
+    const missing = answers.filter(({ problem }) => problem);
+    const model = missing.find(({ name }) => name.endsWith('.rmc6f'));
+    if (model) throw new Error(`Could not load demo file ${model.name} (${model.problem})`);
+    const run = await makeRunFromEntries(answers.filter(({ blob }) => blob).map(({ name, blob }) => (
         // Preserve the folder prefix so the run name resolves to "Demo".
-        return { path: `${DEMO_FOLDER}/${name}`, file: new File([blob], name, { lastModified: Date.now() }) };
-    }));
-    return makeRunFromEntries(entries);
+        { path: `${DEMO_FOLDER}/${name}`, file: new File([blob], name, { lastModified: Date.now() }) }
+    )));
+    return missing.length ? { ...run, demoNotice: demoNotice(missing) } : run;
 };
 
 // Recursively walk a FileSystemDirectoryHandle into { path, file } pairs. getFile()

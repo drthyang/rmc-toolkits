@@ -93,6 +93,8 @@ function App() {
   const [localLoading, setLocalLoading] = useState(false);
   // Whether the bundled demo run is the one currently loaded (drives the header toggle).
   const [demoActive, setDemoActive] = useState(false);
+  // The line about its files that could not be loaded (loadDemoRun), or null.
+  const [demoNotice, setDemoNotice] = useState(null);
   const [watchFiles, setWatchFiles] = useState(false);
   // Flask-mode configuration epoch: bumped when the open folder's configuration
   // changes, a new .rmc6f save or another open model (see the effect below); the analysis pages take it as `dataEpoch` and
@@ -541,6 +543,7 @@ function App() {
       runIdRef.current += 1;
       setLocalRun({ ...nextRun, runId: runIdRef.current });
       setDemoActive(true);
+      setDemoNotice(nextRun.demoNotice ?? null);
       setCurrentDirectory(nextRun.name);
       setDraftDirectory(nextRun.name);
       setBrowseStatus(null);
@@ -564,23 +567,25 @@ function App() {
   };
 
   const renderBrowseStatus = () => {
-    if (!browseStatus) return null;
+    // The Demo's line stays while the Demo is open, behind any other message.
+    const status = browseStatus || (demoActive && demoNotice ? { kind: 'info', text: demoNotice } : null);
+    if (!status) return null;
     return (
-      <div className={`ui-status is-${browseStatus.kind}`} role="status">
+      <div className={`ui-status is-${status.kind}`} role="status">
         <span>
-          {browseStatus.text}
-          {browseStatus.link && (
+          {status.text}
+          {status.link && (
             <>
               {' '}
-              <a href={browseStatus.link.href} target="_blank" rel="noreferrer">
-                {browseStatus.link.label}
+              <a href={status.link.href} target="_blank" rel="noreferrer">
+                {status.link.label}
               </a>
             </>
           )}
         </span>
         <IconButton
           variant="close"
-          onClick={() => setBrowseStatus(null)}
+          onClick={() => (browseStatus ? setBrowseStatus(null) : setDemoNotice(null))}
           aria-label="Close notification"
           title="Close"
         >

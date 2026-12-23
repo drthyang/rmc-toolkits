@@ -151,6 +151,14 @@ knowing: the demo is always parsed by the **JavaScript** readers even when a Fla
 present, and because `lastModified` is the moment of loading, **the demo's file timestamps carry no
 information about the run** and every demo load produces a different change signature (Step 9).
 
+A file that cannot be loaded is left out, and the Demo opens as a picked folder without that file
+does: a refused request, a lost connection, an empty answer, or a web page sent in its place with
+status 200 (some network filters do that), recognised by its first character other than blank space,
+`<`, which none of the ten files begins with. A line in the header names the missing files, why, and
+what the app lacks without them, for example "The Demo opened without GTS_250K.dat (403): the run
+settings are missing."; it stays while the Demo is open or until it is closed. Without
+`GTS_250K.rmc6f` the Demo does not open and the header shows the error.
+
 > **The two file lists differ.** Flask accepts every `*.dat` and every `*.sq` but **not** `*.gr` or
 > `*.fq` (`scale_ft.*` matches only names with the literal prefix `scale_ft.`, so a file named
 > `scale_ft_rmc.fq` is *not* listed by Flask — an example from a local, gitignored run folder, not
