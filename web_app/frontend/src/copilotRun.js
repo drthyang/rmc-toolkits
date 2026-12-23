@@ -23,7 +23,7 @@
 //     structure:     the parsed .rmc6f (structureFromRmc6f, maxPoints 100),
 //                    or Flask's /api/structure (the same fields, the
 //                    average-structure basis included), or null
-//     structurePath: the .rmc6f the Model card describes (picks the χ² logs)
+//     structurePath: the .rmc6f the Model card describes (picks the χ² logs and the partials)
 //     settings:      the parsed <stem>.dat, or null (always null in Flask mode)
 //     engine:        (kind, params, { signal }) => Promise<payload>, or null
 //     ripples:       (paths, args, { signal }) => Promise<result>, the run's
@@ -32,7 +32,7 @@
 //   View       { toleranceA, hiddenPlots, pcaSites, liveData, ladder }
 //   CopilotRun { props, tools, elements, engine, view }
 
-import { chartedRValueFile, dashboardPlotFiles } from './browserData';
+import { chartedRValueFile, dashboardPlotFiles, modelPartials } from './browserData';
 import { buildCopilotTools } from './copilotTools';
 import { describeSymmetry, toleranceLadder } from './symmetryModel';
 
@@ -89,8 +89,15 @@ export const normalizeView = (view = DEFAULT_VIEW) => {
 // copilotRun composes them; useCopilotRun memoizes each on the same inputs, so
 // a field keeps its identity until its own inputs change.
 
-/** Every Dashboard plot file in Dashboard order, hidden ones included. */
-export const runPlotFiles = (files) => dashboardPlotFiles(files || []);
+/**
+ * Every Dashboard plot file in Dashboard order, hidden ones included, but of
+ * the partial g(r) files only the open model's (modelPartials): its shells,
+ * bond windows and coordination numbers are read from it.
+ */
+export const runPlotFiles = (files, structurePath) => {
+    const own = modelPartials(files, structurePath ?? null);
+    return dashboardPlotFiles(files || []).filter((file) => file.plotKind !== 'pdf_partials' || own.includes(file));
+};
 
 /** The χ² history on screen: the visible logs, for the run the structure file names. */
 export const runRValueFile = (plotFiles, hiddenPlots, structurePath) => (
@@ -157,7 +164,7 @@ export const copilotRun = (loaded, view = DEFAULT_VIEW) => {
     const normalized = normalizeView(view);
     const structure = loaded?.structure ?? null;
     const engine = loaded?.engine || null;
-    const plotFiles = runPlotFiles(loaded?.files);
+    const plotFiles = runPlotFiles(loaded?.files, loaded?.structurePath);
     const elements = runElements(structure);
     return assembleCopilotRun({
         name: loaded?.name ?? '',

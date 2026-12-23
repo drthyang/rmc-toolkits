@@ -29,7 +29,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import API_BASE_URL from '../api';
-import { isStaticMode, readAndParseLocalPlotFile } from '../browserData';
+import { hasModelFile, isStaticMode, modelPartials, readAndParseLocalPlotFile } from '../browserData';
 import { buildElementColors, speciesCounts } from '../atomColors';
 import { BOND_COLORS, PLOT_PALETTE } from '../plotPalette';
 import {
@@ -515,6 +515,8 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
     const [structure, setStructure] = useState(null);
     const structureWorkerRef = useRef(null);
     const structureRequestRef = useRef(0);
+    // Flask mode: the path of the model the server opened, once it answers.
+    const serverModelRef = useRef(null);
     // Null the ref on terminate: StrictMode's dev double-mount runs this
     // cleanup between the two mounts, and a ref still holding the terminated
     // worker would make the second mount post requests into a dead worker.
@@ -559,18 +561,25 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
             setStructure(null);
             return undefined;
         }
-        axios
+        serverModelRef.current = axios
             .get(`${API_BASE_URL}/api/structure`, {
                 params: { dir: directory || '.', maxPoints: STRUCTURE_MAX_POINTS }
             })
-            .then((response) => { if (!cancelled) setStructure(response.data); })
-            .catch(() => { if (!cancelled) setStructure(null); });
+            .then((response) => {
+                if (!cancelled) setStructure(response.data);
+                return response.data?.source ?? null;
+            })
+            .catch(() => {
+                if (!cancelled) setStructure(null);
+                return null;
+            });
         return () => { cancelled = true; };
     }, [localRun, directory, datasetKey, dataEpoch]);
 
     // --- Partial g(r) for the window helper. ---------------------------------
     // The run's PDFpartials.csv (when present) shows where the first
-    // coordination shell ends, which is how the bond windows are chosen.
+    // coordination shell ends, which is how the bond windows are chosen. It is
+    // the open model's own (modelPartials), never another run's.
     const [partials, setPartials] = useState(null);
     const [partialsLoading, setPartialsLoading] = useState(false);
     useEffect(() => {
@@ -580,7 +589,7 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
         const load = async () => {
             try {
                 if (localRun) {
-                    const file = localRun.files?.find((entry) => entry.plotKind === 'pdf_partials');
+                    const file = modelPartials(localRun.files, localRun.structureFile?.path)[0];
                     if (!file) return;
                     const parsed = file.plotData ?? (await readAndParseLocalPlotFile(file));
                     if (!cancelled) setPartials(parsed);
@@ -591,10 +600,12 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
                 const listing = await axios.get(`${API_BASE_URL}/api/files`, {
                     params: { dir: directory || '.' }
                 });
-                const file = (listing.data.files ?? []).find(
-                    (entry) => entry.plotKind === 'pdf_partials'
-                );
-                if (!file) return;
+                // Whose partials they are takes the model the server opened: none
+                // when the folder has a model and the server could not name it.
+                const model = await serverModelRef.current;
+                if (!model && hasModelFile(listing.data.files)) return;
+                const [file] = modelPartials(listing.data.files, model);
+                if (!file || cancelled) return;
                 const parsed = await axios.get(`${API_BASE_URL}/api/plot/data`, {
                     params: { path: file.path }
                 });
