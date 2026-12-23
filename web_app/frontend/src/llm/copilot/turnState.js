@@ -13,7 +13,9 @@
 // the model read (questionReply, changeReply).
 
 import { createReferenceStore, fillReferences } from './references';
-import { collapseEchoes, collapseFilledEchoes } from './echoedReferences';
+import { collapseFilledEchoes, fillForDock } from './echoedReferences';
+import { fillSeparated } from './separateReferences';
+import { parseOutcome } from './verification/outcome';
 
 // Every text segment of an ended turn with its {{r<n>.…}} references filled
 // from the turn's own steps (each keeps its ref and the data it sent) and
@@ -38,7 +40,7 @@ const fillTexts = (items, shown = null, { once = true } = {}) => {
     if (!items.some((item) => item.kind === 'text' && item.text?.includes('{{'))) return items;
     const store = turnReferences(items, shown);
     return items.map((item) => (item.kind === 'text' && item.text?.includes('{{')
-        ? { ...item, text: fillReferences(once ? collapseEchoes(item.text, store) : item.text, store).text }
+        ? { ...item, text: (once ? fillForDock : fillSeparated)(item.text, store) }
         : item));
 };
 
@@ -156,10 +158,16 @@ export const applyTurnEvent = (turn, event, now = 0) => {
             // A number typed before its own reference is shown once
             // (echoedReferences.js; `text`, which the model reads back, keeps both).
             const raw = typeof event.rawText === 'string' ? event.rawText : '';
+            const references = raw.includes('{{') ? turnReferences(turn.items, turn.shown) : null;
+            // The model's sentence in the Outcome note, written the same way.
+            const sentence = references && parseOutcome(fillReferences(raw, references).text)?.note;
+            const outcome = sentence && event.outcome?.note
+                ? { ...event.outcome, note: event.outcome.note.split(sentence).join(parseOutcome(fillForDock(raw, references))?.note ?? sentence) }
+                : event.outcome;
             const items = event.outcome
                 ? updateLastText(filled, () => ({
-                    text: raw.includes('{{')
-                        ? collapseFilledEchoes(event.outcome.body, raw, turnReferences(turn.items, turn.shown))
+                    text: references
+                        ? collapseFilledEchoes(event.outcome.body, raw, references)
                         : event.outcome.body
                 }))
                 : filled;
@@ -167,7 +175,7 @@ export const applyTurnEvent = (turn, event, now = 0) => {
                 ...turn,
                 items: closeTexts(items),
                 text: event.text,
-                outcome: event.outcome,
+                outcome,
                 stoppedBy: event.stoppedBy,
                 cut: Boolean(event.cut),
                 reason: event.reason || null,

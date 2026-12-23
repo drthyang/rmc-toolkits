@@ -15,8 +15,9 @@
 //     the mean" needs both), its unit or label first where none was typed;
 //   - a word, "=" or the like, or nothing leads to the typed number: no
 //     range, list, limit sign, uncertainty or minus;
-//   - a whole number, which may number a site or an atom, has such a label or
-//     follows "CN" (or is written with thousands separators);
+//   - a whole number, which may number a site or an atom, has such a unit or
+//     label ("atoms" is not enough), or follows "CN", or is written with
+//     thousands separators;
 //   - it is not in code.
 // Anything else shows both.
 //
@@ -24,7 +25,8 @@
 // (components/referenceDisplay.js). What is judged, and what the model reads
 // back, keep both numbers. Pure, no React.
 
-import { fillReferences, isReferenceName } from './references';
+import { fillReferences } from './references';
+import { fillSeparated } from './separateReferences';
 
 // A number (thousands separators well formed only: "215,252", never "1,2"),
 // at most 24 characters with no digit or brace, then a reference in double
@@ -50,9 +52,9 @@ const pathLabels = (path) => [
 const LEAD = /(?:^|[|(]|(?:(?<![\p{L}\p{N}.])(?!(?:minus|negative|to|and|or)$)\p{L}[\p{L}\p{M}\p{N}]*|\))\s*[:=≈~]?)$/iu;
 const CLAUSE_END = /^[*_]*(?:\)|[.,;:!?](?=[\s*_)]|$)| *(?:$|[\n|])| (?:an?$|and\b))/;
 const COORDINATION = /\b(?:CN|coordination number)(?: is| of)?\s*[:=≈~]?$/i;
-// Code: any fence so far, a backtick earlier in the paragraph, an indented
-// line. Wider than Markdown's own rules, so that no code is missed.
-const FENCE = /^[\s>*+\d.)-]*(?:`{3}|~{3})/m;
+// Code: any fence or code tag so far, a backtick earlier in the paragraph, an
+// indented line. Wider than Markdown's own rules, so that no code is missed.
+const FENCE = /^[\s>*+\d.)-]*(?:`{3}|~{3})|<(?:code|pre)\b/im;
 const INDENTED = /^[\s>*+\d.)-]*(?: {4}|\t)/;
 const inCode = (before, line) => FENCE.test(before) || INDENTED.test(line) || before.split(/\n\s*\n/).at(-1).includes('`');
 
@@ -62,7 +64,7 @@ const clauseEnds = (after, labels) => {
     const rest = after.normalize('NFC');
     return CLAUSE_END.test(rest) || labels.some((label) => (
         ` ${label}`.normalize('NFD').startsWith(after.normalize('NFD'))
-        || [label, ` ${label}`].some((unit) => rest.startsWith(unit) && CLAUSE_END.test(rest.slice(unit.length)))
+        || (rest.startsWith(` ${label}`) && CLAUSE_END.test(rest.slice(label.length + 1)))
     ));
 };
 
@@ -95,35 +97,33 @@ export const collapseEchoes = (text, store) => {
     if (typeof text !== 'string' || !text.includes('{{') || !store) return text;
     return text.replace(ECHO, (whole, literal, between, inner, offset) => {
         const path = inner.trim();
-        const value = isReferenceName(path) ? store.resolve(path) : null;
-        return value != null && isEcho({
+        const { text: value, filled } = fillReferences(`{{${path}}}`, store);
+        return filled && isEcho({
             literal, between, path, value, before: text.slice(0, offset), after: text.slice(offset + whole.length)
         }) ? `${literal}${between.trimEnd()}` : whole;
     });
 };
 
+/** `raw` (an answer as the model wrote it) as the dock writes it: echoes shown once, each value apart from its neighbours. */
+export const fillForDock = (raw, store) => fillSeparated(collapseEchoes(raw, store), store);
+
 /**
  * `filled` (the answer as the verification filled it, its Outcome line taken
- * out) with each number that `raw` (the same answer as the model wrote it)
- * typed before its own reference shown once: "2.637 Å 2.637." → "2.637 Å.". Line
- * by line, so that a number is only dropped in the sentence it echoes in; a
- * line that is not found as `raw` fills it is left alone.
+ * out) as the dock writes `raw` (the same answer as the model wrote it): each
+ * line of `filled` that is a line of the plain fill, in order, as fillForDock
+ * has it; any other line is left alone.
  */
 export const collapseFilledEchoes = (filled, raw, store) => {
     if (typeof filled !== 'string' || typeof raw !== 'string') return filled;
-    const collapsed = collapseEchoes(raw, store);
-    if (collapsed === raw) return filled;
-    const fill = (line) => fillReferences(line, store).text.trim();
-    const once = collapsed.split('\n');
+    const once = fillForDock(raw, store).split('\n');
     const shown = new Map();
-    raw.split('\n').forEach((line, index) => {
-        const key = fill(line);
-        // Two lines that read the same but collapse differently: keep both numbers.
-        const text = fill(once[index]);
-        shown.set(key, shown.has(key) && shown.get(key) !== text ? key : text);
+    fillReferences(raw, store).text.split('\n').forEach((line, index) => {
+        const key = line.trim();
+        shown.set(key, [...(shown.get(key) || []), once[index].trim()]);
     });
     return filled.split('\n').map((line) => {
         const key = line.trim();
-        return key && shown.has(key) ? line.replace(key, () => shown.get(key)) : line;
+        const next = key && shown.get(key)?.shift();
+        return next ? line.split(key).join(next) : line;
     }).join('\n');
 };

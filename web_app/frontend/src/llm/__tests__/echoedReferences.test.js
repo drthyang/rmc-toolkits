@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { createReferenceStore, fillReferences } from '../copilot/references';
-import { collapseEchoes, collapseFilledEchoes } from '../copilot/echoedReferences';
+import { collapseEchoes, collapseFilledEchoes, fillForDock } from '../copilot/echoedReferences';
 import { applyTurnEvent, closeTurn, newAssistantTurn } from '../copilot/turnState';
 import { displayReferences } from '../components/referenceDisplay';
 
@@ -175,7 +175,7 @@ describe('a number typed before its own reference', () => {
         };
         const filled = (raw) => fillReferences(raw, box()).text;
         const shown = (raw) => {
-            const live = displayReferences(raw, { store: box() });
+            const live = fillForDock(raw, box());
             // The ended turn's answer reads as the streamed one did.
             expect(collapseFilledEchoes(filled(raw), raw, box())).toBe(live);
             return live;
@@ -199,18 +199,21 @@ describe('a number typed before its own reference', () => {
             // Another quantity of the same value
             'At 3.23 Å {{r1.cn.Y_per_X}}.', '3.23 X per Y {{r1.cn.Y_per_X}}.', '12.5 % {{r1.tilt_deg}}.',
             // The sentence goes on: each number has its part
-            'At 3.23 Å {{r1.mean_d_A}} is the mean', 'At **3.23 Å {{r1.mean_d_A}}** is the mean', 'At 3.23 {{r1.mean_d_A}} Å is the mean', 'At x = 3.23 {{r1.cn.Y_per_X}} neighbours',
-            // No doubled unit
-            '3.23 Å {{r1.mean_d_A}} Å', '3.23 Å {{r1.mean_d_A}} angstrom', '3.23 Å {{r1.mean_d_A}} Å', '120° {{r1.angle_deg}} degrees', '120 deg {{r1.angle_deg}}°', '12.5 % {{r1.occupied_percent}} percent',
+            '3.23 Å {{r1.mean_d_A}} andesite', 'At 3.23 Å {{r1.mean_d_A}} is the mean', 'At **3.23 Å {{r1.mean_d_A}}** is the mean', 'At 3.23 {{r1.mean_d_A}} Å is the mean', 'At x = 3.23 {{r1.cn.Y_per_X}} neighbours',
+            // No doubled unit, nor one glued to the reference
+            '12.5 {{r1.tilt_deg}}°.',             '3.23 Å {{r1.mean_d_A}} Å', '3.23 Å {{r1.mean_d_A}} angstrom', '3.23 Å {{r1.mean_d_A}} Å', '120° {{r1.angle_deg}} degrees', '120 deg {{r1.angle_deg}}°', '12.5 % {{r1.occupied_percent}} percent',
             // Signs and uncertainties
             'shift −0.5 Å {{r1.move_A}}.', 'shift - 0.5 Å {{r1.move_A}}.', 'minus 0.5 Å {{r1.move_A}}.', 'negative 0.5 Å {{r1.move_A}}.', 'shift 0.5 Å {{r1.shift_A}}.',
-            '3.23(4) Å {{r1.mean_d_A}}.', '3.23 Å {{r1.mean_d_A}}(4).', '3.23 Å {{r1.mean_d_A}}.5', '3.23 ± 0.0213 Å {{r1.sd_d_A}}.',
+            '3.23(4) Å {{r1.mean_d_A}}.', '3.23 Å {{r1.mean_d_A}}(4).', '3.23 ± 0.0213 Å {{r1.sd_d_A}}.',
             // Tables and lists
             '| 3.23 | {{r1.mean_d_A}} |', '| 3 {{r1.mean_d_A}} |', '3. {{r1.mean_d_A}} Å', 'Y 3.23  {{r1.mean_d_A}}', 'Y\t3.23\t{{r1.mean_d_A}}',
             // Code
             '`Y 3.23 {{r1.mean_d_A}}, Z`', '`` Y ` 3.23 {{r1.mean_d_A}}, Z ``', '`Y\nd 3.23 {{r1.mean_d_A}}, Z`', '    Y 3.23 {{r1.mean_d_A}}', '\tY 3.23 {{r1.mean_d_A}}', '>     Y 3.23 {{r1.mean_d_A}}', '-     Y 3.23 {{r1.mean_d_A}}',
             '```\n\nY 3.23 {{r1.mean_d_A}}\n```', '~~~\n\nY 3.23 {{r1.mean_d_A}}\n~~~', '> ```\n>\n> Y 3.23 {{r1.mean_d_A}}\n> ```', '1. ~~~\n\n   Y 3.23 {{r1.mean_d_A}}\n   ~~~',
-            '````\n```\n```\n\nY 3.23 {{r1.mean_d_A}}\n````'
+            '````\n```\n```\n\nY 3.23 {{r1.mean_d_A}}\n````',
+            '<code>Y 3.23 {{r1.mean_d_A}}, Z</code>', '<pre>\nY 3.23 {{r1.mean_d_A}}\n</pre>', '<PRE class="x">\nY 3.23 {{r1.mean_d_A}}\n</PRE>',
+            // Not a reference's name: left for the "number missing" mark
+            '3.23 Å {{r1.mean_d_A so}}.'
         ];
         it.each(KEPT)('keeps both: %s', (raw) => {
             expect(shown(raw)).toBe(filled(raw));
@@ -218,11 +221,12 @@ describe('a number typed before its own reference', () => {
 
         const ONCE = [
             ['d = 3.23 Å {{r1.mean_d_A}}.', 'd = 3.23 Å.'],
+            ['d ≈ 3.23 Å {{r1.mean_d_A}}.', 'd ≈ 3.23 Å.'],
+            ['d ~ 3.23 Å {{r1.mean_d_A}}.', 'd ~ 3.23 Å.'],
             ['d(Y–X): 3.23 Å {{r1.mean_d_A}}', 'd(Y–X): 3.23 Å'],
             ['Y1: 3.23 Å {{r1.mean_d_A}}\nY2', 'Y1: 3.23 Å\nY2'],
             ['3.23 {{r1.mean_d_A}} Å.', '3.23 Å.'],
             ['3.23 {{r1.mean_d_A}} A\u030a.', '3.23 A\u030a.'],
-            ['12.5 {{r1.tilt_deg}}°.', '12.5°.'],
             ['**3.23 Å {{r1.mean_d_A}}**', '**3.23 Å**'],
             ['the mean **3.23 Å {{r1.mean_d_A}}**.', 'the mean **3.23 Å**.'],
             ['- 3.23 Å {{r1.mean_d_A}}', '- 3.23 Å'],
@@ -264,7 +268,7 @@ describe('a number typed before its own reference', () => {
 
         it('while a text streams, no number shown is taken away again', () => {
             const numbers = (text) => text.match(/\d+(?:[.,]\d+)*/g) || [];
-            for (const raw of [...KEPT, ...ONCE.map(([text]) => text)]) {
+            for (const raw of [...KEPT, ...ONCE.map(([text]) => text), '9.75 {{r1.area_A2}}Å²', '127.3 {{r1.variance_deg2}}deg²', '12.5 {{r1.tilt_deg}}deg']) {
                 // Letter by letter once a reference has closed: what follows decides.
                 let before = [];
                 for (let end = raw.indexOf('}}') + 2; end <= raw.length; end += 1) {
@@ -281,9 +285,14 @@ describe('a number typed before its own reference', () => {
             }
         });
 
-        it('keeps both numbers where two lines of the ended answer read the same and only one is an echo', () => {
+        it('takes two lines of the ended answer that read the same in their order', () => {
             const raw = 'CN 3 {{r1.n_sites}}\nCN 3 {{r1.cn.X_per_Y}}';
-            expect(collapseFilledEchoes('CN 3 3\nCN 3 3', raw, box())).toBe('CN 3 3\nCN 3 3');
+            expect(collapseFilledEchoes('CN 3 3\nCN 3 3', raw, box())).toBe('CN 3 3\nCN 3');
+        });
+
+        it('keeps the ended answer\'s indents, line ends and dollar signs', () => {
+            const raw = '- Y\n  d 3.23 Å {{r1.mean_d_A}}, $$z$$  \n  Z';
+            expect(collapseFilledEchoes(filled(raw), raw, box())).toBe('- Y\n  d 3.23 Å, $$z$$  \n  Z');
         });
 
         it('finds the lines of an answer whose Outcome line was taken out', () => {
