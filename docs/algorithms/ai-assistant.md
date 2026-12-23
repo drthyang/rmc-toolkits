@@ -174,7 +174,7 @@ Cloud use is opt-in: the user must select the preset and paste a key — but not
 is active, the row-1 probe above authenticates with that key on every fresh page mount.
 
 **No rmc-toolkits server is ever contacted.** There is no telemetry, no proxy, no relay. On GitHub Pages
-(static mode) the page is served from `drthyang.github.io` but the model traffic goes browser →
+(static mode) the page is served from `drthyang.com` but the model traffic goes browser →
 `localhost` (or browser → the cloud provider you chose) directly. An API key belongs to the address
 it was saved for (`apiKeys` in `settings.js`, one per `serverAddress()`: scheme, host, port and path); a
 request to `baseUrl` carries that address's key or none. The one key that versions up to 0.8.1 kept for

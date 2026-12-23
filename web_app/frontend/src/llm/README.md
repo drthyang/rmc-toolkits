@@ -1264,9 +1264,9 @@ terminates. A server folder goes to Flask with the request cancelled on abort.
   (`ollama pull qwen3`, `llama3.1`, …). Start the server with this site allowed as an origin:
 
   ```bash
-  OLLAMA_ORIGINS="https://drthyang.github.io" ollama serve
+  OLLAMA_ORIGINS="https://drthyang.com" ollama serve
   # or, for the macOS menu-bar app (then quit and reopen Ollama; resets on logout):
-  launchctl setenv OLLAMA_ORIGINS "https://drthyang.github.io"
+  launchctl setenv OLLAMA_ORIGINS "https://drthyang.com"
   ```
 
   Chrome also asks, the first time, whether the site may access devices on the local network;
