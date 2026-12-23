@@ -137,8 +137,8 @@ describe.each(['browser', 'server'])('a bond window that cuts a shell, %s run', 
         expect(line()).not.toMatch(/\d/);
         const text = help();
         expect(text).toContain('Some Ne neighbours of Kr lie just outside the window');
-        const [, held, whole] = text.match(/2\.00–3\.00 Å holds (\d\.\d+) Ne per Kr; the whole shell, [\d.]+–[\d.]+ Å, holds (\d\.\d+)/);
-        expect(Math.abs(Number(held) - BOX.neighbours(2, 3))).toBeLessThan(0.05);
+        const [, held, whole] = text.match(/2\.00–3\.00 Å holds (\d\.\d+) Ne per Kr; the whole shell, [\d.]+–[\d.]+ Å in the partial g\(r\), holds (\d\.\d+)/);
+        expect(held).toBe(coordination().match(/\d\.\d+/)[0]);
         expect(Math.abs(Number(whole) - 6)).toBeLessThan(0.05);
     });
 

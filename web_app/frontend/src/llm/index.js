@@ -14,7 +14,7 @@ export { describePointGroup, pointGroupFacts } from './context/pointGroups';
 // numbers agree, the run's shell catalogue, and the one rule for a window
 // that cuts a shell, which the Workbench asks on and compute_bond_angles
 // refuses on (copilotTools.js).
-export { cnMatches, shellCatalogue, windowCut } from './context/shells';
+export { cnChanges, cnMatches, shellCatalogue, windowCut } from './context/shells';
 // A check whose text holds method advice (copilot/method.js): the turn sends
 // it without the advice under method 'off', the validation's arm C
 // (copilotTools.js).

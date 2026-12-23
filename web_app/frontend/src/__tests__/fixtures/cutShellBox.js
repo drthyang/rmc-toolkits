@@ -21,6 +21,18 @@ export const TWO_KINDS = {
     ne: [...about([0.25, 0.25, 0.25], SIX), ...about([0.75, 0.75, 0.75], SIX.filter((_, i) => i % 2 === 0))]
 };
 
+const AXES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+/** Kr 10 Å apart, one per list of `lengths` (Å, up to 6), each with a Ne at every length along its axes. */
+export const centres = (...lists) => {
+    const cell = [10 * lists.length, 10, 10];
+    const kr = lists.map((_, k) => [(k + 0.5) / lists.length, 0.5, 0.5]);
+    return {
+        cell,
+        kr,
+        ne: lists.flatMap((lengths, k) => lengths.map((r, i) => AXES[i].map((step, axis) => kr[k][axis] + (step * r) / cell[axis])))
+    };
+};
+
 const randomNormal = (seed) => {
     let state = seed;
     const next = () => {
@@ -73,6 +85,7 @@ export const cutShellBox = ({ cell, kr, ne }, { n = 4, sigma = 0.06, seed = 7 } 
                 { referenceNumber: 2, element: 'Ne', count: neRows.length, copiesPerCell: ne.length }
             ]
         },
+        perCentre: krRows.map((_, i) => distances.slice(i * neRows.length, (i + 1) * neRows.length)),
         neighbours: (lo, hi) => distances.filter((r) => r >= lo && r <= hi).length / krRows.length,
         triplets: ({ end1, apex, end2, r12Min, r12Max, r23Min = r12Min, r23Max = r12Max, binWidth = 1 }) => bondAngleSummary(
             fractional, elements, latticeVectors,
