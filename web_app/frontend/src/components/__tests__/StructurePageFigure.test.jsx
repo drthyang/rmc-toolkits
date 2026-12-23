@@ -508,6 +508,40 @@ describe('axes, colour scale and caption', () => {
         vertical.forEach(({ text, x }) => expect(name.x + 6).toBeLessThanOrEqual(x - text.length * 6));
     });
 
+    // Names written from their components, in a long cell and in leaning ones.
+    it.each([
+        [[1, 1, 20], 90, 1.23], [[1, 1, 3], 150, 1.23], [[20, 1, 1], 60, 1.23], [[1, 1, 1], 30, 2.71],
+    ])('a custom plane without a simple direction: its names are on the canvas and off the other labels (%j, gamma = %i)', ([a, b, c], gamma, l) => {
+        const lean = (gamma * Math.PI) / 180;
+        mount(makeRun(gamma, [[8 * a, 0, 0], [8 * b * Math.cos(lean), 8 * b * Math.sin(lean), 0], [0, 0, 8 * c]]));
+        chooseNormal('Plane (hkl)');
+        act(() => {
+            const input = container.querySelector('[aria-label="Miller index l"]');
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, String(l));
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        answerLatest({ kernel: { covariance: [[1e-4, 0], [0, 1e-4]], sigmaMinor: 0.01, sigmaMajor: 0.01 } });
+        const all = drawnOn('kde-slice').texts;
+        const names = all.filter(({ text }) => /^[uv]( = \[.*\])? \(fractional\)$/.test(text));
+        expect(names.map(({ text }) => text[0])).toEqual(['u', 'v']);
+        // Points along the middle of each text, 12 px high.
+        const pointsOf = ({ text, x, y, align, angle }) => {
+            const width = text.length * 6;
+            const start = { left: 0, center: -width / 2, right: -width }[align];
+            return Array.from({ length: text.length + 1 }, (_, i) => ({
+                x: x + (start + i * 6) * Math.cos(angle), y: y + (start + i * 6) * Math.sin(angle),
+            }));
+        };
+        names.forEach((name) => pointsOf(name).forEach((point) => {
+            expect(point.x >= 0 && point.x <= 320 && point.y >= 0 && point.y <= 260, name.text).toBe(true);
+            all.filter((other) => other !== name).forEach((other) => pointsOf(other).forEach((at) => {
+                expect(Math.hypot(point.x - at.x, point.y - at.y), `${name.text} on ${other.text}`).toBeGreaterThan(6);
+            }));
+        }));
+        // The whole direction stays readable in the help.
+        expect(container.textContent).toMatch(/u and v run along u = \[[-\d.]+ [-\d.]+ [-\d.]+\] and v = \[/);
+    });
+
     it('ends the contour lines at the section', () => {
         mount(makeRun());
         answerLatest({ contours: [{ level: 0, lines: [[[0.13, 0.17], [0.87, 0.91]]] }] });
