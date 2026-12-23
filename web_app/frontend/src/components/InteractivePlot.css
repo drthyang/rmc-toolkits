@@ -322,6 +322,10 @@
     opacity: 0.42;
 }
 
+.plot-legend button.muted span.swatch-band {
+    opacity: 0.15;
+}
+
 /* Inset: the legend scrolls, which would clip the ring. */
 .plot-legend button:focus-visible {
     box-shadow: var(--focus-ring-inset);

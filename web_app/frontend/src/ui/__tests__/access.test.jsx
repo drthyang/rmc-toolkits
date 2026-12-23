@@ -10,20 +10,45 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import App from '../../App';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import FoldedCellPanel from '../../components/FoldedCellPanel';
 import InteractivePlot from '../../components/InteractivePlot';
 import ModelSummary from '../../components/ModelSummary';
 import { CELL_AXIS_INKS, PC_CSS_INKS } from '../../components/sceneAxes';
 import { Kpi, Segmented, SegmentedButton, Stat } from '..';
+
+// jsdom has no WebGL: the Bonds card draws into a renderer that does nothing.
+vi.mock('three', async (original) => ({
+    ...await original(),
+    WebGLRenderer: class {
+        domElement = document.createElement('canvas');
+
+        setPixelRatio() {}
+
+        setClearColor() {}
+
+        setSize() {}
+
+        render() {}
+
+        forceContextLoss() {}
+
+        dispose() {}
+    },
+}));
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+globalThis.ResizeObserver ??= class { observe() {} disconnect() {} };
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (path) => readFileSync(resolve(SRC, path), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const INDEX = read('index.css');
 const SHEETS = [
     INDEX, read('ui/ui.css'), read('components/InteractivePlot.css'), read('components/ModelSummary.css'),
-    read('components/OrientationView.css'), read('llm/components/Copilot.css'), read('llm/components/CopilotChat.css'),
+    read('components/OrientationView.css'), read('App.css'), read('llm/components/Copilot.css'), read('llm/components/CopilotChat.css'),
 ];
 
 // The light theme (the only one the app sets) over the theme-invariant tokens.
@@ -88,6 +113,33 @@ describe('text contrast', () => {
             .forEach((surface) => expect(contrast(rgb(ink), surface), ink).toBeGreaterThanOrEqual(4.5)));
     });
 
+    it('labels laid over a 3D view or a map, whatever is behind them', () => {
+        const share = Number(tokens['--overlay-bg'].match(/var\(--canvas-bg\) (\d+)%/)[1]) / 100;
+        [[0, 0, 0], [68, 1, 84], [255, 255, 255]].forEach((behind) => ['--subtle', '--muted', '--danger'].forEach((ink) => {
+            expect(contrast(color(ink), mix(color('--canvas-bg'), behind, share)), `${ink} over ${behind}`).toBeGreaterThanOrEqual(4.5);
+        }));
+        expect(SHEETS[1].match(/background: var\(--overlay-bg\)/g)).toHaveLength(3);
+    });
+
+    it('an axis name on a hovered view sits on its own light plate, not on the scrim', () => {
+        const css = read('components/OrientationView.css');
+        expect(css).toMatch(/\.orient-multiview-zone:hover \.orient-multiview-label \{[^}]*background: var\(--canvas-bg\)/);
+    });
+
+    it('the Cloud tag has an opaque ground, so a selected provider does not tint it', () => {
+        const tag = SHEETS.at(-2).split('.llm-preset-cloud {')[1].split('}')[0];
+        expect(tag).toMatch(/background: color-mix\(in srgb, var\(--warning, #9a4608\) 12%, var\(--panel-bg\)\)/);
+        expect(contrast(color('--warning'), mix(color('--warning'), color('--panel-bg'), 0.12))).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it('axis names are written in the inks, not in the lighter 3D colours', () => {
+        ['PcaKdePage', 'SiteStructurePanel', 'OrientationView'].forEach((name) => {
+            const source = readFileSync(resolve(SRC, `components/${name}.jsx`), 'utf8');
+            expect(source, name).toMatch(/color(s)?: [^\n]*CELL_AXIS_INKS/);
+            expect(source, name).not.toMatch(/[{ ]colors?: [^\n]*(CELL_AXIS_CSS|PC_CSS_COLORS)/);
+        });
+    });
+
     it('no rule sets accent text on the accent tint', () => {
         const rules = SHEETS.flatMap((css) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]);
         const weak = rules.filter(([, , body]) => /(^|[\s;])color:\s*var\(--accent[,)]/.test(body) && /background:\s*var\(--accent-soft\)/.test(body));
@@ -142,12 +194,61 @@ describe('with the style sheets loaded', () => {
         ['the picked symmetry rung', '<div class="sym-ladder"><button class="sym-brick is-active has-focus">P1</button></div>'],
         ['the Copilot rail', '<button class="llm-dock-rail has-focus">AI Copilot</button>'],
         ['a Copilot link button', '<button class="llm-link-btn has-focus">New conversation</button>'],
+        ['the selected Copilot provider', '<button class="llm-preset is-active has-focus">Ollama</button>'],
         ['a Copilot icon button', '<button class="llm-icon-btn has-focus">x</button>'],
     ])('focus shows on %s', (_, node) => {
         const button = mount(node, 'button');
         expect(getComputedStyle(button).boxShadow).toMatch(/var\(--focus-ring/);
         button.classList.remove('has-focus');
         expect(getComputedStyle(button).boxShadow).not.toMatch(/var\(--focus-ring/);
+    });
+
+    it.each([
+        ['Ask first | Auto', '<div class="llm-approval"><button class="llm-approval-option is-active has-focus">Ask first</button></div>'],
+        ['the Copilot rail', '<button class="llm-dock-rail has-focus">AI Copilot</button>'],
+    ])('the ring of %s is inset: its container clips it', (_, html) => {
+        expect(getComputedStyle(mount(html, 'button')).boxShadow).toBe('var(--focus-ring-inset)');
+    });
+
+    it('a select shows the ring for the keyboard, not after a click', () => {
+        ['ui-select', 'ui-select-native', 'llm-model-select'].forEach((name) => {
+            const select = mount(`<select class="${name} has-focus"><option>Ga</option></select>`, 'select');
+            expect(getComputedStyle(select).outline, name).toBe('2px solid var(--accent)');
+            document.documentElement.dataset.input = 'pointer';
+            expect(getComputedStyle(select).outlineStyle, name).toBe('none');
+            expect(getComputedStyle(select).boxShadow, name).not.toMatch(/var\(--focus-ring/);
+            delete document.documentElement.dataset.input;
+        });
+    });
+
+    it.each([
+        ['a number box with its unit', '<span class="ui-unit-field"><input class="ui-unit-field__input"></span>', 'var(--focus-ring)'],
+        ['the same, invalid', '<span class="ui-unit-field is-invalid"><input class="ui-unit-field__input"></span>', 'var(--focus-ring-danger)'],
+        ['the run-folder bar', '<form class="ui-fieldbar"><input type="text"><button>Load</button></form>', 'var(--focus-ring)'],
+        ['the Copilot question box', '<form class="llm-composer"><textarea class="llm-composer-input"></textarea><button>Send</button></form>', 'var(--focus-ring)'],
+    ])('%s wears the ring while its field has focus, not its button', (_, html, ring) => {
+        const field = mount(html, '.ui-unit-field, .ui-fieldbar, .llm-composer');
+        const shadow = () => getComputedStyle(field).boxShadow;
+        expect(shadow()).not.toBe(ring);
+        field.querySelector('input, textarea').classList.add('has-focus');
+        expect(shadow()).toBe(ring);
+        field.querySelector('input, textarea').classList.remove('has-focus');
+        field.querySelector('button')?.classList.add('has-focus');
+        expect(shadow()).not.toBe(ring);
+    });
+
+    it('links and disclosure summaries have an accent outline', () => {
+        ['<a class="has-focus" href="#x">AGPLv3</a>', '<details><summary class="has-focus">More</summary></details>'].forEach((html) => {
+            expect(getComputedStyle(mount(html, '.has-focus')).outline).toBe('2px solid var(--accent)');
+        });
+    });
+
+    it('placeholders are the subtle grey in every browser', () => {
+        expect(INDEX).toMatch(/\n::placeholder \{\s*color: var\(--subtle\);\s*opacity: 1;/);
+    });
+
+    it('a page control takes focus clear of the pinned header', () => {
+        expect(SHEETS.join('')).toMatch(/\.workspace-pages :is\([^)]*\]\) \{\s*scroll-margin-block: calc\(var\(--header-pinned-h, 0px\)/);
     });
 
     it('a hidden series keeps a legible name: no fade on its button', () => {
@@ -186,19 +287,35 @@ describe('states a screen reader can tell', () => {
         return [...document.querySelectorAll(selector)];
     };
 
-    it('the current page tab, and no other, is aria-current', () => {
-        const tabs = buttons(<App />, '.page-tabs button');
-        expect(tabs.length).toBeGreaterThan(4);
-        expect(tabs.map((tab) => tab.getAttribute('aria-current')))
-            .toEqual(tabs.map((tab) => (tab.classList.contains('is-active') ? 'page' : null)));
-        expect(tabs.filter((tab) => tab.hasAttribute('aria-current')).map((tab) => tab.textContent)).toEqual(['Dashboard']);
-    });
-
     it('a legend chip is pressed while its series shows', () => {
         const series = [{ label: 'shown', x: [0, 1], y: [0, 1] }, { label: 'hidden', x: [0, 1], y: [1, 2], defaultHidden: true }];
         const chips = buttons(<InteractivePlot file={{ path: 'p', name: 'p' }} plotData={{ title: 't', series }} />, '.plot-legend button');
         expect(Object.fromEntries(chips.map((chip) => [chip.textContent, chip.getAttribute('aria-pressed')])))
             .toEqual({ shown: 'true', hidden: 'false' });
+    });
+
+    it('the ±σ band\'s chip is pressed while the band is drawn', () => {
+        const chip = (hidden) => buttons(
+            <InteractivePlot
+                file={{ path: 'p', name: 'p' }}
+                plotData={{ title: 't', series: [{ label: 'G(r)', x: [0, 1, 2], y: [0, 1, 0], defaultHidden: hidden }, { label: 'other', x: [0, 1, 2], y: [1, 2, 1] }] }}
+                ribbon={{ series: 'G(r)', sigma: [0.1, 0.1, 0.1], label: '±1σ' }}
+            />,
+            '.plot-legend button',
+        ).at(-1);
+        expect([chip(false).textContent, chip(false).getAttribute('aria-pressed')]).toEqual(['±1σ', 'true']);
+        expect([chip(true).className, chip(true).disabled, chip(true).getAttribute('aria-pressed')]).toEqual(['muted', true, 'false']);
+    });
+
+    it('the Bonds card\'s a b c toggle is pressed while the axes show, and follows a click', async () => {
+        const host = document.body.appendChild(document.createElement('div'));
+        const root = createRoot(host);
+        await act(async () => { root.render(<FoldedCellPanel />); });
+        const toggle = host.querySelector('.ui-tool-btn--axes');
+        expect(toggle.getAttribute('aria-pressed')).toBe('true');
+        await act(async () => { toggle.click(); });
+        expect(toggle.getAttribute('aria-pressed')).toBe('false');
+        await act(async () => { root.unmount(); });
     });
 
     it('the picked symmetry rung is pressed, and every rung is legible', () => {

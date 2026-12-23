@@ -43,6 +43,12 @@ const SHOW_AUTO_STOG = false;
 // on its own uploads): opening another run keeps them listed.
 const RUN_INDEPENDENT_PAGES = ['autostog'];
 
+// The tab row scrolls sideways on a phone, and a browser leaves a tab that is
+// half in view where it is: bring one that takes keyboard focus wholly in.
+const showFocusedTab = ({ target }) => {
+  if (target.matches(':focus-visible')) target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+};
+
 function App() {
   const [activePage, setActivePage] = useState('dashboard');
   const [visitedPages, setVisitedPages] = useState({ autostog: false, dashboard: true, structure: false, ellipsoids: false, orientation: false, geometry: false });
@@ -520,7 +526,7 @@ function App() {
                 </h1>
               </div>
             </div>
-            <Segmented as="nav" variant="nav" className="page-tabs" aria-label="Workspace pages">
+            <Segmented as="nav" variant="nav" className="page-tabs" aria-label="Workspace pages" onFocus={showFocusedTab}>
               {SHOW_AUTO_STOG && (
                 <SegmentedButton
                   active={activePage === 'autostog'}

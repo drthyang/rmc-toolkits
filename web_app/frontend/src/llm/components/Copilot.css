@@ -138,6 +138,10 @@
     box-shadow: inset 0 0 0 1px var(--accent);
 }
 
+.llm-preset.is-active:focus-visible {
+    box-shadow: var(--focus-ring);
+}
+
 .llm-preset-text {
     display: flex;
     flex-direction: column;
@@ -161,7 +165,8 @@
     text-transform: uppercase;
     letter-spacing: 0.05em;
     color: var(--warning, #9a4608);
-    background: color-mix(in srgb, #9a4608 12%, transparent);
+    /* Opaque: a selected provider's tint must not show through. */
+    background: color-mix(in srgb, var(--warning, #9a4608) 12%, var(--panel-bg));
     border-radius: 999px;
     padding: 0.05rem 0.35rem;
 }
@@ -867,6 +872,11 @@
     text-align: center;
 }
 
+/* Inside its own box: the conversation's scroll area would cut it off. */
+.llm-context-inspector summary:focus-visible {
+    outline-offset: -2px;
+}
+
 .llm-context-inspector[open] summary {
     margin-bottom: 0.5rem;
 }
@@ -1527,6 +1537,11 @@
     font-weight: 650;
     color: var(--accent-strong);
     background: var(--accent-soft);
+}
+
+/* Inset: the frame clips its buttons. */
+.llm-approval-option:focus-visible {
+    box-shadow: var(--focus-ring-inset);
 }
 
 /* The verdict the model gives its own answer. */

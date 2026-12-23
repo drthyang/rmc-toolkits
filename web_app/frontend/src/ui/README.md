@@ -135,12 +135,18 @@ named by hundredths of a rem).
 
 Text reads at 4.5 : 1 or better on every surface of the light theme (the one the
 app sets): `--subtle`, `--muted` and `--text`, in that order, also on the accent
-tint; accent text on `--accent-soft` is `--accent-strong`. Focus is a solid accent
-line with a gap, for the keyboard only (`:focus-visible`; a compound field asks
-`:has(input:focus-visible)`). Where a container clips its buttons (page tabs, plot
-legend, symmetry ladder, axis views, dropdown list) the ring is the inset one. A
-rule that sets a button's own `box-shadow` at `(0,1,1)` or higher hides the ring:
-give it a `:focus-visible` rule. `__tests__/access.test.jsx` checks all of this.
+tint; accent text on `--accent-soft` is `--accent-strong`; a label over a 3D view or
+a map sits on `--overlay-bg`. Disabled controls are fainter. Focus is a solid accent
+line with a gap (`:focus-visible`; a compound field asks `:has(input:focus-visible)`).
+Buttons, links, sliders and switches show it for the keyboard only, text and number
+fields also after a click, as browsers do. A select takes an outline, which Safari
+draws on a native one too; browsers count a clicked select as `:focus-visible`, so
+`inputModality.js` marks the click (`data-input="pointer"` on `<html>`) and the rule
+in `index.css` waits for a key. Where a container clips its buttons (page tabs, plot
+legend, symmetry ladder, axis views, dropdown list, the Copilot's rail and Ask first
+| Auto) the ring is the inset one. A rule that sets a button's own `box-shadow` at
+`(0,1,1)` or higher hides the ring: give it a `:focus-visible` rule.
+`__tests__/access.test.jsx` checks these rules, not the painted page.
 
 An element symbol is never capitalized (Ga, not GA): `<Stat symbol>` keeps its
 label's case, and KPI labels and problem sources, which can name elements, bonds

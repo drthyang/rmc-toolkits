@@ -449,7 +449,7 @@
     padding: 0.28rem 0.75rem;
     border: 1px solid var(--border);
     border-radius: var(--radius-pill);
-    background: color-mix(in srgb, var(--canvas-bg) 82%, transparent);
+    background: var(--overlay-bg);
     box-shadow: var(--shadow-xs);
     backdrop-filter: blur(4px);
     pointer-events: none;
@@ -512,7 +512,7 @@
     border-radius: var(--radius);
     font-size: var(--fs-75);
     font-family: var(--font-mono);
-    background: color-mix(in srgb, var(--canvas-bg) 82%, transparent);
+    background: var(--overlay-bg);
     border: 1px solid var(--border);
     color: var(--text);
 }
@@ -967,7 +967,6 @@ input.ui-input:hover {
     border-color: var(--border-strong);
 }
 
-select.ui-select-native:focus-visible,
 input.ui-input:focus-visible {
     outline: none;
     box-shadow: var(--focus-ring);
@@ -1754,7 +1753,7 @@ input.ui-range::-moz-range-track {
     gap: 0.15rem;
     padding: 0.18rem;
     border-radius: var(--radius-pill);
-    background: color-mix(in srgb, var(--canvas-bg) 82%, transparent);
+    background: var(--overlay-bg);
     border: 1px solid var(--border);
     box-shadow: var(--shadow-xs);
     backdrop-filter: blur(4px);
@@ -3231,6 +3230,8 @@ input.ui-range::-moz-range-track {
         display: inline-block;
         padding-block: calc((var(--h-touch) - 1em * 1.2) / 2);
         margin-block: calc((var(--h-touch) - 1em * 1.2) / -2);
+        /* Inside the strip, which reaches the end of the page. */
+        outline-offset: -2px;
     }
 
     select.ui-select,

@@ -392,6 +392,12 @@
     min-height: auto;
   }
 
+  /* A control reached with Tab or Shift+Tab stops clear of the pinned header
+     strip and of the screen's foot, with room for its focus ring. */
+  .workspace-pages :is(a, button, input, select, summary, [tabindex]) {
+    scroll-margin-block: calc(var(--header-pinned-h, 0px) + 0.75rem) 0.75rem;
+  }
+
   .workspace-page,
   .workspace-stack {
     min-height: auto;
