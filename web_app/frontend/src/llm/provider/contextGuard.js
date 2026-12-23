@@ -28,7 +28,7 @@
 //   - Anything else (cloud, other servers) is sent unchanged (client.js),
 //     with the reply cap the caller gives, if any (max_tokens).
 
-import { streamChat } from './client';
+import { forgetFinishMarkers, streamChat } from './client';
 import { serverOrigin, streamOllamaChat } from './ollama';
 import { isLocalUrl, serverAddress } from './presets';
 
@@ -106,6 +106,7 @@ const maxContexts = new Map();
 export const forgetServers = () => {
     servers.clear();
     maxContexts.clear();
+    forgetFinishMarkers();
 };
 
 const getJson = async (url, init) => {
@@ -330,7 +331,7 @@ export async function* streamCopilotChat({
         signal?.addEventListener('abort', onAbort, { once: true });
         try {
             let checked = false;
-            for await (const chunk of streamChat({ baseUrl, model, temperature, maxTokens, apiKey, messages, tools, toolChoice, signal: request.signal })) {
+            for await (const chunk of streamChat({ baseUrl, model, temperature, maxTokens, apiKey, messages, tools, toolChoice, signal: request.signal, marksEnd: true })) {
                 if (!checked) {
                     checked = true;
                     const now = await lmStudioLoadedContext(baseUrl, model, { signal });
@@ -346,5 +347,7 @@ export async function* streamCopilotChat({
         }
         return;
     }
-    yield* streamChat({ baseUrl, model, temperature, maxTokens, apiKey, messages, tools, toolChoice, signal });
+    // LM Studio ends every reply with a finish marker, as Ollama does.
+    const marksEnd = planned.server === 'lmstudio';
+    yield* streamChat({ baseUrl, model, temperature, maxTokens, apiKey, messages, tools, toolChoice, signal, marksEnd });
 }

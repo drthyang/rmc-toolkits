@@ -55,9 +55,10 @@ describe('the live arms offer compute-only tools (the effects list)', () => {
     // Every dev case is built and opened: well within this on a loaded machine.
     }, 60000);
 
-    it('leave check_ripples out by name: the dock has it, the arms of protocol 2026-11-01.1 do not', async () => {
+    it('leave check_ripples out by name: the dock has it, the arms do not', async () => {
         expect(LIVE_ARM_EXCLUDED).toEqual(['check_ripples']);
-        expect(PROTOCOL_VERSION).toBe('2026-11-01.1');
+        // 2026-12-22.1 (cut-off replies) did not bring it in.
+        expect(PROTOCOL_VERSION).toBe('2026-12-22.1');
         expect(COPILOT_TOOL_EFFECTS.check_ripples).toBe('compute');
         // The Demo has fit files, so its run carries the tool; the arms drop it.
         const demo = await openRunFolder(demoEntries());

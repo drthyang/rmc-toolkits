@@ -136,8 +136,8 @@ const fenced = (text) => {
  * Tool calls written as text: the whole reply is one JSON object, or a list
  * of them, naming a known tool (`{"name": …, "arguments": {…}}`, or
  * `parameters` / `args`), optionally fenced or inside <tool_call> tags.
- * Returns [{ name, arguments }] (arguments as JSON text), or [] when the reply
- * is anything else — prose is never read as a call.
+ * Returns [{ name, arguments }] (arguments as JSON text, '' when the call has
+ * none), or [] when the reply is anything else — prose is never read as a call.
  */
 export const textToolCalls = (text, toolNames) => {
     const known = new Set(toolNames || []);
@@ -157,7 +157,7 @@ export const textToolCalls = (text, toolNames) => {
         }
         for (const item of Array.isArray(value) ? value : [value]) {
             const name = item?.name ?? item?.function?.name;
-            const args = item?.arguments ?? item?.parameters ?? item?.args ?? item?.function?.arguments ?? {};
+            const args = item?.arguments ?? item?.parameters ?? item?.args ?? item?.function?.arguments ?? '';
             if (typeof name !== 'string' || !known.has(name)) return [];
             if (typeof args === 'string') {
                 calls.push({ name, arguments: args });

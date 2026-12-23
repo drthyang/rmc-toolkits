@@ -153,7 +153,8 @@ validation's live arms are offered compute-only tools: no view or change tool re
 3. **`provider/client.js`** is a hand-rolled OpenAI-compatible client (`/models`,
    `/chat/completions`) with an SSE stream parser over `fetch` + `ReadableStream`.
    - `streamChat()` yields `{ content }`, `{ reasoning }`, `{ toolCall }` fragments and
-     `{ finishReason }`.
+     `{ finishReason }`, and `{ unfinished }` when the stream ends with neither a `finish_reason`
+     nor `[DONE]` (*A cut reply says so*, below).
    - `tools` / `tool_choice` join the request body only when given, so watchdog requests are
      unchanged.
    - Each fragment's provider data (`extra_content`, where Gemini puts its `thought_signature`)
@@ -259,7 +260,9 @@ validation's live arms are offered compute-only tools: no view or change tool re
    (`seriesTrend`, `judgeConvergence`) is the **source of truth** for the badge, `assess_convergence`
    and the context's `watchdog_status`. The LLM only writes the tooltip note, and only when the status flips or enough new data
    arrived. Its request runs at temperature 0, or with none for a model that takes none (Claude:
-   `provider/sampling.js`).
+   `provider/sampling.js`). Another address, model or key ends the request before it. A new address
+   is asked at once with its own saved key; a key being typed is used only once it has stayed the
+   same for two seconds (`KEY_SETTLE_MS`), so no part of one is ever sent.
 10. **`useAssistant.js`, `useCopilot.js` and `components/`**
     - `useAssistant()` holds the settings, the connection probe (with auto-connect) and the run
       context.
@@ -491,7 +494,7 @@ stoppedByFailure(error)  // a turn that threw: 'stopped' for an AbortError, else
   | Event | Fields |
   | --- | --- |
   | `start` | `waitedMs`: the Workbench's question before the first request |
-  | `reply` | `text` (none when looped), `calls` (an array), `looped` (stopped for repeating itself), `cut` (at the length limit) |
+  | `reply` | `text` (none when looped), `calls` (an array), `looped` (stopped for repeating itself), `cut` (at the length limit), `unfinished` (why else it may be incomplete: a key of `UNFINISHED`, or null) |
   | `round` | `progressed` (anything new: a result that was not an error or a repeat, a user's answer), `waitedMs` (the user's answers in it) |
   | `no_tools` | the first request's model cannot take tools (the port's `ToolsUnsupportedError`) |
 - **Steps.**
@@ -503,7 +506,7 @@ stoppedByFailure(error)  // a turn that threw: 'stopped' for an AbortError, else
   | `{ next: 'end', done, say }` | yields `say` as text when there is one, then `done` |
 - **The one `done` shape**, built only here: `{ type: 'done', text, rawText, outcome, rounds,
   stoppedBy, cut, reason, audit, references, gates }`. An answer: the verification's fields,
-  `reason` null, `rawText` as the model wrote it (the text when no reference changed it). The last
+  `reason` null or why the answer may be incomplete (`UNFINISHED`), `rawText` as the model wrote it (the text when no reference changed it). The last
   request came back empty with nothing standing: the fixed "budget used" answer (`say`), an Outcome
   of `not achieved` with its note and body only (no `computed` or `reasons`: the harness copies the
   Outcome whole into `record.final`), `rawText` = text, `references` null, `gates` []. An empty
@@ -805,6 +808,17 @@ isAnalysis(step)           // the one definition of an analysis
   verdict schema's words (`validation/verdict.js` `VERDICT_PHRASINGS`: `off_centre`, the cluster
   kinds, `jahn_teller`, `symmetry_lowering`, and `"features": []` as "no order"), which the app
   itself no longer reads.
+- **Typed and computed numbers side by side** (`copilot/echoedReferences.js`; the dock only, what is
+  judged is the plain fill). A number the model types stays as typed. Directly before a computed one
+  (a digit, at most a unit or an "X per Y", then at most nine spaces, one line break or the marks
+  `*`, `` ` ``, `$`) it is followed by the computed number in brackets: `2.64 Å (2.637)`. The
+  computed number is left out only where it is certainly the same: the same digits and sign, nothing
+  before them that may belong to a longer number, an uncertainty or a range (`± 0.125 (0.125)`), no
+  mark between, and not a whole number without a unit (`6 (6) neighbours`, `Site 3 (3) neighbours`;
+  `215,252` counts as sure). Exactly one space, the one before it, goes with a number that is left
+  out, unless what follows would run into the typed one. Only the text before decides, so a digit
+  typed directly after a computed number touches it, and so do two computed numbers with nothing
+  between; a letter directly after bold brackets (`2.64 **(2.637)**Å`) leaves the asterisks visible.
 - **Numbers by reference** (filled by the verification; the store is `copilot/references.js`).
   Every tool message carries a `ref` (r1,
   r2, … in the order of the turn); the model writes `{{r2.peak.significance_sigma}}` — the ref, then
@@ -947,9 +961,25 @@ each analysis adds up to 3,000 characters more.
   or not, and after a cut what was left. Below 0.4 of the estimate (`READ_SHARE_LIMIT`; an uncut
   request reads 0.74 of it, the cut one above 0.18) the turn stops with an error that says the
   reply did not see all of its instructions.
-- **A cut reply says so.** A reply that stops at the length limit (`done_reason` /
-  `finish_reason` `length`) ends with a warning in the turn's footer instead of passing as a
-  whole answer.
+- **A cut reply says so.** An answer that did not arrive whole ends with one line, "This answer may
+  be incomplete.", its Outcome is at most partial, and the Outcome's note says why. One function
+  decides it, from what arrived (`provider/replyEnd.js` `readReplyEnd`; the watchdog's request asks it
+  too): the finish reason, whatever its case and what follows a colon (the length limit or a full
+  context window; a filter or a refusal; an error or an abort), a data line before it that cannot be
+  read (part of the reply is lost, so a marker that follows does not make it whole; a keep-alive word
+  such as `ping` is no content, on Ollama's own stream too, and after the finish reason none is left to
+  lose), or no finish marker (neither a `finish_reason` nor `[DONE]`; on Ollama no `done` chunk). A
+  missing marker counts only where one is expected: Ollama, LM Studio, the cloud presets, and a server
+  that has sent one since the page was opened (streamed replies and the watchdog's plain ones are
+  remembered apart). Any other server may never send one, so its answers get no line; nor does a
+  finish reason that is no known word.
+- **No call from an incomplete reply runs**, a whole call beside a cut one included: which calls the
+  model meant is not known, and a call cut after its name would run with the tool's defaults. With
+  no text left, the model gets the one reminder an empty reply gets. Where the end of the reply does
+  not settle it (a server whose markers are not known, a finish reason that is no known word), a call
+  that did not arrive whole marks the reply as incomplete: no name, an id no named call took, no arguments, or half of them, as
+  a tool call or written as text (`toolCalls.js` `arrivedWhole`). So a server that marks only some of
+  its replies is held to it after the first: its unmarked calls stop running. A connection that breaks ends the turn with an error, and no call runs.
 - **How large a window.** The worst realistic turn (two skills read whole, a full round of
   analyses, the reply reserve) does not fit 32k: at 32k the guard can refuse it
   (`src/__tests__/contextBudget.test.js`; the fix, on-demand skill references, waits for the

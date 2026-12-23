@@ -14,8 +14,9 @@
 // repeating itself, since greedy decoding is what loops). `sent` is the
 // request as it goes out: the turn shows it in its `request` event, and the
 // validation keeps it in each record. `stream` sends it and yields client.js
-// fragments ({ content }, { reasoning }, { toolCall }, { finishReason }). A
-// bare function is a port whose prepare is the identity: fn(intent, { signal }).
+// fragments ({ content }, { reasoning }, { toolCall }, { finishReason }, and
+// { unfinished } for a reply that ended without a finish marker). A bare
+// function is a port whose prepare is the identity: fn(intent, { signal }).
 // Either operation may return a promise.
 //
 // The port's typed failures, the only ones the loop reacts to by kind:

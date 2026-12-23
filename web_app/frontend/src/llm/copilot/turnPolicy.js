@@ -13,6 +13,9 @@ import { toolBudgetNote } from '../prompts/copilot';
 //   createTurnPolicy({ limits, clock, tools, judge }) → { next(event) → step }
 //   STOPPED_BY               the one set of endings: whether each cut the analyses
 //                            short, and the note the dock shows under the turn
+//   UNFINISHED               why a reply may be incomplete, other than the length
+//                            limit (`cut`): the words `done.reason` and the
+//                            Outcome's note give it
 //   stoppedByFailure(error)  the ending of a turn that threw: 'stopped' or 'error'
 //
 // The agent loop (agentLoop.js) is its one caller and its seam: the loop
@@ -44,12 +47,15 @@ import { toolBudgetNote } from '../prompts/copilot';
 // its tools:
 //   { kind: 'start', waitedMs }                   the turn begins; waitedMs: the
 //                                                 Workbench's question before it
-//   { kind: 'reply', text, calls, looped, cut }   a request's reply: its text
+//   { kind: 'reply', text, calls, looped, cut, unfinished }
+//                                                 a request's reply: its text
 //                                                 (none when looped), the calls
 //                                                 it holds (an array), whether it
 //                                                 was stopped for repeating itself,
-//                                                 and whether it reached the
-//                                                 length limit
+//                                                 whether it reached the
+//                                                 length limit, and why else it
+//                                                 may be incomplete (a key of
+//                                                 UNFINISHED, or null)
 //   { kind: 'round', progressed, waitedMs }       a round of calls ran: whether it
 //                                                 brought anything new, and the
 //                                                 time it waited for the user
@@ -72,7 +78,9 @@ import { toolBudgetNote } from '../prompts/copilot';
 //                                                 is over
 // `done` has one shape on every path, built only here:
 //   { type: 'done', text, rawText, outcome, rounds, stoppedBy, cut, reason, audit, references, gates }
-//   - an answer (the verification's done): reason null; rawText the answer as
+//   - an answer (the verification's done): reason null, or why the answer may
+//     be incomplete (UNFINISHED), with `cut` its own, the withdrawn answer
+//     included; rawText the answer as
 //     the model wrote it (the text itself when no reference changed it);
 //   - the request that asked for the answer came back empty, with nothing
 //     standing: a fixed answer (`say`), Outcome 'not achieved' with its note and
@@ -117,6 +125,17 @@ export const STOPPED_BY = Object.freeze({
     stopped: Object.freeze({ cutShort: false, note: 'Stopped.' }),
     // A stall (ModelTimeoutError) too.
     error: Object.freeze({ cutShort: false, note: 'Stopped by an error.' })
+});
+
+/** A reply cut at the length limit, as the Outcome says it. */
+export const CUT_AT_LIMIT = 'the reply was cut at the length limit';
+
+/** Why a reply may be incomplete, other than the length limit, as the record and the Outcome say it. */
+export const UNFINISHED = Object.freeze({
+    no_marker: 'the reply ended without the server marking it finished',
+    content_filter: 'the provider\'s content filter stopped the reply',
+    stopped: 'the server stopped the reply before it was finished',
+    unreadable: 'part of the reply could not be read'
 });
 
 /** The ending of a turn that threw: Stop (an AbortError) or any other error. */
@@ -197,7 +216,8 @@ export const createTurnPolicy = ({ limits, clock, tools, judge } = {}) => {
     // Whether the request in flight is the last: it asks for the answer.
     let final = false;
     // The answer the verification sent back last (for its evidence or its
-    // references): it stands if the model then writes nothing.
+    // references), with its own `cut` and `reason`: it stands if the model
+    // then writes nothing.
     let withdrawn = null;
 
     // The next request, from the event's one reading of the turn's time.
@@ -235,22 +255,28 @@ export const createTurnPolicy = ({ limits, clock, tools, judge } = {}) => {
 
     // No answer and none standing: on the last request, a fixed answer that
     // says so; before it, the empty ending with why the reply was empty.
-    const emptyEnding = (why, stoppedBy, cut) => {
-        if (!final) return end(doneEvent({ text: '', stoppedBy: 'empty', cut, reason: EMPTY_REASONS[why] }));
+    const emptyEnding = (why, stoppedBy, cut, reason) => {
+        if (!final) {
+            return end(doneEvent({ text: '', stoppedBy: 'empty', cut, reason: [EMPTY_REASONS[why], reason].filter(Boolean).join('; ') }));
+        }
         const text = stalled ? EMPTY_STALLED : EMPTY_FINAL;
         return end(doneEvent({
             text,
             outcome: {
                 status: 'not achieved',
-                note: stalled ? 'the analyses stopped adding anything new and no answer was written' : 'no answer was written within the analysis budget',
+                note: [
+                    stalled ? 'the analyses stopped adding anything new and no answer was written' : 'no answer was written within the analysis budget',
+                    cut ? CUT_AT_LIMIT : reason
+                ].filter(Boolean).join('; '),
                 body: text
             },
             stoppedBy,
-            cut
+            cut,
+            reason
         }), text);
     };
 
-    const onReply = ({ text, calls, looped, cut }, outOfTime) => {
+    const onReply = ({ text, calls, looped, cut, unfinished = null }, outOfTime) => {
         if (calls.length) {
             if (!toolsOn || final) invalid('a reply with calls to a request that allowed none (tools off, or the last request)');
             phase = 'running';
@@ -258,6 +284,7 @@ export const createTurnPolicy = ({ limits, clock, tools, judge } = {}) => {
         }
         const blank = !text.trim();
         const why = looped ? 'loop' : (cut ? 'cut' : 'empty');
+        const reason = UNFINISHED[unfinished] ?? null;
         // A reasoning-only, empty or looping reply: one reminder, then ask
         // again (warmer after a loop, and for the rest of the turn).
         if (blank && !reminded) {
@@ -271,27 +298,29 @@ export const createTurnPolicy = ({ limits, clock, tools, judge } = {}) => {
         // the next round, and references that name no value while one more
         // request can be made. No answer: the one the verification withdrew
         // stands.
-        const judged = blank ? withdrawn : text;
-        if (judged === null) return emptyEnding(why, stoppedBy, cut);
+        const shown = blank ? withdrawn : { text, cut, reason };
+        if (shown === null) return emptyEnding(why, stoppedBy, cut, reason);
         const canSendBack = !blank && toolsOn && !final && !outOfTime();
         const canRepair = !blank;
-        const verdict = judge(judged, { canSendBack, canRepair, rounds: round, stoppedBy, cut });
-        if (verdict == null) return emptyEnding(why, stoppedBy, cut);
+        const verdict = judge(shown.text, {
+            canSendBack, canRepair, rounds: round, stoppedBy, cut: shown.cut, ...(shown.reason ? { reason: shown.reason } : {})
+        });
+        if (verdict == null) return emptyEnding(why, stoppedBy, cut, reason);
         if (!isObject(verdict)) invalid('judge must return { sendBack }, { repair }, { done } or null');
         if (verdict.sendBack) {
             if (!canSendBack) invalid('judge sent an answer back when no send-back was allowed');
-            withdrawn = text;
+            withdrawn = shown;
             return ask('gate', outOfTime, { sendBack: verdict.sendBack });
         }
         if (verdict.repair) {
             if (!canRepair) invalid('judge asked for a repair when none was allowed');
-            withdrawn = text;
+            withdrawn = shown;
             return ask('repair', outOfTime, { sendBack: verdict.repair });
         }
         if (!isObject(verdict.done)) invalid('judge must return { sendBack }, { repair }, { done } or null');
         // rawText only when the references changed the text (the verification's).
-        const { text: answer = judged, rawText, outcome, audit, references, gates } = verdict.done;
-        return end(doneEvent({ text: answer, rawText, outcome, stoppedBy, cut, audit, references, gates }));
+        const { text: answer = shown.text, rawText, outcome, audit, references, gates } = verdict.done;
+        return end(doneEvent({ text: answer, rawText, outcome, stoppedBy, cut: shown.cut, reason: shown.reason, audit, references, gates }));
     };
 
     const onRound = ({ progressed, waitedMs }, outOfTime) => {
@@ -328,9 +357,12 @@ export const createTurnPolicy = ({ limits, clock, tools, judge } = {}) => {
                 waited += event.waitedMs;
                 return ask('first', outOfTime);
             case 'reply': {
-                const { text, calls, looped, cut } = event;
+                const { text, calls, looped, cut, unfinished = null } = event;
                 if (typeof text !== 'string' || !Array.isArray(calls) || typeof looped !== 'boolean' || typeof cut !== 'boolean') {
                     invalid('a reply must be { text: string, calls: array, looped: boolean, cut: boolean }');
+                }
+                if (unfinished !== null && !Object.hasOwn(UNFINISHED, unfinished)) {
+                    invalid(`a reply's unfinished must be null or one of ${Object.keys(UNFINISHED).join(', ')}, got ${String(unfinished)}`);
                 }
                 return onReply(event, outOfTime);
             }

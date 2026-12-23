@@ -149,6 +149,10 @@ the judged answer, the history and the validation protocol 2026-11-01.1 are as t
   between them it still showed twice ("3.25 Se per Ta 3.25", "127 deg² 127"; gemma4:26b, local
   build). The dock now shows it once when a short label (up to three words, no digits or clause
   punctuation) sits between, and only when the typed number matches the engine's value.
+  Replaced since: that rule also deleted numbers that were something else ("between 3 and 3.23 Å").
+  A typed number now always stays. Directly before a computed one (at most a unit or an "X per Y"
+  between) it is followed by the computed number in brackets, "2.64 Å (2.637)"; the same digits show
+  once, except for a whole number without a unit, "6 (6) neighbours".
 - **gemma4:26b's own habits.** It can think for over a minute before a change card, may propose
   the change again after a stale refusal (Decline the second card), and sometimes runs one analysis
   more than asked. Asked whether the TaSe₆ octahedron is distorted, it once passed
