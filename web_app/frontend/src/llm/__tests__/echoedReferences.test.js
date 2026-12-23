@@ -144,16 +144,141 @@ describe('a number typed before its own reference', () => {
             ]) {
                 expect(collapseEchoes(raw, references)).toBe(raw);
             }
-            // The last item of a list is still its own echo, as before.
-            expect(collapseEchoes('Shells 1,2 {{r3.small}}.', references)).toBe('Shells 1,{{r3.small}}.');
-            expect(collapseEchoes('Shells 12,34 {{r3.pair}}.', references)).toBe('Shells 12,{{r3.pair}}.');
-            expect(collapseEchoes('Shells 1,234 {{r3.tail}}.', references)).toBe('Shells 1,{{r3.tail}}.');
+            // The last item of a list stays too: "Shells 1,2 {{…}}" may be two shells and a count.
+            for (const [raw, shown] of [
+                ['Shells 1,2 {{r3.small}}.', 'Shells 1,2 2.'],
+                ['Shells 12,34 {{r3.pair}}.', 'Shells 12,34 34.'],
+                ['Shells 1,234 {{r3.tail}}.', 'Shells 1,234 234.']
+            ]) {
+                expect(collapseEchoes(raw, references)).toBe(raw);
+                expect(collapseFilledEchoes(shown, raw, references)).toBe(shown);
+            }
         });
 
         it('keeps a grouped number that differs from the engine\'s value visible', () => {
             const raw = 'The box holds 215,253 {{r3.n_atoms}} atoms.';
             expect(collapseEchoes(raw, grouped())).toBe(raw);
             expect(collapseFilledEchoes(fillReferences(raw, grouped()).text, raw, grouped())).toBe('The box holds 215,253 215252 atoms.');
+        });
+    });
+
+    // An invented box: sites 1-6, distances in Å, counts per atom.
+    describe('never deletes a number the user would miss', () => {
+        const box = () => {
+            const references = createReferenceStore();
+            references.put('r1', {
+                mean_d_A: 3.23, max_d_A: 3, sd_d_A: 0.0213, shift_A: -0.5, move_A: 0.5, tilt_deg: 12.5, angle_deg: 120,
+                variance_deg2: 127.3, peak: { significance_sigma: 5.23 }, occupied_percent: 12.5, fraction: 0.125, blank: '',
+                cn: { X_per_Y: 3, Y_per_X: 3.23 }, n_sites: 3, n_atoms: 4096, pair: { n_atoms: 3 }, volume_A3: 1234.5
+            });
+            return references;
+        };
+        const shown = (raw) => {
+            const live = displayReferences(raw, { store: box() });
+            // The ended turn's answer reads as the streamed one did.
+            expect(collapseFilledEchoes(fillReferences(raw, box()).text, raw, box())).toBe(live);
+            return live;
+        };
+
+        it.each([
+            // Ranges and limits
+            ['between 3 and {{r1.mean_d_A}} Å', 'between 3 and 3.23 Å'],
+            ['from 3 to {{r1.mean_d_A}} Å', 'from 3 to 3.23 Å'],
+            ['3 Å to {{r1.mean_d_A}} Å', '3 Å to 3.23 Å'],
+            ['3 or {{r1.mean_d_A}} Å', '3 or 3.23 Å'],
+            ['3.1–3.23 Å {{r1.mean_d_A}}', '3.1–3.23 Å 3.23'],
+            ['3.1 - 3.23 Å {{r1.mean_d_A}}', '3.1 - 3.23 Å 3.23'],
+            ['within 3.23 Å {{r1.mean_d_A}}', 'within 3.23 Å 3.23'],
+            ['between 3.1 and 3.23 Å {{r1.mean_d_A}}', 'between 3.1 and 3.23 Å 3.23'],
+            ['3.1 to **3.23 Å {{r1.mean_d_A}}**', '3.1 to **3.23 Å 3.23**'],
+            ['With a cutoff of 3.23 Å {{r1.mean_d_A}} is the mean', 'With a cutoff of 3.23 Å 3.23 is the mean'],
+            ['d ≤ 3.23 Å {{r1.mean_d_A}}', 'd ≤ 3.23 Å 3.23'],
+            // Labels of sites, shells and atoms
+            ['Site 3 has {{r1.mean_d_A}} Å', 'Site 3 has 3.23 Å'],
+            ['Site 3 {{r1.mean_d_A}} Å', 'Site 3 3.23 Å'],
+            ['Site 3 {{r1.cn.X_per_Y}} neighbours', 'Site 3 3 neighbours'],
+            ['Site Y3 {{r1.cn.X_per_Y}} neighbours', 'Site Y3 3 neighbours'],
+            ['Shell 3 atoms {{r1.pair.n_atoms}}', 'Shell 3 atoms 3'],
+            ['Atom 4096 {{r1.n_atoms}} atoms', 'Atom 4096 4096 atoms'],
+            ['Y4096 {{r1.n_atoms}} atoms', 'Y4096 4096 atoms'],
+            ['CN 3 {{r1.n_sites}} sites', 'CN 3 3 sites'],
+            ['Sites 1, 3 {{r1.n_sites}}', 'Sites 1, 3 3'],
+            // Counts beside distances
+            ['Within 3 Å {{r1.cn.X_per_Y}} X atoms', 'Within 3 Å 3 X atoms'],
+            ['At 3.23 Å {{r1.cn.Y_per_X}} neighbours', 'At 3.23 Å 3.23 neighbours'],
+            ['3 X at {{r1.mean_d_A}} Å', '3 X at 3.23 Å'],
+            ['3 X per Y {{r1.cn.Y_per_X}}', '3 X per Y 3.23'],
+            ['At 3.2 Å {{r1.mean_d_A}} is the mean', 'At 3.2 Å 3.23 is the mean'],
+            ['At 3.23 Å {{r1.mean_d_A}} Å', 'At 3.23 Å 3.23 Å'],
+            ['At 12.5 deg {{r1.tilt_deg}}°', 'At 12.5 deg 12.5°'],
+            ['3 X per Y {{r1.cn.X_per_Y}} X', '3 X per Y 3 X'],
+            // Signs
+            ['shift −0.5 Å {{r1.move_A}}', 'shift −0.5 Å 0.5'],
+            ['shift 0.5 Å {{r1.shift_A}}', 'shift 0.5 Å -0.5'],
+            // Percentages, a blank value
+            ['12.5 % {{r1.fraction}}', '12.5 % 0.125'],
+            ['12.5 % {{r1.tilt_deg}}°', '12.5 % 12.5°'],
+            ['0.0 {{r1.blank}}', '0.0 '],
+            // Uncertainties
+            ['3.23(4) Å {{r1.mean_d_A}}', '3.23(4) Å 3.23'],
+            ['3.23 Å {{r1.mean_d_A}}(4)', '3.23 Å 3.23(4)'],
+            ['3.23 ± 0.0213 Å {{r1.sd_d_A}}', '3.23 ± 0.0213 Å 0.0213'],
+            // Tables, lists and code
+            ['| 3 | {{r1.mean_d_A}} |', '| 3 | 3.23 |'],
+            ['| 3 {{r1.mean_d_A}} |', '| 3 3.23 |'],
+            ['3. {{r1.mean_d_A}} Å', '3. 3.23 Å'],
+            ['Y  3.23  {{r1.mean_d_A}}', 'Y  3.23  3.23'],
+            ['Y\t3.23\t{{r1.mean_d_A}}', 'Y\t3.23\t3.23'],
+            ['1 3.23 {{r1.mean_d_A}}', '1 3.23 3.23'],
+            ['```\nY 3.23 {{r1.mean_d_A}}\n```', '```\nY 3.23 3.23\n```']
+        ])('%s', (raw, expected) => {
+            expect(shown(raw)).toBe(expected);
+        });
+
+        it.each([
+            ['d = 3.23 Å {{r1.mean_d_A}}.', 'd = 3.23 Å.'],
+            ['3.23 {{r1.mean_d_A}} Å', '3.23 Å'],
+            ['**3.23 Å {{r1.mean_d_A}}**', '**3.23 Å**'],
+            ['- 3.23 Å {{r1.mean_d_A}}', '- 3.23 Å'],
+            ['| Y | 3.23 Å {{r1.mean_d_A}} |', '| Y | 3.23 Å |'],
+            ['3.23 Y per X {{r1.cn.Y_per_X}}', '3.23 Y per X'],
+            ['3 X per Y {{r1.cn.X_per_Y}}', '3 X per Y'],
+            ['the CN is 3 {{r1.cn.X_per_Y}}', 'the CN is 3'],
+            ['coordination number = 3 {{r1.cn.X_per_Y}}', 'coordination number = 3'],
+            ['shift −0.5 Å {{r1.shift_A}}', 'shift -0.5 Å'],
+            ['CN 3 {{r1.cn.X_per_Y}} and 3.23 Å {{r1.mean_d_A}}', 'CN 3 and 3.23 Å'],
+            ['4096 atoms {{r1.n_atoms}}', '4096 atoms'],
+            ['120° {{r1.angle_deg}}', '120°'],
+            ['127 deg² {{r1.variance_deg2}}', '127.3 deg²'],
+            ['5.23σ {{r1.peak.significance_sigma}}', '5.23σ'],
+            ['12.5 % {{r1.occupied_percent}}', '12.5 %']
+        ])('still shows once: %s', (raw, expected) => {
+            expect(shown(raw)).toBe(expected);
+        });
+
+        it('treats each reference of a sentence by itself, at its own place', () => {
+            expect(shown('Site 3 {{r1.cn.X_per_Y}} neighbours, so CN 3 {{r1.cn.X_per_Y}}; d 3.23 Å {{r1.mean_d_A}}, between 3 and {{r1.mean_d_A}} Å.'))
+                .toBe('Site 3 3 neighbours, so CN 3; d 3.23 Å, between 3 and 3.23 Å.');
+            // The echo's text inside a longer number is not the echo.
+            expect(shown('First 13.23 Å {{r1.mean_d_A}}, then 3.23 Å {{r1.mean_d_A}}.')).toBe('First 13.23 Å 3.23, then 3.23 Å.');
+        });
+
+        it('keeps every typed number at every moment of a stream', () => {
+            const raw = 'Site 3 has {{r1.mean_d_A}} Å, between 3 and {{r1.mean_d_A}} Å.';
+            for (let end = 1; end <= raw.length; end += 1) {
+                const live = displayReferences(raw.slice(0, end), { store: box(), streaming: true });
+                expect('Site 3 has 3.23 Å, between 3 and 3.23 Å.'.startsWith(live.replace(/\{$/, ''))).toBe(true);
+            }
+        });
+
+        it('keeps both numbers where two lines of the ended answer read the same and only one is an echo', () => {
+            const raw = 'CN 3 {{r1.n_sites}}\nCN 3 {{r1.cn.X_per_Y}}';
+            expect(collapseFilledEchoes('CN 3 3\nCN 3 3', raw, box())).toBe('CN 3 3\nCN 3 3');
+        });
+
+        it('finds the lines of an answer whose Outcome line was taken out', () => {
+            const raw = '  d 3.23 Å {{r1.mean_d_A}}\n\nOutcome: achieved\n\nSite 3 has {{r1.mean_d_A}} Å';
+            expect(collapseFilledEchoes('d 3.23 Å 3.23\n\nSite 3 has 3.23 Å', raw, box())).toBe('d 3.23 Å\n\nSite 3 has 3.23 Å');
         });
     });
 });
