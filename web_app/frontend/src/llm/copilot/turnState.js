@@ -13,7 +13,8 @@
 // the model read (questionReply, changeReply).
 
 import { createReferenceStore, fillReferences } from './references';
-import { collapseEchoes, collapseFilledEchoes } from './echoedReferences';
+import { fillForDock } from './echoedReferences';
+import { parseOutcome } from './verification/outcome';
 
 // Every text segment of an ended turn with its {{r<n>.…}} references filled
 // from the turn's own steps (each keeps its ref and the data it sent) and
@@ -37,8 +38,24 @@ const fillTexts = (items, shown = null) => {
     if (!items.some((item) => item.kind === 'text' && item.text?.includes('{{'))) return items;
     const store = turnReferences(items, shown);
     return items.map((item) => (item.kind === 'text' && item.text?.includes('{{')
-        ? { ...item, text: fillReferences(collapseEchoes(item.text, store), store).text }
+        ? { ...item, text: fillForDock(item.text, store) }
         : item));
+};
+
+// The outcome of a `done` event with its body and the model's sentence in its
+// note as the dock shows typed and computed numbers (echoedReferences.js);
+// `event.text`, which the model reads back, stays the plain fill. As it came
+// where `references` do not fill the answer as the verification did.
+const outcomeForDock = ({ outcome, rawText, text }, references) => {
+    if (!outcome || !rawText?.includes('{{') || fillReferences(rawText, references).text !== text) return outcome;
+    const shown = fillForDock(rawText, references);
+    const said = parseOutcome(shown);
+    const sentence = parseOutcome(text)?.note;
+    return {
+        ...outcome,
+        body: said?.body ?? shown.trim(),
+        note: sentence ? outcome.note.split(sentence).join(said.note) : outcome.note
+    };
 };
 
 export const newAssistantTurn = (now = 0) => ({
@@ -152,21 +169,13 @@ export const applyTurnEvent = (turn, event, now = 0) => {
             // The verdict line is shown as the chip, not repeated in the text;
             // the answer comes filled, earlier segments are filled here.
             const filled = fillTexts(turn.items, turn.shown);
-            // A number typed before its own reference is shown once
-            // (echoedReferences.js; the dock's display only).
-            const raw = typeof event.rawText === 'string' ? event.rawText : '';
-            const items = event.outcome
-                ? updateLastText(filled, () => ({
-                    text: raw.includes('{{')
-                        ? collapseFilledEchoes(event.outcome.body, raw, turnReferences(turn.items, turn.shown))
-                        : event.outcome.body
-                }))
-                : filled;
+            const outcome = outcomeForDock(event, turnReferences(turn.items, turn.shown));
+            const items = outcome ? updateLastText(filled, () => ({ text: outcome.body })) : filled;
             return {
                 ...turn,
                 items: closeTexts(items),
                 text: event.text,
-                outcome: event.outcome,
+                outcome,
                 stoppedBy: event.stoppedBy,
                 cut: Boolean(event.cut),
                 reason: event.reason || null,
