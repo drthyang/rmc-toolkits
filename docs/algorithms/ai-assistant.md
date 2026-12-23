@@ -178,8 +178,9 @@ is active, the row-1 probe above authenticates with that key on every fresh page
 `localhost` (or browser → the cloud provider you chose) directly. An API key belongs to the address
 it was saved for (`apiKeys` in `settings.js`, one per `serverAddress()`: scheme, host, port and path); a
 request to `baseUrl` carries that address's key or none. The one key that versions up to 0.8.1 kept for
-every address moves to the address in use when the page loads. Keys are stored only in
-`localStorage` and sent only as an `Authorization: Bearer …` header, and only when non-empty
+every address moves to the address in use when the page loads (with an incomplete address it is deleted).
+In the settings drawer a key is saved together with the address shown above it (`useTypedUrl.js`). Keys
+are stored only in `localStorage` and sent only as an `Authorization: Bearer …` header, and only when non-empty
 (`authHeaders()`). For `api.anthropic.com` two extra headers are added
 (`anthropic-version: 2023-06-01`, `anthropic-dangerous-direct-browser-access: true`, in
 `requestHeaders()`); no other provider-specific handling exists.

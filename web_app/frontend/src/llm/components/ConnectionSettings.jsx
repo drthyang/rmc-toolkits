@@ -4,6 +4,7 @@
 import React, { useState } from 'react';
 import { PROVIDER_PRESETS, isLocalUrl, providerForUrl, serverAddress } from '../provider/presets';
 import { takesNoTemperature } from '../provider/sampling';
+import { keyFor } from '../settings';
 import { useTypedUrl } from './useTypedUrl';
 
 // Connection + model settings drawer: provider presets (local + cloud), base
@@ -16,6 +17,10 @@ import { useTypedUrl } from './useTypedUrl';
 // (Ask first, the default, or Auto: `autoApprove`, the dock's, never saved, so
 // a reload is back at Ask first), and the watchdog toggle. The model itself
 // is picked from the toolbar.
+
+// A press on Test or on a provider leaves the address field alone: both act on
+// the typed address themselves, so it is not probed for the blur as well.
+const keepFocus = (event) => event.preventDefault();
 
 const CheckIcon = () => (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -62,7 +67,13 @@ const APPROVAL_MODES = [
 
 const ConnectionSettings = ({ settings, connection, onSave, onTest, autoApprove = false, onAutoApprove = null }) => {
     const [showGuide, setShowGuide] = useState(false);
+    // Every change below is saved by `url.save`, never by `onSave`: it saves the
+    // address on screen in the same patch.
     const url = useTypedUrl(onSave);
+    const shownUrl = url.typed ?? settings.baseUrl;
+    const shownAddress = serverAddress(shownUrl);
+    const shownKey = url.typed === null ? settings.apiKey : keyFor(settings, url.typed);
+    const keyUrl = providerForUrl(shownUrl)?.keyUrl;
     // A test in progress blocks another one of the same address only; the
     // automatic probe blocks none.
     const testing = connection.status === 'testing' && connection.manual && url.typed === null;
@@ -105,7 +116,8 @@ const ConnectionSettings = ({ settings, connection, onSave, onTest, autoApprove 
                                 key={preset.id}
                                 type="button"
                                 className={`llm-preset${active ? ' is-active' : ''}`}
-                                onClick={() => { url.drop(); onSave({ baseUrl: preset.baseUrl }); }}
+                                onMouseDown={keepFocus}
+                                onClick={() => url.save({ baseUrl: preset.baseUrl })}
                                 aria-pressed={active}
                             >
                                 <span className="llm-preset-text">
@@ -143,7 +155,7 @@ const ConnectionSettings = ({ settings, connection, onSave, onTest, autoApprove 
                         id="llm-base-url"
                         className="llm-input llm-url-input"
                         type="text"
-                        value={url.typed ?? settings.baseUrl}
+                        value={shownUrl}
                         spellCheck="false"
                         onChange={(event) => url.type(event.target.value)}
                         onBlur={url.leave}
@@ -151,7 +163,13 @@ const ConnectionSettings = ({ settings, connection, onSave, onTest, autoApprove 
                             if (event.key === 'Enter' && !event.nativeEvent.isComposing && !testing) handleTest();
                         }}
                     />
-                    <button type="button" className="llm-primary llm-test-btn" onClick={handleTest} disabled={testing}>
+                    <button
+                        type="button"
+                        className="llm-primary llm-test-btn"
+                        onMouseDown={keepFocus}
+                        onClick={handleTest}
+                        disabled={testing}
+                    >
                         {testing ? 'Testing…' : 'Test'}
                     </button>
                 </div>
@@ -163,17 +181,18 @@ const ConnectionSettings = ({ settings, connection, onSave, onTest, autoApprove 
                     id="llm-api-key"
                     className="llm-input llm-key-input"
                     type="password"
-                    placeholder={isCloud || !hasAddress ? 'Paste your API key' : 'Only if this server needs one'}
-                    value={settings.apiKey}
-                    disabled={!hasAddress}
+                    placeholder={!shownAddress ? 'Enter the server URL first'
+                        : isLocalUrl(shownAddress) ? 'Only if this server needs one' : 'Paste your API key'}
+                    value={shownKey}
+                    disabled={!shownAddress}
                     spellCheck="false"
                     autoComplete="off"
                     title="Stored only in this browser, and sent only to the server URL above"
-                    onChange={(event) => onSave({ apiKey: event.target.value })}
+                    onChange={(event) => url.save({ apiKey: event.target.value })}
                 />
-                {activeProvider?.keyUrl && (
+                {keyUrl && (
                     <span className="llm-field-hint">
-                        <a href={activeProvider.keyUrl} target="_blank" rel="noreferrer">Get a key ↗</a>
+                        <a href={keyUrl} target="_blank" rel="noreferrer">Get a key ↗</a>
                     </span>
                 )}
             </div>
@@ -213,7 +232,7 @@ const ConnectionSettings = ({ settings, connection, onSave, onTest, autoApprove 
                         disabled={noTemperature}
                         aria-describedby={noTemperature ? 'llm-temperature-note' : undefined}
                         title={noTemperature ? undefined : 'Lower is more factual; 0.2 is a good default.'}
-                        onChange={(event) => onSave({ temperature: Number(event.target.value) })}
+                        onChange={(event) => url.save({ temperature: Number(event.target.value) })}
                     />
                     {noTemperature && (
                         <span id="llm-temperature-note" className="llm-field-hint">Claude uses its own sampling</span>
@@ -232,7 +251,7 @@ const ConnectionSettings = ({ settings, connection, onSave, onTest, autoApprove 
                         id="llm-copilot-tools"
                         type="checkbox"
                         checked={settings.copilotTools !== false}
-                        onChange={(event) => onSave({ copilotTools: event.target.checked })}
+                        onChange={(event) => url.save({ copilotTools: event.target.checked })}
                     />
                     <span>Let the Copilot run analyses</span>
                 </label>
@@ -270,7 +289,7 @@ const ConnectionSettings = ({ settings, connection, onSave, onTest, autoApprove 
                         id="llm-watchdog"
                         type="checkbox"
                         checked={settings.watchdogEnabled}
-                        onChange={(event) => onSave({ watchdogEnabled: event.target.checked })}
+                        onChange={(event) => url.save({ watchdogEnabled: event.target.checked })}
                     />
                     <span>Flag stalled or diverging runs</span>
                 </label>
@@ -283,7 +302,7 @@ const ConnectionSettings = ({ settings, connection, onSave, onTest, autoApprove 
                         max="120"
                         step="1"
                         value={settings.watchdogIntervalMin}
-                        onChange={(event) => onSave({ watchdogIntervalMin: Math.max(1, Number(event.target.value) || 1) })}
+                        onChange={(event) => url.save({ watchdogIntervalMin: Math.max(1, Number(event.target.value) || 1) })}
                         aria-label="Watchdog interval in minutes"
                     />
                     <span className="llm-field-hint">min</span>

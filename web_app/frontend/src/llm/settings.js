@@ -29,6 +29,9 @@ export const DEFAULT_SETTINGS = {
     watchdogIntervalMin: 5
 };
 
+/** The key saved for an address, '' when there is none. */
+export const keyFor = (settings, baseUrl) => settings.apiKeys[serverAddress(baseUrl)] ?? '';
+
 const setKey = (apiKeys, baseUrl, apiKey) => {
     const address = serverAddress(baseUrl);
     if (!address) return apiKeys;
@@ -43,7 +46,7 @@ const resolve = (settings) => {
     return {
         ...settings,
         baseUrl: address ?? String(settings.baseUrl ?? '').trim(),
-        apiKey: settings.apiKeys[address] ?? ''
+        apiKey: keyFor(settings, address)
     };
 };
 

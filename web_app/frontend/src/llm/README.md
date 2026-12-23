@@ -1284,8 +1284,8 @@ terminates. A server folder goes to Flask with the request cancelled on abort.
 
 In the app: click the **AI Copilot** rail at the right edge (a bar at the bottom on portrait tablets and phones), open the settings (gear),
 pick a provider, press **Test**, then choose a model. A typed server URL is saved and probed on leaving
-its field, on Enter or on **Test** (after a click elsewhere, once the click is done:
-`components/useTypedUrl.js`). Settings
+its field, on Enter or on **Test** (or with any other setting changed first, in the
+same patch, so a key is always saved for the address on screen: `components/useTypedUrl.js`). Settings
 persist in `localStorage` (`rmc-llm-settings-v1`; the analyses switch is `copilotTools`).
 
 HTTPS pages may call `http://localhost` in Chrome, Edge and Firefox (the trustworthy-origin

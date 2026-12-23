@@ -82,7 +82,8 @@ Then go to [Check it works](#5-check-it-works).
   `https://example.org/v2` have separate keys.
 - A key saved by version 0.8.1 or earlier, which kept one key for every address, now belongs to the
   address that was in **Server URL** when you first open the new version. If the box shows a key that
-  belongs elsewhere, clear it there and paste it at the right provider.
+  belongs elsewhere, clear it there and paste it at the right provider. If that address was incomplete
+  (for example only `http`), the old key is deleted, not moved: paste it again.
 - While a cloud provider is selected, the Workbench asks it for its model list each time the page
   opens. That request carries the key and costs nothing.
 - Anyone who can use your browser profile can read the keys. On a shared computer, delete them when
@@ -346,6 +347,7 @@ then says what failed.
 | The same message, and `curl` gets an answer (hosted site, Chrome or Edge) | The server does not allow the site, or the browser was not allowed to reach your local network | Ollama: section 3, step 3, then restart Ollama. LM Studio: start the server with CORS. Then open the site's permissions (the icon left of the address) and allow local network access |
 | The message starts with *Failed to fetch* or *Load failed* | The browser's own words for the same failure | As above |
 | *Enter the full server URL, starting with http:// or https://.* | **Server URL** is empty or incomplete. Nothing was sent | Type the whole address, or click a **Provider** button |
+| *Enter the server URL first* in the **API key** box | A key is saved for an address, and **Server URL** is not a whole one | As above, then paste the key |
 | *Got 401 — the provider rejected the API key.* | The key is missing, wrong, revoked, or belongs to another provider | Paste the key for this address again; check the **Provider** button matches the key |
 | *Got 404 — check that the base URL ends in /v1* | **Server URL** is not the server's `/v1` address. With **Gemini**: the **API key** box is empty (the hint about `/v1` does not apply) | Click the **Provider** button again to restore the address. Gemini: paste the key |
 | *HTTP 400: Please pass a valid API key* (Gemini) | The key is wrong | Paste the key again |

@@ -17,6 +17,7 @@ const OLLAMA = 'http://localhost:11434/v1';
 const OPENAI = 'https://api.openai.com/v1';
 const ANTHROPIC = 'https://api.anthropic.com/v1';
 const PROXY = 'http://localhost:4000/v1';
+const REMOTE = 'https://new.example.org/v1';
 
 const settle = () => act(async () => {
     for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
@@ -37,9 +38,17 @@ describe('the API key and the server address', () => {
         settingsModule = await import('../settings');
         const { useAssistant } = await import('../useAssistant');
         const { default: ConnectionSettings } = await import('../components/ConnectionSettings');
+        const { default: AssistantConnectionBar } = await import('../components/AssistantConnectionBar');
         const Host = () => {
             const { settings, connection, saveSettings, runTest } = useAssistant({});
-            return <ConnectionSettings settings={settings} connection={connection} onSave={saveSettings} onTest={runTest} />;
+            const [auto, setAuto] = React.useState(false);
+            const shared = { settings, connection, onSave: saveSettings };
+            return (
+                <>
+                    <AssistantConnectionBar {...shared} showSettings onToggleSettings={() => {}} />
+                    <ConnectionSettings {...shared} onTest={runTest} autoApprove={auto} onAutoApprove={setAuto} />
+                </>
+            );
         };
         root = createRoot(container);
         await act(async () => root.render(<Host />));
@@ -95,26 +104,28 @@ describe('the API key and the server address', () => {
         await settle();
     };
     // The browser's order for a click on another control: the press moves the
-    // focus (the field is left), then the release, then the click.
-    const press = async (target) => {
-        await act(async () => {
-            target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-            document.activeElement.blur();
-        });
+    // focus (the field is left) unless the control prevents it, then the
+    // release, then the click. An edited field fires `change` before `blur`.
+    const pressNow = (target, button = 0) => {
+        const moves = target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button }));
+        if (!moves) return;
+        document.activeElement.dispatchEvent(new Event('change', { bubbles: true }));
+        document.activeElement.blur();
+    };
+    const press = async (target, button = 0) => {
+        await act(async () => pressNow(target, button));
         await settle();
     };
     const release = async (target) => {
-        // One task in a browser, with the page redrawn in between: no timer
-        // runs, and the click must find the page as it was pressed.
-        const html = container.innerHTML;
+        // One task in a browser, with the page redrawn in between: no timer runs.
         act(() => { target.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); });
-        expect(container.innerHTML).toBe(html);
         act(() => { target.click(); });
         await settle();
     };
     const pressEnter = (input, init = {}) => act(async () => {
         input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, ...init }));
     });
+    const stored = () => JSON.parse(localStorage.getItem(STORAGE_KEY));
     const keysByUrl = () => requests.map(({ url, key }) => [url, key]);
 
     it('does not send one provider\'s key to another provider or to a local server', async () => {
@@ -291,6 +302,131 @@ describe('the API key and the server address', () => {
         expect(settingsModule.loadSettings().apiKeys).toEqual({ [OPENAI]: 'fake-openai' });
     });
 
+    // A key is saved for the address above its box, whatever events came
+    // before it: a right press, a popup or a fast paste may bring no release.
+    const KEY_INPUTS = {
+        'a right press, its menu, then a paste': async () => {
+            await press(keyField(), 2);
+            await act(async () => keyField().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })));
+            await paste(keyField(), 'fake-new');
+        },
+        'a right press without a menu event': async () => {
+            await press(keyField(), 2);
+            await paste(keyField(), 'fake-new');
+        },
+        'a press with no release at all': async () => {
+            await press(keyField());
+            await paste(keyField(), 'fake-new');
+        },
+        'a paste at once after the press': async () => {
+            await act(async () => { pressNow(keyField()); setValue(keyField(), 'fake-new'); });
+            await settle();
+        },
+        'a filled key while the address field still has the focus': () => paste(keyField(), 'fake-new'),
+        'a release, then a paste': async () => {
+            await press(keyField());
+            await release(keyField());
+            await paste(keyField(), 'fake-new');
+        }
+    };
+    for (const [how, enterKey] of Object.entries(KEY_INPUTS)) {
+        it(`saves a key for the address on screen: ${how}`, async () => {
+            await open({ baseUrl: OPENAI, apiKey: 'fake-openai' });
+            await type(urlField(), REMOTE);
+            requests.length = 0;
+            await enterKey();
+            expect(stored().apiKeys).toEqual({ [OPENAI]: 'fake-openai', [REMOTE]: 'fake-new' });
+            expect([stored().baseUrl, urlField().value, keyField().value]).toEqual([REMOTE, REMOTE, 'fake-new']);
+            await click('Test');
+            await click('OpenAI');
+            for (const { url, key } of requests) {
+                expect([null, url.startsWith(OPENAI) ? 'fake-openai' : 'fake-new']).toContain(key);
+            }
+            expect(requests.at(-1)).toEqual({ url: `${OPENAI}/models`, key: 'fake-openai' });
+        });
+    }
+
+    it('shows the key of the address being typed, never the one before', async () => {
+        await open({ baseUrl: OPENAI, apiKeys: { [OPENAI]: 'fake-openai', [PROXY]: 'fake-proxy' } });
+        await type(urlField(), PROXY.slice(0, -1));
+        expect(keyField().value).toBe('');
+        await type(urlField(), PROXY);
+        expect(keyField().value).toBe('fake-proxy');
+        expect(keyField().placeholder).toBe('Only if this server needs one');
+    });
+
+    it('takes no key while the typed address is incomplete, and says why', async () => {
+        for (const text of ['', 'http', 'new.example.org/v1']) {
+            await open({ baseUrl: OPENAI, apiKeys: { [OPENAI]: 'fake-openai' } });
+            await type(urlField(), text);
+            expect(keyField().disabled).toBe(true);
+            expect(keyField().value).toBe('');
+            expect(keyField().placeholder).toBe('Enter the server URL first');
+            // Should input reach the box all the same:
+            await press(keyField());
+            await paste(keyField(), 'fake-new');
+            expect(localStorage.getItem(STORAGE_KEY)).not.toContain('fake-new');
+            expect(stored()).toMatchObject({ baseUrl: text, apiKeys: { [OPENAI]: 'fake-openai' } });
+            expect(keyField().placeholder).toBe('Enter the server URL first');
+            act(() => root.unmount());
+        }
+    });
+
+    it('saves the typed address in one patch with any other setting changed before a release', async () => {
+        const changes = {
+            temperature: [() => paste(field('llm-temperature'), '0.7'), 0.7],
+            watchdogIntervalMin: [() => paste(container.querySelector('[aria-label="Watchdog interval in minutes"]'), '9'), 9],
+            copilotTools: [() => act(async () => field('llm-copilot-tools').click()), false],
+            watchdogEnabled: [() => act(async () => field('llm-watchdog').click()), true]
+        };
+        for (const [name, [change, value]] of Object.entries(changes)) {
+            await open({ baseUrl: OPENAI, apiKeys: { [OPENAI]: 'fake-openai' } });
+            await type(urlField(), REMOTE);
+            await press(field('llm-temperature'));
+            const write = vi.spyOn(Storage.prototype, 'setItem');
+            await change();
+            const first = JSON.parse(write.mock.calls[0][1]);
+            write.mockRestore();
+            expect(first, name).toMatchObject({ baseUrl: REMOTE, [name]: value });
+            expect(stored(), name).toMatchObject({ baseUrl: REMOTE, [name]: value });
+            expect(stored().apiKeys, name).toEqual({ [OPENAI]: 'fake-openai' });
+            act(() => root.unmount());
+        }
+    });
+
+    it('saves the typed address before a model chosen in the native list, which may bring no release', async () => {
+        await open({ baseUrl: OPENAI, apiKeys: { [OPENAI]: 'fake-openai' }, model: 'm' });
+        respond = async ({ url }) => ({ ok: true, status: 200, json: async () => ({ data: [{ id: url.startsWith(REMOTE) ? 'new-model' : 'm' }] }) });
+        await type(urlField(), REMOTE);
+        requests.length = 0;
+        const select = container.querySelector('.llm-model-select');
+        await press(select);
+        expect(stored().baseUrl).toBe(OPENAI);
+        await act(async () => {
+            select.value = 'm';
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        await settle();
+        expect(stored()).toMatchObject({ baseUrl: REMOTE, model: 'new-model', apiKeys: { [OPENAI]: 'fake-openai' } });
+        expect(keysByUrl()).toEqual([[`${REMOTE}/models`, null]]);
+    });
+
+    it('takes every end of a press as its release', async () => {
+        const ends = {
+            mouseup: document, contextmenu: document, pointercancel: document, dragend: document,
+            change: document, keydown: document, blur: window
+        };
+        for (const [name, target] of Object.entries(ends)) {
+            await open({ baseUrl: OPENAI, apiKeys: { [OPENAI]: 'fake-openai' } });
+            await type(urlField(), REMOTE);
+            await press(field('llm-watchdog'));
+            expect(stored()?.baseUrl, name).toBe(OPENAI);
+            await act(async () => target.dispatchEvent(new Event(name)));
+            expect(stored().baseUrl, name).toBe(REMOTE);
+            act(() => root.unmount());
+        }
+    });
+
     it('changes nothing on the page between the press and the release of a click that leaves the field', async () => {
         for (const id of ['llm-copilot-tools', 'llm-watchdog']) {
             await open({ baseUrl: OLLAMA });
@@ -333,7 +469,7 @@ describe('the API key and the server address', () => {
         await open();
         requests.length = 0;
         await type(urlField(), PROXY);
-        await press(button('Test'));
+        await press(field('llm-watchdog'));
         await act(async () => document.dispatchEvent(new Event('dragend', { bubbles: true })));
         await settle();
         expect(keysByUrl()).toEqual([[`${PROXY}/models`, null]]);
