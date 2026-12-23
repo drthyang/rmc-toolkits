@@ -534,7 +534,7 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
     const mountRef = useRef(null);
     const sceneRef = useRef(null);
     const view = useSceneRenderer(sceneRef);
-    const { build, open, close, restoreCamera, assertDrawn } = view;
+    const { build, open, close, restoreCamera, forgetCamera, assertDrawn } = view;
     const framedRefRef = useRef(null);
     const framedDatasetRef = useRef(null);
 
@@ -1043,6 +1043,7 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
             const frameAxes = axisFrame === 'crystal' && crystalDisplay ? crystalDisplay.frame : kde.axes;
             frameMainCamera(camera, controls, kde, frameAxes, m && m.clientHeight ? m.clientWidth / m.clientHeight : 1);
             framedRefRef.current = kdeRef;
+            forgetCamera();
             // A fresh diagonal framing supersedes any snapped axis view.
             setSnappedView(null);
         } else {
@@ -1055,7 +1056,7 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
             camera.updateProjectionMatrix();
             controls.update();
         }
-    }, [kde, isoPercent, colormap, shellColormap, shellContrast, ellipsoidColor, showEllipsoid, showSurface, showProjections, showEllipsoidKde, axisFrame, crystalDisplay, unitCell, selectedEllipsoid, selectedRef, build]);
+    }, [kde, isoPercent, colormap, shellColormap, shellContrast, ellipsoidColor, showEllipsoid, showSurface, showProjections, showEllipsoidKde, axisFrame, crystalDisplay, unitCell, selectedEllipsoid, selectedRef, build, forgetCamera]);
 
     // "Draw again" after a lost context: the camera of before, last of all. A
     // new scene starts in perspective.

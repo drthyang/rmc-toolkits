@@ -84,7 +84,7 @@ export default function SiteStructurePanel({
     // The Copilot's halos outlive a scene that is drawn again.
     const copilotRefs = useRef([]);
     const view = useSceneRenderer(structureSceneRef);
-    const { build, open, close, restoreCamera, assertDrawn } = view;
+    const { build, open, close, restoreCamera, forgetCamera, assertDrawn } = view;
     const selectRef = useRef(null);
     // Keep the click handler pointing at the current callback without
     // re-creating the (once-mounted) scene.
@@ -453,6 +453,10 @@ export default function SiteStructurePanel({
         controls.update();
         drawCopilotHalos(handle);
     }, [sites, selectedRef, selectedEllipsoid, elementColors, showCellAxes, bondSets, build]);
+
+    useEffect(() => {
+        forgetCamera();
+    }, [sites, forgetCamera]);
 
     // "Draw again" after a lost context: the camera of before, last of all.
     useEffect(() => {

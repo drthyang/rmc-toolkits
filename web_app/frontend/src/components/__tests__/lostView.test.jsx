@@ -103,6 +103,21 @@ const pen = () => new Proxy({}, {
     get: (own, key) => own[key] ?? (() => ({ width: 1, data: new Uint8ClampedArray(64), addColorStop: noop })),
 });
 
+// The key listeners OrbitControls puts on the document (capturing ones). One
+// left behind pins its canvas, and with it a context Safari still counts.
+const keys = new Set();
+const watchKeys = () => {
+    const { addEventListener: add, removeEventListener: remove } = document;
+    vi.spyOn(document, 'addEventListener').mockImplementation(function on(type, listener, options) {
+        if (/^key/.test(type) && options?.capture) keys.add(listener);
+        return add.call(this, type, listener, options);
+    });
+    vi.spyOn(document, 'removeEventListener').mockImplementation(function off(type, listener, options) {
+        keys.delete(listener);
+        return remove.call(this, type, listener, options);
+    });
+};
+
 let container;
 let root;
 const settle = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
@@ -143,6 +158,8 @@ beforeEach(() => {
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(200);
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((type) => (type === '2d' ? pen() : null));
     vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((done) => done(new Blob(['x'])));
+    keys.clear();
+    watchKeys();
     container = document.body.appendChild(document.createElement('div'));
     root = createRoot(container);
 });
@@ -169,6 +186,7 @@ describe.each(Object.keys(VIEWS))('%s', (name) => {
 
         act(() => first.lose());
         expect(notice(stage).textContent).toContain('The browser stopped this 3D view.');
+        expect(notice(stage).getAttribute('role')).toBe('status');
         await drawAgain(stage);
         await settle();
         const second = main();
@@ -178,6 +196,20 @@ describe.each(Object.keys(VIEWS))('%s', (name) => {
         expect([...stage.querySelectorAll('canvas')]).toEqual([second.domElement]);
         expect(content(second)).toEqual(before);
         second.camera.position.toArray().forEach((value, i) => expect(value).toBeCloseTo(position[i], 9));
+    });
+
+    it('leaves no key listener behind: not when it is drawn again, not when it goes', async () => {
+        await show(VIEWS[name]);
+        const held = keys.size;
+        expect(held).toBeGreaterThan(0);
+        for (let i = 0; i < 3; i += 1) {
+            act(() => main().lose());
+            await drawAgain(container.querySelector('.ui-stage-notice').closest('.ui-stage'));
+            await settle();
+            expect(keys.size).toBe(held);
+        }
+        await show(null);
+        expect(keys.size).toBe(0);
     });
 
     it('takes the line away when the browser gives the context back', async () => {
@@ -262,24 +294,102 @@ describe('the axis views beside the direction sphere', () => {
     });
 });
 
+const slideSlab = (value) => act(() => {
+    const slider = [...container.querySelectorAll('label')].find((node) => node.textContent.startsWith('Slice')).querySelector('input');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(slider, String(value));
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+});
+
 it('moving the slab redraws the density page\'s cell in the one context it has', async () => {
     await show(VIEWS['Atomic Density: folded cell']);
     const [view] = live();
     const slab = () => content(view).length;
     const before = slab();
     const { scene } = view;
-    const slider = [...container.querySelectorAll('label')].find((node) => node.textContent.startsWith('Slice')).querySelector('input');
-    for (const value of [0.2, 0.4, 0.6]) {
-        act(() => {
-            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(slider, String(value));
-            slider.dispatchEvent(new Event('input', { bubbles: true }));
-        });
-    }
+    [0.2, 0.4, 0.6].forEach(slideSlab);
     expect(gl.made).toEqual([view]);
     expect(view.lost).toBe(false);
     expect(view.scene).not.toBe(scene);
     expect(slab()).toBe(before);
     expect(container.querySelectorAll('.three-mount canvas')).toHaveLength(1);
+});
+
+it('and lets go of each scene it replaces', async () => {
+    await show(VIEWS['Atomic Density: folded cell']);
+    const kept = new Set();
+    live()[0].scene.traverse(({ geometry, material }) => [geometry, material].filter(Boolean).forEach((part) => {
+        kept.add(part);
+        part.addEventListener('dispose', () => kept.delete(part));
+    }));
+    expect(kept.size).toBeGreaterThan(6);
+    const held = keys.size;
+    slideSlab(0.4);
+    expect(kept.size).toBe(0);
+    expect(keys.size).toBe(held);
+});
+
+// "Draw again" fails once (no context to be had), the content changes, and
+// the next one works: `first` and `second` are the two contents.
+const failThenChange = async (first, second, stageOf) => {
+    await show(first);
+    const stage = stageOf();
+    const view = live().find((r) => inView(r) === stage);
+    view.camera.position.set(7, 8, 9);
+    act(() => view.lose());
+    gl.refuse = true;
+    await drawAgain(stage);
+    await show(second());
+    gl.refuse = false;
+    await drawAgain(stage);
+    await settle();
+    return live().find((r) => inView(r) === stage).camera.position.toArray();
+};
+const freshly = async (page, stageOf) => {
+    await show(null);
+    await show(page);
+    return live().find((r) => inView(r) === stageOf()).camera.position.toArray();
+};
+const bigger = { latticeVectors: [[20, 0, 0], [0, 20, 0], [0, 0, 20]] };
+const near = (got, want) => got.forEach((value, i) => expect(value).toBeCloseTo(want[i], 9));
+
+it.each([
+    ['folded cell', () => <FoldedCellPanel structure={{ ...structure, ...bigger }} sites={{ ...sites, ...bigger }} elementColors={colors} />,
+        <FoldedCellPanel key="a" structure={structure} sites={sites} elementColors={colors} />],
+    ['site picker', () => <SiteStructurePanel sites={{ ...sites, ...bigger }} selectedRef={1} elementColors={colors} onSelectSite={noop} />,
+        <SiteStructurePanel key="a" sites={sites} selectedRef={1} elementColors={colors} onSelectSite={noop} />],
+])('%s: a camera kept for one run is not put on another', async (_, other, first) => {
+    const stageOf = () => container.querySelector('.ui-stage');
+    const second = () => React.cloneElement(other(), { key: 'a' });
+    const back = await failThenChange(first, second, stageOf);
+    near(back, await freshly(second(), stageOf));
+});
+
+it('PCA density: a camera kept for one site is not put on another', async () => {
+    const stageOf = () => container.querySelector('.pca-canvas');
+    const second = () => {
+        const [, other] = sites.sites;
+        cloud.value = {
+            ...cloud.value, selectedRef: 2, selectedEllipsoid: other, requestPca: async () => ({ ...kde, referenceNumber: 2, mean: [2, 2, 2] }),
+        };
+        return <PcaKdePage directory=".." />;
+    };
+    const back = await failThenChange(<PcaKdePage directory="." />, second, stageOf);
+    near(back, await freshly(second(), stageOf));
+});
+
+it('the kept camera is used once: a later change of projection does not bring it back', async () => {
+    await show(VIEWS['PCA density']);
+    const stage = container.querySelector('.pca-canvas');
+    const main = () => live().find((r) => inView(r) === stage);
+    act(() => main().lose());
+    await drawAgain(stage);
+    await settle();
+    const { camera } = main();
+    camera.position.multiplyScalar(2);
+    const there = camera.position.toArray();
+    await press([...stage.querySelectorAll('button')].find((b) => b.textContent === 'Orthographic'));
+    await vi.waitFor(() => expect(main().camera).toBeInstanceOf(THREE.OrthographicCamera));
+    near(main().camera.position.toArray(), there);
 });
 
 it('the site picker keeps the halos the Copilot drew', async () => {

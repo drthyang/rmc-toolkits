@@ -17,6 +17,9 @@
 //   useEffect(fillTheScene, [data, view.build]);                  // then its content,
 //   useEffect(() => view.restoreCamera(), [view.build]);          // then its camera
 //
+// A panel that frames each new content anew calls view.forgetCamera() then, so
+// a camera kept through a failed "Draw again" is not put on another run.
+//
 // `view.state` is 'ok', 'lost' (the browser may still give the context back,
 // which clears it) or 'unavailable' (no context could be had).
 
@@ -56,6 +59,12 @@ export default function useSceneRenderer(sceneRef) {
             return null;
         }
         const canvas = renderer.domElement;
+        // OrbitControls takes its key listener off canvas.getRootNode(), which is
+        // no longer the document once React has removed the view: the listener
+        // stayed and pinned the canvas and its context, which Safari counts even
+        // when released. The canvas keeps naming its document as its root.
+        const root = canvas.ownerDocument;
+        canvas.getRootNode = () => root;
         const onLost = () => report('lost');
         // three.js listened first: its state is set up again by now.
         const onBack = () => {
@@ -107,13 +116,18 @@ export default function useSceneRenderer(sceneRef) {
         }
     }, [sceneRef]);
 
+    /** The view now shows other content: a camera kept from before is not for it. */
+    const forgetCamera = useCallback(() => {
+        poseRef.current = null;
+    }, []);
+
     /** Throws when the canvas holds no drawing: a save must not write an empty picture. */
     const assertDrawn = useCallback(() => {
         if (current.current.state !== 'ok' || isLost(current.current.renderer)) throw new Error(LOST_SAVE_MESSAGE);
     }, []);
 
     return useMemo(
-        () => ({ state, build, open, close, redraw, restoreCamera, assertDrawn }),
-        [state, build, open, close, redraw, restoreCamera, assertDrawn]
+        () => ({ state, build, open, close, redraw, restoreCamera, forgetCamera, assertDrawn }),
+        [state, build, open, close, redraw, restoreCamera, forgetCamera, assertDrawn]
     );
 }

@@ -108,7 +108,7 @@ const FoldedCellPanel = ({
     const mountRef = useRef(null);
     const sceneRef = useRef(null);
     const view = useSceneRenderer(sceneRef);
-    const { build, open, close, restoreCamera, assertDrawn } = view;
+    const { build, open, close, restoreCamera, forgetCamera, assertDrawn } = view;
 
     // The bonds to draw, from the average sites of one unit cell.
     const ownNetwork = useMemo(
@@ -350,6 +350,10 @@ const FoldedCellPanel = ({
             }
         }
     }, [highlight, network, structure, sites, elementColors, showCellAxes, build]);
+
+    useEffect(() => {
+        forgetCamera();
+    }, [structure, sites, network, forgetCamera]);
 
     // "Draw again" after a lost context: the camera of before, last of all.
     useEffect(() => {
