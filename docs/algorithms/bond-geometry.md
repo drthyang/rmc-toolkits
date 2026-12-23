@@ -815,7 +815,9 @@ Compute, so nothing moves when a result lands:
   *Two windows.* With a B–C window of its own the line names the window that cuts. Only A–B carries the
   coordination, so a cut B–C is said to miss a part of the angles only. When both are on the same pair and
   neither holds the shell alone, they are judged together: neighbouring windows that share the shell
-  between them say nothing.
+  between them say nothing. Bonds that lie in both count once: the engine's count in one window, plus the
+  bins of the other's length histogram that reach out of it (a bin on the edge counts whole, so the sum
+  is never too small, and the smaller of the two sums is taken).
 
   *No shell to compare* (no partials, a $g(r)$ whose first shell never closes, or a window apart from the
   first shell): `windowCut` goes by the A–B counts, more than half the central atoms with no neighbour or
@@ -831,8 +833,9 @@ Compute, so nothing moves when a result lands:
   **Known misses.** Silence does not prove a window whole. Those of the shared cut rule: a window that cuts
   the first shell but reaches into the next, whose atoms fill the count (Demo Ga–Se in 2.4–4.2 Å loses
   1.44 of 3.99), and a shell of few neighbours, which never loses 0.5 (Demo Ga around Se in 2.4–3.0 Å
-  loses 0.18 of 0.50). Those of the page: long bonds beyond an empty gap, as in a drawn-out octahedron,
-  and the cases above where nothing can be compared.
+  loses 0.18 of 0.50). Those of the page: long bonds beyond an empty gap, as in a drawn-out octahedron;
+  two windows on one pair whose loss is within a histogram bin of the 15 %, or that meet exactly on a
+  bond; and the cases above where nothing can be compared.
 - **No angles** (no A–B–C triplet inside the windows — Ga–Ta–Se under the default 2–3 Å
   windows, say, whose Ga–Ta shell sits near 4.4 Å): the payload's curves are all zero (engine
   Step 6), and drawn they would read as a measured absence of every angle.

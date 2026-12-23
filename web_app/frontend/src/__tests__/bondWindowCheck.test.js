@@ -113,6 +113,33 @@ describe('two windows', () => {
     });
 });
 
+describe('two windows that overlap in part', () => {
+    const sixBonds = cutShellBox(centres([2.02, 2.04, 2.06, 2.08, 2.1, 2.12]), { n: 2, sigma: 0 });
+    it.each([[1.8, 2.05, 1.9, 2.1], [1.9, 2.1, 1.8, 2.05], [2.03, 2.07, 2.05, 2.2]])(
+        'A–B %s–%s and B–C %s–%s hold five of six: the bonds in both count once', (lo, hi, r23Min, r23Max) => {
+            const { line, details } = warn(sixBonds, [lo, hi], { r23Min, r23Max });
+            expect(line).toBe('The two windows hold only part of the Ne shell');
+            const count = (from, to) => sixBonds.neighbours(from, to).toFixed(2);
+            expect(details[1]).toContain(`holds ${count(lo, hi)} and B–C ${r23Min.toFixed(2)}–${r23Max.toFixed(2)} Å ${count(r23Min, r23Max)} Ne per Kr`);
+        }
+    );
+    it('silent when they miss half a neighbour of six, whichever comes first', () => {
+        const half = cutShellBox(centres([1.92, 1.98, 2.04, 2.06, 2.08, 2.1], [1.98, 1.98, 2.04, 2.06, 2.08, 2.1]), { n: 2, sigma: 0 });
+        expect(half.neighbours(1.95, 2.2)).toBe(5.5);
+        expect(warn(half, [1.95, 2.05], { r23Min: 2.03, r23Max: 2.2 })).toBeNull();
+        expect(warn(half, [2.03, 2.2], { r23Min: 1.95, r23Max: 2.05 })).toBeNull();
+    });
+
+    it('silent when they hold the six, or make up for a lost one from the next shell', () => {
+        expect(warn(sixBonds, [1.8, 2.09], { r23Min: 2.05, r23Max: 2.2 })).toBeNull();
+        // Four near 2 Å, a gap, two at 2.5: each window is short of the four, together they hold five.
+        const box = cutShellBox(centres([1.95, 1.95, 2.05, 2.05, 2.6, 2.6]), { n: 2, sigma: 0 });
+        const shell = warn(box, [2, 2.3]);
+        expect(heldAndWhole(shell.details[1])).toEqual([2, 4]);
+        expect(warn(cutShellBox(centres([1.9, 1.95, 2.05, 2.05, 2.6, 2.6]), { n: 2, sigma: 0 }), [1.93, 2], { r23Min: 2.03, r23Max: 2.7 })).toBeNull();
+    });
+});
+
 describe('a window that ends in an empty gap', () => {
     it('two kinds of Kr, 6 and 3 neighbours: uneven counts alone are no cut', () => {
         const box = cutShellBox(TWO_KINDS, { n: 3 });
@@ -131,6 +158,28 @@ describe('a window that ends in an empty gap', () => {
         expect(warn(box, [1.95, 2.6])).not.toBeNull();
     });
 
+    it('bonds exactly on an end are in the window, though g(r) puts half of them just outside', () => {
+        const box = cutShellBox(centres([1.95, 1.95, 1.95, 1.95, 2.35, 2.35]), { n: 2, sigma: 0 });
+        expect(box.triplets(request([1.6, 1.95])).coordinationSummary.mean).toBe(4);
+        expect(warn(box, [1.6, 1.95])).toBeNull();
+        // Two windows on the four short bonds end in the same gap.
+        expect(warn(box, [1.6, 2.05], { r23Min: 1.9, r23Max: 2.15 })).toBeNull();
+        expect(warn(box, [1.6, 1.95], { r23Min: 1.9, r23Max: 1.95 })).toBeNull();
+    });
+
+    it('what lies just outside: 2 % of the shell is enough, a third of a percent is not', () => {
+        // 50 Kr with 4 Ne at 1.95 Å and 2 at 2.35, some of the 100 long bonds at 2.2 Å.
+        const few = (some) => cutShellBox(centres(...Array.from({ length: 50 }, (_, k) => [1.95, 1.95, 1.95, 1.95, 2.35, k < some ? 2.2 : 2.35])), { n: 1, sigma: 0 });
+        expect(warn(few(1), [1.6, 2.15])).toBeNull();
+        expect(warn(few(6), [1.6, 2.15]).line).toBe('Only part of the Ne shell is counted');
+    });
+
+    it('the next shell just outside is no part of the one cut', () => {
+        const box = cutShellBox(LONG_OCTAHEDRA, { sigma: 0.03 });
+        expect(box.neighbours(4.2, 4.3)).toBeGreaterThan(0.1);
+        expect(warn(box, [2.15, 4.2])).toBeNull();
+    });
+
     it('no bond in the window, or no result: nothing to warn about', () => {
         const box = cutShellBox(OCTAHEDRA);
         expect(warn(box, [2.4, 2.8])).toBeNull();
@@ -143,6 +192,12 @@ describe('without a shell in g(r) to compare with', () => {
         // Kr with 6 and with 3 Ne, all near 2 Å; 1.8–15 Å ends in the crowd far out.
         const box = cutShellBox(TWO_KINDS, { n: 3 });
         [2.6, 3, 5, 15].forEach((top) => expect(warn(box, [1.6, top], { partials: false })).toBeNull());
+    });
+
+    it('sees bonds within 0.05 Å of either end, no further', () => {
+        const box = cutShellBox(centres([2, 2, 2, 2, 2, 2], [2, 2, 2]), { n: 2, sigma: 0 });
+        [[1.6, 2.04], [1.96, 2.4]].forEach((window) => expect(warn(box, window, { partials: false })).not.toBeNull());
+        [[1.6, 2.06], [1.94, 2.4]].forEach((window) => expect(warn(box, window, { partials: false })).toBeNull());
     });
 
     it('says how the counts differ, or how many atoms have none', () => {
@@ -169,8 +224,66 @@ describe('without a shell in g(r) to compare with', () => {
         expect(read([{ label: 'Kr-Kr', x, y }]).details[1]).toContain('There is no partial g(r) of this pair');
         // A g(r) that rises and stays up: a first peak, no minimum after it.
         const open = read([{ label: 'Ne-Kr', x, y: x.map((r) => (r < 1.7 ? 0 : 1 + r)) }]);
-        expect(open.details[1]).toContain('The partial g(r) of this pair shows no first shell that closes');
-        expect(open.details[1]).not.toContain('There is no partial g(r)');
+        const other = read([{ label: 'Kr-Ne', x, y: x.map((r) => (r < 1.7 ? 0 : 1 + r)) }]);
+        [open, other].forEach(({ details }) => {
+            expect(details[1]).toContain('The partial g(r) of this pair shows no first shell that closes');
+            expect(details[1]).not.toContain('There is no partial g(r)');
+        });
+    });
+});
+
+describe('a window apart from the first shell', () => {
+    // Kr with 6 Ne at 2 Å and, further out, 3 or none at 3.0 Å.
+    const box = cutShellBox({
+        cell: [20, 10, 10],
+        kr: [[0.25, 0.5, 0.5], [0.75, 0.5, 0.5]],
+        ne: [
+            ...centres([2, 2, 2, 2, 2, 2], [2, 2, 2, 2, 2, 2]).ne,
+            ...[[1, 1, 0], [-1, 1, 0], [0, -1, 1]].map((v) => v.map((x, axis) => [0.25, 0.5, 0.5][axis] + (x * 3) / Math.SQRT2 / [20, 10, 10][axis]))
+        ]
+    }, { n: 3, sigma: 0.04 });
+
+    it('warns when it cuts bonds further out, and is silent when it ends in a gap or B–C goes on', () => {
+        const { line, details } = warn(box, [2.6, 3]);
+        expect(line).toBe('The window may miss part of the Ne shell');
+        expect(details[0]).toContain('More Ne neighbours of Kr lie just outside the window, missing from');
+        expect(details[1]).toMatch(/The first Ne shell in the partial g\(r\), 1\.\d+–2\.\d+ Å, lies outside it\./);
+        // Half the Kr have none, but nothing goes on past the ends.
+        expect(box.triplets(request([2.6, 3.4])).coordinationSummary.modalShare).toBe(0.5);
+        expect(warn(box, [2.6, 3.4])).toBeNull();
+        expect(warn(box, [2.6, 3], { r23Min: 3, r23Max: 3.4 })).toBeNull();
+    });
+
+    it('is silent when B–C holds the bond that g(r) spreads into it', () => {
+        // Half the Kr have two Ne at 3.10 Å and one at 2.97, just below A–B, inside B–C.
+        const spread = cutShellBox(centres([2, 2, 2, 2.97, 3.1, 3.1], [2, 2, 2]), { n: 2, sigma: 0 });
+        expect(warn(spread, [2.975, 3.4])).not.toBeNull();
+        expect(warn(spread, [2.975, 3.4], { r23Min: 2.5, r23Max: 2.98 })).toBeNull();
+    });
+
+    it('is named beside the B–C window, and after a B–C that cuts', () => {
+        const alone = warn(box, [2.6, 3], { r23Min: 1.6, r23Max: 2.4 });
+        expect(alone.line).toBe('The A–B window may miss part of the Ne shell');
+        expect(alone.details[0]).toContain('just outside the A–B window');
+        expect(alone.details[1]).toContain('A–B 2.60–3.00 Å');
+        const { line, details } = warn(box, [2.6, 3], { r23Min: 2, r23Max: 2.4 });
+        expect(line).toBe('The B–C window holds only part of the Ne shell');
+        expect(details).toHaveLength(4);
+    });
+
+    it('does not hide a cut by the other window', () => {
+        expect(warn(box, [2, 2.4], { r23Min: 2.6, r23Max: 3.4 }).line).toBe('The A–B window holds only part of the Ne shell');
+    });
+});
+
+describe('what the words name', () => {
+    const box = cutShellBox(OCTAHEDRA);
+    const text = (change, sources = {}) => windowWarning({ ...box.triplets(request([2, 3])), ...change }, sources).details;
+    it('no mean angle where there is no angle, no "100 %" where some are left', () => {
+        expect(text({ angleCount: 0 })[0]).toMatch(/missing from the coordination and the angle count\.$/);
+        const counts = (unbondedShare) => ({ coordinationSummary: { mean: 0, modal: 0, modalShare: unbondedShare, unbondedShare } });
+        expect(text(counts(0.997))[1]).toMatch(/^Over 99 % of the Kr atoms/);
+        expect(text(counts(0.98))[1]).toMatch(/^98 % of the Kr atoms/);
     });
 });
 
@@ -219,6 +332,24 @@ describe('the Demo', () => {
         const shared = await engine('triplets', { end1: 'Se', apex: 'Ta', end2: 'Se', r12Min: 2.2, r12Max: 2.6, r23Min: 2.6, r23Max: 3.2, binWidth: 1 });
         expect(windowWarning(shared, run)).toBeNull();
         expect(windowWarning(shared)).toBeNull();
+    });
+
+    it('two windows on one pair that overlap in part: 2.56 of 3.99 together', async () => {
+        const result = await engine('triplets', { end1: 'Se', apex: 'Ga', end2: 'Se', r12Min: 2.4, r12Max: 2.7, r23Min: 2.45, r23Max: 3, binWidth: 1 });
+        expect(windowWarning(result, run).line).toBe('The two windows hold only part of the Se shell');
+        // 3.25 of 3.99: each order needs the bins of the other window.
+        for (const [r12Min, r12Max, r23Min, r23Max] of [[2.35, 3.32, 2.38, 3.43], [2.38, 3.43, 2.35, 3.32]]) {
+            const wide = await engine('triplets', { end1: 'Se', apex: 'Ga', end2: 'Se', r12Min, r12Max, r23Min, r23Max, binWidth: 1 });
+            expect(windowWarning(wide, run)?.line).toBe('The two windows hold only part of the Se shell');
+        }
+    });
+
+    it('two pairs, both cut: one line for two windows, one for the window they share', async () => {
+        const seTaTa = async (params) => windowWarning(await engine('triplets', { end1: 'Se', apex: 'Ta', end2: 'Ta', binWidth: 1, ...params }), run);
+        const each = await seTaTa({ r12Min: 2, r12Max: 2.5, r23Min: 2, r23Max: 3 });
+        expect(each.line).toBe('Each window holds only part of its shell');
+        expect(each.details).toHaveLength(4);
+        expect((await seTaTa({ r12Min: 2, r12Max: 2.8 })).line).toBe('Only parts of the Se and Ta shells are counted');
     });
 
     it('a B–C of another element is read on its own pair', async () => {

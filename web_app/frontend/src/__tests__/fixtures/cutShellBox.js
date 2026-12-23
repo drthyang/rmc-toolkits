@@ -85,7 +85,6 @@ export const cutShellBox = ({ cell, kr, ne }, { n = 4, sigma = 0.06, seed = 7 } 
                 { referenceNumber: 2, element: 'Ne', count: neRows.length, copiesPerCell: ne.length }
             ]
         },
-        perCentre: krRows.map((_, i) => distances.slice(i * neRows.length, (i + 1) * neRows.length)),
         neighbours: (lo, hi) => distances.filter((r) => r >= lo && r <= hi).length / krRows.length,
         triplets: ({ end1, apex, end2, r12Min, r12Max, r23Min = r12Min, r23Max = r12Max, binWidth = 1 }) => bondAngleSummary(
             fractional, elements, latticeVectors,

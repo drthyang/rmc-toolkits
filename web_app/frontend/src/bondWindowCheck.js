@@ -23,7 +23,7 @@ import { formatWindow } from './bondGeometryInputs';
 
 // "Just outside" an end of the window (Å), read from g(r), and the share of
 // the shell (of the window's bonds, for a window apart from the shell) that
-// must lie there. Checked by a separate count on 13,552 results (one window or
+// must lie there. Checked by a separate count on 27,894 results (one window or
 // two, up to 2.4 Å wide; 20 invented boxes, and the Demo's nine pairs from 2 to
 // 6 Å): no warning, count or sentence was false.
 export const OUTSIDE_STRIP_A = 0.1;
@@ -35,30 +35,31 @@ export const EDGE_SHARE = 0.01;
 const overlap = ([a, b], [c, d]) => [Math.max(a, c), Math.min(b, d)];
 const isInterval = ([lo, hi]) => hi - lo > 1e-9;
 const total = (values) => values.reduce((sum, value) => sum + value, 0);
-// One or two windows as separate intervals, in order.
-const merged = (windows) => [...windows].sort((p, q) => p[0] - q[0]).reduce((out, [lo, hi]) => {
-    const last = out.at(-1);
-    if (last && lo <= last[1] + 1e-9) last[1] = Math.max(last[1], hi);
-    else out.push([lo, hi]);
-    return out;
-}, []);
-
-// What is left of a strip beside `window` (null: all of it).
-const beside = (strip, window) => (window
-    ? [[strip[0], Math.min(strip[1], window[0])], [Math.max(strip[0], window[1]), strip[1]]].filter(isInterval)
-    : [strip]);
+// What is left of `strips` beside `window`.
+const beside = (strips, window) => strips
+    .flatMap(([lo, hi]) => [[lo, Math.min(hi, window[0])], [Math.max(lo, window[1]), hi]]).filter(isInterval);
 
 /**
- * The neighbours just outside the ends of `windows` (separate intervals),
- * within `bounds` and beside `other`: g(r)'s number there, less what it has
- * moved out of the windows (`held` is the engine's count in them).
+ * The bonds of `window` that `other` does not hold, from its length histogram:
+ * a bin that reaches out of `other` counts whole, so never too few.
  */
-const justOutside = (cn, windows, held, { bounds = [0, Infinity], other = null } = {}) => {
-    const strips = windows.flatMap(([lo, hi], i) => [
-        [Math.max(lo - OUTSIDE_STRIP_A, windows[i - 1]?.[1] ?? 0), lo],
-        [hi, Math.min(hi + OUTSIDE_STRIP_A, windows[i + 1]?.[0] ?? Infinity)]
-    ]).map((strip) => overlap(strip, bounds)).filter(isInterval).flatMap((strip) => beside(strip, other));
-    return total(merged(strips).map(cn)) - Math.max(0, held - total(windows.map(cn)));
+const countBeside = ({ counts }, [lo, hi], other) => {
+    const width = (hi - lo) / counts.length;
+    return total(counts.filter((_, i) => isInterval([lo + i * width, other[0]]) || isInterval([other[1], lo + (i + 1) * width])));
+};
+
+/**
+ * The neighbours just outside the ends of `windows` and in none of `covered`,
+ * within `bounds`: g(r)'s number there, less what it has moved out of the
+ * windows. `cn` reads g(r) in a list of intervals; `held` is the engine's
+ * count in the windows.
+ */
+const justOutside = (cn, windows, held, { covered = windows, bounds = [0, Infinity] } = {}) => {
+    const strips = windows.flatMap(([lo, hi]) => [[lo - OUTSIDE_STRIP_A, lo], [hi, hi + OUTSIDE_STRIP_A]])
+        .map((strip) => overlap(strip, bounds)).filter(isInterval);
+    // Two windows that end together, or nearly, share a strip: counted once.
+    const separate = strips.flatMap((strip, i) => strips.slice(0, i).reduce(beside, [strip]));
+    return cn(covered.reduce(beside, separate)) - Math.max(0, held - cn([windows[0], ...beside(windows.slice(1), windows[0])]));
 };
 
 /**
@@ -66,11 +67,9 @@ const justOutside = (cn, windows, held, { bounds = [0, Infinity], other = null }
  * the histogram's bins that lie wholly in the strip count, so for a window
  * wider than 2 Å, whose bins are wider than the strip, the answer is no.
  */
-const bondsAtEnd = (lengths, [lo, hi]) => {
-    const counts = lengths?.counts ?? [];
-    const bins = Math.floor((INSIDE_STRIP_A * counts.length) / (hi - lo) + 1e-6);
-    if (!(lengths?.count > 0) || bins < 1) return false;
-    return Math.max(total(counts.slice(0, bins)), total(counts.slice(-bins))) >= EDGE_SHARE * lengths.count;
+const bondsAtEnd = ({ counts, count }, [lo, hi]) => {
+    const bins = Math.floor((INSIDE_STRIP_A * counts.length) / (hi - lo));
+    return Math.max(total(counts.slice(0, bins)), total(counts.slice(counts.length - bins))) >= EDGE_SHARE * count;
 };
 
 const percent = (share) => (share < 1 && share > 0.99 ? 'Over 99 %' : `${Math.round(100 * share)} %`);
@@ -88,13 +87,13 @@ export const windowWarning = (result, { partials = null, structure = null } = {}
     const catalogue = partials
         ? shellCatalogue({ plotFiles: [{ plotKind: 'pdf_partials', plotData: partials }], structure })
         : null;
-    const cnIn = (partner) => (window) => catalogue.window(b, partner, window)?.cn ?? 0;
+    const cnIn = (partner) => (windows) => total(windows.map((window) => catalogue.window(b, partner, window).cn));
     const read = (role, partner, window, lengths, counts) => {
         const reading = catalogue?.window(b, partner, window) ?? null;
         // `held`: the engine's neighbours per central atom (for A–B, the coordination shown).
         return {
             role, partner, windows: [window], lengths, counts, reading,
-            held: (lengths?.count ?? 0) / result.apexCount, verdict: windowCut(reading, counts)
+            held: lengths.count / result.apexCount, verdict: windowCut(reading, counts)
         };
     };
     const ab = read('A–B', a, result.bond12, result.lengths12, result.coordinationSummary);
@@ -104,31 +103,32 @@ export const windowWarning = (result, { partials = null, structure = null } = {}
 
     // Two windows on one pair, neither of which holds the shell by itself, are read together.
     const together = () => {
-        const { shell } = ab.reading ?? {};
-        const cn = cnIn(a);
-        const parts = [ab, bc].map(({ windows: [window] }) => overlap(window, shell?.window ?? [0, 0]));
-        if (!parts.every((part) => isInterval(part) && cnChanges(cn(part), shell.cn))) return null;
-        const windows = merged([result.bond12, result.bond23]);
-        const nested = [result.bond12, result.bond23].some(([lo, hi]) => windows.length === 1 && lo === windows[0][0] && hi === windows[0][1]);
+        if (!samePair || !ab.reading) return null;
+        const { shell } = ab.reading;
+        const parts = [result.bond12, result.bond23].map((window) => overlap(window, shell.window));
+        if (!parts.every((part) => isInterval(part) && cnChanges(cnIn(a)([part]), shell.cn))) return null;
         return {
             ...ab,
             role: null,
-            windows,
-            // At most their sum: windows that overlap in part count some bonds twice.
-            held: nested ? Math.max(ab.held, bc.held) : ab.held + bc.held,
-            verdict: ab.verdict.cut ? ab.verdict : bc.verdict
+            windows: [result.bond12, result.bond23],
+            // One window and what the other adds to it: a bond in both counts once. Neither
+            // sum is too small, so the smaller is the nearer.
+            held: Math.min(
+                ab.held + countBeside(bc.lengths, result.bond23, result.bond12) / result.apexCount,
+                bc.held + countBeside(ab.lengths, result.bond12, result.bond23) / result.apexCount
+            )
         };
     };
-    const both = samePair ? together() : null;
+    const both = together();
     const items = both ? [both] : [ab, bc].filter(Boolean);
-    const cuts = items.filter(({ partner, windows, held, verdict, reading }) => verdict.cut && verdict.rule === 'cn-margin'
+    const cuts = items.filter(({ partner, windows, held, verdict, reading }) => verdict.by === 'cn-margin'
         && held < reading.shell.cn && cnChanges(held, reading.shell.cn)
         && justOutside(cnIn(partner), windows, held, { bounds: reading.shell.window }) >= EDGE_SHARE * reading.shell.cn);
 
     // With no whole shell to compare: the counts differ, and bonds go on past an end of the A–B window.
     const inGr = Number.isFinite(ab.reading?.cn);
-    const doubt = !both && ab.held > 0 && ab.verdict.cut && ab.verdict.rule === 'counts' && (inGr
-        ? justOutside(cnIn(a), ab.windows, ab.held, { other: samePair ? result.bond23 : null }) >= EDGE_SHARE * ab.held
+    const doubt = ab.held > 0 && ab.verdict.cut && ab.verdict.rule === 'counts' && (inGr
+        ? justOutside(cnIn(a), ab.windows, ab.held, { covered: samePair ? [result.bond12, result.bond23] : ab.windows }) >= EDGE_SHARE * ab.held
         // A second window on the pair may hold what this one leaves out, unseen.
         : !samePair && bondsAtEnd(ab.lengths, result.bond12));
     if (!cuts.length && !doubt) return null;
@@ -141,7 +141,7 @@ export const windowWarning = (result, { partials = null, structure = null } = {}
         ...(result.angleCount > 0 ? ['the mean angle'] : [])
     ]);
     const nameOf = ({ role }) => (role === null ? 'both windows' : twoWindows ? `the ${role} window` : 'the window');
-    const spanOf = ({ role, windows }) => `${twoWindows && role ? `${role} ` : ''}${formatWindow(...windows[0])}`;
+    const spanOf = ({ role, windows }) => `${twoWindows ? `${role} ` : ''}${formatWindow(...windows[0])}`;
     const cutText = (item) => {
         const { role, partner, held, reading: { shell } } = item;
         const holds = role === null
