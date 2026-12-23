@@ -80,8 +80,13 @@ const sphere = {
 const noop = () => {};
 const run = { name: 'run', files: [], structure, structureFile: null, structurePath: 'run/box.rmc6f' };
 
+// One A–B bond window, and a picked angle range with one bond of each kind.
+const bond = new Float32Array([0, 0, 0, 2, 2, 2]);
+const network = { sets: [{ segments: bond, window: [3, 4], color: '#2266cc', elements: ['A', 'B'] }], shown: 1, total: 1, limited: false };
+const highlight = { lo: 80, hi: 100, ab: bond, abShare: [1], bc: bond, bcShare: [0.5], arcs: null, shown: 1, total: 1 };
+
 const VIEWS = {
-    'Bond Geometry: folded cell': <FoldedCellPanel structure={structure} sites={sites} bondSets={null} elementColors={colors} />,
+    'Bond Geometry: folded cell': <FoldedCellPanel structure={structure} sites={sites} network={network} highlight={highlight} elementColors={colors} />,
     'site picker': <SiteStructurePanel sites={sites} selectedRef={1} elementColors={colors} onSelectSite={noop} />,
     'direction sphere': (
         <OrientationView
@@ -255,6 +260,26 @@ describe('the axis views beside the direction sphere', () => {
         expect(mini()).not.toBe(first);
         expect(mini().renders).toBeGreaterThanOrEqual(3);
     });
+});
+
+it('moving the slab redraws the density page\'s cell in the one context it has', async () => {
+    await show(VIEWS['Atomic Density: folded cell']);
+    const [view] = live();
+    const slab = () => content(view).length;
+    const before = slab();
+    const { scene } = view;
+    const slider = [...container.querySelectorAll('label')].find((node) => node.textContent.startsWith('Slice')).querySelector('input');
+    for (const value of [0.2, 0.4, 0.6]) {
+        act(() => {
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(slider, String(value));
+            slider.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+    }
+    expect(gl.made).toEqual([view]);
+    expect(view.lost).toBe(false);
+    expect(view.scene).not.toBe(scene);
+    expect(slab()).toBe(before);
+    expect(container.querySelectorAll('.three-mount canvas')).toHaveLength(1);
 });
 
 it('the site picker keeps the halos the Copilot drew', async () => {

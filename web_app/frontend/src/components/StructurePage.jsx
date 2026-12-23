@@ -366,6 +366,7 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
     // three.js render context (renderer/scene/camera + size), used to re-render
     // the model at a higher resolution for export.
     const modelExportRef = useRef(null);
+    const modelRendererRef = useRef(null);
     const modelView = useSceneRenderer(modelExportRef);
     const { build: modelBuild, open: openModel, close: closeModel } = modelView;
     // The AI Copilot's handle on the folded-cell 3D view (viewer3d.js).
@@ -1263,9 +1264,29 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
     // Re-attach once the slab canvas mounts (it only renders after a structure loads).
     }, [structure]);
 
+    // One renderer for as long as there is a model to draw. The scene below is
+    // built anew at every step of the slab's sliders; a new context for each
+    // step made Safari drop the oldest ones, the other pages' 3D views.
+    const hasModel = points.length > 0;
     useEffect(() => {
         const mount = mountRef.current;
-        if (!mount || points.length === 0) return undefined;
+        if (!mount || !hasModel) return undefined;
+        // preserveDrawingBuffer keeps the rendered frame readable so the figure
+        // can be captured for PNG export at any time.
+        const renderer = openModel({ antialias: true, preserveDrawingBuffer: true });
+        if (!renderer) return undefined;
+        mount.prepend(renderer.domElement);
+        modelRendererRef.current = renderer;
+        return () => {
+            modelRendererRef.current = null;
+            closeModel(renderer);
+        };
+    }, [hasModel, modelBuild, openModel, closeModel]);
+
+    useEffect(() => {
+        const mount = mountRef.current;
+        const renderer = modelRendererRef.current;
+        if (!mount || !renderer || points.length === 0) return undefined;
 
         const width = mount.clientWidth;
         const height = mount.clientHeight;
@@ -1273,13 +1294,8 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
         scene.background = new THREE.Color(themeVars.canvasBg);
         const camera = new THREE.PerspectiveCamera(45, width / height, 0.01, 20);
 
-        // preserveDrawingBuffer keeps the rendered frame readable so the figure
-        // can be captured for PNG export at any time.
-        const renderer = openModel({ antialias: true, preserveDrawingBuffer: true });
-        if (!renderer) return undefined;
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         renderer.setSize(width, height);
-        mount.prepend(renderer.domElement);
 
         const controls = new OrbitControls(camera, renderer.domElement);
         controls.enableDamping = true;
@@ -1426,7 +1442,6 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
             modelExportRef.current = null;
             cancelAnimationFrame(frameId);
             controls.dispose();
-            closeModel(renderer);
             slabGeometry.dispose();
             slabMaterial.dispose();
             cellEdgeGeometry.dispose();
@@ -1438,7 +1453,7 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
                 object.material?.dispose?.();
             });
         };
-    }, [points, unitCell, zCenter, thickness, themeVars, sliceConfig, elementColors, modelBuild, openModel, closeModel]);
+    }, [points, unitCell, zCenter, thickness, themeVars, sliceConfig, elementColors, modelBuild]);
 
     // For the help: what u and v of the scale's unit are on a custom plane.
     const customAxes = sliceConfig.key === 'custom' ? [planeAxis(sliceConfig.u, 'u'), planeAxis(sliceConfig.v, 'v')] : null;
