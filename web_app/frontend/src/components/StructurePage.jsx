@@ -467,9 +467,9 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
     }, [isLocalStructure, startKdeWorker]);
 
     useEffect(() => {
+        setKdeWorkerError(null); // the previous run's worker says nothing about this one
         if (localRun) {
             setKdeResult(null);
-            setKdeWorkerError(null);
             setStructureOwner(null);
             if (localRun.structure) {
                 setStructure(localRun.structure);
@@ -685,7 +685,8 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
 
     const saveKdeSlice = (format) => {
         // The file is named after the settings on screen, so it waits for their map.
-        if (kdePending) throw new Error('The new slice is still being computed: save it again once it is drawn');
+        // So does a new configuration of the run whose structure is being read.
+        if (kdePending || loading) throw new Error('The new slice is still being computed: save it again once it is drawn');
         if (kdeError) throw new Error(`No map to save: ${kdeError}`);
         return save2dPanel(canvasRef.current, drawKdeSlice, sliceFileName('KDE_Slice'), 320, 260, format);
     };
@@ -898,10 +899,11 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
             vectorFromFraction(vVector, unitCell.unitVectors),
             [[frame[0], frame[2]], [frame[1], frame[2]], [frame[1], frame[3]], [frame[0], frame[3]]]
         );
+        const top = Math.max(FIGURE_INSETS.top * s, captionHeight(lines, s));
         const mapper = makePlaneMapper(projectedPlane, width, height, {
             left: axisRoom(ctx, frame, vAxis, s),
             right: isDrawnMap(kde) ? scaleRoom(ctx, kde.vmin, kde.vmax, s) : FIGURE_INSETS.right * s,
-            top: Math.max(FIGURE_INSETS.top * s, captionHeight(lines, s)),
+            top,
             bottom: FIGURE_INSETS.bottom * s
         });
         const cellOutline = [
@@ -1022,6 +1024,8 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
                 frame,
                 uAxis,
                 vAxis,
+                top,
+                height,
                 s,
                 color: themeVars.text,
                 lineColor: themeVars.border

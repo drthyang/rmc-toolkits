@@ -1274,7 +1274,9 @@ $\hat{\mathbf u}$ or $\hat{\mathbf v}$, and its ticks are $t = u/\lVert\mathbf D
 $t\,\mathbf{D}$ plus the slice's constant offset: `a`, `b`, `c` for the presets; `[1 -1 0]` and
 `[0 0 -1]` for the $(1\,1\,0)$ plane. For integer $(hkl)$ both axes are always lattice directions, in
 any cell. A direction without a triple that small is not given one: the axis is labelled with its own
-components, e.g. `u = [-0.316 0.949 0]`, and keeps the coordinate $u$. The caption (`slabCount`,
+components, e.g. `u = [-0.316 0.949 0]`, and keeps the coordinate $u$. Both axes show as many ticks as fit without
+touching, and a left name longer than its edge stands upright beside it. Next to a flat map the scale
+keeps a height of its own (64 px), so its five labels stay apart. The caption (`slabCount`,
 `fitCount`, $z_c$, $\Delta z$, `bw`, the kernel's $\sigma$ in Å) stands above the map, never on it.
 
 #### An empty canvas says why
@@ -1472,7 +1474,8 @@ Both panels use the same per-element palette (`atomColors.js` → `buildElementC
   changed, the previous map stays, drawn faint under its own numbers and scale and marked *"previous
   map shown"*; after a change of structure, element or plane, or if the previous slab drew no map, the
   canvas says `"Computing KDE…"`. *Save* on the KDE panel refuses while pending, since the file name
-  follows the settings, and after an error, since there is no map.
+  follows the settings, while a new configuration's structure is being read, since the map may already be
+  of the new file, and after an error, since there is no map.
 * **A folder change waits for its structure.** On the Flask path the previous folder's structure stays on
   screen until the new one is read. No density is requested before then (`structureOwner`), so a map is
   never drawn on another folder's cell.

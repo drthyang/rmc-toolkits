@@ -88,6 +88,8 @@ const widestLabel = (ctx, ticks, s) => {
 export const BAR_GAP = 12;
 const BAR_WIDTH = 12;
 const TITLE_GAP = 13; // label to the middle of the title
+const LABEL_HEIGHT = 13;
+const MIN_SCALE_HEIGHT = 4 * LABEL_HEIGHT + 12; // its five labels stay apart beside a flat map
 
 // The room this map's own labels need, at least the usual insets.
 export const scaleRoom = (ctx, vmin, vmax, s) => Math.max(
@@ -123,10 +125,21 @@ export const drawCaption = (ctx, lines, { x, s, color }) => {
     ctx.restore();
 };
 
+// The most ticks, at most five intervals, whose labels do not touch: `room` is
+// the axis's length on the canvas, `size` a label's extent along it.
+const roomyTicks = (min, max, room, size) => {
+    const choices = [5, 4, 3, 2, 1].map((most) => axisTicks(min, max, most));
+    return choices.find((ticks) => {
+        const step = ticks.length > 1 ? ticks[1].value - ticks[0].value : max - min;
+        return ticks.length < 2 || (step / (max - min)) * room >= size(ticks);
+    }) ?? choices.at(-1).slice(0, 1);
+};
+
 // Axes along the lower and left edges of the frame [uMin, uMax, vMin, vMax]
 // (`map` takes plane coordinates to the canvas; the left edge leans in an
-// oblique cell and its ticks and name follow it).
-export const drawAxes = (ctx, { map, frame, uAxis, vAxis, s, color, lineColor }) => {
+// oblique cell and its ticks and name follow it). The left name keeps between
+// `top` and `height` and stands upright beside an edge shorter than itself.
+export const drawAxes = (ctx, { map, frame, uAxis, vAxis, top, height, s, color, lineColor }) => {
     const [uMin, uMax, vMin, vMax] = frame;
     ctx.save();
     ctx.font = labelFont(s);
@@ -148,10 +161,9 @@ export const drawAxes = (ctx, { map, frame, uAxis, vAxis, s, color, lineColor })
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     // Fewer ticks where the labels would touch (long ones, or a narrow map).
-    const uTicks = [5, 4, 3, 2, 1]
-        .map((most) => axisTicks(uMin / uAxis.length, uMax / uAxis.length, most))
-        .find((ticks) => ticks.length * (widestLabel(ctx, ticks, s) + 4 * s) <= uEnd.x - origin.x) ?? [];
-    uTicks.forEach(({ value, label }) => {
+    roomyTicks(
+        uMin / uAxis.length, uMax / uAxis.length, uEnd.x - origin.x, (ticks) => widestLabel(ctx, ticks, s) + 4 * s
+    ).forEach(({ value, label }) => {
         const at = map(value * uAxis.length, vMin);
         line(at, { x: at.x, y: at.y + TICK * s });
         ctx.fillText(label, at.x, at.y + (TICK + 3) * s);
@@ -161,7 +173,7 @@ export const drawAxes = (ctx, { map, frame, uAxis, vAxis, s, color, lineColor })
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
     let widest = 0;
-    axisTicks(vMin / vAxis.length, vMax / vAxis.length).forEach(({ value, label }) => {
+    roomyTicks(vMin / vAxis.length, vMax / vAxis.length, origin.y - vEnd.y, () => LABEL_HEIGHT * s).forEach(({ value, label }) => {
         const at = map(uMin, value * vAxis.length);
         line(at, { x: at.x - TICK * s, y: at.y });
         ctx.fillText(label, at.x - (TICK + 3) * s, at.y);
@@ -171,17 +183,30 @@ export const drawAxes = (ctx, { map, frame, uAxis, vAxis, s, color, lineColor })
     const dy = vEnd.y - origin.y;
     const length = Math.hypot(dx, dy) || 1;
     const outward = { x: dy / length, y: -dx / length };
+    const name = `${vAxis.name} (fractional)`;
+    const nameWidth = ctx.measureText(name).width;
+    ctx.textAlign = 'center';
+    if (nameWidth > length) {
+        const middle = Math.max(top + nameWidth / 2, Math.min(height - nameWidth / 2, (origin.y + vEnd.y) / 2));
+        ctx.translate(Math.min(origin.x, vEnd.x) - widest - (TICK + 3 + 10) * s, middle);
+        ctx.rotate(-Math.PI / 2);
+        ctx.fillText(name, 0, 0);
+        ctx.restore();
+        return;
+    }
     const clear = (widest + (TICK + 3) * s) * Math.abs(outward.x) + 6 * s * Math.abs(outward.y) + 10 * s;
     ctx.translate((origin.x + vEnd.x) / 2 + outward.x * clear, (origin.y + vEnd.y) / 2 + outward.y * clear);
     ctx.rotate(Math.atan2(dy, dx));
-    ctx.textAlign = 'center';
-    ctx.fillText(`${vAxis.name} (fractional)`, 0, 0);
+    ctx.fillText(name, 0, 0);
     ctx.restore();
 };
 
 // The colour scale of the map on screen: `lut` is the table its pixels were
 // painted with, entry 0 at vmin (bottom) and entry 255 at vmax (top).
-export const drawColorScale = (ctx, { x, top, bottom, height, lut, vmin, vmax, title, s, color, lineColor }) => {
+export const drawColorScale = (ctx, { x, top: mapTop, bottom: mapBottom, height, lut, vmin, vmax, title, s, color, lineColor }) => {
+    const grow = Math.max(0, MIN_SCALE_HEIGHT * s - (mapBottom - mapTop)) / 2;
+    const top = mapTop - grow;
+    const bottom = mapBottom + grow;
     const strip = document.createElement('canvas');
     strip.width = 1;
     strip.height = 256;

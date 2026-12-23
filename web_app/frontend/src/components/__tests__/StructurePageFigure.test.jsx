@@ -39,26 +39,28 @@ const { getLut } = await import('../../colormaps');
 const recorders = new WeakMap();
 const makeContext = (canvas) => {
     let shift = null;
+    let angle = 0;
     const stack = [];
     const drawn = { texts: [], images: [], lines: [], pixels: null };
     let clipped = false;
     const ctx = {
         canvas, drawn, globalAlpha: 1, textAlign: 'left',
         clearRect: () => { drawn.texts = []; drawn.images = []; drawn.lines = []; },
-        fillText: (text, x, y) => drawn.texts.push({ text, x: shift ? shift.x : x, y: shift ? shift.y : y, align: ctx.textAlign }),
+        fillText: (text, x, y) => drawn.texts.push({ text, x: shift ? shift.x : x, y: shift ? shift.y : y, align: ctx.textAlign, angle }),
         measureText: (text) => ({ width: text.length * 6 }),
         clip: () => { clipped = true; },
         lineTo: (x, y) => { drawn.lines.push({ x, y, clipped }); },
+        rotate: (by) => { angle = by; },
         translate: (x, y) => { shift = { x, y }; },
-        save: () => { stack.push([shift, ctx.globalAlpha, ctx.textAlign, clipped]); },
-        restore: () => { [shift, ctx.globalAlpha, ctx.textAlign, clipped] = stack.pop(); },
+        save: () => { stack.push([shift, ctx.globalAlpha, ctx.textAlign, clipped, angle]); },
+        restore: () => { [shift, ctx.globalAlpha, ctx.textAlign, clipped, angle] = stack.pop(); },
         transform: (...matrix) => { drawn.map = matrix; },
         drawImage: (image) => drawn.images.push({ image, alpha: ctx.globalAlpha }),
         createImageData: (width, height) => ({ data: new Uint8ClampedArray(width * height * 4) }),
         putImageData: (image) => { drawn.pixels = image.data; },
     };
     ['fillRect', 'strokeRect', 'beginPath', 'moveTo', 'closePath', 'stroke', 'fill',
-        'rotate', 'setTransform', 'strokeText'].forEach((name) => { ctx[name] ??= () => {}; });
+        'setTransform', 'strokeText'].forEach((name) => { ctx[name] ??= () => {}; });
     return ctx;
 };
 
@@ -74,13 +76,13 @@ const lattice = (gamma) => {
     const angle = (gamma * Math.PI) / 180;
     return [[12, 0, 0], [10 * Math.cos(angle), 10 * Math.sin(angle), 0], [0, 0, 16]];
 };
-const makeRun = (gamma = 90) => ({
+const makeRun = (gamma = 90, latticeVectors = lattice(gamma)) => ({
     runId: `run-${gamma}`,
     structure: {
         points: [0.1, 0.12, 0.6].flatMap((z, i) => [
             { x: 0.2 + i / 50, y: 0.3, z, element: 'A' }, { x: 0.7, y: 0.6 + i / 50, z, element: 'B' },
         ]),
-        elements: ['A', 'B'], elementCounts: { A: 3, B: 3 }, latticeVectors: lattice(gamma), supercell: [2, 2, 2],
+        elements: ['A', 'B'], elementCounts: { A: 3, B: 3 }, latticeVectors, supercell: [2, 2, 2],
     },
 });
 
@@ -311,10 +313,29 @@ describe('a map belongs to the settings it was computed for', () => {
         expect(maps.at(-1).dir).toBe('new');
         expect(said('4 atoms in slab')).toBe(true);
 
-        // Live Data: the same folder with a new configuration.
+        // Live Data: the same folder with a new configuration. No Save while it
+        // is read: the map may already be of the new file, on the old cell.
         await show('new', 1);
+        expect(said('4 atoms in slab')).toBe(true);
+        press(card('kde-slice').querySelector('.ui-save__trigger'));
+        await act(async () => { press(card('kde-slice').querySelector('[role=menuitem]')); });
+        expect(downloadBlob).not.toHaveBeenCalled();
         await act(async () => { slow.answer(); });
         expect(drawnOn('kde-slice').images).toEqual([]);
+        expect(said('Computing KDE…')).toBe(true);
+    });
+
+    it('leaves a failed browser worker behind when a server folder opens', async () => {
+        vi.stubEnv('VITE_STATIC_MODE', 'false');
+        axios.get.mockImplementation((url) => (url.endsWith('/api/structure')
+            ? Promise.resolve({ data: makeRun().structure }) : new Promise(() => {})));
+        mount(makeRun());
+        wait(100);
+        act(() => { kdeWorker().onerror({}); });
+        expect(container.textContent).toContain('Browser KDE worker failed');
+        await act(async () => { root.render(inScope(<StructurePage directory="run" theme="light" />)); });
+        await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+        expect(container.textContent).not.toContain('Browser KDE worker failed');
         expect(said('Computing KDE…')).toBe(true);
     });
 
@@ -438,6 +459,53 @@ describe('axes, colour scale and caption', () => {
         expect(all.find(({ text, align }) => text === '0.4' && align === 'center').x).toBeCloseTo(x0 + 0.9 * ux, 6);
         expect(container.textContent).toContain('u and v run along [1 -1 0] and [0 0 -1] with length 1 in fractional coordinates; per unit of tick area the density is 1.41 × as large');
         expect(container.textContent).toContain('its peak may not be visible');
+    });
+
+    it('a custom plane: the vertical ticks count lattice vectors too', () => {
+        mount(makeRun());
+        chooseNormal('Plane (hkl)');
+        act(() => {
+            const input = container.querySelector('[aria-label="Miller index l"]');
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '1');
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        answerLatest();
+        const { map: [, , , vy, , y0], texts: all } = drawnOn('kde-slice');
+        expect(texts()).toContain('[0 1 -1] (fractional)');
+        // -0.5 .. 0.5 of [0 1 -1], which is -0.707 .. 0.707 in v.
+        expect(all.find(({ text, align }) => text === '0.4' && align === 'right').y).toBeCloseTo(y0 + 0.9 * vy, 6);
+    });
+
+    // Flat sections: a long a, a short b, upright and leaning.
+    it.each([90, 45, 120, 150])('a flat map keeps its labels apart and its names on the canvas (gamma = %i)', (gamma) => {
+        const [a, b] = [20, 2];
+        const lean = (gamma * Math.PI) / 180;
+        mount(makeRun(gamma, [[a, 0, 0], [b * Math.cos(lean), b * Math.sin(lean), 0], [0, 0, 6]]));
+        answerLatest({ kernel: { covariance: [[1e-4, 0], [0, 1e-4]], sigmaMinor: 0.01, sigmaMajor: 0.01 } });
+        const all = drawnOn('kde-slice').texts;
+        const apart = (labels) => {
+            const heights = labels.map(({ y }) => y).sort((p, q) => p - q);
+            heights.slice(1).forEach((y, i) => expect(y - heights[i]).toBeGreaterThanOrEqual(12));
+        };
+        const vertical = all.filter(({ align }) => align === 'right');
+        expect(vertical.length).toBeGreaterThanOrEqual(1);
+        apart(vertical);
+        const scale = all.filter(({ x, align }) => align === 'left' && x > 160);
+        expect(scale).toHaveLength(5);
+        expect(scale.map(({ text }) => text)).toEqual(expect.arrayContaining(['-3.00', '1.50']));
+        apart(scale);
+        all.filter(({ align }) => align === 'center').forEach(({ text, x, y, angle }) => {
+            const [half, thick] = [text.length * 3, 6];
+            const wide = half * Math.abs(Math.cos(angle)) + thick * Math.abs(Math.sin(angle));
+            const high = half * Math.abs(Math.sin(angle)) + thick * Math.abs(Math.cos(angle));
+            expect(x - wide, text).toBeGreaterThanOrEqual(0);
+            expect(x + wide, text).toBeLessThanOrEqual(320);
+            expect(y - high, text).toBeGreaterThanOrEqual(0);
+            expect(y + high, text).toBeLessThanOrEqual(260);
+        });
+        // The upright name stays clear of the tick labels.
+        const name = all.find(({ text }) => text === 'b (fractional)');
+        vertical.forEach(({ text, x }) => expect(name.x + 6).toBeLessThanOrEqual(x - text.length * 6));
     });
 
     it('ends the contour lines at the section', () => {
