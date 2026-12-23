@@ -668,8 +668,8 @@ web_app/frontend/src/
   no Python source of truth.
 - **Backend data-root guard**: relative paths resolve under `RMC_TOOLKITS_DATA_ROOT` (default repo
   root); absolute paths are rejected unless inside the root or a natively-picked folder.
-- **Backend host and origin guard**: every request's `Host` must be `localhost`, an IP address or a
-  configured name, and its `Origin`, when sent, the server's own page, a page on this machine or a
+- **Backend host and origin guard**: every request's `Host` must be `localhost`, an IP address (not
+  `0.0.0.0`, `[::]` or an IPv6 form of an IPv4 address, which browsers do not label) or a configured name, and its `Origin`, when sent, the server's own page, a page on this machine or a
   configured origin; else 403 (`RMC_TOOLKITS_ALLOWED_HOSTS`, `RMC_TOOLKITS_ALLOWED_ORIGINS`). Keep
   every check: an origin rule alone misses a foreign name pointed at this machine, and another site's
   images and frames send no `Origin` (refused by `Sec-Fetch-Site`, unless `Referer` is an allowed

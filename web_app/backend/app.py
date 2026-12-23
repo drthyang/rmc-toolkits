@@ -163,28 +163,77 @@ app.json = StrictJSONProvider(app)
 # carries no Origin, only the browser's Sec-Fetch-Site label. All are checked on
 # every request, before any route.
 
-_HOST_NAME = r"[a-z0-9_-]+(?:\.[a-z0-9_-]+)*"
-_HOST_RE = re.compile(rf"({_HOST_NAME}|\[[0-9a-f:.]+\])(?::(\d{{1,5}}))?")
-_ORIGIN_RE = re.compile(rf"(https?)://({_HOST_RE.pattern})")
-_REFERER_RE = re.compile(rf"({_ORIGIN_RE.pattern})(?=[/?#]|\Z)", re.IGNORECASE)
-_DEFAULT_PORTS = {"http": "80", "https": "443"}
+_HOST_RE = re.compile(r"([a-z0-9_-]+(?:\.[a-z0-9_-]+)*|\[[0-9a-f:.]+\])(?::([0-9]{1,5}))?")
+_DEFAULT_PORTS = {"http": 80, "https": 443}
 _LOCAL_ORIGIN_RE = re.compile(
-    r"https?://(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d{1,5})?\Z", re.IGNORECASE
+    r"https?://(?:localhost|127(?:\.[0-9]{1,3}){3}|\[::1\])(?::[0-9]{1,5})?\Z", re.IGNORECASE
 )
+# The IPv6 addresses the server answers to: this machine, public, private, link-local.
+# The rest, and the two ranges after them, are other ways to write an IPv4 address.
+_IPV6_SERVED = [ipaddress.ip_network(net) for net in ("::1/128", "2000::/3", "fc00::/7", "fe80::/10")]
+_IPV6_REFUSED = [ipaddress.ip_network(net) for net in ("2002::/16", "2001::/32")]
+_IPV4_REFUSED = ipaddress.ip_network("0.0.0.0/8")
 
 
-def _is_ip_address(text: str) -> bool:
+def _address_served(address) -> bool:
+    """Whether a page may be opened at this IP address.
+
+    ``0.0.0.0``, ``[::]`` and ``[::ffff:127.0.0.1]`` also reach a server that listens
+    on this machine only, but a browser does not take them for this machine and
+    leaves out Sec-Fetch-Site, so an image on a foreign page could not be told apart.
+    """
+    if address.version == 4:
+        return address not in _IPV4_REFUSED
+    return any(address in net for net in _IPV6_SERVED) and not any(address in net for net in _IPV6_REFUSED)
+
+
+def _port_number(text: str) -> int | None:
+    """A port, 1-65535, written in plain digits; None for anything else."""
+    port = int(text) if re.fullmatch(r"[0-9]{1,5}", text) else 0
+    return port if 1 <= port <= 65535 else None
+
+
+def _split_host(text: str) -> tuple[str, int | None] | None:
+    """``host[:port]`` as a browser spells it, or None when it is malformed or an
+    address the server does not answer to. The one parser for the Host header,
+    origins and the settings."""
+    match = _HOST_RE.fullmatch(text.lower())
+    if match is None:
+        return None
+    name, port = match[1], None
+    if match[2] is not None:
+        port = _port_number(match[2])
+        if port is None:
+            return None
     try:
-        ipaddress.ip_address(text)
+        if name.startswith("["):
+            address = ipaddress.IPv6Address(name[1:-1])
+            name = f"[{address}]"
+        elif re.fullmatch(r"[0-9]+|0x[0-9a-f]*", name.rpartition(".")[2]):
+            address = ipaddress.IPv4Address(name)  # a browser reads such a name as an address
+        else:
+            return name, port
     except ValueError:
-        return False
-    return True
+        return None
+    return (name, port) if _address_served(address) else None
+
+
+def _split_origin(text: str) -> tuple[str, str, int] | None:
+    """``(scheme, host, port)`` of an http(s) origin, the default port filled in, or None."""
+    scheme, _, rest = text.lower().partition("://")
+    parts = _split_host(rest) if scheme in _DEFAULT_PORTS else None
+    return None if parts is None else (scheme, parts[0], parts[1] or _DEFAULT_PORTS[scheme])
 
 
 def _bind_host(environ) -> str:
     """``RMC_TOOLKITS_HOST``: one host name or IP address, or "" when unset."""
     host = (environ.get("RMC_TOOLKITS_HOST") or "").strip()
-    if host and not _is_ip_address(host) and not re.fullmatch(_HOST_NAME, host.lower()):
+    try:
+        address = ipaddress.ip_address(host)
+        valid = address.is_unspecified or _address_served(address)  # may listen on 0.0.0.0 or ::
+    except ValueError:
+        valid = not host or (":" not in host and _split_host(host) is not None)
+    if not valid:
         raise ValueError(
             f"RMC_TOOLKITS_HOST must be one host name or IP address, without scheme or port, got {host!r}"
         )
@@ -210,23 +259,23 @@ def access_settings(environ=None) -> tuple[frozenset[str], list[str]]:
 
     hosts = entries("RMC_TOOLKITS_ALLOWED_HOSTS")
     for host in hosts:
-        if not re.fullmatch(_HOST_NAME, host):
+        parts = _split_host(host)
+        if parts is None or parts[1] is not None:
             raise ValueError(
                 "RMC_TOOLKITS_ALLOWED_HOSTS must list full host names (runs.example.org), separated by "
                 f"commas, without scheme, port or wildcard (no leading dot or *), got {host!r}"
             )
     origins = []
     for origin in entries("RMC_TOOLKITS_ALLOWED_ORIGINS"):
-        match = _ORIGIN_RE.fullmatch(origin.rstrip("/"))
-        if match is None:
+        page = _split_origin(origin[:-1] if origin.endswith("/") else origin)
+        if page is None:
             raise ValueError(
-                "RMC_TOOLKITS_ALLOWED_ORIGINS must list full origins (https://pages.example.org), "
-                f"separated by commas, without path or wildcard, got {origin!r}"
+                "RMC_TOOLKITS_ALLOWED_ORIGINS must list full origins (https://pages.example.org), separated "
+                f"by commas, with a valid host and port and without path or wildcard, got {origin!r}"
             )
-        scheme, _, name, port = match.groups()
+        scheme, name, port = page
         # A browser leaves the scheme's default port out of the Origin header.
-        suffix = f":{port}" if port and port != _DEFAULT_PORTS[scheme] else ""
-        origins.append(f"{scheme}://{name}{suffix}")
+        origins.append(f"{scheme}://{name}" + ("" if port == _DEFAULT_PORTS[scheme] else f":{port}"))
     return frozenset((*hosts, _bind_host(environ).lower())), origins
 
 
@@ -253,21 +302,22 @@ FRAME_POLICY = " ".join(("frame-ancestors 'self'", *CONFIGURED_ORIGINS))
 def _host_allowed(host: str) -> bool:
     """``localhost``, an IP address or a configured name (a foreign name pointed at
     this machine keeps its name in Host, so an address there is never one)."""
-    match = _HOST_RE.fullmatch(host.lower())
-    if match is None:
+    parts = _split_host(host)
+    if parts is None:
         return False
-    name = match[1]
-    return name == "localhost" or name in ALLOWED_HOSTS or _is_ip_address(name.strip("[]"))
+    name = parts[0]
+    # _split_host lets a name end in digits only when it is an IPv4 address.
+    is_address = name.startswith("[") or name.rpartition(".")[2].isdigit()
+    return is_address or name == "localhost" or name in ALLOWED_HOSTS
 
 
 def _origin_allowed(origin: str, host: str) -> bool:
     """A page of this server (same name and port as Host; the scheme may differ
     behind a TLS proxy), or one that :func:`access_settings` allows."""
-    page, server = _ORIGIN_RE.fullmatch(origin.lower()), _HOST_RE.fullmatch(host.lower())
+    page, server = _split_origin(origin), _split_host(host)
     if page is None or server is None:
         return False
-    default = _DEFAULT_PORTS[page[1]]
-    if (page[3], page[4] or default) == (server[1], server[2] or default):
+    if page[1:] == (server[0], server[1] or _DEFAULT_PORTS[page[0]]):
         return True
     return any(pattern.match(origin) for pattern in ALLOWED_ORIGINS)
 
@@ -277,8 +327,8 @@ def _foreign_embed(host: str) -> bool:
 
     Opening the app through a link there is fine: the page that opens is ours.
     Referer names an allowed page; a foreign one can hide it, never forge it.
-    Browsers send no Sec-Fetch-Site to a plain-http address other than this
-    machine's, and other clients never do: those requests are served.
+    Without the label (plain http anywhere but localhost, 127.x.x.x and [::1];
+    scripts) or with ``same-site`` (a sibling subdomain) the request is served.
     """
     if request.headers.get("Sec-Fetch-Site", "").lower() != "cross-site":
         return False
@@ -286,8 +336,8 @@ def _foreign_embed(host: str) -> bool:
         "navigate", "document"
     ):
         return False
-    page = _REFERER_RE.match(request.headers.get("Referer", ""))
-    return page is None or not _origin_allowed(page[1], host)
+    page = re.match(r"[^/]*//[^/?#]*", request.headers.get("Referer", ""))
+    return page is None or not _origin_allowed(page[0], host)
 
 
 @app.before_request
@@ -295,8 +345,8 @@ def _refuse_foreign_requests():
     host = request.headers.get("Host", "")
     if not _host_allowed(host):
         return jsonify({"error": (
-            f"This server does not answer to the host name {host!r}. Open it as localhost or by its "
-            "IP address, or list the name in RMC_TOOLKITS_ALLOWED_HOSTS."
+            f"This server does not answer to the host name {host!r}. Open it as localhost; from another "
+            "machine use this one's IP address, or list its name in RMC_TOOLKITS_ALLOWED_HOSTS."
         )}), 403
     origin = request.headers.get("Origin")
     if origin is not None and not _origin_allowed(origin, host):
@@ -2308,11 +2358,8 @@ def server_settings(environ=None) -> tuple[str, int, bool]:
     port_name = "PORT" if (environ.get("PORT") or "").strip() else "RMC_TOOLKITS_PORT"
     raw_port = (environ.get(port_name) or "").strip()
     if raw_port:
-        try:
-            port = int(raw_port)
-        except ValueError:
-            raise ValueError(f"{port_name} must be a port number (1-65535), got {raw_port!r}") from None
-        if not 1 <= port <= 65535:
+        port = _port_number(raw_port)
+        if port is None:
             raise ValueError(f"{port_name} must be a port number (1-65535), got {raw_port!r}")
     else:
         port = DEFAULT_PORT
@@ -2337,13 +2384,14 @@ def _is_loopback(host: str) -> bool:
 def startup_message(host: str, port: int, debug: bool) -> str:
     """The one-line startup notice: where the server listens and whether debug is on."""
     shown = f"[{host}]" if ":" in host else host
+    opened = "localhost" if host in ("0.0.0.0", "::") else shown
     reach = (
         "this machine only"
         if _is_loopback(host)
         else ("every network interface" if host in ("0.0.0.0", "::") else "the network")
     )
     line = (
-        f"rmc-toolkits backend listening on http://{shown}:{port}/ ({reach}; "
+        f"rmc-toolkits backend: open http://{opened}:{port}/ (listening on {shown}:{port}, {reach}; "
         f"debug {'ON' if debug else 'off'}; data root {DATA_ROOT})"
     )
     if debug and not _is_loopback(host):

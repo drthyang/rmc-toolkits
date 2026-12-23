@@ -76,7 +76,7 @@ environment variables that change that:
 | Variable | Default | Effect |
 |---|---|---|
 | `PORT`, else `RMC_TOOLKITS_PORT` | `5000` | Port (1–65535). `PORT` wins when both are set. |
-| `RMC_TOOLKITS_HOST` | `127.0.0.1` | Bind address. `0.0.0.0` listens on every interface. |
+| `RMC_TOOLKITS_HOST` | `127.0.0.1` | Bind address. `0.0.0.0` listens on every interface; open the app at `localhost` or the machine's IP address, not at `0.0.0.0`. |
 | `RMC_TOOLKITS_DEBUG` | off | `1`/`true`/`yes`/`on` enables Flask debug mode (auto-reload + interactive debugger). |
 | `RMC_TOOLKITS_DATA_ROOT` | repo root | The folder the API may read (see above). |
 | `RMC_TOOLKITS_ALLOWED_HOSTS` | none | Host names the server is opened by, comma-separated (`runs.example.org,lab-server`), beside `localhost` and IP addresses. |
@@ -92,7 +92,9 @@ arbitrary Python for whoever reaches it. It is for local development only.
 Gunicorn and Docker too) and answers **403**, naming the setting, when a check fails:
 
 - **Host.** The `Host` header must be `localhost`, an IP address, the name in `RMC_TOOLKITS_HOST` or
-  a name in `RMC_TOOLKITS_ALLOWED_HOSTS`.
+  a name in `RMC_TOOLKITS_ALLOWED_HOSTS`. `0.0.0.0`, `[::]` and IPv6 forms of an IPv4 address
+  (`[::ffff:127.0.0.1]`) are refused: they reach this machine, but browsers do not mark a foreign
+  page's requests to them.
 - **Origin.** When a request carries an `Origin` header (a browser adds it to a script's call to
   another origin and to every POST), it must be the server's own page, a page on this machine
   (`localhost`, `127.x.x.x`, `[::1]`, any port, so the Vite dev server works) or an origin in
@@ -106,12 +108,19 @@ Gunicorn and Docker too) and answers **403**, naming the setting, when a check f
 
 So a plot or the app embedded in another site's page stops showing until that page's origin is listed.
 
-**Not covered.** Browsers send `Sec-Fetch-Site` only to `https` addresses and to this machine
-(`localhost`, `127.x.x.x`). On a server opened over plain `http` at another address
-(`http://192.168.1.20:5000`), a foreign page can still show a plot as an image and tell from an image
-error whether a file exists; it cannot read the data, make a POST or frame the app. Use `https` there
-to close this. Requests without these headers (curl, scripts, browsers from before 2023) are served as
-before. None of this is a login: anyone who can reach the port can still read the data root.
+**Not covered.** In these cases a page of another origin can still show a plot as an image and tell
+from an image error whether a file exists; it cannot read the data, make a POST or frame the app:
+
+- The server is opened over plain `http` by a name or network address (`http://lab-server:5000`,
+  `http://192.168.1.20:5000`), even one that points at this machine. Browsers send `Sec-Fetch-Site`
+  only to `https` addresses, `localhost`, `127.x.x.x` and `[::1]`. `https` closes this.
+- The page is on a sibling subdomain, over `https` too: browsers call `other.example.org` and
+  `runs.example.org` the same site.
+- The browser is from before 2023 and does not send the header.
+
+Clients that are not browsers (curl, scripts) send none of these headers and are served as before.
+None of this is a login: anyone who can reach the port can still read the data root. The converter's
+check for names that differ only in case misses a few rare Greek letters.
 
 In the app, use `Select Folder` to pick a run folder and toggle `Live Data` for auto-refresh.
 
@@ -153,12 +162,16 @@ Two ways to deploy:
   browser. For a public deployment (Render, Fly.io, Railway, a VPS), the container honors the
   provider's `PORT` and falls back to `5000`; set `RMC_TOOLKITS_DATA_ROOT` to point elsewhere.
 
-  The container answers at `localhost` and at any IP address. **To open it by a name, list the
-  name**, otherwise every page is a 403: `docker run -e RMC_TOOLKITS_ALLOWED_HOSTS=runs.example.org …`
-  (the same variable for Gunicorn below, and in a provider's settings). Behind a reverse proxy that
-  replaces the `Host` header (nginx does by default), **the page is blank** until the public address is
-  in `RMC_TOOLKITS_ALLOWED_ORIGINS` (`https://runs.example.org`), or the proxy passes `Host` on
-  (`proxy_set_header Host $http_host;`) and the name is in `RMC_TOOLKITS_ALLOWED_HOSTS`.
+  The container answers at `localhost` and at the machine's IP address (not at `0.0.0.0`, which
+  Gunicorn's first log line shows: that is where it listens). **To open it by a name, list the name**, otherwise every page is a 403: `docker run -e RMC_TOOLKITS_ALLOWED_HOSTS=runs.example.org …`
+  (the same variable for Gunicorn below, and in a provider's settings).
+
+  **Behind a reverse proxy**, let the proxy pass the `Host` header on (nginx:
+  `proxy_set_header Host $http_host;`) and list the public name in `RMC_TOOLKITS_ALLOWED_HOSTS`. A
+  proxy that sends its own `Host` instead (nginx's default) gives a blank page or a 403 until two
+  settings are made: `RMC_TOOLKITS_ALLOWED_ORIGINS=https://runs.example.org`, the public address, and,
+  when the proxy reaches the server by a name (`http://rmc-backend:5000`),
+  `RMC_TOOLKITS_ALLOWED_HOSTS=rmc-backend`.
 
   Without Docker, run the same production server from the repository root (Gunicorn is in
   `web_app/backend/requirements.txt`; Flask debug mode is never on under it):

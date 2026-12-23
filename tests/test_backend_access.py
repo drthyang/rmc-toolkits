@@ -139,13 +139,43 @@ class AccessTests(unittest.TestCase):
     def test_localhost_and_ip_addresses_are_served(self):
         # An address in Host cannot be a foreign name pointed here, so Docker or a
         # network bind opened by address needs no configuration.
-        for host in ("localhost", "LOCALHOST:5000", "127.0.0.1:5000", "[::1]:5000", "0.0.0.0:5000",
-                     "192.168.1.20:5000", "[fd00::5]:5000"):
+        for host in ("localhost", "LOCALHOST:5000", "127.0.0.1:5000", "[::1]:5000",
+                     "192.168.1.20:5000", "[fd00::5]:5000", "[2001:db8::5]", "[fe80::5]:5000"):
             with self.subTest(host=host):
                 self.assertEqual(self.get(host=host).status_code, 200)
                 self.assertEqual(self.get(host=host, origin=f"http://{host.lower()}").status_code, 200)
         self.assert_refused(
             self.get(host="192.168.1.20:5000", origin="http://192.168.1.21:5000"), "192.168.1.21")
+
+    def test_other_spellings_of_this_machine_are_refused(self):
+        # These reach a server bound to 127.0.0.1 or [::1], but a browser does not treat them
+        # as this machine and sends no Sec-Fetch-Site, so a foreign image would be served.
+        # Listing or binding to one changes nothing.
+        bound = configured_app(RMC_TOOLKITS_HOST="0.0.0.0").app.test_client()
+        bound_v6 = configured_app(RMC_TOOLKITS_HOST="::").app.test_client()
+        for host in ("0.0.0.0", "0.0.0.1", "[::]", "[0:0::0]", "[::ffff:127.0.0.1]", "[::ffff:7f00:1]",
+                     "[::ffff:0:0]", "[::ffff:192.168.1.20]", "[::127.0.0.1]", "[::ffff:0:7f00:1]",
+                     "[64:ff9b::7f00:1]", "[64:ff9b:1::7f00:1]", "[2002:7f00:1::]", "[2001:0:7f00:1::]",
+                     "0", "127.1", "0x7f.0.0.1", "0x7f000001", "2130706433", "127.0.0.01", "localhost.",
+                     "x.localhost", "[::1%lo0]", "[:::]", "localhost:0"):
+            for client in (self.client, bound, bound_v6):
+                with self.subTest(host=host):
+                    address = host if ":" in host and "[" not in host else f"{host}:5000"
+                    self.assert_refused(self.get(host=address, client=client), "Open it as localhost")
+        self.assertFalse(backend_app._host_allowed("localhost:65536"))  # the test client cannot send it
+
+    def test_a_proxy_with_its_own_upstream_name_needs_both_settings(self):
+        both = {"RMC_TOOLKITS_ALLOWED_HOSTS": "rmc-backend",
+                "RMC_TOOLKITS_ALLOWED_ORIGINS": "https://runs.example.org"}
+        call = {"host": "rmc-backend:5000", "origin": "https://runs.example.org"}
+        client = configured_app(**both).app.test_client()
+        self.assertEqual(self.get(client=client, **call).status_code, 200)
+        for name in both:
+            with self.subTest(missing=name):
+                client = configured_app(**{**both, name: ""}).app.test_client()
+                response = self.get(client=client, **call)
+                self.assertEqual(response.status_code, 403)
+                self.assertIn(name, response.get_json()["error"])
 
     def test_a_hosted_name_is_served_once_configured(self):
         hosted = configured_app(RMC_TOOLKITS_ALLOWED_HOSTS="runs.example.org, Lab-Server").app.test_client()
@@ -165,9 +195,13 @@ class AccessTests(unittest.TestCase):
 
     def test_a_configured_origin_is_served(self):
         module = configured_app(
-            RMC_TOOLKITS_ALLOWED_ORIGINS="https://Pages.example.org:443/, http://10.0.0.7:5173")
+            RMC_TOOLKITS_ALLOWED_ORIGINS="https://Pages.example.org:443/, http://10.0.0.7:5173,"
+            "https://zero.example.org:00443,http://zero.example.org:0080,http://zero.example.org:08080,"
+            "https://[2001:DB8:0:0::1]:8443")
         client = module.app.test_client()
-        for origin in ("https://pages.example.org", "http://10.0.0.7:5173"):
+        for origin in ("https://pages.example.org", "http://10.0.0.7:5173", "https://zero.example.org",
+                       "http://zero.example.org", "http://zero.example.org:8080",
+                       "https://[2001:db8::1]:8443"):
             with self.subTest(origin=origin):
                 response = self.get(origin=origin, client=client)
                 self.assertEqual(response.status_code, 200)
@@ -240,11 +274,12 @@ class AccessTests(unittest.TestCase):
 
     def test_a_malformed_setting_is_one_line_and_exit_2(self):
         for name, value in (("RMC_TOOLKITS_ALLOWED_HOSTS", "https://x"), ("RMC_TOOLKITS_HOST", "*"),
-                            ("RMC_TOOLKITS_ALLOWED_ORIGINS", "x"), ("PORT", "abc")):
+                            ("RMC_TOOLKITS_ALLOWED_ORIGINS", "https://x.example:99999"),
+                            ("PORT", "abc")):
             with self.subTest(name=name):
                 run = subprocess.run(
                     [sys.executable, str(BACKEND / "app.py")], env={**os.environ, name: value},
-                    capture_output=True, text=True, timeout=120)
+                    capture_output=True, text=True, timeout=30)
                 self.assertEqual(run.returncode, 2, run.stderr)
                 self.assertEqual(len(run.stderr.strip().splitlines()), 1, run.stderr)
                 self.assertIn(f"rmc-toolkits backend: error: {name} must", run.stderr)
@@ -257,6 +292,19 @@ class AccessTests(unittest.TestCase):
             ("RMC_TOOLKITS_ALLOWED_HOSTS", ".example.org"),
             ("RMC_TOOLKITS_ALLOWED_HOSTS", "runs.example.org."),
             ("RMC_TOOLKITS_ALLOWED_ORIGINS", "https://.example.org"),
+            ("RMC_TOOLKITS_ALLOWED_ORIGINS", "https://runs.example.org:99999"),
+            ("RMC_TOOLKITS_ALLOWED_ORIGINS", "https://runs.example.org:0"),
+            ("RMC_TOOLKITS_ALLOWED_ORIGINS", "https://runs.example.org:"),
+            ("RMC_TOOLKITS_ALLOWED_ORIGINS", "https://runs.example.org////"),
+            ("RMC_TOOLKITS_ALLOWED_ORIGINS", "https://runs.example.org/?"),
+            ("RMC_TOOLKITS_ALLOWED_ORIGINS", "https://[:::]"),
+            ("RMC_TOOLKITS_ALLOWED_ORIGINS", "https://999.1.1.1"),
+            ("RMC_TOOLKITS_ALLOWED_ORIGINS", "http://0.0.0.0:5173"),
+            ("RMC_TOOLKITS_ALLOWED_HOSTS", "0.0.0.0"),
+            ("RMC_TOOLKITS_ALLOWED_HOSTS", "999.1.1.1"),
+            ("RMC_TOOLKITS_HOST", "999.1.1.1"),
+            ("RMC_TOOLKITS_HOST", "[::1]"),
+            ("RMC_TOOLKITS_HOST", "::ffff:127.0.0.1"),
             ("RMC_TOOLKITS_HOST", "a.example,b.example"),
             ("RMC_TOOLKITS_HOST", "*"),
             ("RMC_TOOLKITS_HOST", "https://a.example"),
