@@ -24,8 +24,8 @@ for you and checks its own answers. Nothing to install.
 
 🔒 **Your run files never leave your device.** They are read and rendered in your browser and are
 never uploaded to rmc-toolkits or any project server. (Your browser's picker may say "Upload", but
-nothing is sent.) A cloud AI model, if you choose one, receives summaries and analysis results
-only.
+nothing is sent.) A cloud AI model, if you choose one, receives your questions, summaries, analysis
+results and names (folder or its path, title, material, files), never the files themselves.
 
 ## What it does
 

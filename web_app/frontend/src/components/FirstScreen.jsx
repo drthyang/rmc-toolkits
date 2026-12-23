@@ -25,15 +25,21 @@ const FirstScreen = ({ staticMode, loading = false }) => (
                 <InfoBadge label="Which files, and where they go" align="end">
                     <p>
                         The app looks for the configuration (<code>name.rmc6f</code>), the χ² logs
-                        (<code>name-01.log</code>) and the fits RMCProfile writes:{' '}
-                        <code>_FQ1.csv</code>, <code>_SQ1.csv</code>, <code>_FT_XFQ1.csv</code>,{' '}
-                        <code>_PDFpartials.csv</code>, <code>_bragg.csv</code> and{' '}
-                        <code>-EXAFS-…_OUTPUT.csv</code>. A folder with only some of them opens too.
+                        (<code>name-01.log</code>) and the fits RMCProfile writes, for example F(Q)
+                        and S(Q) (<code>_FQ1.csv</code>, <code>_SQ1.csv</code>), PDFs
+                        (<code>_PDF1.csv</code>, <code>_Xray_PDF1.csv</code>, <code>_FT_XFQ1.csv</code>,{' '}
+                        <code>_PDFpartials.csv</code>), Bragg (<code>_bragg.csv</code>) and EXAFS
+                        (<code>-EXAFS-1_Q_OUTPUT.csv</code>, <code>-EXAFS-1_R_OUTPUT.csv</code>).
+                        A folder with only some of them opens too.
                     </p>
                     {!staticMode && (
                         <p>The server reads folders of the computer it runs on, normally this one.</p>
                     )}
-                    <p>A cloud AI model, if you choose one, receives summaries and analysis results only.</p>
+                    <p>
+                        A cloud AI model, if you choose one, receives your questions, summaries, analysis
+                        results and names (folder or its path, title, material, files), never the files
+                        themselves.
+                    </p>
                 </InfoBadge>
             </EmptyState>
         )}

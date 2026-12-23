@@ -52,7 +52,7 @@ vi.mock('../components/PlotViewer', () => ({ default: () => null }));
 vi.mock('../llm', () => ({ CopilotChat: (props) => { state.chat = props; return null; } }));
 
 const { default: App } = await import('../App');
-const { WATCH_INTERVAL_MS } = await import('../browserData');
+const { detectPlotKind, WATCH_INTERVAL_MS } = await import('../browserData');
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -89,8 +89,31 @@ describe('the first screen in the browser build', () => {
         await open();
         const text = line().textContent;
         ['.rmc6f', '.log', '.csv', 'Demo', 'read in this browser, not uploaded'].forEach((part) => expect(text).toContain(part));
-        expect(text).toContain('A cloud AI model, if you choose one, receives summaries and analysis results only.');
+        expect(text).toContain('A cloud AI model, if you choose one, receives your questions, summaries, analysis results '
+            + 'and names (folder or its path, title, material, files), never the files themselves.');
         expect(text).not.toContain('server');
+    });
+
+    it('names a file of every kind the Dashboard plots, and none it would not open', async () => {
+        await open();
+        const names = [...line().querySelectorAll('.ui-info__popover code')].map((code) => code.textContent);
+        const kinds = names.filter((name) => !name.endsWith('.rmc6f')).map((name) => detectPlotKind(name.startsWith('name') ? name : `name${name}`));
+        expect(new Set(kinds)).toEqual(new Set([
+            'r_value', 'xray_sq', 'neutron_sq', 'npdf', 'xpdf', 'pdf_partials', 'bragg', 'exafs_q', 'exafs_r',
+        ]));
+        // Two names of one kind: neutron and X-ray PDFs.
+        expect(names).toEqual(expect.arrayContaining(['_PDF1.csv', '_Xray_PDF1.csv']));
+    });
+
+    it('stands in for the Dashboard only: the other pages show themselves', async () => {
+        await open();
+        for (const [tab, page] of [['Atomic Density', 'Density'], ['Bond Geometry', 'Geometry'], ['PCA Ellipsoid', 'Ellipsoid'], ['Displacement Directions', 'Directions']]) {
+            await click(button(tab));
+            const shown = host.querySelectorAll('.workspace-page.is-active');
+            expect(shown).toHaveLength(1);
+            expect(shown[0].textContent).toContain(`${page} page`);
+            expect(shown[0].querySelector('.first-screen')).toBeNull();
+        }
     });
 
     it('gives way to a run and comes back when the Demo is closed', async () => {
@@ -171,11 +194,15 @@ describe('the first screen with the local server', () => {
         expect(host.textContent).toContain('asked nothing');
     });
 
-    it('any other failure of the listing is still reported', async () => {
-        state.failure = { response: { status: 500, data: { error: 'Disk failure' } } };
+    it.each([
+        ['a failing disk', 500, { error: 'Disk failure' }, 'Disk failure'],
+        ['a server without this route', 404, { error: 'API endpoint not found: /api/files' }, 'API endpoint not found'],
+        ['the 404 page of a proxy', 404, '<html>404 Not Found</html>', 'Could not list the run folder'],
+    ])('any other failure of the listing is still reported: %s', async (_, status, data, message) => {
+        state.failure = { response: { status, data } };
         await open();
         expect(line()).toBeNull();
-        expect(host.textContent).toContain('Disk failure');
+        expect(host.textContent).toContain(message);
     });
 
     it('returns after the Demo, and a default folder that vanishes while open is an error', async () => {

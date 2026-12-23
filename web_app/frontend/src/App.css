@@ -398,10 +398,10 @@
   }
 
   /* A control reached with Tab or Shift+Tab stops clear of the pinned header
-     strip and of the screen's foot, with room for its focus ring. Not one that
-     is pressed (inputModality.js): it is in view, and the margin would scroll
-     the page under the finger. */
-  :root:not([data-input='pointer']) .workspace-pages :is(a, button, input, select, summary, [tabindex]) {
+     strip and of the screen's foot, with room for its focus ring. So does a field
+     the app focuses. Not one being pressed (inputModality.js): it is in view,
+     and the margin would scroll the page under the finger. */
+  :root:not([data-pressing]) .workspace-pages :is(a, button, input, select, summary, [tabindex]) {
     scroll-margin-block: calc(var(--header-pinned-h, 0px) + 0.75rem) 0.75rem;
   }
 

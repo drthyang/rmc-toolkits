@@ -330,9 +330,10 @@ function App() {
         configSignatureRef.current = { directory: currentDirectory, signature };
       } catch (error) {
         // Listing errors surface through the Dashboard's own poll, but for a
-        // default folder that is simply not there.
+        // default folder that is simply not there: the server's own words
+        // (list_files in app.py), not any 404 (a missing route, a proxy).
         if (cancelled || folderChosen) return;
-        const next = error?.response?.status === 404 ? 'missing' : 'present';
+        const next = error?.response?.data?.error === 'Directory not found' ? 'missing' : 'present';
         setStartFolder((current) => (current === 'present' ? current : next));
       } finally {
         inFlight = false;

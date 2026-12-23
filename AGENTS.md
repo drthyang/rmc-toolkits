@@ -65,7 +65,7 @@ web_app/frontend/validation/     the Copilot validation (no app code imports it;
 web_app/frontend/src/
   main.jsx                       React entry point (mounts App)
   App.jsx                        shell, run-folder selection, page nav (Auto StoG hidden: `SHOW_AUTO_STOG = false`; Dashboard, Atomic Density, Bond Geometry, PCA Ellipsoid, Displacement Directions), Live Data (`configEpoch` → the analysis pages' and the Dashboard's `dataEpoch` prop); the AI Copilot dock (`CopilotChat`, rendered once as the app grid's last child, `.app-copilot`: a column right of the pages or a sheet row under them) with its run (`useCopilotRun`: the eight run props passed whole, and the engine tools; the view is the shared tolerance, the PCA table and Live Data) and the view tools (`buildViewTools`), its card catalog (`buildCopilotCards`, `COPILOT_PAGES`), the plot marks it hands back (`copilotMarks` → Dashboard `cardMarks`), `runKey` (the open run's identity), `configKey` (its configuration: `configEpoch`, or a browser-loaded run's `.rmc6f` signature) and the page-request channel (`pageRequest` → the Bond Geometry / Displacement Directions pages' `request` prop, for a step's "Show in <page>")
-  components/FirstScreen.jsx     before a run is open: one line (what to open, Demo, where files are read) + `?`; App.jsx shows it for the Dashboard in the static build, and for every page in Flask mode while the default folder `data` is missing (404) and the user has asked for no folder
+  components/FirstScreen.jsx     before a run is open: one line (what to open, Demo, where files are read) + `?`; App.jsx shows it for the Dashboard in the static build, and for every page in Flask mode while the server answers "Directory not found" for the default folder `data` and the user has asked for no folder
   symTolContext.js               shared Detected-SG tolerance ([symTol, setSymTol]) so the ladder pick survives page switches and Live Data saves; `useRunTolerance(runKey, initial)` puts it back at the card's default when another run opens
   browserData.js                 static-mode local file parsing + run assembly (makeRunFromEntries; chooseStructureFile mirrors parsers.find_run_configuration, code-point tie-breaks); the Dashboard's plot files, one source for the screen and the Copilot's run module: `dashboardPlotFiles` (isDashboardPlotFile + compareDashboardPlotFiles), `chartedRValueFile` (the visible logs' χ² history, with every χ² term and their total: `chiTermsPlotData`, `combineChiTerms`), `parseDashboardPlotFile`, `DASHBOARD_MAX_POINTS` (100); a run's `allFiles` (every picked file, for the G(r) ribbon's .dat and input file), `plotDataVersion` (an xPDF plot's version with the files its ribbon reads), `readRmcCsv`, and an xPDF file's own σ column as its experimental series' `sigma` (`xpdfSigma` ⟷ app._xpdf_sigma)
   rmc6f.js                       shared .rmc6f atom-line grammar + parse report (classifyAtomLine, parseRmc6fAtoms, readRmc6fCellVectors) — mirror of parsers.py; keep in sync
@@ -711,8 +711,9 @@ web_app/frontend/src/
   At ≤ 760 wide or ≤ 540 tall the `.main-content` shell scrolls instead
   of each `.ui-page`, and the sticky header pins by its tab row using `--header-pin` /
   `--header-pinned-h`, which `App.jsx` measures — keep the tabs the header's last row there.
-  A control reached with a key scrolls clear of that strip (`scroll-margin-block`, App.css); a pressed
-  one gets no margin (`data-input`, inputModality.js), or the page would jump under the finger.
+  A control reached with a key or focused by the app scrolls clear of that strip (`scroll-margin-block`,
+  App.css); one being pressed gets no margin (`data-pressing`, inputModality.js), or the page would
+  jump under the finger. (WebKit does not scroll an input the app focuses clear of the strip.)
   WebGL canvases inside `.pca-canvas` / `.pca-structure` are absolutely positioned so their last
   pixel size never props a panel open. Stat rails never wrap raggedly: on a phone they are a
   two-column grid, and wider up `StatRail` measures whether its stats fit on one line and, if

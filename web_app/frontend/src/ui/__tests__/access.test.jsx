@@ -18,6 +18,7 @@ import FoldedCellPanel from '../../components/FoldedCellPanel';
 import InteractivePlot from '../../components/InteractivePlot';
 import ModelSummary from '../../components/ModelSummary';
 import { CELL_AXIS_INKS, PC_CSS_INKS } from '../../components/sceneAxes';
+import { trackInputModality } from '../../inputModality';
 import { Kpi, Segmented, SegmentedButton, Stat } from '..';
 
 // jsdom has no WebGL: the Bonds card draws into a renderer that does nothing.
@@ -247,17 +248,36 @@ describe('with the style sheets loaded', () => {
         expect(INDEX).toMatch(/\n::placeholder \{\s*color: var\(--subtle\);\s*opacity: 1;/);
     });
 
-    it('a page control reached with a key stops clear of the pinned header; a pressed one does not move', () => {
+    it('a control that takes focus stops clear of the pinned header, but the one being pressed does not move', () => {
         const rule = SHEETS.join('').match(/([^{}]*\.workspace-pages :is\([^{}]*)\{\s*scroll-margin-block: calc\(var\(--header-pinned-h, 0px\)/);
-        const select = mount('<div class="workspace-pages"><select></select></div>', 'select');
-        const matches = () => select.matches(rule[1].trim());
-        expect(matches()).toBe(true);
-        document.documentElement.dataset.input = 'pointer';
+        const page = mount('<div class="workspace-pages"><label>A <select></select></label><button>Compute</button></div>', 'div');
+        const [label, select, button] = ['label', 'select', 'button'].map((name) => page.querySelector(name));
+        const margin = () => select.matches(rule[1].trim());
+        const fire = (type, target) => target.dispatchEvent(new Event(type, { bubbles: true }));
+        const stop = trackInputModality();
         try {
-            expect(matches()).toBe(false);
+            expect(margin()).toBe(true);
+            // From the press to its click: the browser focuses what is pressed.
+            fire('pointerdown', select);
+            expect(margin()).toBe(false);
+            fire('click', button);
+            // What the click's own handler focuses is out of the finger's reach.
+            expect(margin()).toBe(true);
+            // A pressed label focuses its control after the click.
+            fire('pointerdown', label);
+            fire('click', label);
+            expect(margin()).toBe(false);
+            // A press that became a scroll, and a key, end it too.
+            fire('pointercancel', label);
+            expect(margin()).toBe(true);
+            fire('pointerdown', select);
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
+            expect(margin()).toBe(true);
+            fire('pointerdown', select);
         } finally {
-            delete document.documentElement.dataset.input;
+            stop();
         }
+        expect(margin()).toBe(true);
     });
 
     it('a hidden series keeps a legible name: no fade on its button', () => {
