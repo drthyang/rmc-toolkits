@@ -94,7 +94,8 @@ Gunicorn and Docker too) and answers **403**, naming the setting, when a check f
 - **Host.** The `Host` header must be `localhost`, an IP address, the name in `RMC_TOOLKITS_HOST` or
   a name in `RMC_TOOLKITS_ALLOWED_HOSTS`. `0.0.0.0`, `[::]` and IPv6 forms of an IPv4 address
   (`[::ffff:127.0.0.1]`) are refused: they reach this machine, but browsers do not mark a foreign
-  page's requests to them.
+  page's requests to them. An IPv6 link-local address with a zone (`fe80::1%en0`) is not accepted
+  either; use `localhost` or another address.
 - **Origin.** When a request carries an `Origin` header (a browser adds it to a script's call to
   another origin and to every POST), it must be the server's own page, a page on this machine
   (`localhost`, `127.x.x.x`, `[::1]`, any port, so the Vite dev server works) or an origin in
@@ -111,9 +112,11 @@ So a plot or the app embedded in another site's page stops showing until that pa
 **Not covered.** In these cases a page of another origin can still show a plot as an image and tell
 from an image error whether a file exists; it cannot read the data, make a POST or frame the app:
 
-- The server is opened over plain `http` by a name or network address (`http://lab-server:5000`,
-  `http://192.168.1.20:5000`), even one that points at this machine. Browsers send `Sec-Fetch-Site`
-  only to `https` addresses, `localhost`, `127.x.x.x` and `[::1]`. `https` closes this.
+- The server can be reached over plain `http` by a name it answers to or a network address
+  (`http://lab-server:5000`, `http://192.168.1.20:5000`), even if you only ever open it at
+  `localhost`: a container published on the network counts. Browsers send `Sec-Fetch-Site` only to
+  `https` addresses, `localhost`, `127.x.x.x` and `[::1]`. To close this, publish the port on this
+  machine only (`docker run -p 127.0.0.1:5000:5000 …`), or offer only `https` on the network.
 - The page is on a sibling subdomain, over `https` too: browsers call `other.example.org` and
   `runs.example.org` the same site.
 - The browser is from before 2023 and does not send the header.
