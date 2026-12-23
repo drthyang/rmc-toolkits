@@ -43,7 +43,7 @@ rmc-triplets = "rmc_toolkits.triplets_cli:main"
 
 [project.urls]
 Homepage = "https://github.com/drthyang/rmc-toolkits"
-Dashboard = "https://drthyang.github.io/rmc-toolkits/"
+Dashboard = "https://drthyang.com/rmc-toolkits/"
 Changelog = "https://github.com/drthyang/rmc-toolkits/blob/main/docs/CHANGELOG.md"
 
 [tool.setuptools]

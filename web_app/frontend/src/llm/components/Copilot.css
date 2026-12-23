@@ -13,9 +13,9 @@
     font-weight: 650;
     text-transform: uppercase;
     letter-spacing: 0.07em;
-    color: #b45309;
-    background: color-mix(in srgb, #b45309 12%, transparent);
-    border: 1px solid color-mix(in srgb, #b45309 32%, transparent);
+    color: var(--warning, #9a4608);
+    background: color-mix(in srgb, #9a4608 12%, transparent);
+    border: 1px solid color-mix(in srgb, #9a4608 32%, transparent);
     border-radius: 999px;
     padding: 0.12rem 0.5rem;
 }
@@ -91,7 +91,7 @@
     transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 
-.llm-input:focus {
+.llm-input:focus-visible {
     outline: none;
     border-color: var(--accent);
     box-shadow: var(--focus-ring);
@@ -138,6 +138,10 @@
     box-shadow: inset 0 0 0 1px var(--accent);
 }
 
+.llm-preset.is-active:focus-visible {
+    box-shadow: var(--focus-ring);
+}
+
 .llm-preset-text {
     display: flex;
     flex-direction: column;
@@ -160,8 +164,9 @@
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    color: #b45309;
-    background: color-mix(in srgb, #b45309 12%, transparent);
+    color: var(--warning, #9a4608);
+    /* Opaque: a selected provider's tint must not show through. */
+    background: color-mix(in srgb, var(--warning, #9a4608) 12%, var(--panel-bg));
     border-radius: 999px;
     padding: 0.05rem 0.35rem;
 }
@@ -196,8 +201,8 @@
     font-size: 0.8rem;
     line-height: 1.45;
     color: #92400e;
-    background: color-mix(in srgb, #b45309 10%, transparent);
-    border: 1px solid color-mix(in srgb, #b45309 30%, transparent);
+    background: color-mix(in srgb, #9a4608 10%, transparent);
+    border: 1px solid color-mix(in srgb, #9a4608 30%, transparent);
     border-radius: 10px;
     padding: 0.6rem 0.75rem;
 }
@@ -207,7 +212,7 @@
     width: 1.05rem;
     height: 1.05rem;
     margin-top: 0.08rem;
-    color: #b45309;
+    color: var(--warning, #9a4608);
 }
 
 /* server URL + test */
@@ -453,7 +458,7 @@
 }
 
 .llm-icon-btn.is-active {
-    color: var(--accent);
+    color: var(--accent-strong);
     border-color: var(--accent);
     background: var(--accent-soft);
 }
@@ -502,7 +507,7 @@
 }
 
 .is-assistant .llm-message-avatar {
-    color: var(--accent);
+    color: var(--accent-strong);
     background: var(--accent-soft);
 }
 
@@ -811,7 +816,7 @@
     height: 2.6rem;
     margin-bottom: 0.35rem;
     border-radius: 50%;
-    color: var(--accent);
+    color: var(--accent-strong);
     background: var(--accent-soft);
 }
 
@@ -846,7 +851,7 @@
 }
 
 .llm-suggestion:hover:not(:disabled) {
-    color: var(--accent);
+    color: var(--accent-strong);
     border-color: var(--accent);
     background: var(--accent-soft);
 }
@@ -865,6 +870,11 @@
     color: var(--muted);
     cursor: pointer;
     text-align: center;
+}
+
+/* Inside its own box: the conversation's scroll area would cut it off. */
+.llm-context-inspector summary:focus-visible {
+    outline-offset: -2px;
 }
 
 .llm-context-inspector[open] summary {
@@ -900,7 +910,7 @@
     transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 
-.llm-composer:focus-within {
+.llm-composer:has(textarea:focus-visible) {
     border-color: var(--accent);
     box-shadow: var(--focus-ring);
 }
@@ -1030,7 +1040,7 @@
 }
 
 .llm-step.is-ok { border-left-color: var(--success); }
-.llm-step.is-warn { border-left-color: var(--warning, #b45309); }
+.llm-step.is-warn { border-left-color: var(--warning, #9a4608); }
 .llm-step.is-failed { border-left-color: var(--danger); }
 .llm-step.is-running { border-left-color: var(--accent); }
 
@@ -1067,7 +1077,7 @@
 }
 
 .llm-step.is-ok .llm-step-dot { background: var(--success); }
-.llm-step.is-warn .llm-step-dot { background: var(--warning, #b45309); }
+.llm-step.is-warn .llm-step-dot { background: var(--warning, #9a4608); }
 .llm-step.is-failed .llm-step-dot { background: var(--danger); }
 
 .llm-step.is-running .llm-step-dot {
@@ -1125,7 +1135,7 @@
 }
 
 .llm-step-headline.is-fail { color: var(--danger); }
-.llm-step-headline.is-warn { color: var(--warning, #b45309); }
+.llm-step-headline.is-warn { color: var(--warning, #9a4608); }
 
 .llm-step-body {
     display: flex;
@@ -1158,7 +1168,7 @@
 }
 
 .llm-step-check.is-ok .llm-step-check-level { color: var(--success); }
-.llm-step-check.is-warn .llm-step-check-level { color: var(--warning, #b45309); }
+.llm-step-check.is-warn .llm-step-check-level { color: var(--warning, #9a4608); }
 .llm-step-check.is-fail .llm-step-check-level { color: var(--danger); }
 
 .llm-step-section-title {
@@ -1357,7 +1367,7 @@
     font-weight: 650;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    color: var(--accent);
+    color: var(--accent-strong);
     background: var(--accent-soft);
     border-radius: 999px;
 }
@@ -1525,8 +1535,13 @@
 
 .llm-approval-option.is-active {
     font-weight: 650;
-    color: var(--accent);
+    color: var(--accent-strong);
     background: var(--accent-soft);
+}
+
+/* Inset: the frame clips its buttons. */
+.llm-approval-option:focus-visible {
+    box-shadow: var(--focus-ring-inset);
 }
 
 /* The verdict the model gives its own answer. */
@@ -1569,11 +1584,11 @@
 .llm-outcome.is-achieved strong { color: var(--success); }
 
 .llm-outcome.is-partial {
-    border-color: color-mix(in srgb, var(--warning, #b45309) 38%, transparent);
-    background: color-mix(in srgb, var(--warning, #b45309) 8%, transparent);
+    border-color: color-mix(in srgb, var(--warning, #9a4608) 38%, transparent);
+    background: color-mix(in srgb, var(--warning, #9a4608) 8%, transparent);
 }
 
-.llm-outcome.is-partial strong { color: var(--warning, #b45309); }
+.llm-outcome.is-partial strong { color: var(--warning, #9a4608); }
 
 .llm-outcome.is-not-achieved {
     border-color: color-mix(in srgb, var(--danger) 32%, transparent);
@@ -1585,11 +1600,11 @@
 /* Lowered by a check (answerAudit.js): a computed fact contradicts the
    answer, whatever the model said of it. */
 .llm-outcome.is-not-verified {
-    border-color: color-mix(in srgb, var(--warning, #b45309) 55%, transparent);
-    background: color-mix(in srgb, var(--warning, #b45309) 12%, transparent);
+    border-color: color-mix(in srgb, var(--warning, #9a4608) 55%, transparent);
+    background: color-mix(in srgb, var(--warning, #9a4608) 12%, transparent);
 }
 
-.llm-outcome.is-not-verified strong { color: var(--warning, #b45309); }
+.llm-outcome.is-not-verified strong { color: var(--warning, #9a4608); }
 
 .llm-turn-footer {
     margin: 0;
@@ -1603,7 +1618,7 @@
     margin: 0;
     padding: 0 0.15rem;
     font-size: 0.8rem;
-    color: var(--warning, #b45309);
+    color: var(--warning, #9a4608);
 }
 
 /* A new configuration of the run was saved (Live Data): the answers above
@@ -1683,7 +1698,7 @@
 }
 
 :root[data-theme='light'] .llm-meter {
-    --meter-amber: #b45309;
+    --meter-amber: #9a4608;
 }
 
 .llm-meter.is-amber {
@@ -1780,15 +1795,15 @@
 }
 
 .llm-watchdog-badge.is-converged {
-    color: var(--accent);
+    color: var(--accent-strong);
     border-color: var(--accent);
     background: var(--accent-soft);
 }
 
 .llm-watchdog-badge.is-stalled {
-    color: var(--warning, #b45309);
-    border-color: color-mix(in srgb, var(--warning, #b45309) 40%, transparent);
-    background: color-mix(in srgb, var(--warning, #b45309) 12%, transparent);
+    color: var(--warning, #9a4608);
+    border-color: color-mix(in srgb, var(--warning, #9a4608) 40%, transparent);
+    background: color-mix(in srgb, var(--warning, #9a4608) 12%, transparent);
 }
 
 .llm-watchdog-badge.is-diverging {
@@ -1887,7 +1902,7 @@
     font-size: 0.92em;
     font-weight: 600;
     line-height: 1.55;
-    color: var(--accent, #2563eb);
+    color: var(--accent-strong, #1d4ed8);
     background: color-mix(in srgb, var(--accent, #2563eb) 8%, transparent);
     border: 1px solid color-mix(in srgb, var(--accent, #2563eb) 32%, transparent);
     border-radius: 999px;
@@ -1896,7 +1911,7 @@
 }
 
 .llm-card-chip:hover:not(:disabled) {
-    color: var(--accent, #2563eb);
+    color: var(--accent-strong, #1d4ed8);
     background: color-mix(in srgb, var(--accent, #2563eb) 15%, transparent);
     border-color: color-mix(in srgb, var(--accent, #2563eb) 60%, transparent);
 }
@@ -1965,9 +1980,9 @@
     padding: 0 0.35em;
     font-size: 0.9em;
     font-style: italic;
-    color: var(--warning, #b45309);
-    background: color-mix(in srgb, var(--warning, #b45309) 9%, transparent);
-    border-bottom: 1px dashed color-mix(in srgb, var(--warning, #b45309) 55%, transparent);
+    color: var(--warning, #9a4608);
+    background: color-mix(in srgb, var(--warning, #9a4608) 9%, transparent);
+    border-bottom: 1px dashed color-mix(in srgb, var(--warning, #9a4608) 55%, transparent);
     border-radius: 3px;
     white-space: nowrap;
     cursor: help;
@@ -1989,8 +2004,8 @@
     font-size: 0.8rem;
     line-height: 1.45;
     color: var(--text);
-    background: color-mix(in srgb, var(--warning, #b45309) 9%, var(--panel-bg));
-    border: 1px solid color-mix(in srgb, var(--warning, #b45309) 35%, transparent);
+    background: color-mix(in srgb, var(--warning, #9a4608) 9%, var(--panel-bg));
+    border: 1px solid color-mix(in srgb, var(--warning, #9a4608) 35%, transparent);
     border-radius: 9px;
 }
 
@@ -2000,5 +2015,5 @@
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    color: var(--warning, #b45309);
+    color: var(--warning, #9a4608);
 }

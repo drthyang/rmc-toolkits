@@ -25,13 +25,16 @@ const formatNumber = (value, digits = 3) => Number(value).toLocaleString(undefin
 });
 
 // Ladder brick style: more operations → deeper accent fill (theme-aware via
-// color-mix over the panel), with a legible label colour for the fill darkness.
+// color-mix over the panel), with a legible label colour for the fill darkness:
+// dark text up to a 49% fill, then white on a deep one (86–98% of the strong
+// accent). Between the two neither ink reaches 4.5 : 1.
 const brickStyle = (nSpace, maxOps) => {
     const level = maxOps > 1 ? Math.log(nSpace) / Math.log(maxOps) : 0;
-    const pct = Math.round(12 + level * 74);
+    const deep = level > 0.5;
+    const pct = Math.round(deep ? 74 + level * 24 : 12 + level * 74);
     return {
-        background: `color-mix(in srgb, var(--accent) ${pct}%, var(--panel-raised))`,
-        color: pct > 50 ? 'var(--on-accent)' : 'var(--text)'
+        background: `color-mix(in srgb, var(${deep ? '--accent-strong' : '--accent'}) ${pct}%, var(--panel-raised))`,
+        color: deep ? 'var(--on-accent)' : 'var(--text)'
     };
 };
 
@@ -181,7 +184,7 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
                     {summary.supercell.map((value) => formatNumber(value, 0)).join(' × ')}
                 </Stat>
                 {summary.elementEntries.map(({ element, count, referenceSites }, index) => (
-                    <Stat key={element} label={element} band={index === 0}>
+                    <Stat key={element} symbol label={element} band={index === 0}>
                         {formatNumber(count, 0)}
                         {referenceSites > 0 && (
                             <span className="ui-stat__sub">{formatNumber(referenceSites, 0)} sites</span>
@@ -357,6 +360,7 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
                                             key={i}
                                             type="button"
                                             className={`sym-brick${active ? ' is-active' : ''}`}
+                                            aria-pressed={active}
                                             style={{ '--brick-w': brickWidth(i), ...brickStyle(b.nSpace, maxOps) }}
                                             title={`${b.spaceGroup}${b.spaceGroupNumber ? ` (No. ${b.spaceGroupNumber})` : ''} · holds ${b.from.toFixed(2)}–${b.to.toFixed(2)} Å · ${b.nSpace} ops — click to select`}
                                             onClick={() => setSymTol((b.from + b.to) / 2)}

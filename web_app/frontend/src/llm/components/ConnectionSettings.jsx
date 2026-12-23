@@ -92,8 +92,9 @@ const ConnectionSettings = ({ settings, connection, onSave, onTest, autoApprove 
     const providerLabel = activeProvider?.label || 'this remote server';
     // Claude refuses a temperature: none is sent, so the field is off.
     const noTemperature = takesNoTemperature(settings);
-    // This page's origin — the value a local server must allow via CORS.
-    const pageOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://drthyang.github.io';
+    // This page's origin, the value a local server must allow via CORS: the only
+    // place that decides it, and never a fixed address.
+    const pageOrigin = globalThis.location?.origin;
 
     return (
         <div className="llm-settings">
@@ -332,7 +333,7 @@ const ConnectionSettings = ({ settings, connection, onSave, onTest, autoApprove 
                             model (e.g. <code>ollama pull llama3.2</code>).
                         </li>
                         {PROVIDER_PRESETS.filter((preset) => !preset.cloud).map((preset) => (
-                            <li key={preset.id}><strong>{preset.label}:</strong> {preset.corsHint}</li>
+                            <li key={preset.id}><strong>{preset.label}:</strong> {preset.corsHint(pageOrigin)}</li>
                         ))}
                         <li>Pick the matching provider above and press <em>Test</em>.</li>
                         <li>

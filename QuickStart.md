@@ -3,13 +3,13 @@
 The RMCProfile Workbench (`rmc-toolkits`) is an interpretation workbench for RMCProfile runs: open a
 run folder to judge the fit, read the local structure (bond angles, thermal ellipsoids,
 displacement directions, atomic density, symmetry) and decide the next analysis or the next RMC
-run. This guide covers version 0.8.0.
+run. What changed in each version is in the [changelog](docs/CHANGELOG.md).
 
 ## 1. Open The Hosted App
 
 Go to:
 
-[https://drthyang.github.io/rmc-toolkits/](https://drthyang.github.io/rmc-toolkits/)
+[https://drthyang.com/rmc-toolkits/](https://drthyang.com/rmc-toolkits/)
 
 - Press `Demo` to load the bundled example run (GaTa₄Se₈ at 250 K, 52,000 atoms). Press it again
   to leave the Demo.
@@ -116,17 +116,17 @@ Open `AI Copilot` → gear → pick the provider → `Test` → choose a model. 
 drawer says why (for example "Could not reach http://localhost:11434/v1: the server is not
 running, or CORS blocks this page") and its setup guide says what to do.
 
-**A local Ollama with the hosted site.** The hosted app is served from `https://drthyang.github.io`,
+**A local Ollama with the hosted site.** The hosted app is served from `https://drthyang.com`,
 and Ollama answers only the web origins it allows. Two steps:
 
 1. Allow the site's origin, then restart Ollama:
 
    ```bash
    # the macOS menu-bar app: set it once, then quit and reopen Ollama (resets on logout)
-   launchctl setenv OLLAMA_ORIGINS "https://drthyang.github.io"
+   launchctl setenv OLLAMA_ORIGINS "https://drthyang.com"
 
    # or start the server yourself with it
-   OLLAMA_ORIGINS="https://drthyang.github.io" ollama serve
+   OLLAMA_ORIGINS="https://drthyang.com" ollama serve
    ```
 
 2. In Chrome (and other Chromium browsers), allow the prompt to let the site access devices on

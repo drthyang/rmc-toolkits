@@ -174,7 +174,7 @@ Cloud use is opt-in: the user must select the preset and paste a key — but not
 is active, the row-1 probe above authenticates with that key on every fresh page mount.
 
 **No rmc-toolkits server is ever contacted.** There is no telemetry, no proxy, no relay. On GitHub Pages
-(static mode) the page is served from `drthyang.github.io` but the model traffic goes browser →
+(static mode) the page is served from `drthyang.com` but the model traffic goes browser →
 `localhost` (or browser → the cloud provider you chose) directly. An API key belongs to the address
 it was saved for (`apiKeys` in `settings.js`, one per `serverAddress()`: scheme, host, port and path); a
 request to `baseUrl` carries that address's key or none. The one key that versions up to 0.8.1 kept for
@@ -214,7 +214,7 @@ through `useCopilotRun.js` in the app and `openRunFolder.js` in the validation h
 | Prop | Origin | Used for |
 |------|--------|----------|
 | `runName` | folder name / directory string | `context.run` (falls back to `'unnamed run'`) |
-| `plotFiles` | `dashboardPlotFiles(files)` (browserData), the **unfiltered** dashboard plot list | `datasets`, `pair_correlations` |
+| `plotFiles` | `runPlotFiles(files, structurePath)`: `dashboardPlotFiles(files)` (browserData), the **unfiltered** dashboard plot list, less the partials files of other runs (`modelPartials`, Step 9) | `datasets`, `pair_correlations` |
 | `rValueFile` | `chartedRValueFile()` (browserData): the combined R-value log of the **visible** logs | `convergence` |
 | `structure` | parsed `.rmc6f` summary | `structure`, `configuration_optimization`, per-site displacements, average-structure distances |
 | `symmetry` | `describeSymmetry()` at the view's tolerance + `toleranceLadder()` | `symmetry` |
@@ -648,8 +648,11 @@ It does **not** assert that the 15 % floor eliminated every ripple-induced extra
 (`detectPlotKind()` in `browserData.js`; `detect_plot_kind()` in
 [`rmc_toolkits/plots.py`](../../rmc_toolkits/plots.py) implements the identical rule for this branch — see
 the last bullet of [Caveats / what this is not](#caveats--what-this-is-not) for the one branch, `stog`,
-where the two do diverge). If a run has several partials files, only the first in dashboard
-sort order (Step 11) is used.
+where the two do diverge). `runPlotFiles` (`copilotRun.js`) hands over the open model's own partials
+file only (`modelPartials` in `browserData.js`, the rule of
+[bond-geometry.md](bond-geometry.md) Step 5), so another run in the picked folder is never read as this
+model's shells; with none there is no `pair_correlations` and no `find_gr_peaks`. In Flask mode none
+is handed over until `/api/structure` has named the folder's model.
 
 **Per series:**
 

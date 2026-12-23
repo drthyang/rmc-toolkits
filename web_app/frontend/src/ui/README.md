@@ -45,7 +45,7 @@ kept as separate variants on purpose — see [Not unified yet](#not-unified-yet)
 | `ElementChip` | `<span class="ui-element-chip">` dot + text | `color` (→ `--chip`), `central` (ring) | an element in a triplet or pair, inside a `ui-element-chain` span (Bond Geometry titles) |
 | `BondDash` | `<span class="ui-bond-dash">` + hidden text | `color` (→ `--bond`), `lead`, `text` (default `–`) | the bond between two element chips, or leading a chip's text in its bond-role color |
 | `StatRail` | `<section class="ui-card ui-stat-rail">` title cell + `<dl>` | `heading`, `headingProps` | Model information / Detected SG |
-| `Stat` | `<div class="ui-stat"><dt/><dd/></div>` | `label`, `end`, `band`, `dtProps`, `ddProps` | one column of a stat rail |
+| `Stat` | `<div class="ui-stat"><dt/><dd/></div>` | `label`, `end`, `band`, `symbol` (the label is an element symbol: its case is kept), `dtProps`, `ddProps` | one column of a stat rail |
 | `StatCard` | readout tile with a status edge | `tone` (`'good'`/`'warn'`/`'bad'`), `label`, `value`, `sub` | result readouts (Auto StoG) |
 | `KpiRail` | `<div class="ui-kpis"><dl class="ui-kpis__list">` | (caller adds `role`, `aria-live`, `aria-label` — they land on the wrapper, so the `<dl>` keeps its list semantics) | headline results inside a card, under its header (Bond Geometry hero) |
 | `Kpi` | `<div class="ui-kpi"><dt/><dd/></div>` | `label`, `value` (none → `—`), `unit`, `sub` | one tile of a KPI rail; keeps its height before the first result |
@@ -126,13 +126,31 @@ full list, the card points at the place.
 ## Tokens
 
 All tokens live in `index.css`: the two theme blocks (surfaces, text, accent,
-status, shadows, focus rings `--focus-ring` / `--focus-ring-danger`, the
-element-chip tint `--tint-chip` and the plot area `--plot-area-opacity`, which
+status, shadows, the element-chip tint `--tint-chip` and the plot area `--plot-area-opacity`, which
 are stronger in dark) and one theme-invariant block (brand, ink on accent,
-extra shadows, status and plot-kind colors, chart ink, the select chevron,
+focus rings `--focus-ring` / `--focus-ring-danger` / `--focus-ring-inset`, extra shadows, status and plot-kind colors, chart ink, the select chevron,
 radii `--radius-*`, durations `--dur-*` (`--dur-spin`, `--dur-shimmer` for the
 loops), control heights `--h-*`, and the type scale `--fs-62` … `--fs-115`,
 named by hundredths of a rem).
+
+Text reads at 4.5 : 1 or better on every surface of the light theme (the one the
+app sets): `--subtle`, `--muted` and `--text`, in that order, also on the accent
+tint; accent text on `--accent-soft` is `--accent-strong`; a label over a 3D view or
+a map sits on `--overlay-bg`. Disabled controls are fainter. Focus is a solid accent
+line with a gap (`:focus-visible`; a compound field asks `:has(input:focus-visible)`).
+Buttons, links, sliders and switches show it for the keyboard only, text and number
+fields also after a click, as browsers do. A select takes an outline, which Safari
+draws on a native one too; browsers count a clicked select as `:focus-visible`, so
+`inputModality.js` marks the click (`data-input="pointer"` on `<html>`) and the rule
+in `index.css` waits for a key. Where a container clips its buttons (page tabs, plot
+legend, symmetry ladder, axis views, dropdown list, the Copilot's rail and Ask first
+| Auto) the ring is the inset one. A rule that sets a button's own `box-shadow` at
+`(0,1,1)` or higher hides the ring: give it a `:focus-visible` rule.
+`__tests__/access.test.jsx` checks these rules, not the painted page.
+
+An element symbol is never capitalized (Ga, not GA): `<Stat symbol>` keeps its
+label's case, and KPI labels and problem sources, which can name elements, bonds
+or files, are shown as typed.
 
 Motion: every kit animation (`ui-shimmer`, the `--run` spinner, `ui-reveal`)
 is switched off under `prefers-reduced-motion: reduce`.
@@ -275,11 +293,11 @@ case to `__tests__/markup.test.jsx`.
   value. Before treating a few-pixel corner diff as a regression, shoot `main` against itself
   (A vs A′) in the same scenario — if `main` flips too, it is noise.
 - Walk the states by hand (DevTools :hover / :focus-visible / :active):
-  nav tabs (hover, active-tab hover, no focus ring), pills and the save trigger
+  nav tabs (hover, active-tab hover, inset focus ring), pills and the save trigger
   (incl. accent), info trigger, tool buttons, overlay and frame segments,
-  the dropdown trigger, legend pills (ring only on Auto StoG), the primary
+  the dropdown trigger, legend pills (inset ring), the primary
   buttons, × buttons (incl. a hidden file chip), the Demo button in both
-  states, the field bar `:focus-within`, the header switch (label and button
+  states, the field bar with its input focused, the header switch (label and button
   forms), control switches, range thumbs, card lift, InfoBadge popovers.
 
 ## Not unified yet
@@ -291,6 +309,6 @@ three card-header styles, the banner looks, styled vs native selects and the
 UA-styled Auto StoG export input, frame vs overlay vs nav segments, solid vs
 outline switch vs chip toggle, the accent save trigger losing its tint on hover,
 the active tab going transparent on hover, the dropdown chevron vanishing on
-hover, legend pills without a focus ring (except on Auto StoG), the `--fs-*`
+hover, the `--fs-*`
 scale, chart ink that ignores the theme, and the legacy hook names (`pca-*`,
 `orient-*`, `geom-*`).

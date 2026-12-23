@@ -85,6 +85,11 @@
     border-color: transparent;
 }
 
+/* Inset: the rail fills the dock's edge, which would cut the ring off. */
+.llm-dock-rail:focus-visible {
+    box-shadow: var(--focus-ring-inset);
+}
+
 .llm-dock-rail-icon {
     display: grid;
     place-items: center;
@@ -160,7 +165,7 @@
 .llm-dock-rail-chevron {
     margin-left: auto;
     display: grid;
-    color: var(--muted, #667085);
+    color: var(--muted, #4f5a6f);
     transform: rotate(180deg);
 }
 
@@ -237,6 +242,11 @@
     container: llm-panel / inline-size;
 }
 
+/* Room for the focus ring when focus scrolls a control to the panel's edge. */
+.llm-chat-panel :is(a, button, input, select, summary) {
+    scroll-margin-block: 0.5rem;
+}
+
 .llm-chat-panel:focus {
     outline: none;
 }
@@ -285,7 +295,7 @@
     width: 1.75rem;
     height: 1.75rem;
     border-radius: 50%;
-    color: var(--accent);
+    color: var(--accent-strong);
     background: var(--accent-soft);
 }
 

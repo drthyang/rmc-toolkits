@@ -1,6 +1,6 @@
 # Setup & Reference
 
-Everything beyond [using the hosted app](https://drthyang.github.io/rmc-toolkits/): running the
+Everything beyond [using the hosted app](https://drthyang.com/rmc-toolkits/): running the
 dashboard locally, self-hosting, the Python package, the backend API, and supported file formats.
 For a guided tour of the app itself, start with [QuickStart.md](../QuickStart.md); for the
 mathematics behind each page — every formula, default, and approximation, anchored to the code —
@@ -25,7 +25,7 @@ see [ALGORITHMS.md](ALGORITHMS.md).
 ## Setup
 
 > Only needed to run the Flask backend, use the Python package, or develop locally. **To just use
-> the dashboard, open the [hosted app](https://drthyang.github.io/rmc-toolkits/) — nothing to install.**
+> the dashboard, open the [hosted app](https://drthyang.com/rmc-toolkits/) — nothing to install.**
 
 ```bash
 # Python (from repo root)
@@ -41,7 +41,7 @@ npm install
 
 ## Run Locally
 
-Most users don't need this — the [hosted app](https://drthyang.github.io/rmc-toolkits/) covers
+Most users don't need this — the [hosted app](https://drthyang.com/rmc-toolkits/) covers
 monitoring and visualization entirely in the browser. Run the Flask backend only when you want
 server-side file browsing or the reference-grade SciPy/NumPy engines on your own machine.
 (`.rmc6f` → `Frac_coord` conversion is an API and library call, `POST /api/convert/frac` /
@@ -142,7 +142,7 @@ backend, for example `RMC_TOOLKITS_ALLOWED_ORIGINS=http://192.168.1.20:5173`.
 Two ways to deploy:
 
 - **GitHub Pages (static)** — how the public app at
-  [drthyang.github.io/rmc-toolkits](https://drthyang.github.io/rmc-toolkits/) is served, and the
+  [drthyang.com/rmc-toolkits](https://drthyang.com/rmc-toolkits/) is served, and the
   recommended way to share it. Users select a local run folder in the browser; data stays on their
   machine, no Python server required. Plot parsing, `.rmc6f` model summaries, the slab view,
   browser-side KDE (WebGPU + CPU fallback), and the 3D view all run client-side. Live Data works in

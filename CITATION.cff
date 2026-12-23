@@ -14,7 +14,7 @@ version: "0.8.1"
 date-released: "2026-11-25"
 license: AGPL-3.0-or-later
 repository-code: "https://github.com/drthyang/rmc-toolkits"
-url: "https://drthyang.github.io/rmc-toolkits/"
+url: "https://drthyang.com/rmc-toolkits/"
 keywords: [reverse Monte Carlo, RMCProfile, total scattering, pair distribution function, local structure]
 references:
   - type: article

@@ -17,6 +17,7 @@ import InfoBadge from '../ui/InfoBadge';
 import SaveMenu from '../ui/SaveMenu';
 import {
     CELL_AXIS_CSS,
+    CELL_AXIS_INKS,
     CELL_AXIS_LABELS,
     SELECTED_ATOM_COLOR,
     buildAxisTriad,
@@ -577,9 +578,9 @@ export default function SiteStructurePanel({
                             aria-pressed={showCellAxes}
                             title="Show the crystallographic axes (a, b, c)"
                         >
-                            <span style={{ color: CELL_AXIS_CSS[0] }}>a</span>
-                            <span style={{ color: CELL_AXIS_CSS[1] }}>b</span>
-                            <span style={{ color: CELL_AXIS_CSS[2] }}>c</span>
+                            <span style={{ color: CELL_AXIS_INKS[0] }}>a</span>
+                            <span style={{ color: CELL_AXIS_INKS[1] }}>b</span>
+                            <span style={{ color: CELL_AXIS_INKS[2] }}>c</span>
                         </ToolButton>
                         <ToolButton
                             onClick={resetStructureView}
