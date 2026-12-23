@@ -1598,8 +1598,11 @@
     color: var(--subtle);
 }
 
-/* An answer that stopped at the length limit: not the whole answer. */
-.llm-turn-footer.is-cut {
+/* An answer that was cut off, or may have been: not the whole answer. */
+.llm-turn-incomplete {
+    margin: 0;
+    padding: 0 0.15rem;
+    font-size: 0.8rem;
     color: var(--warning, #b45309);
 }
 

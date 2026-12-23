@@ -8,7 +8,7 @@
 //
 //   createVerification({ context, catalog, offered, phrasings, maxSendBacks, maxRepairs, method }) → verification
 //   verification.record(step, show) → { ref, analysis, ...show(ref) }
-//   verification.judge(text, { canSendBack, canRepair, rounds, stoppedBy, cut }) → { sendBack } | { repair } | { done } | null
+//   verification.judge(text, { canSendBack, canRepair, rounds, stoppedBy, cut, reason }) → { sendBack } | { repair } | { done } | null
 //   verification.claims → the claim rows the turn checks: [{ id, what, prompt, analyses, need }]
 //   isAnalysis(step)    → the one definition of an analysis (verdict.js)
 //   evidenceSentence(claims), promptGaps(claims), CLAIMS, FACTS   the catalogues (the binding test)
@@ -176,7 +176,7 @@ export const createVerification = ({
         const reading = { text: answer, sentences: sentencesOf(answer) };
         return FACTS.flatMap((fact) => (fact.contradicts ? fact.contradicts(reading, facts, auditContext) : []));
     };
-    const finish = (text, { rounds, stoppedBy, cut }) => {
+    const finish = (text, { rounds, stoppedBy, cut, reason }) => {
         const filled = fillReferences(text, references);
         const answer = filled.text;
         const findings = [
@@ -193,7 +193,7 @@ export const createVerification = ({
             // backs is not verified, whether or not one could have run.
             ...reader.unmet(answer, ran()).map(evidenceFinding)
         ];
-        const outcome = computeOutcome({ text: answer, steps, findings, stoppedBy, cut, modelOutcome: parseOutcome(answer) });
+        const outcome = computeOutcome({ text: answer, steps, findings, stoppedBy, cut, incomplete: reason, modelOutcome: parseOutcome(answer) });
         judged = true;
         return {
             type: 'done',
@@ -244,10 +244,10 @@ export const createVerification = ({
             return { ref, analysis: isAnalysis(entry), ...shown };
         },
 
-        judge(text, { canSendBack = false, canRepair = false, rounds = 0, stoppedBy = 'answer', cut = false } = {}) {
+        judge(text, { canSendBack = false, canRepair = false, rounds = 0, stoppedBy = 'answer', cut = false, reason = null } = {}) {
             open('judge');
             const raw = typeof text === 'string' ? text : String(text ?? '');
-            const options = { rounds, stoppedBy, cut };
+            const options = { rounds, stoppedBy, cut, reason };
             // No answer: the one the gate sent back stands, if any.
             if (!raw.trim()) return standing == null ? null : { done: finish(standing, options) };
             // On the answer as it will read: references filled.

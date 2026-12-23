@@ -1800,7 +1800,7 @@ judge computes it last, after the references, the send-back, the checks and the 
 order: **not verified** —
 any finding (answer check, unfilled reference, missing evidence); **not achieved** — analyses ran
 and every one failed; **partial** — `stoppedBy` max_rounds or no_progress, a reply cut at the
-length limit, a failed step with no later success of the same tool, or a step that warned;
+length limit or otherwise incomplete (`UNFINISHED`), a failed step with no later success of the same tool, or a step that warned;
 **achieved** — otherwise. Questions to the user, skill reads, view tools and calls that never ran
 are not analyses (`isAnalysis`, the one definition, which the dock's footer counts too, through
 `tool_end.analysis`). The model may lower the status, never raise it: a `partial` or `not achieved` it
@@ -1896,7 +1896,9 @@ else is sent unchanged (`client.js`).
   (`truncating input prompt limit=2051 prompt=5694 keep=5` at 4,096); the model then answers
   without the rules or the run.
 - A reply that stops at the length limit (`done_reason` / `finish_reason` `length`) sets `cut` on
-  the turn, and its footer says so.
+  the turn; one a content filter stopped, or that ended without the finish marker its server is
+  known to send, sets `reason` (`turnPolicy.js` `UNFINISHED`). The dock then shows "This answer may be
+  incomplete." No call from such a reply runs (llm README, *A cut reply says so*).
 
 **The verdict.** The prompt asks every answer to end with `Outcome: <one sentence>` — what the
 evidence shows or what is missing — and tells the model not to grade itself (THY-18).

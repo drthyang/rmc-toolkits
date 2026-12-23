@@ -15,8 +15,10 @@
 // prompt_eval_count, eval_count, … }`, or `{ error }`. It yields the same
 // fragments as client.js streamChat (`{ content }`, `{ reasoning }`,
 // `{ toolCall }`, `{ finishReason }`), plus `{ usage }` from the last chunk.
+// Ollama always sends that last chunk: without it the reply was cut off, and
+// ends on `{ unfinished: 'no_marker' }`.
 
-import { httpError } from './client';
+import { httpError, readBody } from './client';
 import { requestUrl } from './presets';
 
 /** The server root of an OpenAI-style base URL: `http://host:11434/v1` → `http://host:11434` (throws as requestUrl does). */
@@ -101,6 +103,7 @@ export async function* streamOllamaChat({
     const decoder = new TextDecoder();
     let buffer = '';
     let calls = 0;
+    let finished = false;
     const handle = function* (line) {
         const text = line.trim();
         if (!text) return;
@@ -135,6 +138,7 @@ export async function* streamOllamaChat({
             }
         }
         if (chunk?.done) {
+            finished = true;
             yield {
                 usage: {
                     promptTokens: Number.isFinite(chunk.prompt_eval_count) ? chunk.prompt_eval_count : null,
@@ -147,7 +151,7 @@ export async function* streamOllamaChat({
     };
     try {
         for (;;) {
-            const { done, value } = await reader.read();
+            const { done, value } = await readBody(reader, signal);
             if (done) break;
             buffer += decoder.decode(value, { stream: true });
             const lines = buffer.split('\n');
@@ -156,6 +160,7 @@ export async function* streamOllamaChat({
         }
         buffer += decoder.decode();
         yield* handle(buffer);
+        if (!finished) yield { unfinished: 'no_marker' };
     } finally {
         reader.cancel().catch(() => {});
     }

@@ -14,7 +14,8 @@
 //   not achieved — analyses ran and none of them succeeded;
 //   partial — the analyses were cut short (an ending STOPPED_BY marks
 //     cutShort, turnPolicy.js: the round budget or the turn's time, or rounds
-//     that added nothing), the reply was cut at the length limit, an analysis
+//     that added nothing), the reply was cut at the length limit or may be
+//     incomplete for another reason (turnPolicy.js UNFINISHED), an analysis
 //     failed and was not run again successfully, or one warned (use its result
 //     with the stated caveat);
 //   achieved — otherwise: every analysis the answer rests on ran and passed
@@ -64,6 +65,7 @@ const listNames = (steps) => [...new Set(steps.map((step) => step.name))].join('
  * (`{ name, status: 'ok'|'warn'|'failed', error, executed, interactive, reading, view }`),
  * `findings` the answer's findings (answer checks, unfilled references,
  * missing evidence), `stoppedBy` the turn's ending (a key of STOPPED_BY),
+ * `incomplete` why else the reply may be incomplete (text, or null),
  * `modelOutcome` parseOutcome's reading of the model's line (its status is
  * only kept as `claimed`).
  * Returns `{ status, note, body, claimed, computed: true, reasons }`.
@@ -71,7 +73,7 @@ const listNames = (steps) => [...new Set(steps.map((step) => step.name))].join('
 // The model may lower the computed verdict to these, in this order.
 const LOWER = ['achieved', 'partial', 'not achieved'];
 
-export const computeOutcome = ({ text = '', steps = [], findings = [], stoppedBy = 'answer', cut = false, modelOutcome = null } = {}) => {
+export const computeOutcome = ({ text = '', steps = [], findings = [], stoppedBy = 'answer', cut = false, incomplete = null, modelOutcome = null } = {}) => {
     const reasons = [];
     let status = null;
     if (findings.length) {
@@ -90,6 +92,7 @@ export const computeOutcome = ({ text = '', steps = [], findings = [], stoppedBy
         const warned = analyses.filter((step) => step.status === 'warn');
         if (STOPPED_BY[stoppedBy]?.cutShort) reasons.push('the analyses were cut short before the answer');
         if (cut) reasons.push('the reply was cut at the length limit');
+        if (incomplete) reasons.push(incomplete);
         if (unresolved.length) reasons.push(`${listNames(unresolved)} failed`);
         if (warned.length) reasons.push(`${listNames(warned)} warned: its result holds with the stated caveat`);
         if (reasons.length) status = 'partial';

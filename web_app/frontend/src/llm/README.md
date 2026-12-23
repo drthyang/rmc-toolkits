@@ -153,7 +153,8 @@ validation's live arms are offered compute-only tools: no view or change tool re
 3. **`provider/client.js`** is a hand-rolled OpenAI-compatible client (`/models`,
    `/chat/completions`) with an SSE stream parser over `fetch` + `ReadableStream`.
    - `streamChat()` yields `{ content }`, `{ reasoning }`, `{ toolCall }` fragments and
-     `{ finishReason }`.
+     `{ finishReason }`, and `{ unfinished }` when the stream ends with neither a `finish_reason`
+     nor `[DONE]` (*A cut reply says so*, below).
    - `tools` / `tool_choice` join the request body only when given, so watchdog requests are
      unchanged.
    - Each fragment's provider data (`extra_content`, where Gemini puts its `thought_signature`)
@@ -489,7 +490,7 @@ stoppedByFailure(error)  // a turn that threw: 'stopped' for an AbortError, else
   | Event | Fields |
   | --- | --- |
   | `start` | `waitedMs`: the Workbench's question before the first request |
-  | `reply` | `text` (none when looped), `calls` (an array), `looped` (stopped for repeating itself), `cut` (at the length limit) |
+  | `reply` | `text` (none when looped), `calls` (an array), `looped` (stopped for repeating itself), `cut` (at the length limit), `unfinished` (why else it may be incomplete: a key of `UNFINISHED`, or null) |
   | `round` | `progressed` (anything new: a result that was not an error or a repeat, a user's answer), `waitedMs` (the user's answers in it) |
   | `no_tools` | the first request's model cannot take tools (the port's `ToolsUnsupportedError`) |
 - **Steps.**
@@ -501,7 +502,7 @@ stoppedByFailure(error)  // a turn that threw: 'stopped' for an AbortError, else
   | `{ next: 'end', done, say }` | yields `say` as text when there is one, then `done` |
 - **The one `done` shape**, built only here: `{ type: 'done', text, rawText, outcome, rounds,
   stoppedBy, cut, reason, audit, references, gates }`. An answer: the verification's fields,
-  `reason` null, `rawText` as the model wrote it (the text when no reference changed it). The last
+  `reason` null or why the answer may be incomplete (`UNFINISHED`), `rawText` as the model wrote it (the text when no reference changed it). The last
   request came back empty with nothing standing: the fixed "budget used" answer (`say`), an Outcome
   of `not achieved` with its note and body only (no `computed` or `reasons`: the harness copies the
   Outcome whole into `record.final`), `rawText` = text, `references` null, `gates` []. An empty
@@ -945,9 +946,17 @@ each analysis adds up to 3,000 characters more.
   or not, and after a cut what was left. Below 0.4 of the estimate (`READ_SHARE_LIMIT`; an uncut
   request reads 0.74 of it, the cut one above 0.18) the turn stops with an error that says the
   reply did not see all of its instructions.
-- **A cut reply says so.** A reply that stops at the length limit (`done_reason` /
-  `finish_reason` `length`) ends with a warning in the turn's footer instead of passing as a
-  whole answer.
+- **A cut reply says so.** An answer that did not arrive whole ends with one line, "This answer may
+  be incomplete.", its Outcome is at most partial, and the Outcome's note says why: the length limit
+  (`done_reason` / `finish_reason` `length`), a content filter (`content_filter`), or no finish
+  marker (neither a `finish_reason` nor `[DONE]`; on Ollama no `done` chunk). A missing marker counts
+  only where one is expected: Ollama, LM Studio, the cloud presets, and a server that has sent one
+  since the page was opened. Any other server may never send one, so its answers get no line.
+- **No call from an incomplete reply runs**, a whole call beside a cut one included: which calls the
+  model meant is not known, and a call cut after its name would run with the tool's defaults. With
+  no text left, the model gets the one reminder an empty reply gets. From a server whose markers are
+  not known, a call that is not a whole JSON object (no arguments at all included) marks the reply as
+  incomplete. A connection that breaks ends the turn with an error, and no call runs.
 - **How large a window.** The worst realistic turn (two skills read whole, a full round of
   analyses, the reply reserve) does not fit 32k: at 32k the guard can refuse it
   (`src/__tests__/contextBudget.test.js`; the fix, on-demand skill references, waits for the

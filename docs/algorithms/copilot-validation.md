@@ -1207,6 +1207,31 @@ but the new `harness/reference-repair.txt`. Runs under 2026-10-24.6 whose verdic
 `{{rN.data.…}}` reference would score otherwise now, so they are not comparable; arms A, A+ and D
 send no requests and are unaffected.
 
+**Protocol 2026-12-22.1 (cut-off replies).** A reply that did not arrive whole was taken for a whole
+one: an answer whose stream ended early, or that a content filter stopped, was "achieved"; a last
+line without its newline was lost; and a tool call cut after its name ran with the tool's defaults.
+The owner decided on one fix for the dock and the arms (D-73, 2026-12-22). What changes for an arm,
+for such replies only:
+- no call from an incomplete reply runs (cut at the length limit, stopped by a content filter, or
+  without the finish marker its server is known to send), a whole call beside a cut one included. If
+  the reply holds no text, the model gets the existing reminder for an empty reply, so its next
+  request differs from the one 2026-11-01.1 sent;
+- a last line without its newline is read, so an answer or a call's arguments can be longer;
+- an error a provider sends as an array keeps its text, and one that says the model takes no tools
+  starts the existing retry without them.
+
+The record tells the reasons apart with the keys it had: `final.cut` stays the length limit;
+`final.reason`, until now only for an empty reply, also says "the reply ended without the server
+marking it finished" or "the provider's content filter stopped the reply"; a connection that broke
+is `stopped_by` `error` with "The connection closed before the reply was finished (…)." in `error`.
+The Outcome of an incomplete answer is at most partial.
+
+A complete reply sends and records exactly what it did, apart from the protocol
+(`src/__tests__/completeReplies.test.js`, its digests written with the code before the change). The
+prompt, the tools, the skills, the cases and the scoring are unchanged, and no live run was made.
+Records of 2026-11-01.1 and 2026-12-22.1 are not strictly comparable: an older record does not say
+whether one of its replies was cut off. Arms A, A+ and D send no requests and are unaffected.
+
 ### The report beside the case score (plan item 1.6, part i)
 
 The engines alone (A+) score 0.99, because most components of a case are facts they get right every
