@@ -91,6 +91,11 @@ Then go to [Check it works](#5-check-it-works).
 - A key is tied to one site address. A key saved on the hosted site is not visible to a local copy
   of the Workbench, and the other way round. For the same reason, settings and keys saved while the
   site was at `https://drthyang.github.io` do not move to `https://drthyang.com`: enter them again.
+- A key saved at the old address stays in that browser as plain text, and its **API key** box can no
+  longer be reached. To remove it, delete the site data of `drthyang.github.io` (this deletes everything
+  saved at that address). Chrome: open `chrome://settings/content/all`, search for the address and
+  delete it. Safari: **Settings** → **Privacy** → **Manage Website Data…**, search for `github.io`
+  and remove the entry.
 
 ## 3. Local model (Ollama or LM Studio)
 
@@ -147,8 +152,12 @@ that server says the page is allowed.)
    ```
 
    If you allowed the site's old address, `https://drthyang.github.io`, add the new one: the site moved
-   to `https://drthyang.com`, and Ollama refuses it until then. Several addresses go in one value,
-   separated by commas.
+   to `https://drthyang.com`, and Ollama refuses it until then. To allow several addresses, put them in
+   one value with a comma and no space between them:
+
+   ```bash
+   launchctl setenv OLLAMA_ORIGINS "https://drthyang.com,https://drthyang.github.io"
+   ```
 
 4. In the Workbench, open the **Connection** drawer, click **Ollama** under **Provider**, then
    **Test**. The drawer shows **Connected — N models available.**
