@@ -33,11 +33,12 @@ export const turnReferences = (items, shown = null) => {
     return store;
 };
 
-const fillTexts = (items, shown = null) => {
+// `once` shows a number typed before its own reference once (echoedReferences.js).
+const fillTexts = (items, shown = null, { once = true } = {}) => {
     if (!items.some((item) => item.kind === 'text' && item.text?.includes('{{'))) return items;
     const store = turnReferences(items, shown);
     return items.map((item) => (item.kind === 'text' && item.text?.includes('{{')
-        ? { ...item, text: fillReferences(collapseEchoes(item.text, store), store).text }
+        ? { ...item, text: fillReferences(once ? collapseEchoes(item.text, store) : item.text, store).text }
         : item));
 };
 
@@ -153,7 +154,7 @@ export const applyTurnEvent = (turn, event, now = 0) => {
             // the answer comes filled, earlier segments are filled here.
             const filled = fillTexts(turn.items, turn.shown);
             // A number typed before its own reference is shown once
-            // (echoedReferences.js; the dock's display only).
+            // (echoedReferences.js; `text`, which the model reads back, keeps both).
             const raw = typeof event.rawText === 'string' ? event.rawText : '';
             const items = event.outcome
                 ? updateLastText(filled, () => ({
@@ -187,8 +188,9 @@ export const applyTurnEvent = (turn, event, now = 0) => {
  */
 export const closeTurn = (turn, stoppedBy) => {
     const items = fillTexts(turn.items, turn.shown);
-    // The partial text, or an answer the evidence gate withdrew.
-    const partial = turn.text || [...items].reverse().find((item) => item.kind === 'text' && item.text)?.text
+    // The partial text, or an answer the evidence gate withdrew. The model reads
+    // it back, so it keeps both numbers, as a finished answer's text does.
+    const partial = turn.text || [...fillTexts(turn.items, turn.shown, { once: false })].reverse().find((item) => item.kind === 'text' && item.text)?.text
         || turn.gates?.at(-1)?.text || '';
     return {
         ...turn,

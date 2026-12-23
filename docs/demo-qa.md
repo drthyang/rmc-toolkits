@@ -149,8 +149,10 @@ the judged answer, the history and the validation protocol 2026-11-01.1 are as t
   between them it still showed twice ("3.25 Se per Ta 3.25", "127 deg² 127"; gemma4:26b, local
   build). The dock now shows it once when a short label (up to three words, no digits or clause
   punctuation) sits between, and only when the typed number matches the engine's value.
-  Narrowed since: only a unit or an "X per Y" that the reference's own path names may sit between,
-  because the wider rule also deleted numbers that were not repeats ("between 3 and 3.23 Å").
+  Narrowed since, because the wider rule also deleted numbers that were not repeats ("between 3 and
+  3.23 Å"): the typed number must be the engine's value digit for digit, and only a unit or an
+  "X per Y" that the reference's own path names may sit between. A rounded number and its reference
+  both show ("2.64 Å 2.637").
 - **gemma4:26b's own habits.** It can think for over a minute before a change card, may propose
   the change again after a stale refusal (Decline the second card), and sometimes runs one analysis
   more than asked. Asked whether the TaSe₆ octahedron is distorted, it once passed
