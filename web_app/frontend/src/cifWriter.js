@@ -28,9 +28,11 @@ const occupancyDecimals = (value) => (value > 0 && value < 0.01
  * below 0.01 prints all its elements with that element's decimals (the most any needs); if
  * rounding then takes the printed total above 1 while the true total is not, the most
  * abundant element gives up the excess in the last digit. (Readers refuse a site above 1.)
+ * @returns {{ text:string, adjusted:number }[]}  adjusted: the excess taken from that share.
  */
 export function occupancyTexts(elements) {
   const values = elements.map(({ occupancy }) => occupancy);
+  const adjusted = values.map(() => 0);
   const decimals = Math.max(...values.map(occupancyDecimals));
   if (decimals > DIGITS.occupancy && values.reduce((sum, v) => sum + v, 0) <= 1 + 1e-9) {
     const one = 10 ** decimals;
@@ -39,9 +41,10 @@ export function occupancyTexts(elements) {
     if (excess > 0) {
       const most = values.indexOf(Math.max(...values));
       values[most] = (units[most] - excess) / one;
+      adjusted[most] = excess / one;
     }
   }
-  return values.map((v) => fixed(v, decimals));
+  return values.map((v, i) => ({ text: fixed(v, decimals), adjusted: adjusted[i] }));
 }
 
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
@@ -215,7 +218,7 @@ export function writeCif(model, { dataName = 'rmc_average', date = null, tolRang
     const occupancies = occupancyTexts(site.elements);
     site.elements.forEach(({ element }, i) => {
       labelCount[element] = (labelCount[element] || 0) + 1;
-      rows.push({ site, element, occupancy: occupancies[i], label: `${element}${labelCount[element]}` });
+      rows.push({ site, element, occupancy: occupancies[i].text, label: `${element}${labelCount[element]}` });
     });
   }
   const anisotropic = (site) => site.Ueq > 1e-8;

@@ -13,6 +13,7 @@ import { structureFromRmc6f } from '../browserData.js';
 import { exactGroup } from '../averageStructure.js';
 import { brickCif } from '../symmetryCif.js';
 import { toleranceLadder } from '../symmetryModel.js';
+import { itaOperations } from '../itaOperations.js';
 import { demoStructure } from './fixtures/symmetryStructures.js';
 
 const near = (u, v, eps) => u.every((c, i) => Math.abs(c - v[i] - Math.round(c - v[i])) < eps);
@@ -206,6 +207,25 @@ describe('an error of a fifth', () => {
         const { group, write } = exportAt(structure, 0.4);
         expect(group).toBe('P4mm');
         expect(write).toThrow(/O 3\.2 instead of 4\b/);
+    });
+});
+
+describe('an error of one part in 193', () => {
+    it('is refused on a site of three elements whose shares were not adjusted', () => {
+        // A 192-fold position of a 20 Å cubic cell, one of its sites under two reference numbers.
+        // Each site holds 27 atoms of each element in 1331 cells: 0.0203 printed, nothing adjusted.
+        const sites = (point) => itaOperations(225).map(({ R, t }) => R.map((row, i) => {
+            const v = row[0] * point[0] + row[1] * point[1] + row[2] * point[2] + t[i];
+            return v - Math.floor(v);
+        }));
+        const orbit = sites([0.07, 0.16, 0.27]);
+        const shares = { Na: 27, K: 27, Rb: 27 };
+        const box = (positions) => boxOf([20, 20, 20], [...positions.map((x) => ['Na', x, shares]),
+            ...[[0, 0, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.5, 0.5, 0]].map((x) => ['Cl', x, 1331])], 11);
+        const structure = box([...orbit, orbit[0]]);
+        const refusal = message(exportAt(structure, 0.2).write);
+        for (const el of Object.keys(shares)) expect(refusal).toContain(`${el} 3.898 instead of 3.915`);
+        expect(message(exportAt(box(orbit), 0.2).write)).toBe('');
     });
 });
 
