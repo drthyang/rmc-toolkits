@@ -899,7 +899,7 @@ plot-parity tests, so those run in CI.
     `workers/pcaKde.js` (static mode), `/api/pca/sites` + `/api/pca/kde`, and the **PCA Ellipsoid**
     tab (`PcaKdePage.jsx` + `marchingCubes.js`). Possible follow-ups: element-pooled clouds in the
     picker (the engine already supports `element=`), a per-site ellipsoid overlay in the main
-    structure view, PNG/CSV export of the volume, U_cif/β_ij beside the Cartesian tensor, and
+    structure view, CSV export of the volume, U_cif/β_ij beside the Cartesian tensor, and
     comparing two sites side by side. The displacement-*orientation* view (`orientation.py` +
     `workers/orientation.js` + `/api/pca/orientation`, UI in `OrientationPage.jsx` /
     `OrientationView.jsx`) landed 2026-07-24. Reference: Maksim Eremenko's PCA_KDE utilities at

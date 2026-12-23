@@ -290,8 +290,9 @@ documented in [ALGORITHMS.md](ALGORITHMS.md) stands.
   - An `[uvw]` input mode, and `(100)`-style labels for the a/b/c presets.
   - A decline instead of a warning for `unresolved` maps.
 - **χ² history:**
-  - Plotting every χ² column and the total, and having the watchdog classify on the total. Today
-    both the chart and the badge follow the last column, and the badge names it.
+  - Plotting every χ² column and the total: the chart still draws the last column only.
+    ~~Having the watchdog classify on the total.~~ Done (2026-10-24): the badge judges every χ²
+    term and their total.
   - A dedicated "blown-up" watchdog status.
   - A weighted Rwp.
 - **Symmetry finder:**

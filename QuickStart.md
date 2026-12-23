@@ -3,7 +3,7 @@
 The RMCProfile Workbench (`rmc-toolkits`) is an interpretation workbench for RMCProfile runs: open a
 run folder to judge the fit, read the local structure (bond angles, thermal ellipsoids,
 displacement directions, atomic density, symmetry) and decide the next analysis or the next RMC
-run. This guide covers version 0.8.0.
+run. What changed in each version is in the [changelog](docs/CHANGELOG.md).
 
 ## 1. Open The Hosted App
 
