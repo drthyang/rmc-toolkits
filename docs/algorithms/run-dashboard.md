@@ -1918,7 +1918,7 @@ Escape).
    hidden, with their on-screen names, colours, order and swatch kinds, as rows of 22 units plus 4
    units of padding *above* the figure. The viewBox becomes `0 −h W H+h`, so no coordinate of the
    figure changes. Rows start at the plot area's left edge and wrap at its right edge; a name wider
-   than the plot area is squeezed into it (`textLength`). Text is measured in the page's font with
+   than the plot area is shortened with "…". Text is measured in the page's font with
    12 % to spare for another font. A chart that shows no legend entry gets no strip.
 5. Stamps `xmlns`, `width`, `height` attributes. **`width`/`height` are the viewBox numbers**, so the
    exported SVG's intrinsic size is 720 × 450 (or 1440 × 320) CSS px, plus the strip ($h$ = 26 for one
@@ -1932,7 +1932,9 @@ travels with it and every visual property is already inlined), and it keeps its
 it, but the id is only unique **within one page** (`useId()`), so two exported figures pasted into a
 single host document can collide on the id.
 
-**13b — SVG file.** `svgToSvgString` runs `XMLSerializer().serializeToString(clone)` and prefixes
+**13b — SVG file.** `svgToSvgString` runs `XMLSerializer().serializeToString(clone)`, removes the
+characters XML 1.0 does not allow (`serializeFigure`, also for the PNG: a control character in a column
+header would make the file unreadable) and prefixes
 `<?xml version="1.0" encoding="UTF-8"?>`. Saved as `<run>_<title>.svg` (13d) with MIME
 `image/svg+xml;charset=utf-8`. This is **true vector output** — the same coordinates, to the same
 two decimals, as on screen. No background rectangle is added beyond the chart's own `.plot-bg` rect,
@@ -1974,7 +1976,7 @@ replaced by `_`, so filenames are always ASCII-safe. The name passed in is
 `effectivePlot.title || file.name`. For a chart, `runFilename`
 ([`figureNames.js`](../../web_app/frontend/src/figureNames.js)) puts the run's name first
 (`GTS_250K_F_Q.png`): the stem of the RMCProfile output file the chart draws (`figureRun`, the patterns
-of Step 3; for the χ² history, its first log), which `InteractivePlot` states as `data-figure-run`.
+of Step 3 in their order, then any other `_PDF….csv`; for the χ² history, its first log), which `InteractivePlot` states as `data-figure-run`.
 Each part is cut at 90 characters, a leading dot is dropped, and a Windows device name (`con`, …)
 gets a leading `_`. A chart of no run file (Bond Geometry, Auto StoG) and the canvas panels have no
 run prefix.
@@ -1991,7 +1993,7 @@ it, and revokes the URL on the next tick.
 ### Step 14 — "Save all figures" → one ZIP
 
 **Inputs:** the live DOM of the dashboard page. **Outputs:** `<run>_figures-png.zip` or `<run>_figures-svg.zip` (no
-prefix when the figures belong to several runs).
+prefix when the figures belong to several runs, or one of them names no run).
 
 `Dashboard.jsx` → `handleSaveAllFigures(format)` queries the page root for every `[data-figure-card]`, takes
 its `.interactive-plot svg` node and its `.ui-card__title` text as the name, and hands the list
@@ -2286,7 +2288,7 @@ re-reads and re-parses the whole file (and re-globs the sibling logs, for R-valu
 | R-value log | $\ln\max(\chi,10^{-12})$ | $\ln\max(\chi,10^{-12})$ (`chi_history_ln`) |
 | title | HTML card header only (not in the figure) | `fig.suptitle` for `_series_plot`/`_chi_plot`; **`_stog_plot` adds none** (its file name appears only in the legend) |
 | axis label text | per kind (Step 1a) | the same strings: `Q (Å⁻¹)` / `ToF (µs)` x-labels and the `series_titles()` y-labels |
-| legend | HTML chips outside the SVG (not exported) | inside the figure, upper right |
+| legend | HTML chips outside the SVG; the visible ones are drawn above the figure on export (Step 13a) | inside the figure, upper right |
 | interactivity | zoom/hover/legend toggles | none (static PNG) |
 | output size | 1440 × 900 px plus the legend strip (PNG) or true vector (SVG) | ≈1012 px wide at dpi 150, then `bbox_inches='tight'` |
 
@@ -2665,7 +2667,7 @@ transform reproduces its G(r) to $1.5\times10^{-14}$ (tolerance $10^{-6}$) and t
 `InteractivePlot`'s opt-in `ribbon` prop (`{series, sigma, label}`): one closed band per run of
 finite points (a non-finite y or σ breaks it), filled in the experiment's colour at
 `--plot-area-opacity` under its markers, inside the y range (its edges join the autoscale), a legend
-entry that hides it, and "value ± σ" in the hover readout; exported with the SVG/PNG. Which σ
+entry that hides it (muted while no band is drawn, as when its curve is hidden), and "value ± σ" in the hover readout; exported with the SVG/PNG. Which σ
 (`grRibbon.js`): with no σ column in the G(r) file, the propagated one ("±1σ propagated"); a column
 whose header names an uncertainty (`file_sigma_column`: sigma, σ, uncert…, error, the word err or
 esd; never a column the fit's roles read; clean by `usable_sigma`'s rule) is the experimental

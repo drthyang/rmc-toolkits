@@ -3,7 +3,10 @@
 - A saved chart (PNG or SVG, one chart or *Save all figures*) now shows its legend: the names, colours
   and order on screen, without the hidden curves, in a strip added above the plot. Before, a saved
   Partial g(r) had six coloured curves and no names. The strip makes the file taller (26 px for one
-  row); curves, axes, ranges and digits are unchanged.
+  row); curves, axes, ranges and digits are unchanged. A name wider than the plot is shortened with "…".
+- The legend entry of the ±σ band is now greyed out, and left out of the saved file, when its curve is
+  hidden and no band is drawn.
+- A control character in a column header no longer makes a saved SVG unreadable; it is left out.
 - The run's name leads the file name of every Dashboard chart and of the ZIP: `GTS_250K_F_Q.png` instead
   of `F_Q.png`. The Bond Geometry charts and the KDE and 3D panels keep their names.
 - *Save all figures* could put two figures under one name in the ZIP, and unpacking kept only one. It

@@ -108,6 +108,14 @@ const textMeasurer = (fontFamily) => {
     return (text) => context.measureText(text).width * 1.12;
 };
 
+// `text`, or as much of it as fits `room` with "…" at its end.
+const fitText = (text, room, measure) => {
+    if (measure(text) <= room) return text;
+    const letters = [...text];
+    while (letters.length && measure(`${letters.join('')}…`) > room) letters.pop();
+    return `${letters.join('')}…`;
+};
+
 // The legend as rows ending at y = 0, as wide as the plot area, and the
 // height they take. Null for a chart that shows no legend.
 const legendStrip = (svgElement, width) => {
@@ -126,32 +134,26 @@ const legendStrip = (svgElement, width) => {
     let x = left;
     let rows = 1;
     const placed = entries.map((entry) => {
-        const natural = measure(entry.label);
-        const textWidth = Math.min(natural, room);
-        const size = swatch + gap + textWidth;
+        const label = fitText(entry.label, room, measure);
+        const size = swatch + gap + measure(label);
         if (x > left && x + size > right) {
             x = left;
             rows += 1;
         }
-        const place = { entry, x, row: rows - 1, textWidth, squeezed: natural > room };
+        const place = { entry, label, x, row: rows - 1 };
         x += size + between;
         return place;
     });
 
     const height = rows * row + pad;
     const group = svgNode('g', { class: 'figure-legend' });
-    placed.forEach(({ entry, x: at, row: index, textWidth, squeezed }) => {
+    placed.forEach(({ entry, label, x: at, row: index }) => {
         const y = pad - height + (index + 0.5) * row;
         const item = svgNode('g', {});
         const text = svgNode('text', { x: at + swatch + gap, y: y + 5 });
         // As a property: a font family's quotes never have to be escaped.
         Object.assign(text.style, { fill: ink, fontFamily, fontSize: `${fontSize}px`, fontWeight: String(fontWeight) });
-        // A name wider than the plot is squeezed into it, never cut off.
-        if (squeezed) {
-            text.setAttribute('textLength', textWidth);
-            text.setAttribute('lengthAdjust', 'spacingAndGlyphs');
-        }
-        text.textContent = entry.label;
+        text.textContent = label;
         item.append(legendSwatch(entry, at, y), text);
         group.append(item);
     });
@@ -182,6 +184,11 @@ const standaloneSvg = (svgElement) => {
     return { clone, width, height };
 };
 
+// The figure's markup without the characters XML 1.0 does not allow (a column
+// header can carry one): with one, no program reads the file.
+const NOT_XML = /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu;
+const serializeFigure = (clone) => new XMLSerializer().serializeToString(clone).replace(NOT_XML, '');
+
 const loadImage = (src) => new Promise((resolve, reject) => {
     const image = new Image();
     image.onload = () => resolve(image);
@@ -210,7 +217,7 @@ export const downloadBlob = (blob, filename) => {
 // Rasterize an inline <svg> element into a PNG Blob at `scale`x its viewBox.
 export const svgToPngBlob = async (svgElement, { scale = 2, background = '#ffffff' } = {}) => {
     const { clone, width, height } = standaloneSvg(svgElement);
-    const serialized = new XMLSerializer().serializeToString(clone);
+    const serialized = serializeFigure(clone);
     const svgUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(serialized)}`;
 
     const image = await loadImage(svgUrl);
@@ -235,7 +242,7 @@ export const svgToPngBlob = async (svgElement, { scale = 2, background = '#fffff
 // Serialize an inline <svg> into a standalone, self-styled SVG document string.
 export const svgToSvgString = (svgElement) => {
     const { clone } = standaloneSvg(svgElement);
-    const serialized = new XMLSerializer().serializeToString(clone);
+    const serialized = serializeFigure(clone);
     return `<?xml version="1.0" encoding="UTF-8"?>\n${serialized}`;
 };
 

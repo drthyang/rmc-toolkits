@@ -12,10 +12,23 @@ export const sanitizeFilename = (name) => {
     return cleaned || 'figure';
 };
 
-// The run a plot file belongs to, from RMCProfile's output names (the patterns
-// of browserData.js runStemFromOutputName); null for any other name.
-const RUN_FILE_RE = /^(.+)(?:-\d{2,}\.log|-EXAFS-.+_[QR]_OUTPUT\.csv|_FT_XFQ\d+\.csv|_[FS]Q\d+\.csv|_bragg(?:_.+)?\.csv|_PDF(?:partials|\d+)?\.csv)$/;
-export const figureRun = (file) => RUN_FILE_RE.exec(file?.sourceNames?.[0] ?? file?.name ?? '')?.[1] ?? null;
+// The run a plot file belongs to: the patterns of browserData.js
+// runStemFromOutputName, tried in its order (figureNames.test.js holds the two
+// together), then a PDF output of any other ending, which the Dashboard draws
+// although it does not pick the run's model. Null for any other name.
+const RUN_FILE_PATTERNS = [
+    /^(.+)-\d{2,}\.log$/,
+    /^(.+)-EXAFS-.+_[QR]_OUTPUT\.csv$/,
+    /^(.+)_FT_XFQ\d+\.csv$/,
+    /^(.+)_[FS]Q\d+\.csv$/,
+    /^(.+)_bragg(?:_.+)?\.csv$/,
+    /^(.+)_PDF(?:partials|\d+)?\.csv$/,
+    /^(.+)_PDF.*\.csv$/,
+];
+export const figureRun = (file) => {
+    const name = file?.sourceNames?.[0] ?? file?.name ?? '';
+    return RUN_FILE_PATTERNS.map((pattern) => pattern.exec(name)?.[1]).find(Boolean) ?? null;
+};
 
 // Each part of a file name is cut here: file systems stop at 255 characters.
 const MAX_NAME_PART = 90;

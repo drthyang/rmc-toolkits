@@ -941,7 +941,10 @@ const InteractivePlot = ({ file, variant, plotData, refreshKey, legend = true, a
                         {legend && ribbon && orderedSeries.some((series) => series.label === ribbon.series) && (
                             <button
                                 type="button"
-                                className={hidden.has(ribbon.label) ? 'muted' : ''}
+                                // Without a band on the plot (its curve is hidden) the
+                                // entry is muted, and a click has nothing to toggle.
+                                className={ribbonShape ? '' : 'muted'}
+                                disabled={!ribbonShape && !hidden.has(ribbon.label)}
                                 onClick={() => {
                                     setHidden((current) => {
                                         const next = new Set(current);

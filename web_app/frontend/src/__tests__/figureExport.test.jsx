@@ -59,6 +59,7 @@ const legendOf = (svg) => [...svg.querySelectorAll('.figure-legend > g')].map((e
         text: entry.querySelector('text').textContent,
         shape: mark.tagName,
         color: mark.getAttribute(mark.getAttribute('fill') === 'none' ? 'stroke' : 'fill'),
+        ...(mark.tagName === 'circle' && { hollow: mark.getAttribute('fill') === 'none' }),
     };
 });
 const zipNames = async (blob) => {
@@ -85,15 +86,77 @@ describe('the legend of a saved chart', () => {
         }]);
         // Measured data come first on screen, as hollow markers.
         expect(legendOf(parse(svgToSvgString(svg)))).toEqual([
-            { text: 'F(Q)_Expt', shape: 'circle', color: 'rgb(31, 111, 214)' },
-            { text: 'F(Q)_RMC', shape: 'circle', color: 'rgb(232, 89, 12)' },
+            { text: 'F(Q)_Expt', shape: 'circle', color: 'rgb(31, 111, 214)', hollow: true },
+            { text: 'F(Q)_RMC', shape: 'circle', color: 'rgb(232, 89, 12)', hollow: false },
             { text: 'theory', shape: 'line', color: 'rgb(152, 162, 179)' },
         ]);
     });
 
-    it('names the ±σ band', () => {
-        const [svg] = render([{ name: 'box_a_FT_XFQ1.csv', plotData: PAIR, ribbon: { series: 'F(Q)_Expt', sigma: [1, 1, 1, 1], label: '±1σ' } }]);
-        expect(legendOf(parse(svgToSvgString(svg))).at(-1)).toEqual({ text: '±1σ', shape: 'rect', color: 'rgb(31, 111, 214)' });
+    const BAND = { series: 'F(Q)_Expt', sigma: [1, 1, 1, 1], label: '±1σ' };
+
+    it('names the ±σ band, as light as its chip', () => {
+        const css = document.createElement('style');
+        css.textContent = '.swatch-band { opacity: 0.35; }';
+        document.head.append(css);
+        const [svg] = render([{ name: 'box_a_FT_XFQ1.csv', plotData: PAIR, ribbon: BAND }]);
+        const saved = parse(svgToSvgString(svg));
+        css.remove();
+        expect(legendOf(saved).at(-1)).toEqual({ text: '±1σ', shape: 'rect', color: 'rgb(31, 111, 214)' });
+        expect(saved.querySelector('.figure-legend rect').getAttribute('opacity')).toBe('0.35');
+    });
+
+    it('names no band where none is drawn, on screen or in the file', () => {
+        const [svg] = render([{ name: 'box_a_FT_XFQ1.csv', plotData: PAIR, ribbon: BAND }]);
+        const [curve, , band] = container.querySelectorAll('.plot-legend button');
+        const names = () => legendOf(parse(svgToSvgString(svg))).map((entry) => entry.text);
+        act(() => curve.click());
+        expect(svg.querySelector('.series-ribbon')).toBeNull();
+        expect(names()).toEqual(['F(Q)_RMC']);
+        expect([band.className, band.disabled]).toEqual(['muted', true]);
+        // The band comes back with its curve; its own chip still hides it.
+        act(() => curve.click());
+        expect(names()).toEqual(['F(Q)_Expt', 'F(Q)_RMC', '±1σ']);
+        act(() => band.click());
+        expect(names()).toEqual(['F(Q)_Expt', 'F(Q)_RMC']);
+        expect([band.className, band.disabled]).toEqual(['muted', false]);
+        act(() => band.click());
+        expect(names()).toHaveLength(3);
+        // A σ of another length draws no band either.
+        const [other] = render([{ name: 'box_a_FT_XFQ1.csv', plotData: PAIR, ribbon: { ...BAND, sigma: [1] } }]);
+        expect(legendOf(parse(svgToSvgString(other)))).toHaveLength(2);
+    });
+
+    it('drops the characters XML does not allow, wherever they stand', () => {
+        const [svg] = render([{
+            name: 'box_a_FQ1.csv',
+            plotData: { ...plot('F\x02(Q)', [series('A\x01-B\uFFFF'), series('😀\uD800')]), xLabel: 'r\x0B (Å)' },
+        }]);
+        const text = svgToSvgString(svg);
+        // eslint-disable-next-line no-control-regex
+        expect(text).not.toMatch(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/);
+        expect(() => encodeURIComponent(text)).not.toThrow();
+        const saved = parse(text);
+        expect(legendOf(saved).map((entry) => entry.text)).toEqual(['A-B', '😀']);
+        expect(saved.getAttribute('aria-label')).toBe('F(Q)');
+        expect(saved.querySelector('.axis-label').textContent).toBe('r (Å)');
+    });
+
+    it('shortens a name wider than the plot, and leaves 10 % for a wider font', () => {
+        const perLetter = 9;
+        HTMLCanvasElement.prototype.getContext.mockReturnValue({ measureText: (text) => ({ width: [...text].length * perLetter }) });
+        const [svg] = render([{ name: 'box_a_FQ1.csv', plotData: plot('F(Q)', [series('Aa-Bb'), series('Cc-Dd'), series('M'.repeat(60)), series('W'.repeat(150))]) }]);
+        const saved = parse(svgToSvgString(svg));
+        const frame = saved.querySelector('.plot-frame');
+        const right = Number(frame.getAttribute('x')) + Number(frame.getAttribute('width'));
+        const texts = [...saved.querySelectorAll('.figure-legend text')];
+        const end = (text) => Number(text.getAttribute('x')) + 1.1 * perLetter * [...text.textContent].length;
+        texts.forEach((text) => {
+            expect(text.hasAttribute('textLength')).toBe(false);
+            expect(end(text)).toBeLessThanOrEqual(right);
+        });
+        expect(texts[1].previousElementSibling.getAttribute('cx') - 4).toBeGreaterThan(end(texts[0]));
+        expect(texts[2].textContent).toBe('M'.repeat(60));
+        expect(texts[3].textContent).toMatch(/^W{50,}…$/);
     });
 
     it('leaves out a curve hidden on screen, and goes when none is left', () => {
@@ -125,7 +188,7 @@ describe('the legend of a saved chart', () => {
         saved.querySelectorAll('.figure-legend text').forEach((text) => {
             const y = Number(text.getAttribute('y'));
             const from = Number(text.getAttribute('x'));
-            const size = Number(text.getAttribute('textLength')) || text.textContent.length * 14.5 * 0.62;
+            const size = text.textContent.length * 14.5 * 0.62;
             // Inside the added strip: above y = 0, where the old figure starts.
             expect(y).toBeLessThan(0);
             expect(y - 14.5).toBeGreaterThanOrEqual(top);
@@ -173,6 +236,8 @@ describe('the file name of a saved chart', () => {
         expect(await saveOne('box_a_bragg.csv', 'BRAGG')).toBe('box_a_BRAGG.svg');
         expect(await saveOne('box_a-EXAFS-Xx_Q_OUTPUT.csv', 'EXAFS Q-space')).toBe('box_a_EXAFS_Q-space.svg');
         expect(await saveOne('box_a-01.log', 'chi')).toBe('box_a_chi.svg');
+        // Drawn as a PDF, though not one of the names that pick the run's model.
+        expect(await saveOne('box_a_PDF_x.csv', 'x')).toBe('box_a_x.svg');
         // The joined χ² history is named by its title; its logs name the run.
         expect(await saveOne('χ² history: R1', 'χ² history: R1', { sourceNames: ['box_a-00.log', 'box_a-01.log'] }))
             .toBe('box_a_history_R1.svg');
