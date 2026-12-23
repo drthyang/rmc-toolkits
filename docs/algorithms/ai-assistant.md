@@ -214,7 +214,7 @@ through `useCopilotRun.js` in the app and `openRunFolder.js` in the validation h
 | Prop | Origin | Used for |
 |------|--------|----------|
 | `runName` | folder name / directory string | `context.run` (falls back to `'unnamed run'`) |
-| `plotFiles` | `dashboardPlotFiles(files)` (browserData), the **unfiltered** dashboard plot list | `datasets`, `pair_correlations` |
+| `plotFiles` | `runPlotFiles(files, structurePath)`: `dashboardPlotFiles(files)` (browserData), the **unfiltered** dashboard plot list, less the partials files of other runs (`modelPartials`, Step 9) | `datasets`, `pair_correlations` |
 | `rValueFile` | `chartedRValueFile()` (browserData): the combined R-value log of the **visible** logs | `convergence` |
 | `structure` | parsed `.rmc6f` summary | `structure`, `configuration_optimization`, per-site displacements, average-structure distances |
 | `symmetry` | `describeSymmetry()` at the view's tolerance + `toleranceLadder()` | `symmetry` |
@@ -648,8 +648,10 @@ It does **not** assert that the 15 % floor eliminated every ripple-induced extra
 (`detectPlotKind()` in `browserData.js`; `detect_plot_kind()` in
 [`rmc_toolkits/plots.py`](../../rmc_toolkits/plots.py) implements the identical rule for this branch — see
 the last bullet of [Caveats / what this is not](#caveats--what-this-is-not) for the one branch, `stog`,
-where the two do diverge). If a run has several partials files, only the first in dashboard
-sort order (Step 11) is used.
+where the two do diverge). `runPlotFiles` (`copilotRun.js`) hands over the partials files of the open
+model's own folder only, the model's `<stem>_PDFpartials.csv` first (`modelPartials` in
+`browserData.js`), so another run in the picked folder is never read as this model's shells; with no
+partials file in the model's folder there is no `pair_correlations` $g(r)$ and no `find_gr_peaks`.
 
 **Per series:**
 
