@@ -66,9 +66,14 @@ describe('axis and colour-scale ticks', () => {
         expect(new Set(labels).size).toBe(5);
     });
 
+    it('writes thousands without an exponent', () => {
+        expect(scaleTicks(0, 1240).map(({ label }) => label)).toEqual(['0', '310', '620', '930', '1240']);
+    });
+
     it('says whether the density is logarithmic', () => {
         expect(scaleTitle(true)).toBe('log₁₀ density (per unit fractional area)');
         expect(scaleTitle(false)).toBe('density (per unit fractional area)');
+        expect(scaleTitle(true, true)).toBe('log₁₀ density (per unit (u, v) area)');
     });
 });
 

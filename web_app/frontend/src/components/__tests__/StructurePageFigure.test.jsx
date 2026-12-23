@@ -40,21 +40,24 @@ const recorders = new WeakMap();
 const makeContext = (canvas) => {
     let shift = null;
     const stack = [];
-    const drawn = { texts: [], images: [], pixels: null };
+    const drawn = { texts: [], images: [], lines: [], pixels: null };
+    let clipped = false;
     const ctx = {
         canvas, drawn, globalAlpha: 1, textAlign: 'left',
-        clearRect: () => { drawn.texts = []; drawn.images = []; },
+        clearRect: () => { drawn.texts = []; drawn.images = []; drawn.lines = []; },
         fillText: (text, x, y) => drawn.texts.push({ text, x: shift ? shift.x : x, y: shift ? shift.y : y, align: ctx.textAlign }),
         measureText: (text) => ({ width: text.length * 6 }),
+        clip: () => { clipped = true; },
+        lineTo: (x, y) => { drawn.lines.push({ x, y, clipped }); },
         translate: (x, y) => { shift = { x, y }; },
-        save: () => { stack.push([shift, ctx.globalAlpha, ctx.textAlign]); },
-        restore: () => { [shift, ctx.globalAlpha, ctx.textAlign] = stack.pop(); },
+        save: () => { stack.push([shift, ctx.globalAlpha, ctx.textAlign, clipped]); },
+        restore: () => { [shift, ctx.globalAlpha, ctx.textAlign, clipped] = stack.pop(); },
         transform: (...matrix) => { drawn.map = matrix; },
         drawImage: (image) => drawn.images.push({ image, alpha: ctx.globalAlpha }),
         createImageData: (width, height) => ({ data: new Uint8ClampedArray(width * height * 4) }),
         putImageData: (image) => { drawn.pixels = image.data; },
     };
-    ['fillRect', 'strokeRect', 'beginPath', 'moveTo', 'lineTo', 'closePath', 'stroke', 'fill', 'clip',
+    ['fillRect', 'strokeRect', 'beginPath', 'moveTo', 'closePath', 'stroke', 'fill',
         'rotate', 'setTransform', 'strokeText'].forEach((name) => { ctx[name] ??= () => {}; });
     return ctx;
 };
@@ -120,10 +123,11 @@ const chooseNormal = (label) => {
     press(container.querySelector('.ui-dropdown__button'));
     press([...container.querySelectorAll('[role=option]')].find((node) => node.textContent === label));
 };
+const inScope = (page) => (
+    <IssueStoreProvider><IssueScope page="structure">{page}</IssueScope></IssueStoreProvider>
+);
 const mount = (run) => act(() => {
-    root.render(
-        <IssueStoreProvider><IssueScope page="structure"><StructurePage localRun={run} theme="light" /></IssueScope></IssueStoreProvider>
-    );
+    root.render(inScope(<StructurePage localRun={run} theme="light" />));
  });
 
 beforeEach(() => {
@@ -272,6 +276,87 @@ describe('a map belongs to the settings it was computed for', () => {
         expect(said('c=0.600')).toBe(true);
     });
 
+    it('waits for the structure of the folder on screen, and keeps no other folder\'s map', async () => {
+        vi.stubEnv('VITE_STATIC_MODE', 'false');
+        const slow = {};
+        const maps = [];
+        let structures = 0;
+        axios.get.mockImplementation((url, { params }) => new Promise((resolve) => {
+            if (!url.endsWith('/api/structure')) {
+                maps.push(params);
+                resolve({ data: answerTo({
+                    uVector: [1, 0, 0], vVector: [0, 1, 0], zCenter: params.z, thickness: params.dz, bandwidth: params.bw, logScale: params.log,
+                }) });
+                return;
+            }
+            const answer = () => { structures += 1; resolve({ data: makeRun(params.dir === 'new' ? 60 : 90).structure }); };
+            if (structures === 0) answer();
+            else slow.answer = answer;
+        }));
+        const settle = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+        const show = (directory, epoch = 0) => act(async () => {
+            root.render(<StructurePage directory={directory} dataEpoch={epoch} theme="light" />);
+        });
+        await show('old');
+        await settle(400);
+        expect(said('4 atoms in slab')).toBe(true);
+
+        await show('new');
+        await settle(1000);
+        expect(maps.every(({ dir }) => dir === 'old')).toBe(true);
+        expect(drawnOn('kde-slice').images).toEqual([]);
+        expect(said('Computing KDE…')).toBe(true);
+        await act(async () => { slow.answer(); });
+        await settle(400);
+        expect(maps.at(-1).dir).toBe('new');
+        expect(said('4 atoms in slab')).toBe(true);
+
+        // Live Data: the same folder with a new configuration.
+        await show('new', 1);
+        await act(async () => { slow.answer(); });
+        expect(drawnOn('kde-slice').images).toEqual([]);
+        expect(said('Computing KDE…')).toBe(true);
+    });
+
+    it('lists a server failure and ends the wait', async () => {
+        vi.stubEnv('VITE_STATIC_MODE', 'false');
+        axios.get.mockImplementation((url) => (url.endsWith('/api/structure')
+            ? Promise.resolve({ data: makeRun().structure })
+            : Promise.reject(Object.assign(new Error('500'), { response: { data: { error: 'the engine broke' } } }))));
+        await act(async () => { root.render(inScope(<StructurePage directory="run" theme="light" />)); });
+        await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+        expect(container.textContent).toContain('the engine broke');
+        expect(said('Computing')).toBe(false);
+        expect(said('No atoms')).toBe(false);
+    });
+
+    it.each([['before the first request', 20], ['after it', 100]])(
+        'a worker that fails %s says so, and the next change tries a new one', async (_, delay) => {
+            mount(makeRun());
+            wait(delay);
+            const fail = () => act(() => { kdeWorker().onerror({}); });
+            fail();
+            expect(container.textContent).toContain('Browser KDE worker failed');
+            expect(said('Computing')).toBe(false);
+            wait(1000); // the request that was still waiting gets its own try
+            if (latest()) fail();
+            const tried = workers.length;
+            wait(5000);
+            expect(workers).toHaveLength(tried); // and no loop
+            expect(container.textContent).toContain('Browser KDE worker failed');
+            expect(said('Computing')).toBe(false);
+            press(card('kde-slice').querySelector('.ui-save__trigger'));
+            await act(async () => { press(card('kde-slice').querySelector('[role=menuitem]')); });
+            expect(container.textContent).toContain('No map to save: Browser KDE worker failed');
+
+            slide('Slice', 0.6);
+            answerLatest();
+            expect(said('c=0.600')).toBe(true);
+            expect(said('4 atoms in slab')).toBe(true);
+            expect(card('kde-slice').querySelector('.ui-save')).toBeTruthy();
+        }
+    );
+
     it('asks the engine for exactly what it asked before', () => {
         mount(makeRun());
         slide('Slice', 0.6);
@@ -316,6 +401,52 @@ describe('axes, colour scale and caption', () => {
         answerLatest({ vmin: 0, vmax: 7.25 });
         expect(said('31.4')).toBe(false);
         expect(said('7.25')).toBe(true);
+    });
+
+    it('puts the scale\'s labels at their own heights: vmin at the bottom', () => {
+        mount(makeRun());
+        answerLatest();
+        const { map: [, , , vy, , y0], texts: all } = drawnOn('kde-slice');
+        const at = (label) => all.find(({ text }) => text === label).y;
+        expect(at('-3.00')).toBeCloseTo(y0, 6);
+        expect(at('1.50')).toBeCloseTo(y0 + vy, 6);
+        expect(at('-0.750')).toBeCloseTo(y0 + vy / 2, 6);
+    });
+
+    it.each([[-0.505, 0.42], [0, 1240], [0, 123456], [1.23456, 1.23478]])(
+        'keeps the unit on the canvas beside wide labels (%f to %f)', (vmin, vmax) => {
+            mount(makeRun());
+            answerLatest({ vmin, vmax });
+            const all = drawnOn('kde-slice').texts;
+            const title = all.findLast(({ text }) => text.includes('density (per'));
+            const labels = all.filter(({ x, align }) => align === 'left' && x > 160);
+            expect(labels).toHaveLength(5);
+            expect(title.x + 7).toBeLessThanOrEqual(320);
+            labels.forEach(({ text, x }) => expect(x + text.length * 6 + 6).toBeLessThanOrEqual(title.x));
+        }
+    );
+
+    it('a custom plane: ticks count lattice vectors, the unit is (u, v), the help relates them', () => {
+        mount(makeRun());
+        expect(container.textContent).not.toContain('u and v run along');
+        chooseNormal('Plane (hkl)');
+        answerLatest();
+        const { map: [ux, , , , x0], texts: all } = drawnOn('kde-slice');
+        expect(texts()).toContain('log₁₀ density (per unit (u, v) area)');
+        // The frame spans -0.5 .. 0.5 of [1 -1 0], which is -0.707 .. 0.707 in u.
+        expect(all.find(({ text, align }) => text === '0.0' && align === 'center').x).toBeCloseTo(x0 + ux / 2, 6);
+        expect(all.find(({ text, align }) => text === '0.4' && align === 'center').x).toBeCloseTo(x0 + 0.9 * ux, 6);
+        expect(container.textContent).toContain('u and v run along [1 -1 0] and [0 0 -1] with length 1 in fractional coordinates; per unit of tick area the density is 1.41 × as large');
+        expect(container.textContent).toContain('its peak may not be visible');
+    });
+
+    it('ends the contour lines at the section', () => {
+        mount(makeRun());
+        answerLatest({ contours: [{ level: 0, lines: [[[0.13, 0.17], [0.87, 0.91]]] }] });
+        const { map: [ux, , vx, vy, x0, y0], lines } = drawnOn('kde-slice');
+        const end = { x: x0 + 0.87 * ux + 0.91 * vx, y: y0 + 0.91 * vy };
+        const contour = lines.filter(({ x, y }) => Math.hypot(x - end.x, y - end.y) < 1e-6);
+        expect(contour.map(({ clipped }) => clipped)).toEqual([true]);
     });
 
     it('draws no scale without a map', () => {

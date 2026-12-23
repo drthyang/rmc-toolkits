@@ -860,8 +860,8 @@ $G = 80 / 120 / 160 / 220$, where it should be 1. A slab holding a single site (
 perovskite $B$ layer, say) has $\mathbf{C}$ = the thermal covariance and $\sigma = f\times$ the thermal
 spread, $\approx 0.002$ Å.
 
-**What the page does about it.** It does not remove the artefact. It makes it visible: the map's
-overlay prints the kernel's principal $\sigma$ in Å (`kernelSigmaAngstrom()` in
+**What the page does about it.** It does not remove the artefact. It makes it visible: the
+caption above the map prints the kernel's principal $\sigma$ in Å (`kernelSigmaAngstrom()` in
 `workers/slabSelection.js` maps $\mathbf{H}$ through the in-plane metric: the nonzero eigenvalues of
 $\mathbf{M}\mathbf{H}\mathbf{M}^\top$ are those of $\mathbf{H}\mathbf{G}$, $\mathbf{G}=\mathbf{M}^\top\mathbf{M}$);
 both engines attach a `subgrid` warning (`KDE_WARNINGS`) when $\sigma_{\min}$ is below half the larger
@@ -1260,8 +1260,11 @@ the reader must know:
   changing the bandwidth, or changing the grid all rescale the colours. **Colours are not comparable
   between two screenshots.** The colour scale beside the
   map gives this slice's own range: the same LUT, $v_{\min}$ at the bottom, $v_{\max}$ at the top, five
-  evenly spaced labels, titled *density* or *log₁₀ density* `(per unit fractional area)` (the unit of
-  $\rho$, Step 6: area in the orthonormal $(u,v)$ coordinates).
+  evenly spaced labels, titled *density* or *log₁₀ density* `(per unit fractional area)`, and on
+  a custom plane `(per unit (u, v) area)`: $\rho$ is per unit area of the orthonormal $(u,v)$
+  coordinates (Step 6), which is the area the ticks count only for the presets. Per unit of tick area
+  the density is $\lVert\mathbf D_u\rVert\lVert\mathbf D_v\rVert$ times as large ($\sqrt2$ for
+  $(1\,1\,0)$, $\sqrt{12}$ for $(1\,1\,1)$); the page's ? help gives the factor for the plane on screen.
 
 **Axes, colour scale and caption** ([`kdeSliceFigure.js`](../../web_app/frontend/src/kdeSliceFigure.js);
 all part of the canvas, so of the saved PNG too). The axes run along the lower and left edges of the
@@ -1469,11 +1472,15 @@ Both panels use the same per-element palette (`atomColors.js` → `buildElementC
   changed, the previous map stays, drawn faint under its own numbers and scale and marked *"previous
   map shown"*; after a change of structure, element or plane, or if the previous slab drew no map, the
   canvas says `"Computing KDE…"`. *Save* on the KDE panel refuses while pending, since the file name
-  follows the settings.
+  follows the settings, and after an error, since there is no map.
+* **A folder change waits for its structure.** On the Flask path the previous folder's structure stays on
+  screen until the new one is read. No density is requested before then (`structureOwner`), so a map is
+  never drawn on another folder's cell.
 * **Error handling differs.**
   * *Browser worker.* `self.onmessage` wraps `computeKde` in `try/catch` and posts
     `{ id, error: error.message || 'Browser KDE computation failed' }`; a worker-level failure
-    (`worker.onerror`) sets `'Browser KDE worker failed'`. Both leave
+    (`worker.onerror`, a script that does not load included) sets `'Browser KDE worker failed'` whatever
+    was asked (`kdeWorkerError`), ends the wait, and the next request starts a new worker. Both leave
     `kde` null, which makes the canvas fall back to the $[-0.5,0.5]$ extent, without axes or text.
   * *Flask.* A failed request surfaces `err.response?.data?.error || 'KDE computation failed'` and
     clears `kde`. **Cancellations are swallowed** (`axios.isCancel(err) || err.code ===
@@ -1639,8 +1646,8 @@ by `kdeParity.test.js` against Python goldens (slabs below the fit cap; see the 
    *not* 1 per slab atom. For an oblique normal the integral over the drawn section varies with
    $z_c$ and $\Delta z$ (0.24–1.18 measured, Step 6). It is not divided by the slab thickness, so values
    are not comparable across different $\Delta z$, elements, bandwidths or slices.
-6. **The colour scale is per-slice.** No colorbar, no shared normalization, no numeric legend. Two
-   screenshots of this panel cannot be compared quantitatively. For an oblique normal the scale is
+6. **The colour scale is per-slice.** No shared normalization: the scale beside the map gives this
+   slice's own range, so equal colours in two screenshots do not mean equal densities. For an oblique normal the scale is
    additionally set by grid nodes that lie **outside** the drawn cross-section and are clipped from
    the display.
 7. **The colormaps are 5-anchor approximations** of the matplotlib maps of the same name and are not
@@ -1648,10 +1655,10 @@ by `kdeParity.test.js` against Python goldens (slabs below the fit cap; see the 
 8. **The kernel's shape follows the slab's site layout** (Step 6), in cubic cells too: an isotropic
    site can be drawn 2 : 1 or more along the line joining the slab's sites, the shape depends on the
    cell setting and origin, and a one- or two-site slab can collapse the kernel below the grid
-   (flagged `subgrid`). The overlay prints the kernel's $\sigma$ in Å. **Everything geometric
+   (flagged `subgrid`). The caption prints the kernel's $\sigma$ in Å. **Everything geometric
    happens in fractional space**: the custom plane is a Miller index triple $(hkl)$ (and labelled as
    one), not a real-space vector, and the slider's $\Delta z$ is a fraction of the cube's depth
-   range, not of a cell edge. The overlay prints the slab thickness in Å next to it
+   range, not of a cell edge. The caption prints the slab thickness in Å next to it
    (`d=0.080 (1.44 Å)`, $\Delta z(|h|+|k|+|l|)d_{hkl}$, Step 4); API consumers of `z`/`dz` must
    do that conversion themselves.
 9. **The slider auto-jumps.** Changing the element filter or the normal — including typing a single
@@ -2200,18 +2207,20 @@ the band corners, but *not* the corners of the rectangle it actually strokes as 
 projected corners. For a custom normal on an oblique cell those rectangle corners can fall outside the
 fitted bounds — e.g. $\hat{\mathbf h}\propto[1,1,0]$ with a 120° angle between $\mathbf U$ and
 $\mathbf H$ puts $(u_{\max},d_{\min})$ at plane-$X\approx0.707$ while the fitted $X_{\max}\approx0.35$
-— so part of the cell outline is drawn outside the 18 px padded box and can be clipped by the canvas
+— so part of the cell outline is drawn outside the padded box and can be clipped by the canvas
 edge.
 
 #### 4b. Fit-and-centre (`makePlaneMapper`)
 
-**Inputs:** a plane from 4a, the canvas $W_{px}$/$H_{px}$ in **CSS pixels**, and `padding = 18` CSS px
-(the default, and the value passed explicitly at both call sites).
+**Inputs:** a plane from 4a, the canvas $W_{px}$/$H_{px}$ in **CSS pixels**, and `padding` =
+$(p_l, p_r, p_t, p_b)$, the free room on each side. Slab In Cell passes $(18, 18, 20, 30)$. The KDE Slice
+passes `FIGURE_INSETS` $(54, 76, 62, 46)$, more on the left (`axisRoom()`), right (`scaleRoom()`) or top
+(`captionHeight()`) when this map's own labels or caption need it. All in CSS px times `uiScale()`.
 
 $$\Delta X = X_{\max}-X_{\min},\quad \Delta Y = Y_{\max}-Y_{\min}\quad(\text{each replaced by }1\text{ if }0)$$
 
-$$k = \min\!\left(\frac{W_{px} - 2\cdot 18}{\Delta X},\ \frac{H_{px} - 2\cdot 18}{\Delta Y}\right)\ \text{[px/Å]},\qquad
-o_x = \frac{W_{px} - k\,\Delta X}{2},\quad o_y = \frac{H_{px} - k\,\Delta Y}{2}$$
+$$k = \min\!\left(\frac{W_{px} - p_l - p_r}{\Delta X},\ \frac{H_{px} - p_t - p_b}{\Delta Y}\right)\ \text{[px/Å]},\qquad
+o_x = \frac{W_{px} + p_l - p_r - k\,\Delta X}{2},\quad o_y = \frac{H_{px} + p_t - p_b - k\,\Delta Y}{2}$$
 
 $$\texttt{map}(u,v):\quad
 \mathbf{r} = s\,\mathbf{p} + w\,\mathbf{q},\qquad
@@ -2219,8 +2228,8 @@ X = o_x + (r_x - X_{\min})\,k,\qquad
 Y = o_y + (Y_{\max} - r_y)\,k$$
 
 The single $k$ for both axes means **no anisotropic stretching**; the $Y$ flip puts $+w$ upward. The
-offsets recentre the fitted content, so the effective padding is symmetric and at least 18 px on the
-tight axis.
+offsets recentre the fitted content, so the map is centred in the room the padding leaves and
+fills it on the tight axis.
 
 #### 4c. `invert()` — screen → plane coordinates
 
@@ -2337,7 +2346,7 @@ sub-pixel bias, irrelevant for reading the figure but present. Markers are drawn
 > **Selection here is not the KDE's selection.** `inActiveSlab()` tests the **single folded copy** of
 > each atom, $|\tilde d(\mathbf x) - z_c| \le \Delta z/2$, with **no periodic images**. Both KDE
 > implementations tile neighbour images within $m = \min(0.5,\max(0.1,2\,\mathrm{bw},\Delta z))$ first and then
-> select, and their overlay figure `slabCount` counts *distinct source atoms* of the images that
+> select, and their caption figure `slabCount` counts *distinct source atoms* of the images that
 > landed in the slab (Step 3c). So the number of highlighted markers here and the
 > `N atoms in slab` figure on the KDE panel are **different quantities**, and they diverge most when
 > the slab is clipped at a cell face ($z_c$ near 0 or 1): the KDE density wraps and stays correct,
@@ -2745,7 +2754,7 @@ file `KDE_Slice__1_1_0.png`, locale-dependent.)
   drawn outside the fitted view. It is the exact projected cell face for the `a`/`b`/`c` presets, but
   for an arbitrary normal it is the bounding box in $(u,d)$ whereas the true silhouette is
   generally a hexagon — and because its corners are not in the list `makeProjectedPlane` fits, part of
-  it can fall outside the 18 px padded box and be clipped by the canvas edge on an oblique cell. The
+  it can fall outside the padded box and be clipped by the canvas edge on an oblique cell. The
   KDE panel's outline (the exact section polygon) does not have either limitation.
 - **Both 2D projections are oblique for a general cell.** The Slab panel projects along the in-plane
   direction $\mathbf{e}_v$, and the KDE panel along $\mathbf{e}_h$, which is the Å image of the fractional

@@ -59,7 +59,8 @@ export const scaleTicks = (vmin, vmax, count = 5) => {
     const text = (value, digits) => {
         if (value === 0) return '0';
         const size = Math.abs(value);
-        return size >= 1e4 || size < 1e-3 ? value.toExponential(digits - 1) : value.toPrecision(digits);
+        if (size >= 1e4 || size < 1e-3) return value.toExponential(digits - 1);
+        return value.toFixed(Math.max(0, digits - 1 - Math.floor(Math.log10(size))));
     };
     let labels = [];
     for (let digits = 3; digits <= 15; digits += 1) {
@@ -69,7 +70,34 @@ export const scaleTicks = (vmin, vmax, count = 5) => {
     return values.map((value, i) => ({ value, label: labels[i] }));
 };
 
-export const scaleTitle = (log) => `${log ? 'log₁₀ density' : 'density'} (per unit fractional area)`;
+// The density is per unit area of the engine's (u, v) coordinates. For a, b, c
+// that is the fractional area the ticks count; on a custom plane the ticks count
+// lattice vectors, so the unit names (u, v) instead (the page's help relates them).
+export const scaleTitle = (log, custom) => (
+    `${log ? 'log₁₀ density' : 'density'} (per unit ${custom ? '(u, v)' : 'fractional'} area)`
+);
+
+const labelFont = (s) => `500 ${11 * s}px Inter, system-ui`;
+const widestLabel = (ctx, ticks, s) => {
+    ctx.save();
+    ctx.font = labelFont(s);
+    const widest = Math.max(0, ...ticks.map(({ label }) => ctx.measureText(label).width));
+    ctx.restore();
+    return widest;
+};
+export const BAR_GAP = 12;
+const BAR_WIDTH = 12;
+const TITLE_GAP = 13; // label to the middle of the title
+
+// The room this map's own labels need, at least the usual insets.
+export const scaleRoom = (ctx, vmin, vmax, s) => Math.max(
+    FIGURE_INSETS.right * s,
+    widestLabel(ctx, scaleTicks(vmin, vmax), s) + (BAR_GAP + BAR_WIDTH + 4 + TITLE_GAP + 8) * s
+);
+export const axisRoom = (ctx, frame, vAxis, s) => Math.max(
+    FIGURE_INSETS.left * s,
+    widestLabel(ctx, axisTicks(frame[2] / vAxis.length, frame[3] / vAxis.length), s) + (TICK + 3 + 10 + 8) * s
+);
 
 // The first entry has a line of its own; the rest fill lines up to `maxWidth`.
 export const captionLines = (ctx, [first, ...pieces], maxWidth) => {
@@ -101,7 +129,7 @@ export const drawCaption = (ctx, lines, { x, s, color }) => {
 export const drawAxes = (ctx, { map, frame, uAxis, vAxis, s, color, lineColor }) => {
     const [uMin, uMax, vMin, vMax] = frame;
     ctx.save();
-    ctx.font = `500 ${11 * s}px Inter, system-ui`;
+    ctx.font = labelFont(s);
     ctx.fillStyle = color;
     ctx.strokeStyle = lineColor;
     ctx.lineWidth = 1;
@@ -119,7 +147,11 @@ export const drawAxes = (ctx, { map, frame, uAxis, vAxis, s, color, lineColor })
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    axisTicks(uMin / uAxis.length, uMax / uAxis.length).forEach(({ value, label }) => {
+    // Fewer ticks where the labels would touch (long ones, or a narrow map).
+    const uTicks = [5, 4, 3, 2, 1]
+        .map((most) => axisTicks(uMin / uAxis.length, uMax / uAxis.length, most))
+        .find((ticks) => ticks.length * (widestLabel(ctx, ticks, s) + 4 * s) <= uEnd.x - origin.x) ?? [];
+    uTicks.forEach(({ value, label }) => {
         const at = map(value * uAxis.length, vMin);
         line(at, { x: at.x, y: at.y + TICK * s });
         ctx.fillText(label, at.x, at.y + (TICK + 3) * s);
@@ -149,7 +181,7 @@ export const drawAxes = (ctx, { map, frame, uAxis, vAxis, s, color, lineColor })
 
 // The colour scale of the map on screen: `lut` is the table its pixels were
 // painted with, entry 0 at vmin (bottom) and entry 255 at vmax (top).
-export const drawColorScale = (ctx, { x, top, bottom, height, lut, vmin, vmax, log, s, color, lineColor }) => {
+export const drawColorScale = (ctx, { x, top, bottom, height, lut, vmin, vmax, title, s, color, lineColor }) => {
     const strip = document.createElement('canvas');
     strip.width = 1;
     strip.height = 256;
@@ -160,13 +192,13 @@ export const drawColorScale = (ctx, { x, top, bottom, height, lut, vmin, vmax, l
         image.data.set([lut[entry], lut[entry + 1], lut[entry + 2], 255], row * 4);
     }
     stripCtx.putImageData(image, 0, 0);
-    const barWidth = 12 * s;
+    const barWidth = BAR_WIDTH * s;
     ctx.save();
     ctx.drawImage(strip, 0, 0, 1, 256, x, top, barWidth, bottom - top);
     ctx.strokeStyle = lineColor;
     ctx.lineWidth = 1;
     ctx.strokeRect(x, top, barWidth, bottom - top);
-    ctx.font = `500 ${11 * s}px Inter, system-ui`;
+    ctx.font = labelFont(s);
     ctx.fillStyle = color;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
@@ -177,10 +209,9 @@ export const drawColorScale = (ctx, { x, top, bottom, height, lut, vmin, vmax, l
         widest = Math.max(widest, ctx.measureText(label).width);
     });
     // Beside the bar, moved only as far as the canvas edge asks on a short map.
-    const title = scaleTitle(log);
     const half = ctx.measureText(title).width / 2 + 4 * s;
     const middle = Math.max(half, Math.min(height - half, (top + bottom) / 2));
-    ctx.translate(x + barWidth + widest + 13 * s, middle);
+    ctx.translate(x + barWidth + widest + TITLE_GAP * s, middle);
     ctx.rotate(-Math.PI / 2);
     ctx.textAlign = 'center';
     ctx.fillText(title, 0, 0);
