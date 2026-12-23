@@ -81,7 +81,7 @@ web_app/frontend/src/
   spaceGroupSymbol.js / spaceGroupTable.js   H-M symbol, standard-setting search, centring from the full translation lattice, 230-group table
   wyckoff.js / wyckoffTable.js   Wyckoff letters (1731 ITA positions) read in the naming cell
   symmetryModel.js               structure → finder glue, 2000-site cap (`MAX_SYMMETRY_SITES`; a server folder's `basisOmitted` count gives the same 'not analysed' description) and 384-operation budget, orbitLabel(); analyseSymmetry() exposes the operations, orbits and naming cell
-  averageStructure.js            symmetry-averaged structure of a picked group (no Python counterpart): exactGroup (2-cocycle average → exact operations), chooseOrigin (smallest shift putting the operations on the 1/48 grid), averageOrbit (orbit-averaged mean + pooled covariance, stabilizer-projected), symmetryAveragedStructure (standard cell, point-group-averaged metric, U_ij, occupancies)
+  averageStructure.js            symmetry-averaged structure of a picked group (no Python counterpart): exactGroup (2-cocycle average → exact operations), chooseOrigin (smallest shift putting the operations on the 1/48 grid), averageOrbit (orbit-averaged mean + pooled covariance, stabilizer-projected), symmetryAveragedStructure (standard cell, point-group-averaged metric, U_ij, occupancies); refuses a set that is not an exact closed group (exactGroup) and a file whose atoms per cell differ from the box's on any orbit or element (atomCountErrors)
   cifWriter.js                   CIF 1.1 text of that structure (ASCII; H–M spelling, symop triplets, atom_site + aniso loops, provenance header: an "average-structure model of an RMC configuration", never refined — the local-symmetry interview, 2026-10-24)
   itaOperations.js               the 230 groups' operations in their ITA standard settings (Wyckoff table's: origin choice 2, hexagonal R, monoclinic b / cell choice 1) as compact generators + itaOperations() closure; pinned to spglib (itaOperations.test.js ← tests/generate_ita_operations_fixture.py); the symmetry tests' fixture reads it too
   itaOrigin.js                   itaOriginShift: the shift onto ITA's origin by exact congruence solving (unimodular diagonalForm), the equivalent origin nearest the .rmc6f one, none along a polar axis
@@ -659,8 +659,14 @@ web_app/frontend/src/
   averages away. The symmetry elements sit where the finder's least-squares translations put them.
   `averageStructure.test.js` pins exactness and faithfulness for every case; keep it passing when
   touching the finder's operations, orbits or `setting`.
-- **The Detected SG card never shows a wrong number.** Every reported operation set is a closed
-  group, and a symbol or ITA number is accepted only when it belongs to the detected class and
+  Two things refuse the export with a message in the page's Problems section: operations that are
+  not an exact closed group, and atoms per cell that differ from the box's on any orbit or element
+  (a split site merged or multiplied at a loose tolerance). `cifAtomCount.test.js` reads the files
+  back with its own expander. The count check does not prove the structure right; never say it does.
+- **What the Detected SG card's number rests on.** A reported operation set is closed only within its
+  operations' residuals (`productTable`). At loose tolerances in a small cell (0.57 Å was the lowest
+  seen) it may not be a true group, even under a symbol; only the CIF export checks this exactly.
+  A symbol or ITA number is accepted only when it belongs to the detected class and
   centring in a standard setting. Otherwise the card shows the crystal class, a "≥" lower bound,
   "undetermined" or "not analysed" (number null, no Wyckoff letters). Wyckoff labels are
   `wyckoffMultiplicity` + letter (naming-cell multiplicity, `orbitLabel()`), not the given-cell orbit
