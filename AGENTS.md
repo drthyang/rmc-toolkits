@@ -91,7 +91,8 @@ web_app/frontend/src/
   colormaps.js                   colormap LUTs for the KDE canvas
   atomColors.js                  the one element-colour map per model (CPK/Jmol table + fallbacks, placed by abundance, similar colours separated in OKLab incl. simulated colour-blind vision; speciesCounts, elementColorNote) — every page that draws atoms
   plotPalette.js                 InteractivePlot series colours (its own module for Fast Refresh)
-  figureExport.js                PNG/SVG figure export and downloadBlob/sanitizeFilename
+  figureExport.js                PNG/SVG figure export (a chart's visible legend drawn in a strip above it) and downloadBlob/sanitizeFilename
+  figureNames.js                 saved figures' file names: the run's stem first (figureRun, runFilename), one name per figure in a ZIP (distinctNames)
   zipArchive.js                  dependency-free store-only ZIP writer ("Save all figures", Auto StoG export)
   moveStats.js                   per-atom sampling ratios from the .rmc6f move counters (Model information card)
   structureReport.js             whether a structure read looks mid-write (Live Data keeps the previous summary)

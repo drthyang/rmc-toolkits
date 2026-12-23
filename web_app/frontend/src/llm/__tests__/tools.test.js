@@ -391,3 +391,89 @@ describe('tool helpers', () => {
         expect(fitToBudget(null, 10)).toBeNull();
     });
 });
+
+// Trimming a result ends for any data. A pair nested in an array was once
+// replaced by another pair ([x, '… 1 more omitted']), for ever: the page froze.
+// A pass over the data is one JSON.stringify of the whole result, so the
+// passes are counted there, and a run over its bound throws instead of hanging.
+describe('fitToBudget ends, whatever the data', () => {
+    // The bound: every pass either removes at least one array item, or cuts a
+    // nested pair to its first item and the note, once per pair.
+    const passBound = (node) => {
+        if (!node || typeof node !== 'object') return 0;
+        const inner = Object.values(node).reduce((sum, child) => sum + passBound(child), 0);
+        return Array.isArray(node) ? node.length + 1 + inner : inner;
+    };
+    const fitCounted = (value, budget) => {
+        const bound = passBound(value);
+        const stringify = JSON.stringify;
+        let passes = -1; // the first is fitToBudget's own measure of the value
+        const spy = vi.spyOn(JSON, 'stringify').mockImplementation((node, ...rest) => {
+            if (!Array.isArray(node)) passes += 1;
+            if (passes > bound) throw new Error(`still trimming after ${bound} passes`);
+            return stringify(node, ...rest);
+        });
+        try {
+            return fitToBudget(value, budget);
+        } finally {
+            spy.mockRestore();
+        }
+    };
+    const long = 'z'.repeat(300);
+
+    it.each([
+        ['a nested pair', { rows: [['a', 'b']], note: long }],
+        ['a nested pair whose first item is long', { rows: [[long, 'b']] }],
+        ['nested rows of four', { rows: [['½ 0 0', 1.2, 50.1, 0.3], ['0 ½ 0', 1.1, 40.2, 0.1]], note: long }],
+        ['pairs in pairs', { rows: [[[[1, 2], [3, 4]], [[5, 6], [7, 8]]]], note: long }],
+        ['objects between the arrays', { rows: [[{ a: [[1, 2]], b: { c: [[3, 4], [5, 6]] } }, 1]], note: long }],
+        ['empty arrays and objects', { rows: [[], [[]], {}, [[], []]], note: long }],
+        ['data that already ends in the note', { rows: [['a', '… 1 more omitted']], note: long }],
+        ['one huge string', { text: 'z'.repeat(100000) }],
+        ['one huge string in a nested array', { rows: [['z'.repeat(100000)]] }]
+    ])('%s', (_, value) => {
+        const before = JSON.stringify(value);
+        expect(fitCounted(value, 100).truncated).toBe(true);
+        expect(JSON.stringify(value)).toBe(before);
+    });
+
+    it('goes on to the next array when the largest nested pair can be cut no further', () => {
+        const value = { rows: [['a'.repeat(60), 'b']], values: Array.from({ length: 20 }, (_, i) => i) };
+        expect(fitCounted(value, 135)).toEqual({
+            rows: [['a'.repeat(60), '… 1 more omitted']], values: [0, 1, 2, 3, 4], values_omitted: 15
+        });
+    });
+
+    it('generated nested data, at every budget', () => {
+        let seed = 17;
+        const random = (n) => {
+            seed = (seed * 48271) % 2147483647;
+            return seed % n;
+        };
+        const generate = (depth) => {
+            const kind = random(depth > 0 ? 8 : 3);
+            if (kind === 0) return random(1000) / 10;
+            if (kind === 1) return 'y'.repeat(random(30));
+            if (kind === 2) return null;
+            if (kind < 7) return Array.from({ length: random(5) }, () => generate(depth - 1));
+            return Object.fromEntries(Array.from({ length: random(4) }, (_, i) => [`k${i}`, generate(depth - 1)]));
+        };
+        for (let n = 0; n < 300; n += 1) {
+            const value = { a: generate(5), b: generate(5) };
+            for (const budget of [60, 120, 300]) {
+                const fitted = fitCounted(value, budget);
+                expect(fitted.truncated || JSON.stringify(fitted).length <= budget).toBe(true);
+            }
+        }
+    });
+
+    it('a nested array cut before keeps its text, byte for byte', () => {
+        const rows = [[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `${n}`.repeat(12))];
+        const text = (budget) => budgetJson({ rows }, budget);
+        expect(text(70)).toBe('{"rows":[["111111111111","222222222222","… 3 more omitted"]]}');
+        expect(text(50)).toBe('{"rows":[["111111111111","… 2 more omitted"]]}');
+        expect(budgetJson({ rows: [['a', 'b'.repeat(80)]] }, 60)).toBe('{"rows":[["a","… 1 more omitted"]]}');
+        // Directly under a key the cut is a count, so such a pair can still be cut.
+        expect(budgetJson({ rows: ['a'.repeat(20), '… 1 more omitted'] }, 50)).toBe('{"rows":["aaaaaaaaaaaaaaaaaaaa"],"rows_omitted":1}');
+    });
+});

@@ -188,7 +188,9 @@ validation's live arms are offered compute-only tools: no view or change tool re
    `resultStatus`, from `executeToolCall` (ok, refused, error) or the constructors for a call that
    did not run. A thrown error becomes an error result whose message the model reads.
    `toolMessage()` writes the message the model reads; `fitToBudget()` halves the largest array,
-   recording `*_omitted`, until a result fits. It never trims silently.
+   recording `*_omitted` (or a last item `… n more omitted` in an array inside an array), until a
+   result fits or nothing is left to halve; then it cuts the text. It ends for any data and never
+   trims silently.
 6. **`copilot/agentLoop.js`**: `runCopilotTurn()` is a pure async generator of UI events, the turn
    module's internal module (`copilot/turn.js` is its one production caller). It calls a model
    port, so the tests script the model's replies, and before each model call it emits the request
