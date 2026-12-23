@@ -260,7 +260,9 @@ validation's live arms are offered compute-only tools: no view or change tool re
    (`seriesTrend`, `judgeConvergence`) is the **source of truth** for the badge, `assess_convergence`
    and the context's `watchdog_status`. The LLM only writes the tooltip note, and only when the status flips or enough new data
    arrived. Its request runs at temperature 0, or with none for a model that takes none (Claude:
-   `provider/sampling.js`).
+   `provider/sampling.js`). Another address, model or key ends the request before it. A new address
+   is asked at once with its own saved key; a key being typed is used only once it has stayed the
+   same for two seconds (`KEY_SETTLE_MS`), so no part of one is ever sent.
 10. **`useAssistant.js`, `useCopilot.js` and `components/`**
     - `useAssistant()` holds the settings, the connection probe (with auto-connect) and the run
       context.
@@ -954,11 +956,12 @@ each analysis adds up to 3,000 characters more.
   too): the finish reason, whatever its case and what follows a colon (the length limit or a full
   context window; a filter or a refusal; an error or an abort), a data line before it that cannot be
   read (part of the reply is lost, so a marker that follows does not make it whole; a keep-alive word
-  such as `ping` is no content, and after the finish reason none is left to lose), or no finish marker (neither a
-  `finish_reason` nor `[DONE]`; on Ollama no `done` chunk). A missing marker counts only where one is
-  expected: Ollama, LM Studio, the cloud presets, and a server that has sent one since the page was
-  opened (streamed replies and the watchdog's plain ones are remembered apart). Any other server may never send one, so its answers get no line; nor does a finish reason
-  that is no known word.
+  such as `ping` is no content, on Ollama's own stream too, and after the finish reason none is left to
+  lose), or no finish marker (neither a `finish_reason` nor `[DONE]`; on Ollama no `done` chunk). A
+  missing marker counts only where one is expected: Ollama, LM Studio, the cloud presets, and a server
+  that has sent one since the page was opened (streamed replies and the watchdog's plain ones are
+  remembered apart). Any other server may never send one, so its answers get no line; nor does a
+  finish reason that is no known word.
 - **No call from an incomplete reply runs**, a whole call beside a cut one included: which calls the
   model meant is not known, and a call cut after its name would run with the tool's defaults. With
   no text left, the model gets the one reminder an empty reply gets. Where the end of the reply does

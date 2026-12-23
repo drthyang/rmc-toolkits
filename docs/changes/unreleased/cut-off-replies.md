@@ -14,6 +14,7 @@
 - A connection that breaks during a reply says so in the same words in every browser, with what to
   check, and an error that a provider sends as a list (Gemini) shows its reason.
 - The watchdog no longer shows a note that was cut off, and a server that does not answer no longer
-  holds up the notes from the next one.
+  holds up the notes from the next one. While an API key is typed it asks for nothing; the note is
+  asked for once, two seconds after the last character.
 - The Copilot's validation has a new protocol version, 2026-12-22.1; its records and those of
   2026-11-01.1 are not strictly comparable.

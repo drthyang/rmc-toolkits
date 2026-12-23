@@ -153,8 +153,9 @@ export const forgetFinishMarkers = () => {
 // before. Of any other server it cannot be told.
 const sendsFinishMarkers = (baseUrl, marked) => Boolean(providerForUrl(baseUrl)?.cloud) || marked.has(serverAddress(baseUrl));
 
-// Data lines some servers send only to keep the connection open.
-const KEEP_ALIVE = /^(ping|keep-?alive|heartbeat)$/i;
+// Words some servers send only to keep the connection open, in a data line or,
+// in Ollama's own stream (ollama.js), as a line.
+export const KEEP_ALIVE = /^(ping|keep-?alive|heartbeat)$/i;
 
 /**
  * One read of a reply's body. A connection that breaks says so in the same
@@ -211,14 +212,15 @@ export async function* streamChat({ baseUrl, model, messages, temperature = 0.2,
             buffer = done ? '' : lines.pop() ?? '';
             for (const line of lines) {
                 if (!line.startsWith('data:')) {
-                    // The stream stopped inside the word.
-                    if (done && line && 'data:'.startsWith(line)) unreadable = true;
+                    // The stream stopped inside the word. (Here and below: after
+                    // the finish reason no content is left to lose.)
+                    if (done && !marked && line && 'data:'.startsWith(line)) unreadable = true;
                     continue;
                 }
                 const data = line.slice(5).trim();
                 if (KEEP_ALIVE.test(data)) continue;
                 if (!data) {
-                    if (done) unreadable = true;
+                    if (done && !marked) unreadable = true;
                     continue;
                 }
                 if (data === '[DONE]') {
@@ -230,7 +232,6 @@ export async function* streamChat({ baseUrl, model, messages, temperature = 0.2,
                 try {
                     parsed = unwrapped(JSON.parse(data));
                 } catch {
-                    // After the finish reason no content is left to lose.
                     if (!marked) unreadable = true;
                     continue;
                 }

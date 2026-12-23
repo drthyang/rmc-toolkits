@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { completeChat } from '../provider/client';
 import { detectServer } from '../provider/contextGuard';
+import { serverAddress } from '../provider/presets';
 import { temperatureFor } from '../provider/sampling';
 import { buildWatchdogMessages, parseWatchdogReply } from '../prompts/templates';
 import { classifyRun, significantChange, watchdogRunStats } from './heuristics';
@@ -22,6 +23,9 @@ import { classifyRun, significantChange, watchdogRunStats } from './heuristics';
 const MS_PER_MINUTE = 60000;
 // How long the question what kind of server it is may take.
 const SERVER_KIND_MS = 2000;
+// How long a key must stay as it is before it is used: the key field saves it at
+// every character.
+const KEY_SETTLE_MS = 2000;
 
 // Whether the server always marks the end of a reply: Ollama and LM Studio do.
 // One that does not say in time what it is counts as any other.
@@ -65,6 +69,17 @@ export const useWatchdog = ({ rValueFile, settings }) => {
 
     const { baseUrl, model, apiKey, watchdogIntervalMin = 5 } = settings || {};
 
+    // The keys that are not being typed, by address: those saved when the page
+    // opened, and each new one once it has settled.
+    const address = serverAddress(baseUrl);
+    const [settledKeys, setSettledKeys] = useState(() => ({ ...settings?.apiKeys, [address]: apiKey }));
+    const keySettled = (settledKeys[address] || '') === (apiKey || '');
+    useEffect(() => {
+        if (keySettled) return undefined;
+        const timer = setTimeout(() => setSettledKeys((current) => ({ ...current, [address]: apiKey })), KEY_SETTLE_MS);
+        return () => clearTimeout(timer);
+    }, [keySettled, address, apiKey]);
+
     // A request belongs to the server and model it was sent to: another one
     // (or leaving the page) ends it, so it never holds up the next.
     useEffect(() => () => {
@@ -84,7 +99,7 @@ export const useWatchdog = ({ rValueFile, settings }) => {
                 : { ...current, status, source: 'heuristic', note: null }
         ));
 
-        if (!baseUrl || !model || inFlightRef.current) return;
+        if (!baseUrl || !model || !keySettled || inFlightRef.current) return;
         const statusChanged = status !== lastLlmRef.current.status;
         const intervalElapsed = Date.now() - lastLlmRef.current.at >= watchdogIntervalMin * MS_PER_MINUTE;
         if (!statusChanged && !(intervalElapsed && significantChange(lastLlmRef.current.stats, stats))) {
@@ -121,7 +136,7 @@ export const useWatchdog = ({ rValueFile, settings }) => {
             lastLlmRef.current = { status, stats, at: Date.now() };
             inFlightRef.current = false;
         });
-    }, [enabled, nSteps, lastValue, baseUrl, model, apiKey, watchdogIntervalMin, column]);
+    }, [enabled, nSteps, lastValue, baseUrl, model, apiKey, keySettled, watchdogIntervalMin, column]);
 
     if (!enabled || nSteps < 2) {
         return { status: 'off', source: 'heuristic', note: null, lastCheckedAt: null, column, allTerms };

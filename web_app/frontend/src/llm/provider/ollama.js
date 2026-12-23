@@ -19,7 +19,7 @@
 // ends on `{ unfinished: 'no_marker' }`; a line before it that is not whole JSON
 // lost part of the reply (`{ unfinished: 'unreadable' }`), as in client.js.
 
-import { httpError, readBody } from './client';
+import { KEEP_ALIVE, httpError, readBody } from './client';
 import { requestUrl } from './presets';
 import { readFinishReason } from './replyEnd';
 
@@ -109,7 +109,7 @@ export async function* streamOllamaChat({
     let unreadable = false;
     const handle = function* (line) {
         const text = line.trim();
-        if (!text) return;
+        if (!text || KEEP_ALIVE.test(text)) return;
         let chunk;
         try {
             chunk = JSON.parse(text);

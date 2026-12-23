@@ -417,6 +417,32 @@ describe('what arrived decides, before anything is dropped', () => {
         expect((await ask('openai', [after])).ran).toEqual([{ site: 3 }]);
     });
 
+    it('what is left of a line after the finish reason is ignored, however it ends', async () => {
+        for (const server of ['openai', 'lmstudio', 'other']) {
+            const end = wire('openai', { finish: 'tool_calls' }).replace('data: [DONE]\n\n', '');
+            for (const tail of ['d', 'da', 'data', 'data:', 'data: ', 'data: [DO', 'data: {"usa']) {
+                const { ran, done } = await ask(server, [whole + end + tail, `${wire('openai', { text: 'Fine.', finish: 'stop' }).replace('data: [DONE]\n\n', '')}${tail}`]);
+                expect(ran, `${server} ${tail}`).toEqual([{ site: 3 }]);
+                expect(done, `${server} ${tail}`).toMatchObject({ text: 'Fine.', reason: null, outcome: { status: 'achieved' } });
+            }
+        }
+    });
+
+    it('the same keep-alive words are ignored in Ollama\'s own stream', async () => {
+        const call = `${JSON.stringify({ message: { tool_calls: [{ function: { name: 'measure', arguments: { site: 3 } } }] }, done: false })}\n`;
+        const last = `${JSON.stringify({ message: { content: '' }, done: true, done_reason: 'stop' })}\n`;
+        for (const word of ['ping', 'PING', 'keep-alive', 'keepalive', 'heartbeat']) {
+            for (const reply of [`${word}\n${call}${last}`, `${call}${word}\n${last}`, `${call}${last}${word}\n`]) {
+                const { ran, done } = await ask('ollama', [reply, `${word}\n${wire('ollama', { text: 'Fine.', finish: 'stop' })}`]);
+                expect(ran, word).toEqual([{ site: 3 }]);
+                expect(done, word).toMatchObject({ text: 'Fine.', reason: null, outcome: { status: 'achieved' } });
+            }
+            // It is no finish marker either.
+            expect((await ask('ollama', [`${call}${word}\n`])).ran, word).toEqual([]);
+        }
+        expect((await ask('ollama', [`${call}oops\n${last}`])).ran).toEqual([]);
+    });
+
     it('a keep-alive line is no content; any other word that cannot be read is', async () => {
         for (const word of ['ping', 'PING', 'keep-alive', 'keepalive', 'heartbeat']) {
             forgetServers();

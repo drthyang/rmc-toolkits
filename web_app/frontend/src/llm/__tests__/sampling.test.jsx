@@ -16,6 +16,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import ConnectionSettings from '../components/ConnectionSettings';
 import { takesNoTemperature, temperatureFor } from '../provider/sampling';
 import { forgetServers } from '../provider/contextGuard';
+import { DEFAULT_SETTINGS, saveSettings, useLlmSettings } from '../settings';
+import { classifyRun } from '../watchdog/heuristics';
 import { useWatchdog } from '../watchdog/useWatchdog';
 
 const ANTHROPIC = 'https://api.anthropic.com/v1';
@@ -130,8 +132,8 @@ describe('the watchdog\'s request (useWatchdog → completeChat)', () => {
     describe('a server that does not answer', () => {
         const never = () => new Promise(() => {});
         const note = () => Response.json({ choices: [{ message: { content: 'STATUS: improving\nNOTE: Still falling.' }, finish_reason: 'stop' }] });
-        const Badge = ({ baseUrl }) => useWatchdog({
-            rValueFile, settings: { baseUrl, model: 'm', apiKey: '', watchdogEnabled: true, watchdogIntervalMin: 5 }
+        const Badge = ({ baseUrl, file = rValueFile }) => useWatchdog({
+            rValueFile: file, settings: { baseUrl, model: 'm', apiKey: '', watchdogEnabled: true, watchdogIntervalMin: 5 }
         }).note;
         const show = async (baseUrl, ms = 0) => {
             await act(async () => { root.render(<Badge baseUrl={baseUrl} />); });
@@ -169,6 +171,20 @@ describe('the watchdog\'s request (useWatchdog → completeChat)', () => {
             expect(chats).toEqual(['localhost:11434', 'box.test']);
         });
 
+        it('a late answer from the address before does not release the request that runs now', async () => {
+            const waiting = {};
+            const chats = serve((url) => (/chat/.test(url) ? new Promise((resolve) => { waiting[new URL(url).host] = resolve; }) : Response.json({})));
+            await show(OLLAMA);
+            await show('http://box.test/v1');
+            await act(async () => { waiting['localhost:11434'](note()); await vi.advanceTimersByTimeAsync(0); });
+            // The run now rises: a new status, which would be asked about at once.
+            const rising = { ...rValueFile, plotData: { ...rValueFile.plotData, series: [{ label: 'chi', x: [0, 1, 2, 3, 4], y: [2, 3, 4, 5, 9] }] } };
+            expect(classifyRun(rising.plotData)).not.toBe(classifyRun(rValueFile.plotData));
+            await act(async () => { root.render(<Badge baseUrl="http://box.test/v1" file={rising} />); });
+            await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+            expect(chats).toEqual(['localhost:11434', 'box.test']);
+        });
+
         it('another address is asked at once, whatever the first one was still doing', async () => {
             for (const hangs of [/api/, /11434.*chat/]) {
                 forgetServers();
@@ -180,6 +196,100 @@ describe('the watchdog\'s request (useWatchdog → completeChat)', () => {
                 expect(chats.at(-1), String(hangs)).toBe('box.test');
                 expect(container.textContent).toContain('Still falling.');
             }
+        });
+    });
+
+    describe('while the settings change (the app\'s own store)', () => {
+        const BOX = 'http://box.test/v1';
+        const OTHER = 'http://other.test/v1';
+        let sent;
+        const App = ({ file }) => useWatchdog({ rValueFile: file, settings: useLlmSettings() }).note;
+        const show = (points = 4) => {
+            const y = Array.from({ length: points }, (_, index) => points - index);
+            return act(async () => { root.render(<App file={{ ...rValueFile, plotData: { chiColumn: null, series: [{ label: 'chi', x: y.map((_, index) => index), y }] } }} />); });
+        };
+        const wait = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+        const save = (patch) => act(async () => { saveSettings(patch); });
+        // As the key field saves it: at every character.
+        const type = async (key, ms = 150) => {
+            for (let end = 1; end <= key.length; end += 1) {
+                await save({ apiKey: key.slice(0, end) });
+                await wait(ms);
+            }
+        };
+        const keys = () => sent.map(({ host, key }) => [host, key]);
+
+        beforeEach(async () => {
+            forgetServers();
+            vi.useFakeTimers();
+            sent = [];
+            // Every note stays pending until its request is ended.
+            vi.stubGlobal('fetch', vi.fn((url, { headers = {}, signal } = {}) => new Promise((resolve, reject) => {
+                sent.push({ host: new URL(url).host, key: headers.Authorization ?? null, signal });
+                signal?.addEventListener('abort', () => reject(signal.reason));
+            })));
+            saveSettings({ ...DEFAULT_SETTINGS, baseUrl: OTHER, apiKey: 'other-key' });
+            saveSettings({ baseUrl: BOX, model: 'm', apiKey: '', watchdogEnabled: true });
+        });
+        afterEach(() => {
+            vi.useRealTimers();
+            saveSettings({ ...DEFAULT_SETTINGS });
+        });
+
+        it('a key typed by hand is sent once, whole, after the typing has settled', async () => {
+            await show();
+            expect(keys()).toEqual([['box.test', null]]);
+            await type('secret');
+            // New points of the run in the middle of the typing ask for nothing either.
+            await show(5);
+            await wait(500);
+            await save({ apiKey: 'secret-1' });
+            expect(keys()).toEqual([['box.test', null]]);
+            // The request with the old key ended with the first character.
+            expect(sent[0].signal.aborted).toBe(true);
+            await wait(5000);
+            expect(keys()).toEqual([['box.test', null], ['box.test', 'Bearer secret-1']]);
+            await show(6);
+            await wait(5000);
+            expect(sent).toHaveLength(2);
+        });
+
+        it('a key counts as settled at its own address only', async () => {
+            await show();
+            // On the way it reads like the key saved for the other address.
+            await type('other-key-2');
+            expect(sent).toHaveLength(1);
+            await wait(5000);
+            expect(keys()).toEqual([['box.test', null], ['box.test', 'Bearer other-key-2']]);
+        });
+
+        it('another address is asked at once with its own key, in the middle of the typing too', async () => {
+            await show();
+            await type('sec');
+            await save({ baseUrl: OTHER });
+            await wait(0);
+            expect(keys()).toEqual([['box.test', null], ['other.test', 'Bearer other-key']]);
+            await wait(5000);
+            expect(sent).toHaveLength(2);
+            expect(sent.map(({ signal }) => signal.aborted)).toEqual([true, false]);
+            // Back at the first address, its key has not settled yet; then it goes there only.
+            await save({ baseUrl: BOX });
+            await wait(100);
+            expect(sent).toHaveLength(2);
+            expect(sent[1].signal.aborted).toBe(true);
+            await wait(5000);
+            expect(keys().at(-1)).toEqual(['box.test', 'Bearer sec']);
+        });
+
+        it('an address saved together with the first character of its key waits for the rest', async () => {
+            await show();
+            await save({ baseUrl: 'http://new.test/v1', apiKey: 'k' });
+            await wait(200);
+            await save({ apiKey: 'key' });
+            await wait(200);
+            expect(sent).toHaveLength(1);
+            await wait(5000);
+            expect(keys()).toEqual([['box.test', null], ['new.test', 'Bearer key']]);
         });
     });
 });
