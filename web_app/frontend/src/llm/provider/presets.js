@@ -7,20 +7,22 @@
 // machine. Cloud providers speak the same dialect but need a Bearer API key —
 // and, unlike the local ones, they receive the run-derived context, so they are
 // flagged `cloud` and surfaced with a data-leaves-your-device warning.
+// `corsHint` takes the origin of the open page (ConnectionSettings.jsx): a local
+// server must allow that one, and it differs from one copy of the app to another.
 export const PROVIDER_PRESETS = [
     {
         id: 'ollama',
         label: 'Ollama',
         baseUrl: 'http://localhost:11434/v1',
         cloud: false,
-        corsHint: 'Allow this site before starting the server: OLLAMA_ORIGINS="https://drthyang.github.io" ollama serve (or OLLAMA_ORIGINS="*").'
+        corsHint: (origin) => `Allow this site before starting the server: OLLAMA_ORIGINS="${origin}" ollama serve (or OLLAMA_ORIGINS="*").`
     },
     {
         id: 'lmstudio',
         label: 'LM Studio',
         baseUrl: 'http://localhost:1234/v1',
         cloud: false,
-        corsHint: 'Enable CORS in LM Studio: Developer tab → server settings → Enable CORS, then start the local server.'
+        corsHint: () => 'Enable CORS in LM Studio: Developer tab → server settings → Enable CORS, then start the local server.'
     },
     {
         id: 'openai',
@@ -28,7 +30,7 @@ export const PROVIDER_PRESETS = [
         baseUrl: 'https://api.openai.com/v1',
         cloud: true,
         keyUrl: 'https://platform.openai.com/api-keys',
-        corsHint: 'Needs an OpenAI API key. Your run data is sent to OpenAI — it does not stay on your device.'
+        corsHint: () => 'Needs an OpenAI API key. Your run data is sent to OpenAI — it does not stay on your device.'
     },
     {
         id: 'gemini',
@@ -36,7 +38,7 @@ export const PROVIDER_PRESETS = [
         baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
         cloud: true,
         keyUrl: 'https://aistudio.google.com/apikey',
-        corsHint: 'Needs a Google AI Studio (Gemini) API key. Your run data is sent to Google — it does not stay on your device.'
+        corsHint: () => 'Needs a Google AI Studio (Gemini) API key. Your run data is sent to Google — it does not stay on your device.'
     },
     {
         // Anthropic's OpenAI-compatible endpoint speaks the same /chat/completions
@@ -49,7 +51,7 @@ export const PROVIDER_PRESETS = [
         baseUrl: 'https://api.anthropic.com/v1',
         cloud: true,
         keyUrl: 'https://console.anthropic.com/settings/keys',
-        corsHint: 'Needs an Anthropic (Claude) API key. Your run data is sent to Anthropic — it does not stay on your device.'
+        corsHint: () => 'Needs an Anthropic (Claude) API key. Your run data is sent to Anthropic — it does not stay on your device.'
     }
 ];
 

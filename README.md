@@ -10,7 +10,7 @@ ellipsoids, displacement directions, atomic density) and **decide the next step*
 analysis, or the next RMC run. An optional **AI Copilot** beside the pages runs those same analyses
 for you and checks its own answers. Nothing to install.
 
-### ▶️ Open the app: [drthyang.github.io/rmc-toolkits](https://drthyang.github.io/rmc-toolkits/)
+### ▶️ Open the app: [drthyang.com/rmc-toolkits](https://drthyang.com/rmc-toolkits/)
 
 1. Open the link above (desktop, iPad or phone).
 2. Press **Demo** for the bundled example run (GaTa₄Se₈, 250 K), or **Select Folder** and pick
