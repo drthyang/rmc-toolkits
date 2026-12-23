@@ -24,7 +24,7 @@ import { formatWindow } from './bondGeometryInputs';
 // "Just outside" an end of the window (Å), read from g(r), and the share of
 // the shell (of the window's bonds, for a window apart from the shell) that
 // must lie there. Checked by a separate count on 13,552 results (one window or
-// two, 0.05–2.4 Å wide; 20 invented boxes, and the Demo's nine pairs from 2 to
+// two, up to 2.4 Å wide; 20 invented boxes, and the Demo's nine pairs from 2 to
 // 6 Å): no warning, count or sentence was false.
 export const OUTSIDE_STRIP_A = 0.1;
 // Without g(r) only the bonds inside the window are known: the strip inside
