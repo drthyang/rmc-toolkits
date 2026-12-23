@@ -76,6 +76,11 @@
   scroll-margin-bottom: 0.75rem;
 }
 
+/* The line before a run is open: its `?` text reads as a paragraph. */
+.first-screen .ui-info__popover {
+  text-align: left;
+}
+
 .workspace-pages {
   flex: 1;
   min-width: 0;
@@ -393,8 +398,10 @@
   }
 
   /* A control reached with Tab or Shift+Tab stops clear of the pinned header
-     strip and of the screen's foot, with room for its focus ring. */
-  .workspace-pages :is(a, button, input, select, summary, [tabindex]) {
+     strip and of the screen's foot, with room for its focus ring. Not one that
+     is pressed (inputModality.js): it is in view, and the margin would scroll
+     the page under the finger. */
+  :root:not([data-input='pointer']) .workspace-pages :is(a, button, input, select, summary, [tabindex]) {
     scroll-margin-block: calc(var(--header-pinned-h, 0px) + 0.75rem) 0.75rem;
   }
 

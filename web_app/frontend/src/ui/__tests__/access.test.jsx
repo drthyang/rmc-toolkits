@@ -247,8 +247,17 @@ describe('with the style sheets loaded', () => {
         expect(INDEX).toMatch(/\n::placeholder \{\s*color: var\(--subtle\);\s*opacity: 1;/);
     });
 
-    it('a page control takes focus clear of the pinned header', () => {
-        expect(SHEETS.join('')).toMatch(/\.workspace-pages :is\([^)]*\]\) \{\s*scroll-margin-block: calc\(var\(--header-pinned-h, 0px\)/);
+    it('a page control reached with a key stops clear of the pinned header; a pressed one does not move', () => {
+        const rule = SHEETS.join('').match(/([^{}]*\.workspace-pages :is\([^{}]*)\{\s*scroll-margin-block: calc\(var\(--header-pinned-h, 0px\)/);
+        const select = mount('<div class="workspace-pages"><select></select></div>', 'select');
+        const matches = () => select.matches(rule[1].trim());
+        expect(matches()).toBe(true);
+        document.documentElement.dataset.input = 'pointer';
+        try {
+            expect(matches()).toBe(false);
+        } finally {
+            delete document.documentElement.dataset.input;
+        }
     });
 
     it('a hidden series keeps a legible name: no fade on its button', () => {
