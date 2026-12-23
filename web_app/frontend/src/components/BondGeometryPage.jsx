@@ -48,6 +48,7 @@ import { tripletInputsFromRequest, tripletRequestFromInputs } from '../workers/t
 import { registerBondGeometry } from '../bondGeometryControl';
 import { BOND_GEOMETRY_LIMITS, DEFAULT_INPUTS, sameRequest } from '../bondGeometryInputs';
 import { grTabForFocus } from '../bondGeometryTabs';
+import { windowWarning } from '../bondWindowCheck';
 import { FOCUS_ATTR } from '../llm/focus/focus';
 import AppFooter from './AppFooter';
 import './BondGeometryPage.css';
@@ -764,6 +765,13 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
     // engine's (coordinationSummary; null values without central atoms).
     const coordinationSummary = result?.coordinationSummary?.modal != null ? result.coordinationSummary : null;
 
+    // The shown result's window cuts through a shell (bondWindowCheck.js). Not
+    // judged while the partials or the model's density are still being read:
+    // without them another rule would answer first.
+    const windowCutWarning = useMemo(() => (
+        partialsLoading || (partials && !structure) ? null : windowWarning(result, { partials, structure })
+    ), [result, partials, partialsLoading, structure]);
+
     // Bond tiles show physical bonds, each once (uniqueBonds). With the end
     // element equal to the central one every bond is found from both of its
     // ends, so the B-centred count (lengths.count, which the coordination
@@ -1161,6 +1169,17 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
                                         <ToolButton onClick={() => setAngleRange(null)} aria-label="Clear the angle range">
                                             Clear
                                         </ToolButton>
+                                    </span>
+                                )}
+                                {/* About the shown result, on every tab, as the KPI rail
+                                    is. Once the inputs change, the stale cue takes its
+                                    place, so the header keeps its height. */}
+                                {windowCutWarning && !computing && !stale && (
+                                    <span className="geom-window-cut">
+                                        <Chip tone="warn">{windowCutWarning.line}</Chip>
+                                        <InfoBadge label="About the bond window warning" align="end">
+                                            {windowCutWarning.details.map((text) => <p key={text}>{text}</p>)}
+                                        </InfoBadge>
                                     </span>
                                 )}
                                 {!showGr && stale && (

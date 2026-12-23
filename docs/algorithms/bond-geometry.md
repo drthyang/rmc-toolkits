@@ -798,6 +798,26 @@ Compute, so nothing moves when a result lands:
   plot (inert); both show a centred *Computing A–B–C…* badge, and the button a spinner
   (`aria-busy`). Motion is off under `prefers-reduced-motion`.
 - **Stale**: see Step 2.
+- **A window that cuts a shell** ([bondWindowCheck.js](../../web_app/frontend/src/bondWindowCheck.js)):
+  an amber line in the hero's header, "Only part of the Se shell is counted", with the numbers behind
+  its **?**: the neighbours in the window and in the whole first shell, both integrated from the
+  partial $g(r)$, and the shell's window. It describes the shown result, not the boxes, and never
+  changes a number. It shows when both hold:
+  1. the app's one cut rule says so (`windowCut` in `src/llm/context/shells.js`, which
+     `compute_bond_angles` also reads): the window meets the pair's first shell and holds fewer
+     neighbours than the whole shell by at least max(0.5, 15 %). Where there is no shell to compare (no
+     partials, no closed shell, or a window apart from the first one) the A–B counts decide: more than
+     half the central atoms with no neighbour, or fewer than 60 % with the most common number. The
+     line is then "The window may miss part of the Se shell". A B–C window of its own has no such
+     counts, so without partials it is not judged;
+  2. bonds lie at an end of the window: at least `EMPTY_EDGE_SHARE` (1 %) of them within
+     `EDGE_STRIP_A` (0.05 Å, or one bin of the length histogram if wider) of its minimum or its
+     maximum. A window whose two ends stand in empty gaps cuts through nothing, though the counts
+     differ between two kinds of site (on the Demo half the Se have no Ga), or though 2 long bonds of
+     a drawn-out octahedron lie beyond the gap.
+
+  It is hidden while a new result is computed, until the partials and the model's density are read,
+  and once the inputs differ from the shown result's: the *inputs changed* chip takes its place.
 - **No angles** (no A–B–C triplet inside the windows — Ga–Ta–Se under the default 2–3 Å
   windows, say, whose Ga–Ta shell sits near 4.4 Å): the payload's curves are all zero (engine
   Step 6), and drawn they would read as a measured absence of every angle.
@@ -855,6 +875,7 @@ colour (`#F39B7F`) there; before 0.6.0 it fell back to the palette's cyan, next 
 | Bin width | 1.0° | realized width comes back in the payload |
 | Angle view | sin-corrected | toggle to per-degree density |
 | Guide debounce | 400 ms | `useDebounced` on all four window inputs (guides and window chips) |
+| `EDGE_STRIP_A`, `EMPTY_EDGE_SHARE` | 0.05 Å, 1 % | an end of the window with fewer of its bonds than this in the strip stands in an empty gap: no cut-shell warning (Step 7) |
 | Cloud stride cap | 120 000 points | `MAX_CLOUD_POINTS`, display only |
 
 ### Caveats
