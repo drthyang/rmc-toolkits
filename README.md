@@ -158,8 +158,9 @@ Self-hosting, the backend API, file patterns and the Python package:
 
 ## Status
 
-Beta: version **0.8.0** ([changelog](docs/CHANGELOG.md)). The Python package needs Python 3.10 or
-newer. The AI Copilot is experimental: trust its step cards' checks over its own verdict.
+Beta. The [changelog](docs/CHANGELOG.md) lists every release, the latest first. The Python package
+needs Python 3.10 or newer. The AI Copilot is experimental: trust its step cards' checks over its
+own verdict.
 
 ## Documentation
 
