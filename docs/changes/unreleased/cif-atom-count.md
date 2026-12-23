@@ -9,6 +9,8 @@
 - Rare elements: an occupancy below 0.01 is printed to three significant digits instead of four
   decimals, and so is a count below 0.01 in the formula. One K among 21,952 sites was printed as
   0.0000 (and `K0` in the formula), so the file held no K. The count is made on the printed numbers.
+  Every element of such a site gets the same number of decimals, so that rounding does not take the
+  site's total above 1, which some CIF readers refuse.
 - It also refuses operations that do not form a closed group. In small cells, at loose tolerances
   (seen from about 0.5 Å), the ladder can end in such a set.
 - A box with atoms that have no reference number is refused: the file would lack them.

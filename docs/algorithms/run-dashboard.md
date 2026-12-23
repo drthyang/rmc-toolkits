@@ -4203,7 +4203,7 @@ a Pb site split over two half-filled positions 0.30 Å apart, `P4mm` at the defa
 members and one image, and would hold half the Pb. So for every orbit and every element the file's
 $\text{images}\times\text{occupancy}$, with the occupancy **as printed** (Step C5), is compared with
 the box's $\sum_s\texttt{elementCounts}_s[e]\,/\prod_i N_i$ times the cell ratio. They may differ by the
-rounding of the last printed digit, and never by more than 0.5 %. A larger difference refuses the
+rounding of the last printed digit (Step C5), and never by more than 0.5 %. A larger difference refuses the
 export, and the message lists it ("Pb 0.5 instead of 1"). Each orbit is judged by itself, so a loss on
 one cannot hide a gain on another. A box with atoms that have no reference number is refused too: they
 are on no average site.
@@ -4229,10 +4229,18 @@ $U$ and the occupancy. Then come `_cell_*`, `_space_group_crystal_system`,
 `_symmetry_Int_Tables_number`, the
 `_space_group_symop_operation_xyz` loop, the `_atom_site_*` loop (label, type, multiplicity,
 Wyckoff letter or `?`, x y z to 6 decimals, occupancy to 4 decimals or, below 0.01, to three
-significant digits (`occupancyText`: one atom among 21,952 sites is 0.0000456), $U_\mathrm{eq}$,
+significant digits (one atom among 21,952 sites is 0.0000456), $U_\mathrm{eq}$,
 `Uani`, or `Uiso` when
 $U_\mathrm{eq}\le10^{-8}$ Å²) and the `_atom_site_aniso_*` loop. The file is named
 `<rmc6f stem>_<symbol>.cif`.
+
+**Occupancies of a mixed site (`occupancyTexts`).** A site with an element below 0.01 prints all its
+elements with the decimals that element needs (the most any of them needs). If rounding then takes the
+printed total above 1 while the true total is not, the most abundant element gives up the excess in the
+last digit. So 7999 Na and 1 K on one site of an 8000-cell box print as 0.999875 and 0.000125. Some CIF
+readers refuse a site whose total is above 1. A total below 1 (vacancies) is never raised. Sites with
+every occupancy at 0.01 or above keep four decimals and are not adjusted, so three rounded-up shares
+can still print a total of 1.0001.
 
 **Tests.** `averageStructure.test.js` checks every export for an exactly closed group, translations
 on the 1/48 grid, position and $U$ invariance under each site's stabilizer, and an atom within the

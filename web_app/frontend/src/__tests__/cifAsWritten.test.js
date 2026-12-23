@@ -9,7 +9,7 @@ import { expect, it, vi } from 'vitest';
 
 vi.mock('../cifWriter.js', async (importOriginal) => ({
     ...(await importOriginal()),
-    occupancyText: (value) => value.toFixed(4),
+    occupancyTexts: (elements) => elements.map(({ occupancy }) => occupancy.toFixed(4)),
 }));
 
 const { symmetryAveragedStructure } = await import('../averageStructure.js');
@@ -28,5 +28,6 @@ const mixed = (n, k) => ({
 it('refuses a rare element printed as none, or a fifth off', () => {
     expect(() => symmetryAveragedStructure(mixed(28, 1), 0.2)).toThrow(/K 0 instead of 0\.0000455/);
     expect(() => symmetryAveragedStructure(mixed(20, 1), 0.2)).toThrow(/K 0\.0001 instead of 0\.000125/);
+    expect(() => symmetryAveragedStructure(mixed(12, 2), 0.2)).toThrow(/K 0\.0012 instead of 0\.001157/);   // 4 % off
     expect(() => symmetryAveragedStructure(mixed(10, 10), 0.2)).not.toThrow();
 });

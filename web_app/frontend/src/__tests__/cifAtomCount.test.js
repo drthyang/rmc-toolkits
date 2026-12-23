@@ -214,13 +214,57 @@ describe('occupancies as the file prints them', () => {
     const mixed = (n, k) => boxOf([4.1, 4.1, 4.1], [['Na', [0, 0, 0], { Na: n ** 3 - k, K: k }], ['Cl', [0.5, 0.5, 0.5], n ** 3]], n);
     const printed = (text, el) => text.split('\n').find((l) => new RegExp(`^${el}1\\s`).test(l)).trim().split(/\s+/)[7];
 
+    const decimals = (text) => text.split('.')[1].length;
+    // The printed occupancies of one site added digit by digit (no floating point): '1', '0.9000125', …
+    const siteTotal = (text, elements) => {
+        const parts = elements.map((el) => printed(text, el));
+        const places = Math.max(...parts.map(decimals));
+        const sum = parts.reduce((n, p) => n + BigInt(p.replace('.', '').padEnd(p.length - 1 + places - decimals(p), '0')), 0n);
+        return `${sum / 10n ** BigInt(places)}.${String(sum % 10n ** BigInt(places)).padStart(places, '0')}`.replace(/\.?0+$/, '');
+    };
+    // The same cubic cell with any atoms on its corner site.
+    const corner = (n, atoms) => boxOf([4.1, 4.1, 4.1], [[Object.keys(atoms)[0], [0, 0, 0], atoms], ['Cl', [0.5, 0.5, 0.5], n ** 3]], n);
+    const formulaCounts = (text) => Object.fromEntries(text.match(/_formula_sum\s+'([^']*)'/)[1].split(' ')
+        .map((part) => part.match(/^([A-Z][a-z]?)(.*)$/)).map(([, el, n]) => [el, Number(n || 1)]));
+
+    it.each([
+        [28, { Na: 14633, K: 7317, Rb: 1, Cs: 1 }, '1'],
+        // The shares round up to 1 and one or two units; the most abundant gives them back.
+        [16, { Na: 2770, Rb: 1303, K: 23 }, '1'],
+        [20, { Na: 4823, Rb: 3043, Cs: 117, K: 17 }, '1'],
+        // A vacancy stays: 799 of the 8000 places are empty.
+        [20, { Na: 7200, K: 1 }, '0.900125'],
+        // Seven places in 21,952 are empty: the total is not raised to 1.
+        [28, { Na: 21944, K: 1 }, '0.9996812'],
+        // 201 more atoms than places: a true total above 1 is printed as it is.
+        [20, { Na: 8200, K: 1 }, '1.025125'],
+    ])('a %i^3 box with %o on one site prints a total of %s', (n, atoms, total) => {
+        const structure = corner(n, atoms);
+        const text = exportAt(structure, 0.2).write();
+        const elements = Object.keys(atoms);
+        expect(new Set(elements.map((el) => decimals(printed(text, el)))).size).toBe(1);
+        expect(siteTotal(text, elements)).toBe(total);
+        const formula = formulaCounts(text);
+        for (const el of elements) {
+            expect(Math.abs((Number(printed(text, el)) * n ** 3) / atoms[el] - 1), el).toBeLessThanOrEqual(0.005 + 1e-9);
+            expect(Math.abs(formula[el] - Number(printed(text, el))), el).toBeLessThanOrEqual(1e-3);
+        }
+        expect(printed(text, 'Cl')).toBe('1.0000');
+    });
+
+    it('leaves a site without a rare element as it was: four decimals, not adjusted', () => {
+        const text = exportAt(corner(12, { Na: 1152, K: 288, Rb: 288 }), 0.2).write();
+        expect(['Na', 'K', 'Rb'].map((el) => printed(text, el))).toEqual(['0.6667', '0.1667', '0.1667']);
+    });
+
     it.each([[28, 1, '0.0000456'], [20, 1, '0.000125'], [10, 9, '0.00900'], [10, 10, '0.0100'], [10, 123, '0.1230']])(
         'a %i^3 box with %i K prints its occupancy as %s', (n, k, occupancy) => {
             const text = exportAt(mixed(n, k), 0.2).write();
             expect(printed(text, 'K')).toBe(occupancy);
             // Read back from the text, the file holds the box's K to three significant digits.
             expect(Math.abs((readBack(text).atoms.K * n ** 3) / k - 1)).toBeLessThanOrEqual(0.005 + 1e-9);
-            expect(printed(text, 'Na')).toMatch(/^\d\.\d{4}$/);
+            expect(decimals(printed(text, 'Na'))).toBe(decimals(occupancy));
+            expect(siteTotal(text, ['Na', 'K'])).toBe('1');
             expect(text).toMatch(/^_chemical_formula_sum .*\bK0\.\d*[1-9]/m);
         });
 

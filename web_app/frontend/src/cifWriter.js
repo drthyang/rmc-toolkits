@@ -18,12 +18,31 @@ export const fixed = (value, digits) => {
   return /^-0\.?0*$/.test(text) ? text.slice(1) : text;
 };
 
-/**
- * An occupancy as the file prints it: four decimals, and below 0.01 as many as three
- * significant digits take, so that one atom in a large box is not printed as none.
- */
-export const occupancyText = (value) => fixed(value, value > 0 && value < 0.01
+// Decimals of an occupancy: four, and below 0.01 as many as three significant digits take,
+// so that one atom in a large box is not printed as none.
+const occupancyDecimals = (value) => (value > 0 && value < 0.01
   ? 2 - Math.floor(Math.log10(value)) : DIGITS.occupancy);
+
+/**
+ * The occupancies of one site's `elements` as the file prints them. A site with an element
+ * below 0.01 prints all its elements with that element's decimals (the most any needs); if
+ * rounding then takes the printed total above 1 while the true total is not, the most
+ * abundant element gives up the excess in the last digit. (Readers refuse a site above 1.)
+ */
+export function occupancyTexts(elements) {
+  const values = elements.map(({ occupancy }) => occupancy);
+  const decimals = Math.max(...values.map(occupancyDecimals));
+  if (decimals > DIGITS.occupancy && values.reduce((sum, v) => sum + v, 0) <= 1 + 1e-9) {
+    const one = 10 ** decimals;
+    const units = values.map((v) => Math.round(Number(fixed(v, decimals)) * one));
+    const excess = units.reduce((sum, u) => sum + u, 0) - one;
+    if (excess > 0) {
+      const most = values.indexOf(Math.max(...values));
+      values[most] = (units[most] - excess) / one;
+    }
+  }
+  return values.map((v) => fixed(v, decimals));
+}
 
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 
@@ -102,7 +121,7 @@ const basisText = (Q) => ['a', 'b', 'c'].map((name, j) => {
 const formulaText = (counts) => Object.entries(counts)
   .sort(([p], [q]) => (p < q ? -1 : 1))
   .map(([el, n]) => {
-    if (n > 0 && n < 0.01) return `${el}${occupancyText(n).replace(/0+$/, '')}`;
+    if (n > 0 && n < 0.01) return `${el}${fixed(n, occupancyDecimals(n)).replace(/0+$/, '')}`;
     const rounded = Math.abs(n - Math.round(n)) < 1e-3 ? String(Math.round(n)) : fixed(n, 3).replace(/0+$/, '');
     return rounded === '1' ? el : `${el}${rounded}`;
   })
@@ -193,10 +212,11 @@ export function writeCif(model, { dataName = 'rmc_average', date = null, tolRang
   const labelCount = {};
   const rows = [];
   for (const site of sites) {
-    for (const { element, occupancy } of site.elements) {
+    const occupancies = occupancyTexts(site.elements);
+    site.elements.forEach(({ element }, i) => {
       labelCount[element] = (labelCount[element] || 0) + 1;
-      rows.push({ site, element, occupancy, label: `${element}${labelCount[element]}` });
-    }
+      rows.push({ site, element, occupancy: occupancies[i], label: `${element}${labelCount[element]}` });
+    });
   }
   const anisotropic = (site) => site.Ueq > 1e-8;
   lines.push('loop_');
@@ -209,7 +229,7 @@ export function writeCif(model, { dataName = 'rmc_average', date = null, tolRang
       String(site.multiplicity).padStart(3),
       site.wyckoff ?? '?',
       ...site.x.map((v) => fixed(v, DIGITS.xyz).padStart(9)),
-      occupancyText(occupancy),
+      occupancy,
       fixed(site.Ueq, DIGITS.U),
       anisotropic(site) ? 'Uani' : 'Uiso',
     ].join(' '));

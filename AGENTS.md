@@ -663,8 +663,8 @@ web_app/frontend/src/
   not an exact closed group, and atoms per cell that differ from the box's on any orbit or element
   (a split site merged or multiplied at a loose tolerance). `cifAtomCount.test.js` reads the files
   back with its own expander. The count uses the occupancies as printed (`cifWriter.js`
-  `occupancyText`: four decimals, three significant digits below 0.01). The
-  check does not prove the structure right; never say it does.
+  `occupancyTexts`: four decimals; a site with an element below 0.01 prints more, and never a total
+  above 1 unless the true one is). The check does not prove the structure right; never say it does.
 - **What the Detected SG card's number rests on.** A reported operation set is closed only within its
   operations' residuals (`productTable`). At loose tolerances in a small cell (seen from about
   0.5 Å) it may not be a true group, even under a symbol; only the CIF export checks this exactly.

@@ -54,7 +54,7 @@ import { inv3, isClosedSet } from './symmetry.js';
 import { wyckoffPositions, fitsForm } from './wyckoff.js';
 import { ORIGIN_CHOICE_2, itaGenerators, itaOperations } from './itaOperations.js';
 import { itaOriginShift } from './itaOrigin.js';
-import { occupancyText } from './cifWriter.js';
+import { occupancyTexts } from './cifWriter.js';
 
 const I3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 const ZERO3 = () => [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
@@ -408,20 +408,24 @@ const differenceText = (element, file, box) => {
 /**
  * Where the file's atoms per cell differ from the box's: one text per site and element, such
  * as 'Pb 0.5 instead of 1', in the CIF's cell. The file's count is the multiplicity times the
- * occupancy AS PRINTED; it may miss the box's by the rounding of the last printed digit, and
- * never by more than half a percent (three significant digits). Each site is compared by
+ * occupancy AS PRINTED; it may miss the box's by the rounding of the last printed digit (half
+ * a unit; up to half a unit per other element where the printed total was brought back to 1),
+ * and never by more than half a percent (three significant digits). Each site is compared by
  * itself, so a loss on one cannot hide a gain on another, of the same element or not.
  * `written` holds { elements:{element, occupancy}[], multiplicity, boxAtoms: Record<string, number> }.
  */
 function atomCountErrors(written) {
-  return written.flatMap(({ elements, multiplicity, boxAtoms }) => elements.flatMap(({ element, occupancy }) => {
-    const printed = occupancyText(occupancy);
-    const file = multiplicity * Number(printed);
-    const box = boxAtoms[element];
-    const rounding = multiplicity * 0.5 * 10 ** -(printed.split('.')[1] ?? '').length;
-    const allowed = Math.min(rounding, 0.005 * box) * (1 + 1e-6);
-    return Math.abs(file - box) > allowed ? [differenceText(element, file, box)] : [];
-  }));
+  return written.flatMap(({ elements, multiplicity, boxAtoms }) => {
+    const printed = occupancyTexts(elements);
+    const units = Math.max(1, elements.length - 1) / 2;
+    return elements.flatMap(({ element }, i) => {
+      const file = multiplicity * Number(printed[i]);
+      const box = boxAtoms[element];
+      const rounding = multiplicity * units * 10 ** -printed[i].split('.')[1].length;
+      const allowed = Math.min(rounding, 0.005 * box) * (1 + 1e-6);
+      return Math.abs(file - box) > allowed ? [differenceText(element, file, box)] : [];
+    });
+  });
 }
 
 // The tolerance (Å) of the ladder's first, tightest rung (symmetryCif.js brickTolerance at 0).
