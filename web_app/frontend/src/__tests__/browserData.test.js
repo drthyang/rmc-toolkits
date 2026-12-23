@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Tsung-Han Yang
 
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
     buildLocalRun,
@@ -12,6 +13,8 @@ import {
     plotMetadataFromFile,
     structureFromRmc6f,
 } from '../browserData';
+
+const plotKinds = JSON.parse(readFileSync(new URL('./fixtures/plot_kinds.json', import.meta.url), 'utf8'));
 
 // Minimal .rmc6f fixture: 2×1×1 supercell of a 10 Å cubic cell, one Ga
 // reference site whose two supercell copies sit at within-cell fraction
@@ -175,6 +178,20 @@ describe('settings file selection (buildLocalRun)', () => {
             withPath('chi2.dat')
         ]);
         expect(run.settingsFile).toBeNull();
+    });
+});
+
+describe('the kind of a plot file', () => {
+    it('follows the ending of its name, not the name of the run', () => {
+        // The table tests/test_plots.py reads too: the engines agree on every name in it.
+        const names = {
+            ...Object.fromEntries(plotKinds.runs.flatMap((run) => (
+                Object.entries(plotKinds.endings).map(([ending, kind]) => [run + ending, kind])
+            ))),
+            ...plotKinds.names
+        };
+        const detected = Object.fromEntries(Object.keys(names).map((name) => [name, detectPlotKind(name)]));
+        expect(detected).toEqual(names);
     });
 });
 

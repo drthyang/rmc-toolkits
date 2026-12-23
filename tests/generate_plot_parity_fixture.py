@@ -103,6 +103,11 @@ def build_cases() -> list[dict]:
             "text": _table("Q, F(Q)_RMC, F(Q)_Expt", [q, 0.7 * f, f], leading_blank=True, exponent=True),
             "truth": {"calculated": 1, "experimental": 2},
         },
+        {   # a run whose own name ends in PDF: its F(Q) is drawn against Q, not as a G(r) against r
+            "name": "BOX_PDF_FQ1.csv",
+            "text": _table("Q, F(Q)_RMC, F(Q)_Expt", [q, 0.9 * f, f]),
+            "truth": {"calculated": 1, "experimental": 2},
+        },
         {   # EXAFS k-space output: descriptive title row, one NaN-masked row
             "name": "Nb-EXAFS-1_Q_OUTPUT.csv",
             "text": _table("      k    ,  calculated  ,  experiment", [k, 0.9 * chi, chi_masked],

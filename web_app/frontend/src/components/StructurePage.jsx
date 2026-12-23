@@ -25,7 +25,21 @@ import { Card, CardHeader, CardMeta, CardNote, Control, ControlsBar, EmptyState,
 import SaveMenu from '../ui/SaveMenu';
 import InfoBadge from '../ui/InfoBadge';
 import AppFooter from './AppFooter';
-import { uiScale } from '../uiScale';
+import { BASE_ROOT_FONT_PX, uiScale } from '../uiScale';
+import {
+    BAR_GAP,
+    FIGURE_INSETS,
+    axisRoom,
+    captionFont,
+    captionHeight,
+    captionLines,
+    drawAxes,
+    drawCaption,
+    drawColorScale,
+    planeAxis,
+    scaleRoom,
+    scaleTitle
+} from '../kdeSliceFigure';
 import useCopilotViewer from '../useCopilotViewer';
 import './StructurePage.css';
 import { isDisplayed } from './pageVisibility';
@@ -71,10 +85,18 @@ const KDE_WARNING_NOTES = {
 };
 const SLAB_CANVAS_MAX_POINTS = 1000000;
 
+// Whether a KDE result is painted. An `unresolved` map is kernel tails between
+// the grid nodes; stretching the per-slice colour scale over it would paint
+// round-off as structure.
+const isDrawnMap = (kde) => Boolean(
+    kde?.density && kde.grid > 0 && kde.vmax > kde.vmin
+    && !kde.warnings?.some((warning) => warning.code === 'unresolved')
+);
+
 const SLICE_PRESETS = {
-    a: { label: 'a', normal: [1, 0, 0], u: [0, 1, 0], v: [0, 0, 1], uLabel: 'b', vLabel: 'c' },
-    b: { label: 'b', normal: [0, 1, 0], u: [1, 0, 0], v: [0, 0, 1], uLabel: 'a', vLabel: 'c' },
-    c: { label: 'c', normal: [0, 0, 1], u: [1, 0, 0], v: [0, 1, 0], uLabel: 'a', vLabel: 'b' }
+    a: { label: 'a', normal: [1, 0, 0], u: [0, 1, 0], v: [0, 0, 1] },
+    b: { label: 'b', normal: [0, 1, 0], u: [1, 0, 0], v: [0, 0, 1] },
+    c: { label: 'c', normal: [0, 0, 1], u: [1, 0, 0], v: [0, 1, 0] }
 };
 const NORMAL_OPTIONS = [
     { value: 'a', label: 'a' },
@@ -111,8 +133,6 @@ const makeSliceConfig = (sliceDirection, customDirection) => {
             normal,
             u: normalize(preset.u),
             v: normalize(preset.v),
-            uLabel: preset.uLabel,
-            vLabel: preset.vLabel,
             range: projectionRange(normal)
         };
     }
@@ -125,8 +145,6 @@ const makeSliceConfig = (sliceDirection, customDirection) => {
         normal,
         u,
         v,
-        uLabel: 'u',
-        vLabel: 'v',
         range: projectionRange(normal)
     };
 };
@@ -188,15 +206,16 @@ const makeProjectedPlane = (uVector, vVector, uvPoints) => {
     };
 };
 
-const makePlaneMapper = (plane, width, height, padding = 18) => {
+// `padding` is the free room around the plane: { left, right, top, bottom }.
+const makePlaneMapper = (plane, width, height, padding) => {
     const spanX = plane.bounds.maxX - plane.bounds.minX || 1;
     const spanY = plane.bounds.maxY - plane.bounds.minY || 1;
     const scaleFactor = Math.min(
-        (width - padding * 2) / spanX,
-        (height - padding * 2) / spanY
+        (width - padding.left - padding.right) / spanX,
+        (height - padding.top - padding.bottom) / spanY
     );
-    const offsetX = (width - spanX * scaleFactor) / 2;
-    const offsetY = (height - spanY * scaleFactor) / 2;
+    const offsetX = (width + padding.left - padding.right - spanX * scaleFactor) / 2;
+    const offsetY = (height + padding.top - padding.bottom - spanY * scaleFactor) / 2;
 
     const map = (uFraction, vFraction) => {
         const x = plane.u[0] * uFraction + plane.v[0] * vFraction;
@@ -327,9 +346,13 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
     const [colormap, setColormap] = useState('viridis');
     const [showContours, setShowContours] = useState(true);
     const [logScale, setLogScale] = useState(true);
-    const [kde, setKde] = useState(null);
-    const [kdeLoading, setKdeLoading] = useState(false);
-    const [kdeError, setKdeError] = useState(null);
+    // The last KDE answer with the request it answers: { request, kde, error }.
+    const [kdeResult, setKdeResult] = useState(null);
+    // Why the KDE worker itself stopped, whatever it was asked; the next
+    // request starts a new one.
+    const [kdeWorkerError, setKdeWorkerError] = useState(null);
+    // Flask: { directory } the structure on screen was read from.
+    const [structureOwner, setStructureOwner] = useState(null);
     // Bumped whenever a panel's layout size changes, so the 2D slice canvases
     // re-measure and re-draw at the real display resolution (see the ResizeObserver
     // effect). Guards the first-visit race where a panel is measured before layout
@@ -359,7 +382,8 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
     const localStructureWorkerRef = useRef(null);
     const localStructureRequestRef = useRef(0);
     const localKdeWorkerRef = useRef(null);
-    const localKdeRequestRef = useRef(0);
+    // The request the KDE worker is on: { id, request }.
+    const localKdeRequestRef = useRef({ id: 0, request: null });
     const isLocalStructure = Boolean(localRun);
     const themeVars = useMemo(() => {
         if (typeof window === 'undefined') {
@@ -412,41 +436,41 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
         };
     }, [isLocalStructure]);
 
-    useEffect(() => {
-        if (!isLocalStructure) return undefined;
+    const startKdeWorker = useCallback(() => {
         const worker = new Worker(new URL('../workers/localKdeWorker.js', import.meta.url), {
             type: 'module'
         });
         localKdeWorkerRef.current = worker;
 
         worker.onmessage = (event) => {
-            if (event.data.id !== localKdeRequestRef.current) return;
-            setKdeLoading(false);
-            if (event.data.error) {
-                setKde(null);
-                setKdeError(event.data.error);
-                return;
-            }
-            setKde(event.data.result);
-            setKdeError(null);
+            const { id, request } = localKdeRequestRef.current;
+            if (event.data.id !== id) return;
+            const { result, error: failure } = event.data;
+            setKdeResult({ request, kde: failure ? null : result, error: failure || null });
         };
 
         worker.onerror = () => {
-            setKdeLoading(false);
-            setKde(null);
-            setKdeError('Browser KDE worker failed');
-        };
-
-        return () => {
+            if (localKdeWorkerRef.current !== worker) return;
             worker.terminate();
             localKdeWorkerRef.current = null;
+            setKdeWorkerError('Browser KDE worker failed');
         };
-    }, [isLocalStructure]);
+    }, []);
 
     useEffect(() => {
+        if (!isLocalStructure) return undefined;
+        startKdeWorker();
+        return () => {
+            localKdeWorkerRef.current?.terminate();
+            localKdeWorkerRef.current = null;
+        };
+    }, [isLocalStructure, startKdeWorker]);
+
+    useEffect(() => {
+        setKdeWorkerError(null); // the previous run's worker says nothing about this one
         if (localRun) {
-            setKde(null);
-            setKdeError(null);
+            setKdeResult(null);
+            setStructureOwner(null);
             if (localRun.structure) {
                 setStructure(localRun.structure);
                 setError(null);
@@ -499,7 +523,10 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
                 const response = await axios.get(`${API_BASE_URL}/api/structure`, {
                     params: { dir: directory || '.', maxPoints: STRUCTURE_MAX_POINTS }
                 });
-                if (!cancelled) setStructure(response.data);
+                if (!cancelled) {
+                    setStructure(response.data);
+                    setStructureOwner({ directory });
+                }
             } catch (err) {
                 if (cancelled) return;
                 setStructure(null);
@@ -656,7 +683,13 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
         }, 'image/png');
     });
 
-    const saveKdeSlice = (format) => save2dPanel(canvasRef.current, drawKdeSlice, sliceFileName('KDE_Slice'), 320, 260, format);
+    const saveKdeSlice = (format) => {
+        // The file is named after the settings on screen, so it waits for their map.
+        // So does a new configuration of the run whose structure is being read.
+        if (kdePending || loading) throw new Error('The new slice is still being computed: save it again once it is drawn');
+        if (kdeError) throw new Error(`No map to save: ${kdeError}`);
+        return save2dPanel(canvasRef.current, drawKdeSlice, sliceFileName('KDE_Slice'), 320, 260, format);
+    };
     const saveSlab = (format) => save2dPanel(slabCanvasRef.current, drawSlab, sliceFileName('Slab_In_Cell'), 220, 260, format);
     const saveModel = async (format) => {
         if (format === 'png3x') {
@@ -715,19 +748,43 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [points, selectedElement, sliceConfig, pointDepth]);
 
+    // Everything a KDE map depends on. A result belongs to the settings on
+    // screen only while it carries this very object.
+    const kdeRequest = useMemo(() => ({
+        structure, points, directory, selectedElement, sliceDirection, sliceConfig, zCenter, thickness, bandwidth, gridSize, logScale
+    }), [structure, points, directory, selectedElement, sliceDirection, sliceConfig, zCenter, thickness, bandwidth, gridSize, logScale]);
+    const kdeAnswered = kdeResult?.request === kdeRequest;
+    const kdePending = !kdeAnswered && !kdeWorkerError;
+    const kdeError = kdeAnswered ? kdeResult.error : kdeWorkerError;
+    // While a new map is computed the previous one stays, marked as such, only
+    // if it shows the same atoms in the same plane and direction (a slider
+    // moved). Anything else, "no atoms" included, says nothing about the new
+    // settings and is dropped.
+    const kde = useMemo(() => {
+        const last = kdeResult?.kde ?? null;
+        if (kdeAnswered || !last) return last;
+        if (!kdePending) return null;
+        const { request } = kdeResult;
+        const sameView = ['structure', 'directory', 'selectedElement', 'sliceConfig']
+            .every((key) => request?.[key] === kdeRequest[key]);
+        return sameView && isDrawnMap(last) ? last : null;
+    }, [kdeResult, kdeAnswered, kdePending, kdeRequest]);
+    // After a folder change the previous folder's structure stays on screen until
+    // the new one is read. The new folder's density waits for it: it must not be
+    // drawn on the other cell.
+    const structureReady = isLocalStructure || (structureOwner !== null && structureOwner.directory === directory);
+
     // Fetch a real server-side gaussian_kde slice, or compute a lightweight
     // browser-side density field for uploaded static-mode data.
     useEffect(() => {
-        if (!structure) return undefined;
+        if (!structure || !structureReady) return undefined;
         if (isLocalStructure) {
             const handle = setTimeout(() => {
-                const worker = localKdeWorkerRef.current;
-                if (!worker) return;
-                const id = localKdeRequestRef.current + 1;
-                localKdeRequestRef.current = id;
-                setKdeLoading(true);
-                setKdeError(null);
-                worker.postMessage({
+                if (!localKdeWorkerRef.current) startKdeWorker();
+                setKdeWorkerError(null);
+                const id = localKdeRequestRef.current.id + 1;
+                localKdeRequestRef.current = { id, request: kdeRequest };
+                localKdeWorkerRef.current.postMessage({
                     id,
                     points,
                     normal: sliceConfig.normal,
@@ -747,8 +804,6 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
 
         const controller = new AbortController();
         const handle = setTimeout(async () => {
-            setKdeLoading(true);
-            setKdeError(null);
             try {
                 const response = await axios.get(`${API_BASE_URL}/api/kde/slice`, {
                     params: {
@@ -767,14 +822,15 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
                     },
                     signal: controller.signal
                 });
-                setKde(response.data);
+                setKdeResult({ request: kdeRequest, kde: response.data, error: null });
             } catch (err) {
                 if (!axios.isCancel(err) && err.code !== 'ERR_CANCELED') {
-                    setKde(null);
-                    setKdeError(err.response?.data?.error || 'KDE computation failed');
+                    setKdeResult({
+                        request: kdeRequest,
+                        kde: null,
+                        error: err.response?.data?.error || 'KDE computation failed'
+                    });
                 }
-            } finally {
-                setKdeLoading(false);
             }
         }, 160);
 
@@ -782,7 +838,7 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
             controller.abort();
             clearTimeout(handle);
         };
-    }, [structure, isLocalStructure, points, directory, selectedElement, sliceDirection, sliceConfig, zCenter, thickness, bandwidth, gridSize, logScale]);
+    }, [kdeRequest, structure, structureReady, startKdeWorker, isLocalStructure, points, directory, selectedElement, sliceDirection, sliceConfig, zCenter, thickness, bandwidth, gridSize, logScale]);
 
     // Render the KDE density grid + contour overlay into a 2D context sized to
     // (width, height) CSS units. The caller sets the backing resolution and the
@@ -815,21 +871,50 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
         const planePolygon = kde?.planePolygon?.length
             ? kde.planePolygon
             : [[xMin, yMin], [xMax, yMin], [xMax, yMax], [xMin, yMax]];
+        // The caption stands above the map, the colour scale to its right.
+        const caption = [];
+        if (kde) {
+            caption.push(kdePending
+                ? 'Computing the new slice… previous map shown'
+                : `${kde.slabCount} atoms in slab (fit ${kde.fitCount})`);
+            // d is a fraction of the depth span along the normal; its real
+            // thickness in Angstrom follows from the cell metric.
+            const thicknessA = slabThicknessAngstrom(kde.thickness, sliceConfig.normal, sliceConfig.range, unitCell.unitVectors);
+            const thicknessText = Number.isFinite(thicknessA) ? ` (${thicknessA.toPrecision(3)} Å)` : '';
+            caption.push(`${sliceConfig.label}=${kde.center.toFixed(3)}`, `d=${kde.thickness.toFixed(3)}${thicknessText}`, `bw=${kde.bw}`);
+            if (kernelAngstrom) {
+                caption.push(`kernel σ ${kernelAngstrom.minor.toPrecision(2)} × ${kernelAngstrom.major.toPrecision(2)} Å`);
+            }
+        }
+        ctx.font = captionFont(s);
+        const lines = caption.length ? captionLines(ctx, caption, width - 28 * s) : [];
+        // The axes frame: the section's own (u, v) box, sheared like the cell.
+        const uValues = planePolygon.map(([uValue]) => uValue);
+        const vValues = planePolygon.map(([, vValue]) => vValue);
+        const frame = [Math.min(...uValues), Math.max(...uValues), Math.min(...vValues), Math.max(...vValues)];
+        const uAxis = planeAxis(uVector, 'u');
+        const vAxis = planeAxis(vVector, 'v');
         const projectedPlane = makeProjectedPlane(
             vectorFromFraction(uVector, unitCell.unitVectors),
             vectorFromFraction(vVector, unitCell.unitVectors),
-            planePolygon
+            [[frame[0], frame[2]], [frame[1], frame[2]], [frame[1], frame[3]], [frame[0], frame[3]]]
         );
-        const mapper = makePlaneMapper(projectedPlane, width, height, 18 * s);
+        const top = Math.max(FIGURE_INSETS.top * s, captionHeight(lines, s));
+        const mapper = makePlaneMapper(projectedPlane, width, height, {
+            left: axisRoom(ctx, frame, vAxis, s),
+            right: isDrawnMap(kde) ? scaleRoom(ctx, kde.vmin, kde.vmax, s) : FIGURE_INSETS.right * s,
+            top,
+            bottom: FIGURE_INSETS.bottom * s
+        });
         const cellOutline = [
             ...planePolygon.map(([uValue, vValue]) => mapper.map(uValue, vValue))
         ];
         const density = kde?.density;
         const grid = kde?.grid || 0;
-        // An `unresolved` map is kernel tails between the grid nodes; stretching
-        // the per-slice colour scale over it would paint round-off as structure.
-        const unresolved = kde?.warnings?.some((warning) => warning.code === 'unresolved');
-        if (density && grid > 0 && kde.vmax > kde.vmin && !unresolved) {
+        ctx.save();
+        // A map that waits for its successor is drawn faint, scale included.
+        if (kde && kdePending) ctx.globalAlpha = 0.45;
+        if (isDrawnMap(kde)) {
             const lut = getLut(colormap);
             const offscreen = document.createElement('canvas');
             offscreen.width = grid;
@@ -869,6 +954,11 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
             ctx.restore();
 
             if (showContours && kde.contours?.length) {
+                // Within the section, like the colours: past it they would run
+                // through the axis labels and the colour scale.
+                ctx.save();
+                drawPolygon(ctx, cellOutline);
+                ctx.clip();
                 ctx.lineWidth = 1;
                 ctx.strokeStyle = themeVars.contour;
                 kde.contours.forEach((contour) => {
@@ -882,25 +972,43 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
                         ctx.stroke();
                     });
                 });
+                ctx.restore();
             }
+            const corners = [[0, 2], [1, 2], [0, 3], [1, 3]].map(([u, v]) => mapper.map(frame[u], frame[v]));
+            drawColorScale(ctx, {
+                x: Math.max(...corners.map((corner) => corner.x)) + BAR_GAP * s,
+                top: corners[2].y,
+                bottom: corners[0].y,
+                height,
+                lut,
+                vmin: kde.vmin,
+                vmax: kde.vmax,
+                title: scaleTitle(kde.log, sliceConfig.key === 'custom'),
+                s,
+                color: themeVars.text,
+                lineColor: themeVars.border
+            });
         } else {
+            // Only an answer to the settings on screen may call the slab empty.
             // A slab with atoms but no density was declined by the estimator;
-            // the reason is noted under the canvas. Before the first result, or
-            // after a KDE error (its banner says why), nothing is printed.
-            const emptyText = kdeLoading
+            // the reason is noted under the canvas. After a KDE error (listed
+            // in Problems) nothing is printed.
+            const emptyText = kdePending
                 ? 'Computing KDE…'
                 : !kde
                     ? null
                     : kde.slabCount > 0 ? 'No density drawn for this slab' : 'No atoms in this slab';
-            // Centred, clear of the slab readout the corner still carries
-            // from the previous result while a new one computes.
             if (emptyText) {
                 ctx.save();
                 ctx.fillStyle = themeVars.muted;
                 ctx.font = `500 ${13 * s}px Inter, system-ui`;
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
-                ctx.fillText(emptyText, width / 2, height / 2);
+                ctx.fillText(
+                    emptyText,
+                    cellOutline.reduce((sum, point) => sum + point.x, 0) / cellOutline.length,
+                    cellOutline.reduce((sum, point) => sum + point.y, 0) / cellOutline.length
+                );
                 ctx.restore();
             }
         }
@@ -909,40 +1017,23 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
         ctx.lineWidth = 1;
         drawPolygon(ctx, cellOutline);
         ctx.stroke();
-        // Outlined text stays legible over any colormap.
-        const drawOverlayText = (text, x, y) => {
-            ctx.lineWidth = 3 * s;
-            ctx.lineJoin = 'round';
-            ctx.strokeStyle = 'rgba(13, 18, 28, 0.62)';
-            ctx.strokeText(text, x, y);
-            ctx.fillStyle = '#fff';
-            ctx.fillText(text, x, y);
-        };
-        ctx.font = `500 ${12 * s}px Inter, system-ui`;
+        // Without a result there is no section to put axes on.
         if (kde) {
-            // The readout sits inside the map's top-left corner (the map is
-            // centred in the canvas with a margin, wider when the canvas is
-            // not the plane's shape), not on the canvas margin.
-            const textX = Math.min(...cellOutline.map((point) => point.x)) + 8 * s;
-            const textY = Math.min(...cellOutline.map((point) => point.y));
-            drawOverlayText(`${kde.slabCount} atoms in slab (fit ${kde.fitCount})`, textX, textY + 18 * s);
-            // d is a fraction of the depth span along the normal; its real
-            // thickness in Angstrom follows from the cell metric.
-            const thicknessA = slabThicknessAngstrom(kde.thickness, sliceConfig.normal, sliceConfig.range, unitCell.unitVectors);
-            const thicknessText = Number.isFinite(thicknessA) ? ` (${thicknessA.toPrecision(3)} Å)` : '';
-            drawOverlayText(`${sliceConfig.label}=${kde.center.toFixed(3)}  d=${kde.thickness.toFixed(3)}${thicknessText}  bw=${kde.bw}`, textX, textY + 36 * s);
-            let nextLine = textY + 54 * s;
-            if (kernelAngstrom) {
-                drawOverlayText(
-                    `kernel σ ${kernelAngstrom.minor.toPrecision(2)} × ${kernelAngstrom.major.toPrecision(2)} Å`,
-                    textX,
-                    nextLine
-                );
-                nextLine += 18 * s;
-            }
-            if (kde.log) drawOverlayText('log10 density', textX, nextLine);
+            drawAxes(ctx, {
+                map: mapper.map,
+                frame,
+                uAxis,
+                vAxis,
+                top,
+                height,
+                s,
+                color: themeVars.text,
+                lineColor: themeVars.border
+            });
         }
-    }, [kde, colormap, showContours, kdeLoading, themeVars, unitCell, sliceConfig, kernelAngstrom]);
+        ctx.restore();
+        drawCaption(ctx, lines, { x: 14 * s, s, color: themeVars.text });
+    }, [kde, colormap, showContours, kdePending, themeVars, unitCell, sliceConfig, kernelAngstrom]);
 
     // Colormap and contour visibility are pure client-side re-renders (no refetch).
     useEffect(() => {
@@ -988,7 +1079,10 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
             [uMax, depthEnd],
             [uMin, depthEnd]
         ]);
-        const mapper = makePlaneMapper(sidePlane, width, height, 18 * s);
+        // The caption and the in-plane axis name share the strip under the cell.
+        const mapper = makePlaneMapper(sidePlane, width, height, {
+            left: 18 * s, right: 18 * s, top: 20 * s, bottom: 30 * s
+        });
         // Band geometry so the drag handler can map cursor -> slice (returned below).
         const geometry = {
             invert: mapper.invert,
@@ -1037,13 +1131,13 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
 
         ctx.fillStyle = themeVars.text;
         ctx.font = `500 ${12 * s}px Inter, system-ui`;
-        const xLabel = mapper.map(uMax, sliceConfig.range[0]);
         const normalLabel = mapper.map(uMin, sliceConfig.range[1]);
-        const slabLabel = mapper.map(uMin, depthStart);
-        ctx.fillText(sliceConfig.uLabel, Math.min(width - 24 * s, xLabel.x + 4 * s), Math.min(height - 8 * s, xLabel.y + 14 * s));
-        ctx.fillText(sliceConfig.label, Math.max(8 * s, normalLabel.x - 12 * s), Math.max(16 * s, normalLabel.y - 6 * s));
-        ctx.fillText(`${sliceConfig.label}=${zCenter.toFixed(3)}`, 10 * s, Math.max(30 * s, slabLabel.y - 6 * s));
-        ctx.fillText(`d=${thickness.toFixed(3)}`, 10 * s, Math.min(height - 16 * s, slabLabel.y + 18 * s));
+        const stripY = Math.max(...cellOutline.map((point) => point.y)) + 18 * s;
+        ctx.fillText(sliceConfig.label, Math.max(8 * s, normalLabel.x - 12 * s), Math.max(14 * s, normalLabel.y - 6 * s));
+        ctx.fillText(`${sliceConfig.label}=${zCenter.toFixed(3)}   d=${thickness.toFixed(3)}`, 10 * s, stripY);
+        ctx.textAlign = 'right';
+        ctx.fillText(planeAxis(sliceConfig.u, 'u').name, width - 10 * s, stripY);
+        ctx.textAlign = 'left';
         return geometry;
     }, [points, zCenter, thickness, unitCell, themeVars, sliceConfig, inActiveSlab, elementColors]);
 
@@ -1343,6 +1437,8 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
         };
     }, [points, unitCell, zCenter, thickness, themeVars, sliceConfig, elementColors]);
 
+    // For the help: what u and v of the scale's unit are on a custom plane.
+    const customAxes = sliceConfig.key === 'custom' ? [planeAxis(sliceConfig.u, 'u'), planeAxis(sliceConfig.v, 'v')] : null;
     const noRun = isStaticMode() && !localRun;
 
     // Failures go to the page's Problems section (a slab the estimator declined
@@ -1462,7 +1558,11 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
                         <Card
                             roundEnds
                             data-copilot-card="kde-slice"
-                            style={{ '--panel-aspect': slicePanelGeometry.planeAspect }}
+                            style={{
+                                '--panel-aspect': slicePanelGeometry.planeAspect,
+                                '--figure-x': (FIGURE_INSETS.left + FIGURE_INSETS.right) / BASE_ROOT_FONT_PX,
+                                '--figure-y': (FIGURE_INSETS.top + FIGURE_INSETS.bottom) / BASE_ROOT_FONT_PX
+                            }}
                         >
                             <CardHeader>
                                 <span className="ui-card__label">
@@ -1476,9 +1576,22 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
                                         <p>
                                             The kernel is bandwidth² × the slab atoms&apos; covariance (SciPy&apos;s
                                             rule), so its shape follows the site layout, not the motion; its σ is
-                                            printed on the map. Above 3 : 1 the map is flagged — take
+                                            printed above the map. Above 3 : 1 the map is flagged — take
                                             displacement shapes from PCA Ellipsoid.
                                         </p>
+                                        <p>
+                                            Both axes are fractional: a, b, c, or counts of the lattice
+                                            direction named. The colour scale is this slice&apos;s own range.
+                                            &quot;Previous map shown&quot; marks the old map while a new one is
+                                            computed.
+                                        </p>
+                                        {customAxes && (
+                                            <p>
+                                                {`u and v run along ${customAxes[0].name} and ${customAxes[1].name} with length 1 in fractional coordinates; per unit of tick area the density is ${(customAxes[0].length * customAxes[1].length).toPrecision(3)} × as large. `}
+                                                Near a corner of the cell the scale&apos;s range can include points
+                                                outside the picture, so its peak may not be visible.
+                                            </p>
+                                        )}
                                         <p>
                                             No map is drawn for too few, collinear or coincident atoms. A kernel
                                             under half a grid step is aliased; raise the bandwidth or the grid.
@@ -1492,7 +1605,9 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
                                     <SaveMenu onSave={saveKdeSlice} options={PANEL_SAVE_OPTIONS} label="Save" name="KDE slice" align="right" />
                                 </span>
                             </CardHeader>
-                            <canvas ref={canvasRef} className="ui-stage kde-canvas" />
+                            <div className="kde-figure">
+                                <canvas ref={canvasRef} className="ui-stage kde-canvas" />
+                            </div>
                             {kde?.message && kde.slabCount > 0 && (
                                 <CardNote emph role="status" title={kde.message}>
                                     {KDE_DECLINE_NOTES[kde.messageCode] ?? kde.message}

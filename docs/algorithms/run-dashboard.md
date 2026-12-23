@@ -172,31 +172,50 @@ enumerates, and Flask never recurses.
 **Inputs:** the **basename only**. No file content, no header sniffing, no size check.
 
 The Python `detect_plot_kind()` ([plots.py](../../rmc_toolkits/plots.py)) and the JavaScript
-`detectPlotKind()` ([browserData.js](../../web_app/frontend/src/browserData.js)) test the same patterns
-**in this order** and return on the first match:
+`detectPlotKind()` ([browserData.js](../../web_app/frontend/src/browserData.js)) first look for
+an ending RMCProfile writes after a run's name, **in this order**, and return on the first match (`<n>`,
+`<k>`: digits 0–9):
 
-| # | Pattern (regex or test) | Kind | Meaning |
-|---|---|---|---|
-| 1 | `-EXAFS-.+_Q_OUTPUT\.csv$` | `exafs_q` | EXAFS k-space output |
-| 2 | `-EXAFS-.+_R_OUTPUT\.csv$` | `exafs_r` | EXAFS R-space (Fourier-transformed) output |
-| 3 | `_FT_XFQ\d+\.csv$` | `xpdf` | X-ray PDF obtained by Fourier-transforming F(Q) |
-| 4 | name contains `PDF` **and** ends `.csv`, and contains `PDFpartials` | `pdf_partials` | per-pair partial PDFs |
-| 5 | name contains `PDF` **and** ends `.csv` (otherwise) | `npdf` | neutron PDF |
-| 6 | `_FQ\d+\.csv$` | `xray_sq` | reciprocal-space fit, titled by its function (`F(Q)`, `F(Q) #2`, …) |
-| 7 | `_SQ\d+\.csv$` | `neutron_sq` | reciprocal-space fit, titled by its function (`S(Q)` unless the header says otherwise) |
-| 8 | `_bragg(?:_.+)?\.csv$` | `bragg` | Bragg profile |
-| 9 | `-\d{2,}\.log$` (an **inline** regex in both files, not `R_VALUE_LOG_RE`) | `r_value` | RMCProfile run log (χ history) |
-| 10 | **Python:** name ∈ `{scale_ft.gr, scale_ft.sq, scale_ft_rmc.fq}`<br>**JS:** `\.(gr\|sq\|fq)$` (case-insensitive) | `stog` | STOG/preprocessing data file |
-| — | anything else | `null` | not plotted |
+| Ending of the name | Kind | Meaning |
+|---|---|---|
+| `-EXAFS-<…>_Q_OUTPUT.csv` | `exafs_q` | EXAFS k-space output |
+| `-EXAFS-<…>_R_OUTPUT.csv` | `exafs_r` | EXAFS R-space (Fourier-transformed) output |
+| `_FT_XFQ<n>.csv` | `xpdf` | X-ray PDF obtained by Fourier-transforming F(Q) |
+| `PDFpartials.csv` | `pdf_partials` | per-pair partial PDFs |
+| `PDF<n>.csv`, `PDF.csv` | `npdf` | G(r) fit: neutron `_PDF<n>`, X-ray `_Xray_PDF<n>` |
+| `PDF<n>_Dummy.csv`, `PDF_Dummy<n>.csv` | `npdf` | calculated-only G(r): neutron `_PDF<n>_Dummy`, X-ray `_Xray_PDF_Dummy<n>` |
+| `_FQ<n>.csv` | `xray_sq` | reciprocal-space fit, titled by its function (`F(Q)`, `F(Q) #2`, …) |
+| `_SQ<n>.csv` | `neutron_sq` | reciprocal-space fit, titled by its function (`S(Q)` unless the header says otherwise) |
+| `_bragg.csv` | `bragg` | Bragg profile |
+| `-<NN>.log`, two or more digits (inline, not `R_VALUE_LOG_RE`) | `r_value` | RMCProfile run log (χ history) |
+| `_XFQ<n>.csv` | `null` | X-ray F(Q) as calculated |
+| `_FQ`, `_XFQ`, `_SQ`, each with `<n>partials.csv` or `partials.csv` | `null` | partial F(Q) / S(Q), also `_Magnetic_SQ<n>partials` |
+| `_FQ<n>_Dummy.csv`, `_XFQ<n>_Dummy.csv`, `_SQ<n>_Dummy.csv`, `_FT_XFQ_dummy<n>.csv` | `null` | calculated-only F(Q), S(Q) and X-ray transform |
+| `_FT_SQ<n>_<k>.csv`, `_SQ_CONV<n>.csv`, `_Magnetic_SQ<n>_normalized.csv` | `null` | real-space intervals of a neutron S(Q), convolved S(Q), magnetic S(Q) |
+| `_anglehist_<n>.csv`, `.singlecrystal_<n>.csv`, any other `_Q_OUTPUT.csv` / `_R_OUTPUT.csv` | `null` | angle histogram, single-crystal reflections, EXAFS outputs named without `-EXAFS-` |
+| `_metadata.csv`, `_fit.csv`, `_source_reflections.csv`, `_nuclear_structure_factors.csv`, `_magnetic_structure_factors.csv` | `null` | tables written beside a Bragg profile |
+| `_bragg_<bank>.csv`, any bank name without `PDF` | `bragg` | Bragg profile of one bank |
 
-Ordering is load-bearing where the patterns genuinely overlap: **rules 4–5 fire before rules 6–7**,
-so a name containing both `PDF` and `_FQ<n>.csv` is classified as a PDF, never `xray_sq` — as
-`pdf_partials` if it also contains `PDFpartials` (rule 4), otherwise as `npdf` (rule 5). Both are
-one `if "PDF" in name and name.endswith(".csv")` branch in the source, split into two rows here
-because they return different kinds. The rule-3-before-rules-4–5 ordering only bites for an xPDF
-file whose own stem contains the literal substring `PDF` (e.g. `myPDFrun_FT_XFQ1.csv`); the demo's
-`GTS_250K_FT_XFQ1.csv` contains no `PDF`
-substring and would be `xpdf` under either ordering.
+A name with none of these endings goes on to two looser rules, else it is `null` (not plotted):
+
+| Test | Kind |
+|---|---|
+| ends `.csv` and has `PDF` anywhere | `pdf_partials` if it has `PDFpartials`, else `npdf` |
+| **Python:** name ∈ `{scale_ft.gr, scale_ft.sq, scale_ft_rmc.fq}`<br>**JS:** `\.(gr\|sq\|fq)$` (case-insensitive) | `stog` |
+
+**The ending decides, not the run's name.** A run called `box_PDF` has its `box_PDF_FQ1.csv` drawn as
+F(Q), its `box_PDF_bragg.csv` as a Bragg profile and its `box_PDF_XFQ1.csv` not at all; until 2026-12
+nearly any `.csv` with `PDF` in its name was drawn as a G(r) against r, and in a run called `box_bragg_b`
+the unplotted outputs were drawn as Bragg profiles. The list is `_OUTPUT_ENDINGS` / `OUTPUT_ENDINGS`,
+from the RMCProfile manual, the file names in the program and the outputs of real runs. A renamed copy
+such as `box_PDF1_old.csv` has no known ending and is still drawn by the word in it.
+
+**One name has two readings:** a Bragg bank whose own name is one of the listed endings.
+`box_bragg_XFQ1.csv` is read as the X-ray F(Q) of a run `box_bragg`, not as the bank `XFQ1` of `box`,
+so it is not plotted; `box_bragg_fit.csv` likewise.
+
+Both engines are tested on one table of run names × endings
+([plot_kinds.json](../../web_app/frontend/src/__tests__/fixtures/plot_kinds.json)).
 
 **Known consequences of pattern-only classification** (all reproducible against the bundled demo
 folder, [web_app/frontend/public/demo/](../../web_app/frontend/public/demo/)):
@@ -205,20 +224,20 @@ folder, [web_app/frontend/public/demo/](../../web_app/frontend/public/demo/)):
   immediately before `FQ`, and `XFQ1.csv` supplies an `X`. That file is indexed but never charted
   (in the demo run it duplicates `GTS_250K_FQ1.csv` at higher precision).
 * `GTS_250K_FQ1partials.csv` matches nothing (it does not end in `_FQ<n>.csv`), so partial F(Q) files
-  are silently skipped. Partial *PDF* files are not, because rules 4–5 key on the substring `PDF`
-  anywhere in the name (`GTS_250K_PDFpartials.csv` → rule 4).
-* Rules 6–7 accept **any dataset number**, like rule 3 and the stem chooser; until 2026-09 they
+  are silently skipped. Partial *PDF* files have a kind of their own (`PDFpartials.csv`).
+* `_FQ<n>` and `_SQ<n>` accept **any dataset number**, like `_FT_XFQ<n>` and the stem chooser;
+  until 2026-09 they
   matched only the literal `_FQ1.csv` / `_SQ1.csv`, so a second reciprocal-space dataset was never
   classified, charted, given an Rwp or described to the assistant. The kind names `xray_sq` /
   `neutron_sq` are internal identifiers only: the **title and y label name the function the file
   holds** (Step 6) and claim no radiation type.
-* Rule 9 needs **two or more** digits: `run-01.log` is an R-value log, `run-1.log` and
+* A log needs **two or more** digits: `run-01.log` is an R-value log, `run-1.log` and
   `derivative.log` are not (`tests/test_plots.py::test_detect_plot_kind_for_supported_outputs`
   pins `GNSe.log → None`, `run-info.log → None`, `GNSe-123.log → r_value`).
-* Rule 8 requires the character after `bragg` to be `_` or `.`; the same test pins
+* The Bragg rules require the character after `bragg` to be `_` or `.`; the same test pins
   `GNSe_braggish.csv → None`.
 
-**Python/JS agreement:** rules 1–9 are character-for-character equivalent. Rule 10 **differs**: the
+**Python/JS agreement:** every rule but `stog` is equivalent. `stog` **differs**: the
 browser treats *any* `.gr`/`.sq`/`.fq` as `stog`, the Python only three fixed filenames. This is
 deliberate (`browserData.js` comment: "runs often use descriptive data-file names") and pinned by
 `web_app/frontend/src/__tests__/browserData.test.js` ("detects any .gr / .sq / .fq file as a STOG
@@ -1147,7 +1166,7 @@ caches (KDE slice, PCA, triplets, scaling) are keyed on a full file signature (`
   return `.gr`/`.fq` files (only `*.sq` and literal `scale_ft.*`).
 * **Static and Flask parsing are separate implementations, and which one runs depends on the
   deployment** (`isStaticMode()`, four branches — a dev server without `VITE_API_BASE_URL` uses the
-  JavaScript parsers). They agree on detection rules 1–9, on the Rwp formula for clean numeric data
+  JavaScript parsers). They agree on every detection rule but `stog`, on the Rwp formula for clean numeric data
   (to floating-point round-off) *and* on its degenerate cases (5a), on the χ² clamp, and on the
   log-combination order, and — since 2026-09 — on the CSV, EXAFS and `.log` readers' cell, row and
   line rules (4a, 4b, 4d), the function labels (Step 6) and the Rwp column roles (5a). That agreement
@@ -2124,7 +2143,7 @@ $|\det| < 10^{-12}$. This is what the slab drag handler uses.
 
 **Heatmap drawing** (`drawKdeSlice`). The heatmap branch runs **only** when
 `density && grid > 0 && kde.vmax > kde.vmin`; otherwise no heatmap is drawn at all and the panel
-shows the text "Computing KDE…" or "No atoms in this slab". A perfectly flat density field therefore
+shows a short text instead (structure.md, "An empty canvas says why"). A perfectly flat density field therefore
 renders **empty, not uniform**. When it does run:
 
 1. `span = vmax - vmin || 1`; each cell is normalised, quantised to the 256 LUT levels with
@@ -2225,27 +2244,14 @@ endpoint has no live consumer in the shipped UI.
 
 #### 16a — `detect_plot_kind(path)` and its precedence
 
-Classification is by **file name**, tested in this exact order (first match wins). It is not all
-regex — one branch is a substring/`endswith` test and the last is a set membership test:
-
-| # | test on `Path(path).name` | kind |
-| --- | --- | --- |
-| 1 | `re.search(r"-EXAFS-.+_Q_OUTPUT\.csv$")` | `exafs_q` |
-| 2 | `re.search(r"-EXAFS-.+_R_OUTPUT\.csv$")` | `exafs_r` |
-| 3 | `re.search(r"_FT_XFQ\d+\.csv$")` | `xpdf` |
-| 4 | `"PDF" in name and name.endswith(".csv")` | `pdf_partials` if `"PDFpartials" in name` else `npdf` |
-| 5 | `re.search(r"_FQ\d+\.csv$")` | `xray_sq` |
-| 6 | `re.search(r"_SQ\d+\.csv$")` | `neutron_sq` |
-| 7 | `re.search(r"_bragg(?:_.+)?\.csv$")` | `bragg` |
-| 8 | `re.search(r"-\d{2,}\.log$")` | `r_value` |
-| 9 | `name in {"scale_ft.gr", "scale_ft.sq", "scale_ft_rmc.fq"}` | `stog` |
-| — | otherwise | `None` → `/api/plot/data` answers **400** |
-
-Note rule 4's precedence: it fires **before** the `_FQ<n>`/`_SQ<n>` tests, so a file whose name contains
-both `PDF` and `_SQ1.csv` is classified `npdf`, not `neutron_sq`.
+Classification is by **file name**: the table of endings and the two looser rules of
+[Step 2](#step-2--classify-each-file-detect_plot_kind), tested on `Path(path).name`. Here `stog` is a set
+membership test, `name in {"scale_ft.gr", "scale_ft.sq", "scale_ft_rmc.fq"}`. A name with no kind
+gives `None`, and `/api/plot/data` answers **400**.
 
 The JS counterpart is `browserData.js::detectPlotKind`, and the Python side is pinned by
-[`tests/test_plots.py`](../../tests/test_plots.py) `test_detect_plot_kind_for_supported_outputs`.
+[`tests/test_plots.py`](../../tests/test_plots.py) `test_detect_plot_kind_for_supported_outputs` and
+`test_plot_kind_follows_the_ending_not_the_run_name`.
 **The two detectors agree on every rule except `stog`:** Python accepts only the three legacy exact
 names above, while the browser accepts *any* file with a `.gr`, `.sq` or `.fq` extension,
 case-insensitively (`/\.(gr|sq|fq)$/i`). The browser therefore *classifies* as `stog` a set of
