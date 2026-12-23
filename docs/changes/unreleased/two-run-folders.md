@@ -9,5 +9,4 @@
 - The **Dashboard** says when the picked folder holds more than one run folder, and which one the model
   is from. It still charts all of them.
 - With **Live Data**, when a new log makes another run's model the open one, the Dashboard reads that
-  model. It kept showing the previous one. This holds for a picked folder. With a server folder
-  (Flask), a change of the open model without a changed `.rmc6f` is not noticed yet.
+  model. It kept showing the previous one.

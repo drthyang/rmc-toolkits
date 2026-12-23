@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Tsung-Han Yang
+/* @vitest-environment jsdom */
+
+// A server folder (Flask mode) that changes under the Dashboard: another
+// folder, one that is not there, answers that fail or come late, a model that
+// another run's log makes the open one. The plots and the model on screen are
+// always the open folder's, and no failure ends the updates.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+
+const state = vi.hoisted(() => ({
+    // { [dir]: { files, structure } }; an Error in either place is thrown.
+    folders: {},
+    // Set: an answer waits here for the test: { url, dir, send }.
+    hold: null,
+    held: [],
+    asked: [],
+    card: null,
+}));
+
+const kindOf = (url) => url.split('/api/')[1];
+
+vi.mock('axios', () => ({
+    default: {
+        get: vi.fn(async (url, { params }) => {
+            const kind = kindOf(url);
+            if (kind === 'plot/metadata') return { data: { title: params.path } };
+            state.asked.push(`${kind} ${params.dir}`);
+            const folder = state.folders[params.dir];
+            const answer = kind === 'files' ? folder?.files : folder?.structure;
+            const send = () => {
+                if (!answer) throw Object.assign(new Error('404'), { response: { status: 404, data: { error: 'Directory not found' } } });
+                if (answer instanceof Error) throw answer;
+                return { data: kind === 'files' ? { files: answer } : answer };
+            };
+            if (state.hold?.(kind, params.dir)) {
+                return new Promise((resolve, reject) => {
+                    state.held.push(() => { try { resolve(send()); } catch (error) { reject(error); } });
+                });
+            }
+            return send();
+        }),
+    },
+}));
+
+vi.mock('../../browserData', async (importOriginal) => ({
+    ...(await importOriginal()),
+    isStaticMode: () => false,
+}));
+vi.mock('../InteractivePlot', () => ({ default: ({ file }) => <div className="interactive-plot">{file.path}</div> }));
+vi.mock('../ModelSummary', () => ({
+    default: ({ structure, stale }) => {
+        state.card = structure ? `${structure.source}${stale ? ' (previous read)' : ''}` : null;
+        return null;
+    },
+}));
+vi.mock('../../llm', () => ({ WatchdogBadge: () => null }));
+
+const { default: Dashboard } = await import('../Dashboard');
+const { IssueScope, IssueStoreProvider } = await import('../../ui');
+const { WATCH_INTERVAL_MS } = await import('../../browserData');
+
+const file = (dir, name, modified = 1) => ({
+    name, path: `${dir}/${name}`, type: 'file', plotKind: name.endsWith('.csv') ? 'xray_sq' : null, modified, size: 10,
+});
+const model = (path, atoms = 8) => ({ source: path, parseReport: { declaredAtoms: 8, parsedAtoms: atoms } });
+const folder = (dir, extra = []) => ({
+    files: [file(dir, 'box.rmc6f'), file(dir, 'box_FQ1.csv'), ...extra],
+    structure: model(`${dir}/box.rmc6f`),
+});
+const failed = (status, message) => Object.assign(new Error('failed'), status ? { response: { status, data: { error: message } } } : {});
+
+describe('Dashboard: a server folder that changes', () => {
+    let container;
+    let root;
+    let props;
+    let models;
+
+    beforeEach(() => {
+        globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+        vi.useFakeTimers();
+        state.folders = { a: folder('a'), b: folder('b') };
+        state.hold = null;
+        state.held = [];
+        state.asked = [];
+        state.card = null;
+        models = [];
+        const onServerModel = (dir, path) => models.push([dir, path]);
+        props = { directory: 'a', localRun: null, loadRequest: 0, onServerModel };
+        container = document.createElement('div');
+        document.body.appendChild(container);
+        root = createRoot(container);
+    });
+
+    afterEach(() => {
+        act(() => root.unmount());
+        container.remove();
+        vi.useRealTimers();
+    });
+
+    const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    const show = async (next = {}) => {
+        props = { ...props, ...next };
+        act(() => root.render(
+            <IssueStoreProvider><IssueScope page="dashboard"><Dashboard {...props} /></IssueScope></IssueStoreProvider>
+        ));
+        await settle();
+    };
+    // Load pressed in the path bar: the folder, and one more request.
+    const load = (directory) => show({ directory, loadRequest: props.loadRequest + 1 });
+    const poll = () => act(async () => { await vi.advanceTimersByTimeAsync(WATCH_INTERVAL_MS); });
+    const release = async (index) => { await act(async () => { state.held[index](); }); await settle(); };
+    const plots = () => [...container.querySelectorAll('.interactive-plot')].map((plot) => plot.textContent);
+    const problems = () => [...container.querySelectorAll('.ui-issue__text')].map((row) => row.textContent);
+
+    it('shows no plot of the run before when the folder is not there', async () => {
+        await show();
+        expect([plots(), state.card]).toEqual([['a/box_FQ1.csv'], 'a/box.rmc6f']);
+        await load('typo');
+        expect([plots(), state.card, problems()]).toEqual([[], null, ['Directory not found']]);
+        expect(container.textContent).not.toContain('Save all figures');
+    });
+
+    it('opens a folder that was not there when Load is pressed again', async () => {
+        await show();
+        await load('typo');
+        state.folders.typo = folder('typo');
+        await load('typo');
+        expect([plots(), state.card, problems()]).toEqual([['typo/box_FQ1.csv'], 'typo/box.rmc6f', []]);
+    });
+
+    it('opens a folder that was open before once a failed listing of it works again', async () => {
+        await show();
+        await load('typo');
+        const { files } = state.folders.a;
+        state.folders.a.files = failed(500, 'busy');
+        await load('a');
+        expect([plots(), state.card, problems()]).toEqual([[], null, ['busy']]);
+        state.folders.a.files = files;
+        await load('a');
+        expect([plots(), state.card, problems()]).toEqual([['a/box_FQ1.csv'], 'a/box.rmc6f', []]);
+    });
+
+    it('opens a folder that was not there once Live Data finds it', async () => {
+        await show({ watchFiles: true });
+        await load('typo');
+        state.folders.typo = folder('typo');
+        await poll();
+        expect([plots(), state.card, problems()]).toEqual([['typo/box_FQ1.csv'], 'typo/box.rmc6f', []]);
+    });
+
+    it('never shows one folder\'s plots beside the model of the folder before', async () => {
+        await show();
+        state.hold = (kind) => kind === 'structure';
+        await load('b');
+        expect([plots(), state.card]).toEqual([['b/box_FQ1.csv'], null]);
+        await release(0);
+        expect(state.card).toBe('b/box.rmc6f');
+    });
+
+    it('drops a listing that answers after another folder was opened', async () => {
+        state.hold = (kind, dir) => dir === 'a';
+        await show();
+        await load('b');
+        await release(0);
+        expect([plots(), state.card]).toEqual([['b/box_FQ1.csv'], 'b/box.rmc6f']);
+    });
+
+    it('drops a Live Data listing, or its failure, of the folder before', async () => {
+        for (const late of [folder('a', [file('a', 'new_FQ1.csv')]), { files: failed(500, 'busy') }]) {
+            state.folders.a = folder('a');
+            state.hold = null;
+            state.held = [];
+            await show({ directory: 'a', watchFiles: true });
+            state.folders.a = late;
+            state.hold = (kind, dir) => dir === 'a';
+            await poll();
+            await load('b');
+            await release(0);
+            expect([plots(), state.card, problems()]).toEqual([['b/box_FQ1.csv'], 'b/box.rmc6f', []]);
+        }
+    });
+
+    it('drops a listing that answers after a browser-loaded run was opened', async () => {
+        state.hold = (kind) => kind === 'files';
+        await show();
+        await show({ localRun: { runId: 1, files: [file('Demo', 'box_FQ1.csv')], structureFile: null } });
+        await release(0);
+        expect(plots().join()).not.toContain('a/box');
+        expect(container.textContent).not.toContain('a/box_FQ1.csv');
+    });
+
+    it.each([
+        ['no answer', undefined, 'Could not reach the server for the model structure'],
+        ['a server error', 500, 'busy'],
+    ])('reads the structure at a later poll after %s, though no file changed', async (_, status, line) => {
+        state.folders.a.structure = failed(status, 'busy');
+        await show({ watchFiles: true });
+        expect([state.card, problems()]).toEqual([null, [line]]);
+        state.folders.a.structure = model('a/box.rmc6f');
+        await poll();
+        expect([state.card, problems()]).toEqual(['a/box.rmc6f', []]);
+        // Read: not asked for again.
+        const { length } = state.asked.filter((call) => call.startsWith('structure'));
+        await poll();
+        expect(state.asked.filter((call) => call.startsWith('structure'))).toHaveLength(length);
+    });
+
+    it('does not ask again for a model file the server read and refused, until it changes', async () => {
+        state.folders.a.structure = failed(400, 'No atoms could be read');
+        await show({ watchFiles: true });
+        await poll();
+        expect(state.asked.filter((call) => call === 'structure a')).toHaveLength(1);
+        state.folders.a = { files: [file('a', 'box.rmc6f', 2)], structure: model('a/box.rmc6f') };
+        await poll();
+        expect(state.card).toBe('a/box.rmc6f');
+    });
+
+    it('clears a failed poll\'s line at the next good one', async () => {
+        await show({ watchFiles: true });
+        const { files } = state.folders.a;
+        state.folders.a.files = failed(500, 'busy');
+        await poll();
+        expect(problems()).toEqual(['busy']);
+        state.folders.a.files = files;
+        await poll();
+        expect([problems(), plots()]).toEqual([[], ['a/box_FQ1.csv']]);
+    });
+
+    it('Load of the same folder brings its new plots, keeping a hidden chart hidden', async () => {
+        await show();
+        const button = (label) => [...container.querySelectorAll('button')]
+            .find((element) => element.getAttribute('aria-label') === label || element.textContent.trim() === label);
+        act(() => button('Show').click());
+        act(() => button('Hide box_FQ1.csv chart').click());
+        state.folders.a = folder('a', [file('a', 'box_FQ2.csv')]);
+        await load('a');
+        expect(plots()).toEqual(['a/box_FQ2.csv']);
+        // Nothing new: only the listing is asked for.
+        state.asked = [];
+        await load('a');
+        expect(state.asked).toEqual(['files a']);
+    });
+
+    it('tells the app which model the server read', async () => {
+        await show({ watchFiles: true });
+        state.folders.a = { files: [...state.folders.a.files, file('a', 'other-00.log')], structure: model('a/other.rmc6f') };
+        await poll();
+        expect(models).toEqual([['a', 'a/box.rmc6f'], ['a', 'a/other.rmc6f']]);
+    });
+
+    it('keeps a previous read only of the same model', async () => {
+        await show({ watchFiles: true });
+        state.folders.a = { files: [file('a', 'box.rmc6f', 2)], structure: model('a/box.rmc6f', 5) };
+        await poll();
+        expect(state.card).toBe('a/box.rmc6f (previous read)');
+        state.folders.a = { files: [file('a', 'other.rmc6f', 3)], structure: model('a/other.rmc6f', 5) };
+        await poll();
+        expect(state.card).toBe('a/other.rmc6f');
+    });
+});

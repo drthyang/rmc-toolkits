@@ -64,7 +64,7 @@ web_app/frontend/validation/     the Copilot validation (no app code imports it;
 
 web_app/frontend/src/
   main.jsx                       React entry point (mounts App)
-  App.jsx                        shell, run-folder selection, page nav (Auto StoG hidden: `SHOW_AUTO_STOG = false`; Dashboard, Atomic Density, Bond Geometry, PCA Ellipsoid, Displacement Directions), Live Data (`configEpoch` → the analysis pages' and the Dashboard's `dataEpoch` prop); the AI Copilot dock (`CopilotChat`, rendered once as the app grid's last child, `.app-copilot`: a column right of the pages or a sheet row under them) with its run (`useCopilotRun`: the eight run props passed whole, and the engine tools; the view is the shared tolerance, the PCA table and Live Data) and the view tools (`buildViewTools`), its card catalog (`buildCopilotCards`, `COPILOT_PAGES`), the plot marks it hands back (`copilotMarks` → Dashboard `cardMarks`), `runKey` (the open run's identity), `configKey` (its configuration: `configEpoch`, or a browser-loaded run's `.rmc6f` signature) and the page-request channel (`pageRequest` → the Bond Geometry / Displacement Directions pages' `request` prop, for a step's "Show in <page>")
+  App.jsx                        shell, run-folder selection, page nav (Auto StoG hidden: `SHOW_AUTO_STOG = false`; Dashboard, Atomic Density, Bond Geometry, PCA Ellipsoid, Displacement Directions), Live Data (`configEpoch` → the analysis pages' and the Dashboard's `dataEpoch` prop); the AI Copilot dock (`CopilotChat`, rendered once as the app grid's last child, `.app-copilot`: a column right of the pages or a sheet row under them) with its run (`useCopilotRun`: the eight run props passed whole, and the engine tools; the view is the shared tolerance, the PCA table and Live Data) and the view tools (`buildViewTools`), its card catalog (`buildCopilotCards`, `COPILOT_PAGES`), the plot marks it hands back (`copilotMarks` → Dashboard `cardMarks`), `runKey` (the open run's identity), `configKey` (its configuration: `configEpoch`, or a browser-loaded run's open model and `.rmc6f` signature) and the page-request channel (`pageRequest` → the Bond Geometry / Displacement Directions pages' `request` prop, for a step's "Show in <page>")
   components/FirstScreen.jsx     before a run is open: one line (what to open, Demo, where files are read) + `?`; App.jsx shows it for the Dashboard in the static build, and for every page in Flask mode while the server answers "Directory not found" for the default folder `data` and the user has asked for no folder
   symTolContext.js               shared Detected-SG tolerance ([symTol, setSymTol]) so the ladder pick survives page switches and Live Data saves; `useRunTolerance(runKey, initial)` puts it back at the card's default when another run opens
   browserData.js                 static-mode local file parsing + run assembly (makeRunFromEntries; chooseStructureFile mirrors parsers.find_run_configuration, code-point tie-breaks); the Dashboard's plot files, one source for the screen and the Copilot's run module: `dashboardPlotFiles` (isDashboardPlotFile + compareDashboardPlotFiles), `chartedRValueFile` (the visible logs' χ² history, with every χ² term and their total: `chiTermsPlotData`, `combineChiTerms`), `parseDashboardPlotFile`, `DASHBOARD_MAX_POINTS` (100); a run's `allFiles` (every picked file, for the G(r) ribbon's .dat and input file), `plotDataVersion` (an xPDF plot's version with the files its ribbon reads), `readRmcCsv`, and an xPDF file's own σ column as its experimental series' `sigma` (`xpdfSigma` ⟷ app._xpdf_sigma)
@@ -626,16 +626,18 @@ web_app/frontend/src/
   (its points stay data). Never send a computed result through the nulling path.
 - **Flask-mode Live Data reloads the analysis pages in place.** `App.jsx` watches the `.rmc6f`
   signature in `/api/files` on every Load and every Live Data poll, and bumps `configEpoch` when it
-  changes. The Atomic Density, Bond Geometry, PCA Ellipsoid and Displacement Directions pages take
+  changes, or when the Dashboard's structure answer names another model (`onServerModel`: a log can
+  open another `.rmc6f`). The Atomic Density, Bond Geometry, PCA Ellipsoid and Displacement Directions pages take
   it as a `dataEpoch` prop in the dependencies of their backend fetches (`useSiteCloud`'s
   `requestPca` and site table, the structure and partials requests), so a page never mixes two
   configurations and keeps the picks that still apply; Bond Geometry drops its computed
   distribution (never recomputed unasked). The pages are not remounted (docs/algorithms/notation.md
-  §3c). The Dashboard takes it too and re-reads its structure (not its plots): the model card, the
+  §3c). The Dashboard takes it too and re-reads its structure (its plots follow its own check, on the
+  same Loads and polls): the model card, the
   Detected SG card and the basis the Copilot's symmetry tools read stay on the configuration its
   Flask analyses read (`DashboardServerStructure.test.jsx`). The AI Copilot gets the configuration
   as `configKey` (`configEpoch` here; for a browser-loaded run, static-mode Live Data included,
-  its `.rmc6f` files' signature,
+  its open model's path and its `.rmc6f` files' signature,
   `configurationSignature`): a new one is not a new run, so the conversation stays on screen, but a
   divider ends the earlier answers ("New configuration saved — earlier answers were about the
   previous one") and the next question's history holds only the questions asked under the current

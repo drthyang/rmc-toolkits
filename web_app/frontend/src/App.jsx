@@ -37,12 +37,23 @@ import './App.css';
 
 const REPO_URL = 'https://github.com/drthyang/rmc-toolkits';
 const STATUS_TIMEOUT_MS = 15000;
+// Live Data on a picked folder stops when this many reads of it fail in a row:
+// one can fail because a file was being replaced just then.
+const MAX_FAILED_READS = 3;
 // Auto StoG is still under development; flip to true to expose the tab again.
 const SHOW_AUTO_STOG = false;
 
 // Pages whose one-off failures do not depend on the open run (Auto StoG works
 // on its own uploads): opening another run keeps them listed.
 const RUN_INDEPENDENT_PAGES = ['autostog'];
+
+// A Live Data read of the folder gives new File objects for every file. The model
+// keeps the one the pages have read while it is the same save, so a log that
+// grows beside it does not make them read it again.
+const withReadModel = (run, current) => {
+  const [next, read] = [run.structureFile, current?.structureFile];
+  return next && read && fileSignature([next]) === fileSignature([read]) ? { ...run, structureFile: read } : run;
+};
 
 // The tab row scrolls sideways on a phone, and a browser leaves a tab that is
 // half in view where it is: bring one that takes keyboard focus wholly in.
@@ -89,7 +100,7 @@ function App() {
   const [demoActive, setDemoActive] = useState(false);
   const [watchFiles, setWatchFiles] = useState(false);
   // Flask-mode configuration epoch: bumped when the run's .rmc6f changes on disk
-  // (see the effect below); the analysis pages take it as `dataEpoch` and
+  // or another one becomes the open model (see the effect below); the analysis pages take it as `dataEpoch` and
   // re-read their data in place when it changes, and the Dashboard its structure.
   const [configEpoch, setConfigEpoch] = useState(0);
   // Bumped by every Load / Select Folder, even of the folder already shown:
@@ -101,6 +112,10 @@ function App() {
   const dirHandleRef = useRef(null);
   const lastSignatureRef = useRef('');
   const configSignatureRef = useRef({ directory: null, signature: null });
+  // The model the server last read for the open folder (handleServerModel).
+  const serverModelRef = useRef({ directory: null, path: null });
+  // Counts the server folders opened: a Demo still loading then is dropped.
+  const serverOpensRef = useRef(0);
   const runIdRef = useRef(0);
   const shellRef = useRef(null);
   const headerRef = useRef(null);
@@ -117,14 +132,22 @@ function App() {
   // The configuration the open run shows, for the AI Copilot: a Live Data
   // save (or a Load of the same folder) that brings a new .rmc6f changes it,
   // not the run. In Flask mode it is configEpoch, bumped on exactly that; for
-  // a browser-loaded run, its .rmc6f files' signature (static-mode Live Data
-  // replaces localRun, keeping its runId, when the picked folder changes).
+  // a browser-loaded run, its open model and its .rmc6f files' signature
+  // (static-mode Live Data replaces localRun, keeping its runId, when the
+  // picked folder changes).
   // The Copilot keeps the conversation on screen but marks its earlier
   // answers as about the previous configuration, and stops sending them to
   // the model as memory.
   const localConfiguration = useMemo(
-    () => (localRun ? configurationSignature(localRun.files) : null),
+    () => (localRun ? `${localRun.structureFile?.path ?? ''}|${configurationSignature(localRun.files)}` : null),
     [localRun]
+  );
+  // The run for a page that reads its model and nothing else of it: the same
+  // object until the model changes.
+  const modelRun = useMemo(
+    () => localRun,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [localRun?.runId, localRun?.structureFile, localRun?.structureError]
   );
   const configKey = localRun ? `local|${localConfiguration}` : `epoch|${configEpoch}`;
   // Shared "Detected SG" tolerance, so the ladder selection persists across
@@ -261,20 +284,24 @@ function App() {
     if (!fsAccess || !watchFiles) return undefined;
     let cancelled = false;
     let inFlight = false;
+    let failedReads = 0;
     const poll = async () => {
       const handle = dirHandleRef.current;
       if (inFlight || cancelled || !handle) return;
       inFlight = true;
       try {
         const nextRun = await buildLocalRunFromHandle(handle);
+        failedReads = 0;
         const signature = fileSignature(nextRun.files);
         if (!cancelled && dirHandleRef.current === handle && signature !== lastSignatureRef.current) {
           lastSignatureRef.current = signature;
           // Same folder, updated files: keep runId so the dashboard refreshes in place.
-          setLocalRun({ ...nextRun, runId: runIdRef.current });
+          const runId = runIdRef.current;
+          setLocalRun((current) => ({ ...withReadModel(nextRun, current), runId }));
         }
       } catch (error) {
-        if (!cancelled && dirHandleRef.current === handle) {
+        failedReads += 1;
+        if (!cancelled && dirHandleRef.current === handle && failedReads >= MAX_FAILED_READS) {
           setWatchFiles(false);
           setBrowseStatus({
             kind: 'error',
@@ -306,9 +333,9 @@ function App() {
   // place — keeping the picks and view settings that still apply, as static
   // mode does when a picked folder's files change (docs/algorithms/notation.md
   // §3c). The Dashboard re-reads its structure on it too (the model card, the
-  // Detected SG card, and the basis the Copilot's symmetry tools read), not its
-  // plots. A browser-loaded run (Demo, picked folder) is a snapshot and is not
-  // watched here.
+  // Detected SG card, and the basis the Copilot's symmetry tools read); its plots
+  // follow its own check of the listing. A browser-loaded run (Demo, picked
+  // folder) is a snapshot and is not watched here.
   useEffect(() => {
     if (staticMode || localRun) return undefined;
     let cancelled = false;
@@ -350,12 +377,29 @@ function App() {
     };
   }, [staticMode, localRun, watchFiles, currentDirectory, loadRequest, folderChosen]);
 
+  // Which .rmc6f is the open model also depends on the logs and fit files beside
+  // it, and the server decides it. The Dashboard reads the structure after every
+  // change of the listing and says which model it got: another one than before
+  // for the same folder is a new configuration, though no .rmc6f changed.
+  const handleServerModel = useCallback((directory, path) => {
+    const known = serverModelRef.current;
+    serverModelRef.current = { directory, path };
+    if (known.directory === directory && known.path !== path) setConfigEpoch((epoch) => epoch + 1);
+  }, []);
+
+  // Open a server folder (the one shown already, too). It replaces the Demo.
+  const openServerFolder = (directory) => {
+    serverOpensRef.current += 1;
+    setLocalRun(null);
+    setDemoActive(false);
+    setFolderChosen(true);
+    setCurrentDirectory(directory);
+    setLoadRequest((count) => count + 1);
+  };
+
   const handleDirectorySubmit = (event) => {
     event.preventDefault();
-    const nextDirectory = draftDirectory.trim() || '.';
-    setFolderChosen(true);
-    setCurrentDirectory(nextDirectory);
-    setLoadRequest((count) => count + 1);
+    openServerFolder(draftDirectory.trim() || '.');
   };
 
   // A Copilot step's "Show in <page>": switch there and hand the page what to
@@ -383,9 +427,7 @@ function App() {
       });
       const nextPath = response.data.path;
       setDraftDirectory(nextPath);
-      setFolderChosen(true);
-      setCurrentDirectory(nextPath);
-      setLoadRequest((count) => count + 1);
+      openServerFolder(nextPath);
       setBrowseStatus(null);
     } catch (err) {
       const message = err.response?.data?.error || 'Could not open the folder picker';
@@ -424,8 +466,9 @@ function App() {
     setBrowseStatus({ kind: 'loading', text: 'Opening folder picker…' });
     try {
       const handle = await window.showDirectoryPicker();
-      dirHandleRef.current = handle;
       const nextRun = await buildLocalRunFromHandle(handle);
+      // Only now: a pick that cannot be read leaves the open run open and watched.
+      dirHandleRef.current = handle;
       lastSignatureRef.current = fileSignature(nextRun.files);
       runIdRef.current += 1;
       setLocalRun({ ...nextRun, runId: runIdRef.current });
@@ -464,8 +507,13 @@ function App() {
     }
     setLocalLoading(true);
     setBrowseStatus({ kind: 'loading', text: 'Loading demo dataset…' });
+    const serverOpens = serverOpensRef.current;
     try {
       const nextRun = await loadDemoRun();
+      if (serverOpens !== serverOpensRef.current) {
+        setBrowseStatus(null);
+        return;
+      }
       // The Demo replaces a picked folder: Live Data stops watching that folder.
       dirHandleRef.current = null;
       lastSignatureRef.current = '';
@@ -752,6 +800,8 @@ function App() {
                   cardMarks={copilotMarks}
                   wantAssistantData={copilotOpened}
                   onRunChange={setDashboardRun}
+                  loadRequest={loadRequest}
+                  onServerModel={handleServerModel}
                 />
               </IssueScope>
             </div>
@@ -762,7 +812,7 @@ function App() {
               aria-hidden={activePage !== 'structure'}
             >
               <IssueScope page="structure">
-                <StructurePage dataEpoch={configEpoch} directory={currentDirectory} localRun={localRun} theme="light" />
+                <StructurePage dataEpoch={configEpoch} directory={currentDirectory} localRun={modelRun} theme="light" />
               </IssueScope>
             </div>
           )}

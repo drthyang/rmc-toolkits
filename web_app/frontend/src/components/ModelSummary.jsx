@@ -157,7 +157,7 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
                         {stale && (
                             <Chip
                                 tone="warn"
-                                title="The .rmc6f is shorter than its header declares (still being written?); showing the previous complete read."
+                                title="The .rmc6f could not be read to its end (still being written?); showing the previous complete read."
                             >
                                 previous read
                             </Chip>

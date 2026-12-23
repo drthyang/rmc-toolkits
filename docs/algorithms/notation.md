@@ -469,7 +469,9 @@ that kept its first response (the site table, the slab points) while later reque
 move, a site click) went to a newly saved configuration would mix two configurations in one view.
 In Flask mode `App.jsx` therefore checks the `.rmc6f` entries of `/api/files` (on every **Load**
 or **Select Folder** — of the folder already shown too — then on every Live Data poll,
-`WATCH_INTERVAL_MS`) and, when their `fileSignature()` changes, bumps `configEpoch`. The Atomic
+`WATCH_INTERVAL_MS`) and, when their `fileSignature()` changes, bumps `configEpoch`. It bumps it too
+when the Dashboard's `/api/structure` answer names another model than before for the same folder: a
+new log or fit file can make another `.rmc6f` the open one though none changed. The Atomic
 Density, Bond Geometry, PCA Ellipsoid and Displacement Directions pages take it as a `dataEpoch`
 prop that sits in the dependencies of their backend fetches (`useSiteCloud`'s `requestPca` and
 site table — hence the PCA KDE volume and the orientation histogram — and the Atomic Density and
@@ -488,7 +490,8 @@ new one lands mid-write): the Model information card, the Detected SG card with 
 average-structure basis the Copilot's `detect_symmetry` / `measure_symmetry_lowering` compute on
 follow the same configuration as the analysis pages and the Copilot's Flask analyses. The AI Copilot receives the configuration
 as `configKey` (`configEpoch` in Flask mode; for a browser-loaded run, static-mode Live Data
-included, the `fileSignature()` of its `.rmc6f` files, `configurationSignature()`). A new
+included, the path of the open model and the `fileSignature()` of the `.rmc6f` files,
+`configurationSignature()`). A new
 configuration is not a new run: the conversation stays on screen, a divider ends the earlier
 answers (*New configuration saved — earlier answers were about the previous one*), and the next
 question is sent with only the questions asked under the current configuration as memory, so the
@@ -498,9 +501,9 @@ across a save or a Load of the same run, and returns to the card's default when 
 **Limitation:** with
 Live Data *off*, nothing is polled — a configuration saved while you are on an analysis page is
 picked up by that page's *next* request only. Before comparing numbers across a save, press
-**Load** again (it re-checks the `.rmc6f` and refreshes the analysis pages and the Dashboard's
-structure only if it changed), switch Live Data on (which re-checks at once), or reload the browser
-page. Load does not refresh the Dashboard's plots; those follow Live Data or a browser reload.
+**Load** again (it re-checks the folder and refreshes the Dashboard, and the analysis pages if the
+model changed), switch Live Data on (which re-checks at once), or reload the browser
+page.
 On the server side the parsed-file caches are keyed on a full file signature and never keep a
 parse of a file that changed while it was read (see the backend API notes in
 [REFERENCE.md](../REFERENCE.md)).
