@@ -652,7 +652,7 @@ where the two do diverge). `runPlotFiles` (`copilotRun.js`) hands over the open 
 file only (`modelPartials` in `browserData.js`, the rule of
 [bond-geometry.md](bond-geometry.md) Step 5), so another run in the picked folder is never read as this
 model's shells; with none there is no `pair_correlations` and no `find_gr_peaks`. In Flask mode none
-is handed over until `/api/structure` has answered.
+is handed over until `/api/structure` has named the folder's model.
 
 **Per series:**
 

@@ -87,10 +87,17 @@ describe('Bond Geometry on a server folder with two runs', () => {
         expect(await grText()).toContain('No PDFpartials.csv in this run.');
     });
 
-    it('draws the only partials file of a folder without a readable model, as before', async () => {
+    it('draws the only partials file of a folder without a model, as before', async () => {
         await open(['box_a_PDFpartials.csv']);
         await act(async () => { state.answerStructure.reject(new Error('404')); });
         expect(state.plots).toEqual(['/data/run/box_a_PDFpartials.csv']);
+    });
+
+    it('draws nothing when the folder has a model and the request for it fails', async () => {
+        await open(['box_a_PDFpartials.csv'], ['box_b.rmc6f']);
+        await act(async () => { state.answerStructure.reject(new Error('Network Error')); });
+        expect(state.plots).toEqual([]);
+        expect(await grText()).toContain('No PDFpartials.csv in this run.');
     });
 
     it('asks for no other run\'s partials when the model has none', async () => {

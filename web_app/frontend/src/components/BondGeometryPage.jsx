@@ -29,7 +29,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import API_BASE_URL from '../api';
-import { isStaticMode, modelPartials, readAndParseLocalPlotFile } from '../browserData';
+import { hasModelFile, isStaticMode, modelPartials, readAndParseLocalPlotFile } from '../browserData';
 import { buildElementColors, speciesCounts } from '../atomColors';
 import { BOND_COLORS, PLOT_PALETTE } from '../plotPalette';
 import {
@@ -600,8 +600,11 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
                 const listing = await axios.get(`${API_BASE_URL}/api/files`, {
                     params: { dir: directory || '.' }
                 });
-                // Whose partials they are takes the model the server opened.
-                const [file] = modelPartials(listing.data.files, await serverModelRef.current);
+                // Whose partials they are takes the model the server opened: none
+                // when the folder has a model and the server could not name it.
+                const model = await serverModelRef.current;
+                if (!model && hasModelFile(listing.data.files)) return;
+                const [file] = modelPartials(listing.data.files, model);
                 if (!file || cancelled) return;
                 const parsed = await axios.get(`${API_BASE_URL}/api/plot/data`, {
                     params: { path: file.path }

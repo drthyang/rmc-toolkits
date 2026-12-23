@@ -33,14 +33,45 @@ describe('modelPartials', () => {
         expect(modelPartials(renamed, 'top/box_new.rmc6f')).toEqual([old]);
         // The model's own outputs, and the same stem in another folder, do not claim it.
         expect(modelPartials([...renamed, other('top/box_new_FQ1.csv'), other('top/sub/box.rmc6f')], 'top/box_new.rmc6f')).toEqual([old]);
-        // A copy under the model's own name is the model's, its other outputs notwithstanding.
-        const copy = partialsFile('top/box_new_PDFpartials_old.csv');
-        expect(modelPartials([other('top/box_new.rmc6f'), other('top/box_new_FQ1.csv'), copy], 'top/box_new.rmc6f')).toEqual([copy]);
-        for (const claim of ['box.rmc6f', 'box-00.log', 'box_FQ1.csv', 'box_bragg.csv', 'Frac_coord_box.txt']) {
+        for (const claim of [
+            'box', 'box.rmc6f', 'box.dat', 'box-00.log', 'box_FQ1.csv', 'box_XFQ1.csv', 'box_FQ1partials.csv', 'box_bragg.csv',
+            'BOX-01.log', 'Frac_coord_box.txt'
+        ]) {
             expect(modelPartials([...renamed, other(`top/${claim}`)], 'top/box_new.rmc6f')).toEqual([]);
         }
         // Two such files: nothing says which is the model's.
         expect(modelPartials([...renamed, partialsFile('top/w_PDFpartials.csv')], 'top/box_new.rmc6f')).toEqual([]);
+    });
+
+    it('leaves a longer name to its own stem, whichever of the two is the model\'s', () => {
+        const long = partialsFile('top/box_5K_PDFpartials.csv');
+        const run = [other('top/box.rmc6f'), long];
+        expect(modelPartials(run, 'top/box.rmc6f')).toEqual([long]);
+        expect(modelPartials([...run, other('top/box_5K-00.log')], 'top/box.rmc6f')).toEqual([]);
+        // Another stem that only starts alike, and a subfolder a server lists, claim nothing.
+        const old = partialsFile('top/box_PDFpartials.csv');
+        const beside = [other('top/new.rmc6f'), other('top/boxes-00.log'), { ...other('top/box_saved'), type: 'directory' }, old];
+        expect(modelPartials(beside, 'top/new.rmc6f')).toEqual([old]);
+    });
+
+    it('takes the stem from the end of the file name', () => {
+        const backup = partialsFile('top/old_PDFpartials_backup_PDFpartials.csv');
+        const model = other('top/current.rmc6f');
+        expect(modelPartials([model, backup, other('top/old_PDFpartials_backup.rmc6f')], 'top/current.rmc6f')).toEqual([]);
+        // detectPlotKind calls this fit of the same run partials too.
+        expect(modelPartials([model, backup, partialsFile('top/old_PDFpartials_backup_FQ1.csv')], 'top/current.rmc6f')).toEqual([]);
+        expect(modelPartials([backup], 'top/old_PDFpartials_backup.rmc6f')).toEqual([backup]);
+        // Not a name RMCProfile writes: no stem says whose it is.
+        expect(modelPartials([model, partialsFile('top/old_PDFpartials_backup.csv')], 'top/current.rmc6f')).toEqual([]);
+    });
+
+    it('compares stems without regard to case, unless two runs differ in case alone', () => {
+        const lower = partialsFile('top/box_PDFpartials.csv');
+        const run = [other('top/Box.rmc6f'), other('top/Box.dat'), other('top/Frac_coord_Box.txt'), other('top/box-00.log'), other('top/box_FQ1.csv'), lower];
+        expect(modelPartials(run, 'top/Box.rmc6f')).toEqual([lower]);
+        for (const second of [other('top/box.rmc6f'), other('top/Box-00.log'), partialsFile('top/Box_PDFpartials.csv')]) {
+            expect(modelPartials([...run, second], 'top/Box.rmc6f')).toEqual([]);
+        }
     });
 
     it('reads a Windows server\'s paths', () => {

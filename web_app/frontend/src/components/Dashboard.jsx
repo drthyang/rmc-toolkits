@@ -9,6 +9,7 @@ import {
     DASHBOARD_MAX_POINTS,
     dashboardPlotFiles,
     fileSignature,
+    hasModelFile,
     isDashboardPlotFile,
     isStaticMode,
     parseDashboardPlotFile,
@@ -178,7 +179,6 @@ const Dashboard = ({
         // flight is the folder's before.
         if (!silent) {
             structureRequestRef.current += 1;
-            setStructureError(null);
             serverPlotRequestsRef.current = new Map();
             setServerPlots(NO_SERVER_PLOTS);
             setLoading(true);
@@ -574,9 +574,9 @@ const Dashboard = ({
     // KDE-only use does no extra work; the WatchdogBadge below stays on the
     // dashboard. The hidden list keeps its identity while the hidden set does.
     // In Flask mode the files carry the plot data fetched above, and no partial
-    // g(r) until the server has said which model is open (or that none is).
+    // g(r) while the folder has a model the server has not named.
     const hiddenPlots = useMemo(() => [...hiddenPlotPaths], [hiddenPlotPaths]);
-    const modelUnknown = !localRun && !structure && !structureError;
+    const modelUnknown = !localRun && !structure && hasModelFile(files);
     const publishedRun = useMemo(() => (wantAssistantData ? {
         files: modelUnknown ? copilotFiles.filter((file) => file.plotKind !== 'pdf_partials') : copilotFiles,
         structure,

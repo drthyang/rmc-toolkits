@@ -15,12 +15,13 @@ import { copilotRun } from '../../copilotRun';
 import { buildRunContext } from '../../llm/context/runContext';
 import { inventedRun } from '../../__tests__/fixtures/twoRunFolders';
 
-const state = vi.hoisted(() => ({ card: null, reads: [] }));
+const state = vi.hoisted(() => ({ card: null, stale: false, reads: [] }));
 
 vi.mock('../InteractivePlot', () => ({ default: () => <div className="interactive-plot" /> }));
 vi.mock('../ModelSummary', () => ({
-    default: ({ structure }) => {
+    default: ({ structure, stale }) => {
         state.card = structure?.source ?? null;
+        state.stale = stale;
         return null;
     },
 }));
@@ -126,6 +127,21 @@ describe('Dashboard Live Data: another run\'s model opens', () => {
         expect(state.card).toBe(B);
         expect(handed()).toMatchObject({ structure: 'b', partials: 'b', pair: { avg_structure_d_A: 1.77 } });
         neverMixed();
+    });
+
+    it('drops the "previous read" mark of the first model with it', async () => {
+        await show(both());
+        await finish(0);
+        // The first model caught mid-save: its previous read stays, marked.
+        const [model] = both();
+        const text = await model.file.text();
+        const cut = { path: A, file: new File([text.slice(0, text.lastIndexOf('\n'))], 'aa.rmc6f', { lastModified: 2 }) };
+        const saving = [cut, ...both().slice(1)];
+        await show(saving);
+        await finish(1);
+        expect([state.card, state.stale]).toEqual([A, true]);
+        await show([...saving, logOf('picked/b', 'bb')]);
+        expect([state.card, state.stale]).toEqual([null, false]);
     });
 
     it('reads the new model again when a folder change cut its read short', async () => {

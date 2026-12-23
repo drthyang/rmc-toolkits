@@ -25,6 +25,7 @@ const state = vi.hoisted(() => ({
     calls: { files: 0, metadata: 0, structure: 0, data: 0 },
     // Files of the folder beside the model and its F(Q).
     more: [],
+    noModel: false,
     failStructure: false,
     // Set: each /api/structure call waits for its resolver in `pending`
     // (each /api/files call in `pendingFiles` with `deferFiles`).
@@ -57,7 +58,7 @@ vi.mock('axios', () => ({
                             { name: 'GTS_250K.rmc6f', path: '/runs/a/GTS_250K.rmc6f', type: 'file', plotKind: null },
                             { name: 'GTS_250K_FQ1.csv', path: '/runs/a/GTS_250K_FQ1.csv', type: 'file', plotKind: 'xray_sq' },
                             ...state.more,
-                        ],
+                        ].filter((file) => !state.noModel || !file.name.endsWith('.rmc6f')),
                     },
                 };
                 if (state.deferFiles) return new Promise((done) => state.pendingFiles.push(() => done(listing)));
@@ -125,6 +126,7 @@ describe('Dashboard: a server folder\'s structure', () => {
         state.pendingFiles = [];
         state.downloads = [];
         state.more = [];
+        state.noModel = false;
         state.failStructure = false;
         published = null;
         container = document.createElement('div');
@@ -191,16 +193,17 @@ describe('Dashboard: a server folder\'s structure', () => {
         // A folder without a model hands over its one partials file, as before...
         state.defer = false;
         state.failStructure = true;
+        state.noModel = true;
         state.more = [partials('/runs/b')];
         await render({ directory: '/runs/b' });
         expect(published.structure).toBeNull();
         expect(handed()).toEqual(['/runs/b/GTS_250K_PDFpartials.csv']);
 
-        // ...and that answer says nothing about the next folder.
-        state.failStructure = false;
-        state.defer = true;
+        // ...a folder whose model could not be asked for does not.
+        state.noModel = false;
         state.more = [partials('/runs/c')];
         await render({ directory: '/runs/c' });
+        expect(published.structure).toBeNull();
         expect(handed()).toEqual([]);
     });
 
