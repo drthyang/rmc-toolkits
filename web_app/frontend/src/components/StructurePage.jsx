@@ -918,6 +918,7 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
         ];
         const density = kde?.density;
         const grid = kde?.grid || 0;
+        let scaleBoxes = [];
         ctx.save();
         // A map that waits for its successor is drawn faint, scale included.
         if (kde && kdePending) ctx.globalAlpha = 0.45;
@@ -982,7 +983,7 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
                 ctx.restore();
             }
             const corners = [[0, 2], [1, 2], [0, 3], [1, 3]].map(([u, v]) => mapper.map(frame[u], frame[v]));
-            drawColorScale(ctx, {
+            scaleBoxes = drawColorScale(ctx, {
                 x: Math.max(...corners.map((corner) => corner.x)) + BAR_GAP * s,
                 top: corners[2].y,
                 bottom: corners[0].y,
@@ -1032,7 +1033,9 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
                 uAxis,
                 vAxis,
                 top,
+                width,
                 height,
+                scale: scaleBoxes,
                 s,
                 color: themeVars.text,
                 lineColor: themeVars.border
