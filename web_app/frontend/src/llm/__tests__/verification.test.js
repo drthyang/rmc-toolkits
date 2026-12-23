@@ -484,6 +484,15 @@ describe('the computed Outcome', () => {
 
     it('a cut reply is partial, a model may lower it, views and calls that never ran are no analyses (review 2026-10-17)', () => {
         expect(verifying({}, ['list_sites']).judge('B', { cut: true }).done.outcome.note).toMatch(/^the reply was cut at the length limit\./);
+        // Beside a finding too: both reasons, the finding's first.
+        for (const [flags, why] of [[{ cut: true }, 'the reply was cut at the length limit'], [{ reason: 'the server stopped' }, 'the server stopped']]) {
+            const { outcome } = verifying({}, ['list_sites']).judge('The value is {{r9.x}}', flags).done;
+            expect(outcome.status).toBe('not verified');
+            expect(outcome.reasons).toEqual(['a number it cites by reference names no value the analyses returned', why]);
+        }
+        // And when no analysis succeeded.
+        const failed = verifying({}, [{ name: 'list_sites', resultStatus: 'error', error: 'no sites' }]).judge('B', { cut: true }).done.outcome;
+        expect(failed).toMatchObject({ status: 'not achieved', reasons: ['no analysis succeeded (list_sites)', 'the reply was cut at the length limit'] });
         const lowered = verifying({}, ['list_sites']).judge('B\nOutcome: not achieved — the run cannot tell.').done.outcome;
         expect(lowered).toMatchObject({ status: 'not achieved', claimed: 'not achieved' });
         expect(lowered.note).toBe('1 analysis ran and passed its checks, and no check contradicts the answer; the model says the answer is not achieved. the run cannot tell.');

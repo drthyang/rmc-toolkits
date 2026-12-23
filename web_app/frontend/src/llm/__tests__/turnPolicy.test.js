@@ -15,7 +15,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { runCopilotTurn } from '../copilot/agentLoop';
 import { ModelTimeoutError } from '../copilot/robustness';
 import { applyTurnEvent, newAssistantTurn } from '../copilot/turnState';
-import { STOPPED_BY, createTurnPolicy, stoppedByFailure } from '../copilot/turnPolicy';
+import { STOPPED_BY, UNFINISHED, createTurnPolicy, stoppedByFailure } from '../copilot/turnPolicy';
 import { createVerification } from '../copilot/verification';
 import { toolBudgetNote } from '../prompts/copilot';
 
@@ -46,7 +46,7 @@ const policyOf = ({ limits = {}, clock = fakeClock(), tools = true, judge = stub
 });
 
 const START = Object.freeze({ kind: 'start', waitedMs: 0 });
-const reply = (text = '', { calls = [], looped = false, cut = false } = {}) => ({ kind: 'reply', text, calls, looped, cut });
+const reply = (text = '', { calls = [], looped = false, cut = false, unfinished = null } = {}) => ({ kind: 'reply', text, calls, looped, cut, unfinished });
 const CALLS = Object.freeze([{ id: 'c0', name: 'echo', arguments: '{}' }]);
 const round = (progressed = true, waitedMs = 0) => ({ kind: 'round', progressed, waitedMs });
 
@@ -114,6 +114,46 @@ describe('the turn policy: events → steps', () => {
         const reset = policyOf().policy;
         const later = drive(reset, [START, reply('', { calls: CALLS }), round(false), reply('', { calls: CALLS }), round(true), reply('', { calls: CALLS }), round(false)]);
         expect(asks(later).map((step) => step.toolChoice)).toEqual(['auto', 'auto', 'auto', 'auto']);
+    });
+
+    it('a reply that may be incomplete: the judge and the done get why; an unknown why is refused', () => {
+        const { policy, judge } = policyOf();
+        const why = UNFINISHED.no_marker;
+        const [, end] = drive(policy, [START, reply('The value', { unfinished: 'no_marker' })]);
+        expect(judge).toHaveBeenCalledWith('The value', { canSendBack: true, canRepair: true, rounds: 0, stoppedBy: 'answer', cut: false, reason: why });
+        expect(end.done).toMatchObject({ text: 'The value', stoppedBy: 'answer', cut: false, reason: why });
+        // Nothing written on the last request: the fixed answer keeps it too.
+        const last = drive(policyOf({ limits: { maxRounds: 0 } }).policy, [START, reply('', { unfinished: 'content_filter' }), reply('', { unfinished: 'content_filter' })]);
+        expect(last.at(-1).done).toMatchObject({ stoppedBy: 'max_rounds', reason: UNFINISHED.content_filter });
+        const other = policyOf().policy;
+        other.next(START);
+        expect(() => other.next(reply('x', { unfinished: 'unmarked' }))).toThrow(/unfinished must be null or one of no_marker, content_filter/);
+    });
+
+    it('an answer that was sent back and stands keeps its own cut and why, whatever the blank replies after it were', () => {
+        const back = { repair: { id: 'reference', what: 'w', missing: [], nudge: 'n', notice: 'x' } };
+        const standing = (first, blank) => {
+            const verdicts = [back];
+            // The Outcome is computed from what the judge is told.
+            const { policy } = policyOf({
+                judge: (text, { cut, reason = null }) => verdicts.shift() ?? { done: { text, outcome: { cut, reason } } }
+            });
+            return drive(policy, [START, reply('The value', first), reply('', blank), reply('', blank)]).at(-1).done;
+        };
+        for (const [first, blank, flags] of [
+            [{ cut: true }, {}, { cut: true, reason: null }],
+            [{ unfinished: 'no_marker' }, {}, { cut: false, reason: UNFINISHED.no_marker }],
+            [{}, { cut: true }, { cut: false, reason: null }],
+            [{}, { unfinished: 'content_filter' }, { cut: false, reason: null }]
+        ]) expect(standing(first, blank)).toMatchObject({ text: 'The value', ...flags, outcome: flags });
+    });
+
+    it('no answer on the last request: its Outcome names the cut', () => {
+        const last = (flags) => drive(policyOf({ limits: { maxRounds: 0 } }).policy, [START, reply('', flags), reply('', flags)]).at(-1).done.outcome.note;
+        const note = 'no answer was written within the analysis budget';
+        expect(last({})).toBe(note);
+        expect(last({ cut: true })).toBe(`${note}; the reply was cut at the length limit`);
+        expect(last({ unfinished: 'no_marker' })).toBe(`${note}; ${UNFINISHED.no_marker}`);
     });
 
     it('an empty reply gets one reminder, then the turn ends empty with why; the judge never reads blank text', () => {

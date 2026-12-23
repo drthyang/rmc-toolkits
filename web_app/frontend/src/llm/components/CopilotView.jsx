@@ -37,7 +37,7 @@ const OUTCOME_TEXT = { achieved: 'Achieved', partial: 'Partial', 'not verified':
 // answer), with the reason when the turn gave one (an empty reply).
 const stopNoteFor = (turn) => {
     const note = STOPPED_BY[turn.stoppedBy]?.note;
-    return note && turn.reason ? `${note.replace(/\.$/, '')}: ${turn.reason}.` : note;
+    return turn.stoppedBy === 'empty' && turn.reason ? `${note.replace(/\.$/, '')}: ${turn.reason}.` : note;
 };
 
 const formatThinkTime = (ms) => {
@@ -160,8 +160,9 @@ export const AssistantTurn = ({
     // Filled numbers while streaming; never a raw {{…}} (referenceDisplay.js).
     const references = useMemo(() => turnReferences(turn.items, turn.shown), [turn.items, turn.shown]);
     const stopNote = stopNoteFor(turn);
-    // An empty reply's reason already says the length limit was reached.
-    const cutNote = turn.cut && !(turn.stoppedBy === 'empty' && turn.reason);
+    // Cut at the length limit, or for another reason (the Outcome's note says
+    // which). An empty reply is no answer: its own note says why.
+    const incomplete = turn.stoppedBy !== 'empty' && Boolean(turn.cut || turn.reason);
     const stepCard = (step) => {
         if (step.interactive) {
             return (
@@ -232,8 +233,9 @@ export const AssistantTurn = ({
                         ))}
                     </ul>
                 )}
-                {!turn.streaming && (summary || stopNote || turn.toolsUnsupported || turn.cut || turn.gates?.length > 0 || turn.compacted > 0) && (
-                    <p className={`llm-turn-footer${turn.cut ? ' is-cut' : ''}`}>
+                {!turn.streaming && incomplete && <p className="llm-turn-incomplete">This answer may be incomplete.</p>}
+                {!turn.streaming && (summary || stopNote || turn.toolsUnsupported || turn.gates?.length > 0 || turn.compacted > 0) && (
+                    <p className="llm-turn-footer">
                         {[
                             summary,
                             // The evidence gate's send-backs (THY-18).
@@ -241,7 +243,6 @@ export const AssistantTurn = ({
                             turn.toolsUnsupported ? 'this model cannot run analyses — answered from the run summary' : '',
                             // Never silently: earlier results sent shortened (agentLoop.js turnCharBudget).
                             compactedNote(turn.compacted),
-                            cutNote ? 'the reply reached the model\'s length limit and is cut short' : '',
                             stopNote
                         ].filter(Boolean).join(' · ')}
                     </p>

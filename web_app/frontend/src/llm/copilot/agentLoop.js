@@ -2,12 +2,13 @@
 // Copyright (C) 2026 Tsung-Han Yang
 
 import { asModelPort, ToolsUnsupportedError } from '../provider/model';
+import { readReplyEnd } from '../provider/replyEnd';
 import { ASK_USER, MAX_QUESTIONS } from './askUser';
 import { resolveClarification } from './clarify';
 import { effectOf, isChangeTool } from './effects';
 import { beforeStall, repeatsItself, textToolCalls, withDeadlines } from './robustness';
 import {
-    accumulateToolCall, canonicalJson, finalizeToolCalls, parseToolArguments, validateToolArguments
+    accumulateToolCall, arrivedWhole, canonicalJson, finalizeToolCalls, hasWholeArguments, parseToolArguments, validateToolArguments
 } from './toolCalls';
 import {
     compactToolMessage, executeToolCall, questionResult, repeatedCall, severityOf, skippedCall, toolCards, toolLabel,
@@ -98,11 +99,19 @@ import { createVerification } from './verification';
 //                                                  text: the answer with its {{references}} filled in
 //                                                  (rawText: as the model wrote it)
 //                                                  cut: the last reply stopped at the length limit
-//                                                  reason: why an empty reply was empty, else null
+//                                                  reason: why an empty reply was empty, or why an
+//                                                  answer may be incomplete other than the length
+//                                                  limit (turnPolicy.js UNFINISHED), else null
 //                                                  audit: findings on the answer (answer checks,
 //                                                  unfilled references, missing evidence)
 //                                                  outcome: computed from the checks (verification/verdict.js)
 // Errors (HTTP, network) and aborts are thrown to the caller.
+//
+// A reply that did not arrive whole (provider/replyEnd.js decides, from every
+// fragment as it arrived) runs none of its calls, a whole one beside a cut one
+// included: which calls the model meant to make is not known, and a call cut
+// after its name would run with the defaults. What is left of the reply goes
+// to the policy as any other.
 //
 // Budgets: at most `maxRounds` model requests with tool calls and
 // `maxCallsPerRound` calls in each; one call may take `toolTimeoutMs`; after
@@ -356,6 +365,7 @@ export async function* runCopilotTurn({
         let looped = false;
         let checkedAt = 0;
         let finishReason = null;
+        let ending = null;
         const fragments = [];
         // The request's own signal: aborted with the turn, or by a deadline.
         const request = new AbortController();
@@ -387,8 +397,9 @@ export async function* runCopilotTurn({
                     reasoning += chunk.reasoning;
                     yield { type: 'reasoning', delta: chunk.reasoning };
                 }
-                if (chunk.toolCall) accumulateToolCall(fragments, chunk.toolCall);
+                if (chunk.toolCall) fragments.push(chunk.toolCall);
                 if (chunk.finishReason) finishReason = chunk.finishReason;
+                if (chunk.unfinished) ending = chunk.unfinished;
                 if (text.length + reasoning.length - checkedAt >= LOOP_CHECK_CHARS) {
                     checkedAt = text.length + reasoning.length;
                     if (repeatsItself(reasoning) || repeatsItself(text)) {
@@ -428,21 +439,26 @@ export async function* runCopilotTurn({
         // sent); this guards the providers that take the field but are not
         // verified to honour it (LM Studio, Gemini, Anthropic).
         const callsAllowed = step.toolChoice === 'auto';
-        let calls = callsAllowed ? finalizeToolCalls(fragments, `${step.round}_`) : [];
+        let calls = callsAllowed ? finalizeToolCalls(fragments.reduce(accumulateToolCall, []), `${step.round}_`) : [];
+        let written = [];
         // A call written as JSON text (small local models do that) is run.
         if (!calls.length && callsAllowed && text.trim()) {
-            const written = textToolCalls(text, [...byName.keys()]);
+            written = textToolCalls(text, [...byName.keys()]);
             if (written.length) {
                 calls = written.map((call, index) => ({ id: `call_text_${step.round}_${index}`, name: call.name, arguments: call.arguments, extraContent: null }));
                 text = '';
                 yield { type: 'retract' };
             }
         }
+        const { cut, unfinished } = readReplyEnd({
+            finishReason, ending, callsWhole: () => arrivedWhole(fragments) && written.every(hasWholeArguments)
+        });
+        if (cut || unfinished) calls = [];
         // The policy reads the reply: a reminder, a send-back, the end, or the
         // calls to run. A last request that came back as tool calls only (a
         // provider that does not honour tool_choice 'none'), or with nothing
         // after its reminder, ends on an answer that says so.
-        const after = policy.next({ kind: 'reply', text, calls, looped, cut: finishReason === 'length' });
+        const after = policy.next({ kind: 'reply', text, calls, looped, cut, unfinished });
         if (after.next !== 'run') {
             if (after.sendBack) {
                 // The verification sent the answer back (the evidence gate, or

@@ -15,9 +15,13 @@
 // prompt_eval_count, eval_count, … }`, or `{ error }`. It yields the same
 // fragments as client.js streamChat (`{ content }`, `{ reasoning }`,
 // `{ toolCall }`, `{ finishReason }`), plus `{ usage }` from the last chunk.
+// Ollama always sends that last chunk: without it the reply was cut off, and
+// ends on `{ unfinished: 'no_marker' }`; a line before it that is not whole JSON
+// lost part of the reply (`{ unfinished: 'unreadable' }`), as in client.js.
 
-import { httpError } from './client';
+import { KEEP_ALIVE, httpError, readBody } from './client';
 import { requestUrl } from './presets';
+import { readFinishReason } from './replyEnd';
 
 /** The server root of an OpenAI-style base URL: `http://host:11434/v1` → `http://host:11434` (throws as requestUrl does). */
 export const serverOrigin = (baseUrl) => requestUrl(baseUrl, '').replace(/\/v1$/, '');
@@ -101,13 +105,16 @@ export async function* streamOllamaChat({
     const decoder = new TextDecoder();
     let buffer = '';
     let calls = 0;
+    let finished = false;
+    let unreadable = false;
     const handle = function* (line) {
         const text = line.trim();
-        if (!text) return;
+        if (!text || KEEP_ALIVE.test(text)) return;
         let chunk;
         try {
             chunk = JSON.parse(text);
         } catch {
+            if (!finished) unreadable = true;
             return;
         }
         if (chunk?.error) {
@@ -135,6 +142,7 @@ export async function* streamOllamaChat({
             }
         }
         if (chunk?.done) {
+            finished = true;
             yield {
                 usage: {
                     promptTokens: Number.isFinite(chunk.prompt_eval_count) ? chunk.prompt_eval_count : null,
@@ -142,12 +150,15 @@ export async function* streamOllamaChat({
                     doneReason: chunk.done_reason || null
                 }
             };
-            yield { finishReason: chunk.done_reason === 'length' ? 'length' : (calls ? 'tool_calls' : 'stop') };
+            // Its own word, unless it says the reply is whole (or, in older
+            // versions, says nothing).
+            const whole = !chunk.done_reason || readFinishReason(chunk.done_reason) === 'whole';
+            yield { finishReason: whole ? (calls ? 'tool_calls' : 'stop') : chunk.done_reason };
         }
     };
     try {
         for (;;) {
-            const { done, value } = await reader.read();
+            const { done, value } = await readBody(reader, signal);
             if (done) break;
             buffer += decoder.decode(value, { stream: true });
             const lines = buffer.split('\n');
@@ -156,6 +167,8 @@ export async function* streamOllamaChat({
         }
         buffer += decoder.decode();
         yield* handle(buffer);
+        if (unreadable) yield { unfinished: 'unreadable' };
+        else if (!finished) yield { unfinished: 'no_marker' };
     } finally {
         reader.cancel().catch(() => {});
     }

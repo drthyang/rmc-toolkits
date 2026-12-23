@@ -675,18 +675,33 @@ describe('CopilotChat', () => {
             expect(container.querySelector('.llm-composer-input').disabled).toBe(false);
         });
 
-        it('says when an answer stopped at the length limit', async () => {
-            ollama({ replies: [ndjson([
-                { message: { content: 'The angles are' }, done: false },
-                { message: { content: '' }, done: true, done_reason: 'length', prompt_eval_count: 3000, eval_count: 13000 }
-            ])] });
+        it('says in one line when an answer may be incomplete, and why in the Outcome\'s note', async () => {
+            const text = { message: { content: 'The angles are' }, done: false };
+            const end = (reason) => ({ message: { content: '' }, done: true, done_reason: reason, prompt_eval_count: 3000, eval_count: 13000 });
+            ollama({ replies: [ndjson([text, end('length')]), ndjson([text]), ndjson([text, end('stop')])] });
             saveSettings({ model: 'gemma4:26b' });
             act(() => root.render(chat()));
             await openChat();
-            await ask('Angles?');
-            const footer = container.querySelector('.llm-turn-footer');
-            expect(footer.className).toContain('is-cut');
-            expect(footer.textContent).toContain('the reply reached the model\'s length limit and is cut short');
+            for (const question of ['Cut?', 'No marker?', 'Whole?']) await ask(question);
+            const turns = [...container.querySelectorAll('.llm-turn')];
+            expect(turns.map((turn) => turn.querySelector('.llm-turn-incomplete')?.textContent ?? null))
+                .toEqual(['This answer may be incomplete.', 'This answer may be incomplete.', null]);
+            expect(turns.slice(0, 2).map((turn) => turn.querySelector('.llm-outcome-note').textContent)).toEqual([
+                'the reply was cut at the length limit.', 'the reply ended without the server marking it finished.'
+            ]);
+        });
+
+        it('an empty reply is no answer: its own note says why, without the line', async () => {
+            const empty = () => ndjson([{ message: { content: '' }, done: false }]);
+            ollama({ replies: [empty(), empty()] });
+            saveSettings({ model: 'gemma4:26b' });
+            act(() => root.render(chat()));
+            await openChat();
+            await ask('Cut?');
+            await settleUntil(() => container.querySelector('.llm-turn-footer'));
+            expect(container.querySelector('.llm-turn-incomplete')).toBeNull();
+            expect(container.querySelector('.llm-turn-footer').textContent)
+                .toContain('The model returned an empty reply: the model wrote no answer, even after a reminder; the reply ended without the server marking it finished.');
         });
     });
 
