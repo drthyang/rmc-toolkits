@@ -714,7 +714,9 @@ normalizations.
 
 The helper plots the run's measured partial pair distribution from `PDFpartials.csv` (loaded via
 the same plot-file path as the Dashboard; both runtimes) so the windows can be set against the
-actual first shell:
+actual first shell. The file is the open model's own (`modelPartials` in `browserData.js`): from the
+model's folder, `<stem>_PDFpartials.csv` before any other there. A picked folder can hold several run
+folders, and a run without partials shows none rather than another run's:
 
 - **Title**: the pair as element chips, B first — "(Ta)–(Se) partial g(r)" — or the whole
   triplet when there are two curves, its bond dashes in the curves' colours. The header's right

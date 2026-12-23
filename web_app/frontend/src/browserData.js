@@ -986,6 +986,50 @@ export const chooseRValueGroup = (rValueFiles, structurePath = null) => {
     return { group, others: all.filter((files) => files !== group) };
 };
 
+// --- more than one run folder in a picked folder -------------------------------
+//
+// A picked folder is read with its subfolders, so it can hold several runs. The
+// app opens one model (chooseStructureFile); what is read beside that model has
+// to come from its own folder.
+const folderOf = (path) => splitPath(path).slice(0, -1).join('/');
+
+/**
+ * The partial g(r) files of the open model: those in the folder of
+ * `structurePath`, the model's own `<stem>_PDFpartials.csv` first, else in the
+ * order given. None when that folder has none: another run's partials are never
+ * shown as this model's. Every partials file when no model is open.
+ */
+export const modelPartials = (files, structurePath = null) => {
+    const partials = (files || []).filter((file) => file.plotKind === 'pdf_partials');
+    if (!structurePath) return partials;
+    const folder = folderOf(structurePath);
+    const own = splitPath(structurePath).pop().replace(/\.rmc6f$/i, '_PDFpartials.csv');
+    return partials
+        .filter((file) => folderOf(file.path) === folder)
+        .sort((a, b) => (b.name === own) - (a.name === own));
+};
+
+/**
+ * The Dashboard's warning when the charts and the model of a browser-loaded run
+ * (makeRunFromEntries) come from more than one folder, as a Problems row's
+ * { source, message }; null for one folder. χ² logs do not count: only the
+ * model's are charted, and that card names the other runs (chooseRValueGroup).
+ */
+export const runFoldersNotice = (run) => {
+    const model = run?.structureFile ? folderOf(run.structureFile.path) : null;
+    const charted = (run?.files || []).filter((file) => isDashboardPlotFile(file) && file.plotKind !== 'r_value');
+    const folders = new Set(charted.map((file) => folderOf(file.path)));
+    if (model !== null) folders.add(model);
+    if (folders.size < 2) return null;
+    // Named inside the picked folder; the picked folder itself by its own name.
+    const root = `${run.name}/`;
+    const name = model?.startsWith(root) ? model.slice(root.length) : model;
+    return {
+        source: `${folders.size} run folders`,
+        message: name ? `Model from “${name}”, charts mixed.` : 'Charts mixed.'
+    };
+};
+
 // The chi^2 history of ONE run: only the logs sharing the chosen stem and
 // folder are concatenated (chooseRValueGroup — the stem of the structure file
 // the Model card describes, else the first), exactly as Flask's

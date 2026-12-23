@@ -15,6 +15,7 @@ import {
     plotDataVersion,
     plotMetadataFromFile,
     rValueGroupKey,
+    runFoldersNotice,
     WATCH_INTERVAL_MS
 } from '../browserData';
 import { saveSvgFiguresAsZip } from '../figureExport';
@@ -516,6 +517,10 @@ const Dashboard = ({
     // that failed to parse (their cards keep their own line too).
     useIssue('run-folder', error, { source: 'Run folder' });
     useIssue('structure', structureError && !isMissingStructure(structureError) ? structureError : null, { source: 'Structure' });
+    // A picked folder with several run folders: one model, every folder's charts.
+    // (A server folder is listed without its subfolders.)
+    const foldersNotice = useMemo(() => runFoldersNotice(localRun), [localRun]);
+    useIssue('run-folders', foldersNotice?.message, { severity: 'warning', source: foldersNotice?.source });
     const fileIssues = useMemo(() => {
         const items = allPlotFiles
             .filter((file) => file.parseError && file.plotKind !== 'r_value')
