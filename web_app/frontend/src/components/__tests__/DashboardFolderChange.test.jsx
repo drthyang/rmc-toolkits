@@ -34,10 +34,9 @@ vi.mock('axios', () => ({
                 const dir = params.path.split('/')[0];
                 state.asked.push(`metadata ${dir}`);
                 const status = state.titleFails === params.path ? 500 : state.metadataFails.shift();
+                if (state.hold?.('metadata', dir)) await new Promise((resolve) => { state.held.push(resolve); });
                 if (status) throw Object.assign(new Error('failed'), { response: { status, data: {} } });
-                const answer = { data: { title: `title of ${params.path}` } };
-                if (!state.hold?.('metadata', dir)) return answer;
-                return new Promise((resolve) => { state.held.push(() => resolve(answer)); });
+                return { data: { title: `title of ${params.path}` } };
             }
             state.asked.push(`${kind} ${params.dir}`);
             const folder = state.folders[params.dir];
@@ -378,6 +377,34 @@ describe('Dashboard: a server folder that changes', () => {
         await release(0);
         expect(state.card).toBe('b/box.rmc6f');
         expect(state.asked.at(-1)).toBe('structure b');
+    });
+
+    it('never asks again for what failed of a folder that is closed', async () => {
+        const only = async (rest) => {
+            state.asked = [];
+            await poll();
+            expect(state.asked).toEqual(['files b', ...rest]);
+        };
+        // Its titles fail after another folder opened: the first request, then a repeated one.
+        for (const repeated of [false, true]) {
+            state.titleFails = 'a/box_FQ1.csv';
+            state.held = [];
+            state.hold = (kind, dir) => !repeated && dir === 'a' && kind === 'metadata';
+            await show({ directory: 'a', watchFiles: true });
+            state.hold = (kind, dir) => dir === 'a' && kind === 'metadata';
+            if (repeated) await poll();
+            await load('b');
+            await release(0);
+            await only([]);
+        }
+        // Its structure had failed, and the next folder's is still on its way.
+        state.titleFails = null;
+        state.folders.a.structure = failed(500, 'busy');
+        state.hold = null;
+        await show({ directory: 'a' });
+        state.hold = (kind) => kind === 'structure';
+        await load('b');
+        await only([]);
     });
 
     it('a quiet poll asks for the listing alone, once, with a model or without', async () => {

@@ -305,6 +305,43 @@ describe('App: the run after a folder change', () => {
             state.files = new Error('busy');
             await load('/runs/gone');
             expect(state.dashboard.directory).toBe('/runs/gone');
+            await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+            expect(container.querySelector('.ui-status')).toBeNull();
+        });
+
+        it('is the same configuration after a Load that failed, and one slow check asks once', async () => {
+            await watch(['box.rmc6f']);
+            const { files } = state;
+            state.files = new Error('busy');
+            await load('data');
+            state.files = files;
+            state.asked = [];
+            const answer = holdListing();
+            await poll();
+            await poll();
+            expect(state.asked).toEqual(['data']);
+            await answer();
+            expect(state.epoch).toBe(0);
+        });
+
+        it('shows the default folder once Live Data finds it', async () => {
+            const missing = Object.assign(new Error('404'), { response: { status: 404, data: { error: 'Directory not found' } } });
+            state.files = missing;
+            await start(false);
+            expect(state.dashboard).toBeNull();
+            await click(liveData());
+            state.files = listing(['box.rmc6f']);
+            await poll();
+            expect(state.dashboard.directory).toBe('data');
+        });
+
+        it('Load under a Demo opened before the first listing came opens the default folder', async () => {
+            holdListing();
+            await start(false);
+            state.hold = null;
+            await click(demoButton());
+            await click(button('Load'));
+            expect(state.dashboard).toMatchObject({ localRun: null, directory: 'data' });
         });
 
         it('a check that answers late tells nothing about what was opened meanwhile', async () => {
@@ -362,6 +399,22 @@ describe('App: the run after a folder change', () => {
             await read('other.rmc6f');
             await poll();
             expect(state.epoch).toBe(1);
+        });
+
+        it('is one new configuration when the structure answer comes before the check', async () => {
+            await watch(['box.rmc6f']);
+            state.files = listing(['box.rmc6f'], ['other.rmc6f'], ['other-00.log']);
+            await read('other.rmc6f');
+            expect(state.epoch).toBe(0);
+            await poll();
+            await poll();
+            expect(state.epoch).toBe(1);
+            // Also where the listing would name another model than the server read.
+            state.files = listing(['box.rmc6f'], ['other.rmc6f'], ['other-00.log'], ['x.log']);
+            await read('box.rmc6f');
+            await poll();
+            await poll();
+            expect(state.epoch).toBe(2);
         });
 
         it('settles once where the server read another model than the listing says', async () => {

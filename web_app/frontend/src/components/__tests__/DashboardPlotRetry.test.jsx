@@ -145,6 +145,20 @@ describe('Dashboard: a plot request that failed', () => {
         expect(state.asked).toEqual([FIT, FIT]);
     });
 
+    it('is asked for less and less often while it fails, and not at all once the server refused it', async () => {
+        state.data[FIT] = 500;
+        await show(true);
+        const asked = [];
+        for (let check = 1; check <= 16; check += 1) {
+            state.asked = [];
+            if (check === 15) state.data[FIT] = 400;
+            await polls['a poll']();
+            if (state.asked.length) asked.push(check);
+        }
+        expect(asked).toEqual([1, 3, 7, 15]);
+        expect(hasRetryablePlot(state.files)).toBe(false);
+    });
+
     it('hands the Copilot the plots of a folder that is opened a second time', async () => {
         await show(false);
         expect(handed(FIT).plotData.title).toBe('first fit');
