@@ -399,11 +399,45 @@ describe('diffuse order between cells (plan item 4.4; diffuse_order is the refer
             state = (state * 16807) % 2147483647;
             return -Math.log(state / 2147483647);
         });
-        const base = diffuseOrder(power, modes, 3);
-        expect(diffuseOrder(power.map((value) => Math.log(value) + 10), modes, 3).chiSquare).toBeCloseTo(base.chiSquare, 9);
+        const base = diffuseOrder(power, modes, 3, [8, 8, 8]);
+        expect(diffuseOrder(power.map((value) => Math.log(value) + 10), modes, 3, [8, 8, 8]).chiSquare).toBeCloseTo(base.chiSquare, 9);
         const spiked = [...power];
         spiked[power.indexOf(Math.max(...power))] = 1e6;
-        expect(diffuseOrder(spiked, modes, 3).chiSquare).toBeCloseTo(base.chiSquare, 9);
+        expect(diffuseOrder(spiked, modes, 3, [8, 8, 8]).chiSquare).toBeCloseTo(base.chiSquare, 9);
+    });
+
+    it('a lag that is its own negative in the box enters the power once: a chosen correlation comes back', () => {
+        // Γ(R) = 0.05 at a neighbour one cell along a, b and c (and at −R, the
+        // same cell where the axis has two): P(q) = Σ Γ(R) cos 2πq·R over the
+        // cells, each once. One step along an axis of one cell is no lag.
+        for (const box of [[2, 6, 6], [6, 6, 2], [1, 2, 20], [6, 6, 6]]) {
+            const q = [];
+            for (let h = 0; h < box[0]; h += 1) for (let k = 0; k < box[1]; k += 1) for (let l = 0; l < box[2]; l += 1) q.push([h / box[0], k / box[1], l / box[2]]);
+            const cells = box.map((size) => Math.min(size - 1, 2));
+            const power = q.map((v) => 1 + v.reduce((sum, value, axis) => sum + 0.05 * cells[axis] * Math.cos(2 * Math.PI * value), 0));
+            const { correlations } = diffuseOrder(power, q, 1, box);
+            box.forEach((size, axis) => {
+                if (size === 1) expect(correlations[axis], box.join()).toBeNull();
+                else expect(correlations[axis], box.join()).toBeCloseTo(0.05, 12);
+            });
+        }
+    });
+
+    it('a two-cell axis: order in antiphase along it is the verdict, where half its correlation let a lag in phase win', () => {
+        const nb = displacementModulations(fixtureCase('diffuse order along a two-cell axis')).elements.find((entry) => entry.element === 'Nb');
+        expect(nb.verdict.diffuseOrder.because).toBe('correlated_antiphase');
+        expect(nb.diffuse.lag).toEqual([1, 0, 0]);
+    });
+
+    it('a lag with one template value on every mode left gets no value and no degree of freedom', () => {
+        for (const h of [0, 0.5]) {
+            const q = [];
+            for (let k = 1; k < 6; k += 1) for (let l = -5; l < 7; l += 1) q.push([h, k / 12, l / 12]);
+            const result = diffuseOrder(q.map((_, i) => 1 + ((i * 37) % 60) / 60), q, 3, [2, 12, 12]);
+            expect(result.correlations.map((value) => value !== null))
+                .toEqual([false, true, true, false, false, false, false, true, true, false, false, false, false]);
+            expect(result.df).toBe(4);
+        }
     });
 });
 
