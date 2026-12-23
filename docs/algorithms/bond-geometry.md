@@ -614,7 +614,8 @@ into a request with `tripletRequestFromInputs`
 ([workers/triplets.js](../../web_app/frontend/src/workers/triplets.js)): a cleared or non-numeric
 box is an error naming it ("A–B window minimum is empty — enter a number.") and nothing is sent —
 it is never coerced to `0`. The page maps the message's leading label back to its input, marks it
-`aria-invalid` (danger border) and focuses it; editing that field clears the mark and the
+`aria-invalid` (danger border), focuses it and scrolls it into view, clear of a phone's pinned
+header (Safari does not on focus alone); editing that field clears the mark and the
 message. It then issues `requestPca('triplets', {end1, apex, end2, r12Min, r12Max, r23Min?,
 r23Max?, binWidth})` — the B–C window included only when the split switch is on (the engine then
 receives `bond23 = null` and reuses `bond12`). A dataset switch clears any previous result

@@ -352,7 +352,11 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
             setResultError(error.message);
             const field = fieldOfError(error.message);
             setInvalidField(field);
-            fieldRefs[field]?.current?.focus();
+            const box = fieldRefs[field]?.current;
+            box?.focus();
+            // Safari leaves a box the app focuses where it is, under the pinned
+            // header of a phone too; a box already clear of it does not move.
+            box?.scrollIntoView?.({ block: 'nearest' });
             return { ok: false, error: error.message };
         }
         setInvalidField(null);

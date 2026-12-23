@@ -714,7 +714,7 @@ web_app/frontend/src/
   `--header-pinned-h`, which `App.jsx` measures — keep the tabs the header's last row there.
   A control reached with a key or focused by the app scrolls clear of that strip (`scroll-margin-block`,
   App.css); one being pressed gets no margin (`data-pressing`, inputModality.js), or the page would
-  jump under the finger. (WebKit does not scroll an input the app focuses clear of the strip.)
+  jump under the finger. (WebKit does not scroll an input the app focuses clear of the strip, so Bond Geometry scrolls the box Compute finds empty itself: `scrollIntoView({ block: 'nearest' })` after `focus()`.)
   WebGL canvases inside `.pca-canvas` / `.pca-structure` are absolutely positioned so their last
   pixel size never props a panel open. Stat rails never wrap raggedly: on a phone they are a
   two-column grid, and wider up `StatRail` measures whether its stats fit on one line and, if

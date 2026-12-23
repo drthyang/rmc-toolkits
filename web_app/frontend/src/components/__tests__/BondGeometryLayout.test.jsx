@@ -292,6 +292,27 @@ describe('BondGeometryPage presentation (Phase 1)', () => {
         expect(container.textContent).not.toContain('inputs changed');
     });
 
+    it('scrolls the empty box Compute focuses into view (Safari leaves it under the pinned header), and nothing else', async () => {
+        const scrolled = [];
+        const { scrollIntoView } = Element.prototype;
+        Element.prototype.scrollIntoView = function record(options) {
+            scrolled.push([this.getAttribute('aria-label'), document.activeElement === this, options]);
+        };
+        try {
+            await render();
+            // A plain press, typing and a Compute that runs do not scroll.
+            await act(async () => { input('A-B window maximum').focus(); input('A-B window maximum').click(); });
+            await type('A-B window maximum', '2.9');
+            await submit();
+            expect(scrolled).toEqual([]);
+            await type('A-B window maximum', '');
+            await submit();
+            expect(scrolled).toEqual([['A-B window maximum', true, { block: 'nearest' }]]);
+        } finally {
+            Element.prototype.scrollIntoView = scrollIntoView;
+        }
+    });
+
     it('a validation error names, marks and focuses its field, in the hero prompt', async () => {
         await render();
         await type('A-B window minimum', '');
