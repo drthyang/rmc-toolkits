@@ -4243,7 +4243,7 @@ origin, every site lettered). It also runs all 230 groups as noisy models on ran
 written on ITA's origin with exactly ITA's operations and a letter for every site. A further case
 checks that diamond built on origin choice 1 lands on choice 2's 8a. `cifAtomCount.test.js` reads
 written files back with its own CIF expander and compares the atoms per cell with the box. It covers
-split and fully occupied pairs, 40 noisy boxes that lose or gain atoms, errors that cancel between
+split and fully occupied pairs, six noisy boxes that lose or gain atoms, errors that cancel between
 elements and between sites of one element, an error of a fifth, rare elements, the advice, and a set
 that is not a group. `cifAsWritten.test.js` checks that the count uses the printed occupancies.
 `itaOrigin.test.js` checks the diagonal form, the solver on all 230 groups, the nearest origin and polar axes; `itaOperations.test.js`
