@@ -20,7 +20,6 @@
 
 import { isReferenceName } from '../copilot/references';
 import { fillForDock } from '../copilot/echoedReferences';
-import { kindOf, SEGMENTS } from '../copilot/separateReferences';
 
 /** The link scheme of a missing number's marker (MarkdownMessage draws it, never as a link). */
 export const MISSING_SCHEME = 'ref:';
@@ -28,6 +27,9 @@ export const MISSING_LABEL = 'number missing';
 
 // Anything in double braces (references.js reads the same).
 const BRACED = /\{\{\s*([^{}]{1,120}?)\s*\}\}/g;
+// Code (fenced, then inline) and math (display, then inline), in the order
+// remark reads them: what a marker inside may look like.
+const SEGMENTS = /(```[\s\S]*?(?:```|$)|`[^`\n]*`|\$\$[\s\S]*?\$\$|\$[^$\n]+\$)/g;
 // The tail of a streaming text that is a reference still being written.
 const OPEN_REFERENCE = /\{\{\s*(?:r\d*|c|ct|ctx)?(?:[.[\]\w<>+-]*)\s*\}?$/;
 
@@ -35,6 +37,12 @@ const marker = (name, kind) => {
     if (kind === 'code') return `[${MISSING_LABEL}]`;
     if (kind === 'math') return `\\text{[${MISSING_LABEL}]}`;
     return `[${MISSING_LABEL}](${MISSING_SCHEME}${encodeURIComponent(name)})`;
+};
+
+const kindOf = (segment) => {
+    if (segment.startsWith('`')) return 'code';
+    if (segment.startsWith('$')) return 'math';
+    return 'prose';
 };
 
 /**
@@ -46,7 +54,7 @@ export const displayReferences = (text, { store = null, streaming = false } = {}
     if (typeof text !== 'string' || !text.includes('{{')) return text;
     let source = text;
     if (streaming) source = source.replace(OPEN_REFERENCE, '');
-    const filled = store ? fillForDock(source, store) : source;
+    const filled = fillForDock(source, store);
     if (!filled.includes('{{')) return filled;
     return filled.split(SEGMENTS).map((segment, index) => {
         const kind = index % 2 === 1 ? kindOf(segment) : 'prose';

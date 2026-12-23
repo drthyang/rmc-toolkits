@@ -805,6 +805,15 @@ isAnalysis(step)           // the one definition of an analysis
   verdict schema's words (`validation/verdict.js` `VERDICT_PHRASINGS`: `off_centre`, the cluster
   kinds, `jahn_teller`, `symmetry_lowering`, and `"features": []` as "no order"), which the app
   itself no longer reads.
+- **Typed and computed numbers side by side** (`copilot/echoedReferences.js`; the dock only, what is
+  judged is the plain fill). A number the model types stays as typed. Directly before a computed one
+  (a digit, at most a unit or an "X per Y", then spaces, one line break or the marks `*`, `` ` ``,
+  `$`) it is followed by the computed number in brackets: `2.64 Å (2.637)`. The computed number is
+  left out only where it is certainly the same: the same digits and sign, nothing before them that
+  may belong to a longer number (`±0.125 (0.125)`), no mark between, and not a whole number without
+  a unit (`6 (6) neighbours`, `Site 3 (3) neighbours`; `215,252` counts as sure). Only the text
+  before counts, so a digit typed directly after a computed number touches it, and so do two
+  computed numbers with nothing between.
 - **Numbers by reference** (filled by the verification; the store is `copilot/references.js`).
   Every tool message carries a `ref` (r1,
   r2, … in the order of the turn); the model writes `{{r2.peak.significance_sigma}}` — the ref, then

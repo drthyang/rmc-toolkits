@@ -13,8 +13,7 @@
 // the model read (questionReply, changeReply).
 
 import { createReferenceStore, fillReferences } from './references';
-import { collapseFilledEchoes, fillForDock } from './echoedReferences';
-import { fillSeparated } from './separateReferences';
+import { fillForDock } from './echoedReferences';
 import { parseOutcome } from './verification/outcome';
 
 // Every text segment of an ended turn with its {{r<n>.…}} references filled
@@ -35,13 +34,28 @@ export const turnReferences = (items, shown = null) => {
     return store;
 };
 
-// `once` shows a number typed before its own reference once (echoedReferences.js).
-const fillTexts = (items, shown = null, { once = true } = {}) => {
+const fillTexts = (items, shown = null) => {
     if (!items.some((item) => item.kind === 'text' && item.text?.includes('{{'))) return items;
     const store = turnReferences(items, shown);
     return items.map((item) => (item.kind === 'text' && item.text?.includes('{{')
-        ? { ...item, text: (once ? fillForDock : fillSeparated)(item.text, store) }
+        ? { ...item, text: fillForDock(item.text, store) }
         : item));
+};
+
+// The outcome of a `done` event with its body and the model's sentence in its
+// note as the dock shows typed and computed numbers (echoedReferences.js);
+// `event.text`, which the model reads back, stays the plain fill. As it came
+// where `references` do not fill the answer as the verification did.
+const outcomeForDock = ({ outcome, rawText, text }, references) => {
+    if (!outcome || !rawText?.includes('{{') || fillReferences(rawText, references).text !== text) return outcome;
+    const shown = fillForDock(rawText, references);
+    const said = parseOutcome(shown);
+    const sentence = parseOutcome(text)?.note;
+    return {
+        ...outcome,
+        body: said?.body ?? shown.trim(),
+        note: sentence ? outcome.note.split(sentence).join(said.note) : outcome.note
+    };
 };
 
 export const newAssistantTurn = (now = 0) => ({
@@ -155,22 +169,8 @@ export const applyTurnEvent = (turn, event, now = 0) => {
             // The verdict line is shown as the chip, not repeated in the text;
             // the answer comes filled, earlier segments are filled here.
             const filled = fillTexts(turn.items, turn.shown);
-            // A number typed before its own reference is shown once
-            // (echoedReferences.js; `text`, which the model reads back, keeps both).
-            const raw = typeof event.rawText === 'string' ? event.rawText : '';
-            const references = raw.includes('{{') ? turnReferences(turn.items, turn.shown) : null;
-            // The model's sentence in the Outcome note, written the same way.
-            const sentence = references && parseOutcome(fillReferences(raw, references).text)?.note;
-            const outcome = sentence && event.outcome?.note
-                ? { ...event.outcome, note: event.outcome.note.split(sentence).join(parseOutcome(fillForDock(raw, references))?.note ?? sentence) }
-                : event.outcome;
-            const items = event.outcome
-                ? updateLastText(filled, () => ({
-                    text: references
-                        ? collapseFilledEchoes(event.outcome.body, raw, references)
-                        : event.outcome.body
-                }))
-                : filled;
+            const outcome = outcomeForDock(event, turnReferences(turn.items, turn.shown));
+            const items = outcome ? updateLastText(filled, () => ({ text: outcome.body })) : filled;
             return {
                 ...turn,
                 items: closeTexts(items),
@@ -196,9 +196,8 @@ export const applyTurnEvent = (turn, event, now = 0) => {
  */
 export const closeTurn = (turn, stoppedBy) => {
     const items = fillTexts(turn.items, turn.shown);
-    // The partial text, or an answer the evidence gate withdrew. The model reads
-    // it back, so it keeps both numbers, as a finished answer's text does.
-    const partial = turn.text || [...fillTexts(turn.items, turn.shown, { once: false })].reverse().find((item) => item.kind === 'text' && item.text)?.text
+    // The partial text, or an answer the evidence gate withdrew.
+    const partial = turn.text || [...items].reverse().find((item) => item.kind === 'text' && item.text)?.text
         || turn.gates?.at(-1)?.text || '';
     return {
         ...turn,
