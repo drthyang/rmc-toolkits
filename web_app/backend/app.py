@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import unicodedata
 
 import numpy as np
 from flask import Flask, jsonify, request, send_file, send_from_directory
@@ -156,21 +157,42 @@ app.json = StrictJSONProvider(app)
 
 # --- Who may call the server --------------------------------------------------
 # The API has no login, so any page open in the user's browser could call it.
-# Origin names the page that sent a cross-site request. It is not enough alone:
-# a foreign name pointed at this machine makes that page same-origin, and only
-# the Host header shows it. Both are checked on every request, before any route.
+# Origin names the page that sent a scripted cross-site request. It is not enough
+# alone: a foreign name pointed at this machine makes that page same-origin, and
+# only the Host header shows it; and an image, script or frame of another site
+# carries no Origin, only the browser's Sec-Fetch-Site label. All are checked on
+# every request, before any route.
 
-_HOST_NAME = r"[a-z0-9_.-]+"
+_HOST_NAME = r"[a-z0-9_-]+(?:\.[a-z0-9_-]+)*"
 _HOST_RE = re.compile(rf"({_HOST_NAME}|\[[0-9a-f:.]+\])(?::(\d{{1,5}}))?")
 _ORIGIN_RE = re.compile(rf"(https?)://({_HOST_RE.pattern})")
+_REFERER_RE = re.compile(rf"({_ORIGIN_RE.pattern})(?=[/?#]|\Z)", re.IGNORECASE)
 _DEFAULT_PORTS = {"http": "80", "https": "443"}
 _LOCAL_ORIGIN_RE = re.compile(
     r"https?://(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d{1,5})?\Z", re.IGNORECASE
 )
 
 
-def access_settings(environ=None) -> tuple[frozenset[str], list[re.Pattern]]:
-    """``(host names, origin patterns)`` the server answers, from the environment.
+def _is_ip_address(text: str) -> bool:
+    try:
+        ipaddress.ip_address(text)
+    except ValueError:
+        return False
+    return True
+
+
+def _bind_host(environ) -> str:
+    """``RMC_TOOLKITS_HOST``: one host name or IP address, or "" when unset."""
+    host = (environ.get("RMC_TOOLKITS_HOST") or "").strip()
+    if host and not _is_ip_address(host) and not re.fullmatch(_HOST_NAME, host.lower()):
+        raise ValueError(
+            f"RMC_TOOLKITS_HOST must be one host name or IP address, without scheme or port, got {host!r}"
+        )
+    return host
+
+
+def access_settings(environ=None) -> tuple[frozenset[str], list[str]]:
+    """``(host names, origins)`` configured in the environment, in a browser's spelling.
 
     - ``RMC_TOOLKITS_ALLOWED_HOSTS``: comma-separated names the server is opened
       by, beside ``localhost`` and IP addresses. A name in ``RMC_TOOLKITS_HOST``
@@ -190,26 +212,42 @@ def access_settings(environ=None) -> tuple[frozenset[str], list[re.Pattern]]:
     for host in hosts:
         if not re.fullmatch(_HOST_NAME, host):
             raise ValueError(
-                "RMC_TOOLKITS_ALLOWED_HOSTS must list host names without scheme or port "
-                f"(runs.example.org), separated by commas, got {host!r}"
+                "RMC_TOOLKITS_ALLOWED_HOSTS must list full host names (runs.example.org), separated by "
+                f"commas, without scheme, port or wildcard (no leading dot or *), got {host!r}"
             )
-    origins = [_LOCAL_ORIGIN_RE]
+    origins = []
     for origin in entries("RMC_TOOLKITS_ALLOWED_ORIGINS"):
         match = _ORIGIN_RE.fullmatch(origin.rstrip("/"))
         if match is None:
             raise ValueError(
-                "RMC_TOOLKITS_ALLOWED_ORIGINS must list origins "
-                f"(https://pages.example.org), separated by commas, got {origin!r}"
+                "RMC_TOOLKITS_ALLOWED_ORIGINS must list full origins (https://pages.example.org), "
+                f"separated by commas, without path or wildcard, got {origin!r}"
             )
         scheme, _, name, port = match.groups()
         # A browser leaves the scheme's default port out of the Origin header.
         suffix = f":{port}" if port and port != _DEFAULT_PORTS[scheme] else ""
-        origins.append(re.compile(re.escape(f"{scheme}://{name}{suffix}") + r"\Z", re.IGNORECASE))
-    return frozenset((*hosts, *entries("RMC_TOOLKITS_HOST"))), origins
+        origins.append(f"{scheme}://{name}{suffix}")
+    return frozenset((*hosts, _bind_host(environ).lower())), origins
 
 
-ALLOWED_HOSTS, ALLOWED_ORIGINS = access_settings()
+def _stop_on_bad_setting(exc: ValueError):
+    print(f"rmc-toolkits backend: error: {exc}", file=sys.stderr)
+    raise SystemExit(2)
+
+
+try:
+    ALLOWED_HOSTS, CONFIGURED_ORIGINS = access_settings()
+except ValueError as _exc:
+    if __name__ != "__main__":  # under Gunicorn the exception stops the server
+        raise
+    _stop_on_bad_setting(_exc)
+
+ALLOWED_ORIGINS = [
+    _LOCAL_ORIGIN_RE,
+    *(re.compile(re.escape(origin) + r"\Z", re.IGNORECASE) for origin in CONFIGURED_ORIGINS),
+]
 CORS(app, origins=ALLOWED_ORIGINS)
+FRAME_POLICY = " ".join(("frame-ancestors 'self'", *CONFIGURED_ORIGINS))
 
 
 def _host_allowed(host: str) -> bool:
@@ -219,13 +257,7 @@ def _host_allowed(host: str) -> bool:
     if match is None:
         return False
     name = match[1]
-    if name == "localhost" or name in ALLOWED_HOSTS:
-        return True
-    try:
-        ipaddress.ip_address(name.strip("[]"))
-    except ValueError:
-        return False
-    return True
+    return name == "localhost" or name in ALLOWED_HOSTS or _is_ip_address(name.strip("[]"))
 
 
 def _origin_allowed(origin: str, host: str) -> bool:
@@ -238,6 +270,24 @@ def _origin_allowed(origin: str, host: str) -> bool:
     if (page[3], page[4] or default) == (server[1], server[2] or default):
         return True
     return any(pattern.match(origin) for pattern in ALLOWED_ORIGINS)
+
+
+def _foreign_embed(host: str) -> bool:
+    """Whether another site's page embeds or fetches this address without an Origin.
+
+    Opening the app through a link there is fine: the page that opens is ours.
+    Referer names an allowed page; a foreign one can hide it, never forge it.
+    Browsers send no Sec-Fetch-Site to a plain-http address other than this
+    machine's, and other clients never do: those requests are served.
+    """
+    if request.headers.get("Sec-Fetch-Site", "").lower() != "cross-site":
+        return False
+    if (request.headers.get("Sec-Fetch-Mode"), request.headers.get("Sec-Fetch-Dest")) == (
+        "navigate", "document"
+    ):
+        return False
+    page = _REFERER_RE.match(request.headers.get("Referer", ""))
+    return page is None or not _origin_allowed(page[1], host)
 
 
 @app.before_request
@@ -254,7 +304,18 @@ def _refuse_foreign_requests():
             f"Pages from {origin!r} may not call this server. To allow them, list the origin in "
             "RMC_TOOLKITS_ALLOWED_ORIGINS."
         )}), 403
+    if origin is None and _foreign_embed(host):
+        return jsonify({"error": (
+            "Pages of another site may not embed this server's files. To allow one, list its origin "
+            "in RMC_TOOLKITS_ALLOWED_ORIGINS."
+        )}), 403
     return None
+
+
+@app.after_request
+def _limit_framing(response):
+    response.headers["Content-Security-Policy"] = FRAME_POLICY
+    return response
 
 
 DATA_ROOT = Path(os.environ.get("RMC_TOOLKITS_DATA_ROOT", PROJECT_ROOT)).expanduser().resolve()
@@ -901,6 +962,21 @@ def plot_data():
         return jsonify({"error": str(exc)}), 500
 
 
+def _name_on_disk(path: Path) -> str:
+    """The name of the file ``path`` opens: a case-insensitive disk (macOS, Windows)
+    finds ``FRAC_A.TXT`` under ``Frac_a.txt``. ``path``'s own name when there is none."""
+    if not path.exists():
+        return path.name
+    names = os.listdir(path.parent)
+    if path.name in names:
+        return path.name
+
+    def folded(name: str) -> str:
+        return unicodedata.normalize("NFC", name).casefold()
+
+    return next((name for name in names if folded(name) == folded(path.name)), path.name)
+
+
 @app.route("/api/convert/frac", methods=["POST"])
 def convert_frac():
     try:
@@ -914,6 +990,9 @@ def convert_frac():
         # Checked on the resolved path, so a link cannot lead to another file.
         if output is not None and not fnmatchcase(output.name, "Frac*.txt"):
             raise ValueError(f"outputPath must name a Frac*.txt file, got {output.name!r}")
+        existing = _name_on_disk(output or source.with_name(f"Frac_coord_{source.stem}.txt"))
+        if not fnmatchcase(existing, "Frac*.txt"):
+            raise ValueError(f"the output would replace {existing!r}, which is not a Frac*.txt file")
         # The shared .rmc6f grammar's report: atom lines skipped (a torn or
         # partial file) are named, never silently left out of the Frac file.
         report = Rmc6fParseReport()
@@ -2224,7 +2303,7 @@ def server_settings(environ=None) -> tuple[str, int, bool]:
     A malformed value is a ValueError naming the variable, never a guess.
     """
     environ = os.environ if environ is None else environ
-    host = (environ.get("RMC_TOOLKITS_HOST") or "").strip() or DEFAULT_HOST
+    host = _bind_host(environ) or DEFAULT_HOST
 
     port_name = "PORT" if (environ.get("PORT") or "").strip() else "RMC_TOOLKITS_PORT"
     raw_port = (environ.get(port_name) or "").strip()
@@ -2280,7 +2359,6 @@ if __name__ == "__main__":
     try:
         _host, _port, _debug = server_settings()
     except ValueError as exc:
-        print(f"rmc-toolkits backend: error: {exc}", file=sys.stderr)
-        raise SystemExit(2)
+        _stop_on_bad_setting(exc)
     print(startup_message(_host, _port, _debug), flush=True)
     app.run(debug=_debug, host=_host, port=_port)

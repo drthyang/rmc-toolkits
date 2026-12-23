@@ -13,6 +13,7 @@ this machine (such a page is same-origin, so an origin rule never sees it).
 from pathlib import Path
 import importlib.util
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -180,11 +181,86 @@ class AccessTests(unittest.TestCase):
         client = configured_app(RMC_TOOLKITS_HOST="lab-server").app.test_client()
         self.assertEqual(self.get(host="lab-server:5000", client=client).status_code, 200)
 
+    def fetch(self, site, mode="no-cors", dest="image", client=None, **headers):
+        """A request as a browser labels it (Fetch Metadata), sent without an Origin."""
+        return (client or self.client).get("/api/health", headers={
+            "Host": "127.0.0.1:5000", "Sec-Fetch-Site": site, "Sec-Fetch-Mode": mode,
+            "Sec-Fetch-Dest": dest, **headers})
+
+    def test_a_foreign_page_cannot_embed_without_an_origin(self):
+        # Images, scripts, frames and downloads of another site carry no Origin header.
+        for mode, dest in (("no-cors", "image"), ("no-cors", "script"), ("navigate", "iframe"),
+                           ("navigate", "embed"), ("navigate", ""), ("cors", "document")):
+            for referer in ({}, {"Referer": "https://evil.example/"}, {"Referer": "not a url"},
+                            {"Referer": "https://evil.example/http://localhost:5173/"},
+                            {"Referer": "http://localhost:5173@evil.example/"}):
+                with self.subTest(mode=mode, dest=dest, **referer):
+                    self.assert_refused(
+                        self.fetch("cross-site", mode, dest, **referer), "RMC_TOOLKITS_ALLOWED_ORIGINS")
+
+    def test_links_own_requests_and_plain_clients_are_served(self):
+        for site, mode, dest in (
+            ("cross-site", "navigate", "document"),  # a link on another site opens the app
+            ("none", "navigate", "document"),        # typed, or a bookmark
+            ("same-origin", "cors", "empty"),
+            ("same-site", "no-cors", "image"),       # another port of localhost
+        ):
+            with self.subTest(site=site, mode=mode, dest=dest):
+                self.assertEqual(self.fetch(site, mode, dest).status_code, 200)
+        self.assertEqual(self.get().status_code, 200)  # curl, scripts, old browsers: no header
+
+    def test_an_allowed_page_may_embed(self):
+        configured = configured_app(
+            RMC_TOOLKITS_ALLOWED_ORIGINS="https://pages.example.org").app.test_client()
+        listed = {"Referer": "https://pages.example.org/report?x=1"}
+        self.assertEqual(self.fetch("cross-site", client=configured, **listed).status_code, 200)
+        self.assertEqual(
+            self.fetch("cross-site", "navigate", "iframe", client=configured, **listed).status_code, 200)
+        self.assert_refused(self.fetch("cross-site", **listed), "RMC_TOOLKITS_ALLOWED_ORIGINS")
+        # localhost and 127.0.0.1 are two sites to a browser, but one machine.
+        local = {"Referer": "http://localhost:5173/"}
+        self.assertEqual(self.fetch("cross-site", **local).status_code, 200)
+        # A configured page's scripted call is cross-site too, and says so in Origin.
+        self.assertEqual(self.fetch(
+            "cross-site", "cors", "empty", client=configured, Origin="https://pages.example.org",
+        ).status_code, 200)
+
+    def test_only_own_and_configured_pages_may_frame_the_app(self):
+        configured = configured_app(
+            RMC_TOOLKITS_ALLOWED_ORIGINS="https://Pages.example.org:443/, http://10.0.0.7:5173")
+        for module, policy in (
+            (backend_app, "frame-ancestors 'self'"),
+            (configured, "frame-ancestors 'self' https://pages.example.org http://10.0.0.7:5173"),
+        ):
+            for path in ("/", "/api/health", "/api/unknown"):
+                with self.subTest(policy=policy, path=path):
+                    response = self.get(path=path, client=module.app.test_client())
+                    self.addCleanup(response.close)
+                    self.assertEqual(response.headers.getlist("Content-Security-Policy"), [policy])
+
+    def test_a_malformed_setting_is_one_line_and_exit_2(self):
+        for name, value in (("RMC_TOOLKITS_ALLOWED_HOSTS", "https://x"), ("RMC_TOOLKITS_HOST", "*"),
+                            ("RMC_TOOLKITS_ALLOWED_ORIGINS", "x"), ("PORT", "abc")):
+            with self.subTest(name=name):
+                run = subprocess.run(
+                    [sys.executable, str(BACKEND / "app.py")], env={**os.environ, name: value},
+                    capture_output=True, text=True, timeout=120)
+                self.assertEqual(run.returncode, 2, run.stderr)
+                self.assertEqual(len(run.stderr.strip().splitlines()), 1, run.stderr)
+                self.assertIn(f"rmc-toolkits backend: error: {name} must", run.stderr)
+
     def test_a_malformed_setting_stops_the_server(self):
         for name, value in (
             ("RMC_TOOLKITS_ALLOWED_HOSTS", "https://runs.example.org"),
             ("RMC_TOOLKITS_ALLOWED_HOSTS", "runs.example.org:5000"),
             ("RMC_TOOLKITS_ALLOWED_HOSTS", "*"),
+            ("RMC_TOOLKITS_ALLOWED_HOSTS", ".example.org"),
+            ("RMC_TOOLKITS_ALLOWED_HOSTS", "runs.example.org."),
+            ("RMC_TOOLKITS_ALLOWED_ORIGINS", "https://.example.org"),
+            ("RMC_TOOLKITS_HOST", "a.example,b.example"),
+            ("RMC_TOOLKITS_HOST", "*"),
+            ("RMC_TOOLKITS_HOST", "https://a.example"),
+            ("RMC_TOOLKITS_HOST", "a.example:5000"),
             ("RMC_TOOLKITS_ALLOWED_ORIGINS", "runs.example.org"),
             ("RMC_TOOLKITS_ALLOWED_ORIGINS", "https://runs.example.org/app"),
             ("RMC_TOOLKITS_ALLOWED_ORIGINS", "*"),
@@ -226,10 +302,40 @@ class ConverterOutputTests(unittest.TestCase):
         self.assertEqual(self.notes.read_text(encoding="utf-8"), "my notes\n")
         self.assertEqual(sorted(self.folder.rglob("*")), before)
 
+    def test_the_requested_name_itself_must_match(self):
+        # Even where the disk ignores case and would open Frac_a.txt for it.
+        (self.folder / "Frac_a.txt").write_text("old\n", encoding="utf-8")
+        self.assertEqual(self.convert("frac_a.txt").status_code, 400)
+        self.assertEqual((self.folder / "Frac_a.txt").read_text(encoding="utf-8"), "old\n")
+
     def test_a_frac_link_to_another_file_does_not_reach_it(self):
         (self.folder / "Frac_link.txt").symlink_to(self.notes)
         self.assertEqual(self.convert("Frac_link.txt").status_code, 400)
         self.assertEqual(self.notes.read_text(encoding="utf-8"), "my notes\n")
+
+    def test_a_file_differing_only_in_case_is_not_replaced(self):
+        # A case-insensitive disk (macOS, Windows) opens FRAC_NOTES.TXT as Frac_notes.txt.
+        for name, output in (("FRAC_NOTES.TXT", "Frac_notes.txt"), ("FRAC_COORD_RUN.TXT", None)):
+            with self.subTest(output=output):
+                kept = self.folder / name
+                kept.write_text("my notes\n", encoding="utf-8")
+                if not (self.folder / name.lower()).exists():
+                    self.skipTest("this disk is case-sensitive: the two names are two files")
+                response = self.convert(output)
+                self.assertEqual(response.status_code, 400, response.get_data(as_text=True))
+                self.assertIn(name, response.get_json()["error"])
+                self.assertEqual(kept.read_text(encoding="utf-8"), "my notes\n")
+
+    def test_an_output_outside_the_data_folder_is_refused(self):
+        with tempfile.TemporaryDirectory() as raw:
+            outside = Path(raw).resolve()
+            (self.folder / "link").symlink_to(outside, target_is_directory=True)
+            for output in (str(outside / "Frac_x.txt"), f"../{outside.name}/Frac_x.txt",
+                           "link/Frac_x.txt"):
+                with self.subTest(output=output):
+                    response = self.convert(output)
+                    self.assertEqual(response.status_code, 403, response.get_data(as_text=True))
+                    self.assertEqual(list(outside.iterdir()), [])
 
     def test_the_default_and_a_named_frac_file_are_written(self):
         for output, name in ((None, "Frac_coord_run.txt"), ("Frac.txt", "Frac.txt"),

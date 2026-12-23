@@ -89,16 +89,29 @@ on a network you trust; for network hosting prefer Gunicorn or the Docker image 
 arbitrary Python for whoever reaches it. It is for local development only.
 
 **Which pages the server answers.** The API has no login, so the server checks every request (under
-Gunicorn and Docker too) and answers **403**, naming the setting, when either check fails:
+Gunicorn and Docker too) and answers **403**, naming the setting, when a check fails:
 
-- the `Host` header must be `localhost`, an IP address, the name in `RMC_TOOLKITS_HOST` or a name
-  in `RMC_TOOLKITS_ALLOWED_HOSTS`;
-- an `Origin` header, which a browser sends from a page of another origin, must be the server's own
-  page, any page on this machine (`localhost`, `127.x.x.x`, `[::1]`, every port, so the Vite dev
-  server works) or an origin in `RMC_TOOLKITS_ALLOWED_ORIGINS`.
+- **Host.** The `Host` header must be `localhost`, an IP address, the name in `RMC_TOOLKITS_HOST` or
+  a name in `RMC_TOOLKITS_ALLOWED_HOSTS`.
+- **Origin.** When a request carries an `Origin` header (a browser adds it to a script's call to
+  another origin and to every POST), it must be the server's own page, a page on this machine
+  (`localhost`, `127.x.x.x`, `[::1]`, any port, so the Vite dev server works) or an origin in
+  `RMC_TOOLKITS_ALLOWED_ORIGINS`.
+- **Embedding.** Images, scripts and frames of another site carry no `Origin`. The server refuses a
+  request the browser marks `Sec-Fetch-Site: cross-site`, unless it opens the app as its own page (a
+  link) or its `Referer` is one of the pages above.
+- **Framing.** Every answer carries `Content-Security-Policy: frame-ancestors 'self'` plus the
+  origins in `RMC_TOOLKITS_ALLOWED_ORIGINS`: no other page can show the app in a frame. That includes
+  a page on another port of this machine (a notebook, say), until you list its origin.
 
-Scripts and command-line clients send no `Origin` and work as before. These checks concern web pages;
-they are not a login.
+So a plot or the app embedded in another site's page stops showing until that page's origin is listed.
+
+**Not covered.** Browsers send `Sec-Fetch-Site` only to `https` addresses and to this machine
+(`localhost`, `127.x.x.x`). On a server opened over plain `http` at another address
+(`http://192.168.1.20:5000`), a foreign page can still show a plot as an image and tell from an image
+error whether a file exists; it cannot read the data, make a POST or frame the app. Use `https` there
+to close this. Requests without these headers (curl, scripts, browsers from before 2023) are served as
+before. None of this is a login: anyone who can reach the port can still read the data root.
 
 In the app, use `Select Folder` to pick a run folder and toggle `Live Data` for auto-refresh.
 
@@ -142,8 +155,10 @@ Two ways to deploy:
 
   The container answers at `localhost` and at any IP address. **To open it by a name, list the
   name**, otherwise every page is a 403: `docker run -e RMC_TOOLKITS_ALLOWED_HOSTS=runs.example.org …`
-  (the same variable for Gunicorn below, and in a provider's settings). A reverse proxy that replaces
-  the `Host` header with its own also needs the public address in `RMC_TOOLKITS_ALLOWED_ORIGINS`.
+  (the same variable for Gunicorn below, and in a provider's settings). Behind a reverse proxy that
+  replaces the `Host` header (nginx does by default), **the page is blank** until the public address is
+  in `RMC_TOOLKITS_ALLOWED_ORIGINS` (`https://runs.example.org`), or the proxy passes `Host` on
+  (`proxy_set_header Host $http_host;`) and the name is in `RMC_TOOLKITS_ALLOWED_HOSTS`.
 
   Without Docker, run the same production server from the repository root (Gunicorn is in
   `web_app/backend/requirements.txt`; Flask debug mode is never on under it):
@@ -277,7 +292,7 @@ map with its `kernel`, flagged `subgrid` + `unresolved`. A bandwidth so large th
 plot file that cannot be parsed or decoded, a JSON body that is not an object or is nested too
 deeply, and a non-string
 `path`/`kind`/`mode`/`formula`/`outDir`… field), 403 path
-outside the data roots, or a host name or page origin the server does not answer
+outside the data roots, or a host name or page the server does not answer
 ([which pages](#run-locally)), 404 missing file/folder, 409 output exists (`/api/scaling/run` without
 `force`) or source file still being written (see below), 500 unexpected failure. Every API error
 is JSON: an unknown `/api/*` path is a 404 and a wrong method a 405 (with its `Allow` header), not
@@ -325,7 +340,7 @@ true. Defaults are in parentheses.
 | `GET /api/plot` | `path` | One supported file rendered as a PNG. |
 | `GET /api/plot/metadata` | `path` | `kind`, `title`, `metrics` (`rwp`, `final_chi_r`). |
 | `GET /api/plot/data` | `path` | Metadata plus `xLabel`, `yLabel` and `series` (`label`, `x`, `y`; a NaN point is `null`) for the SVG plots, and for a `.log` file `chiColumn`, the χ² column charted (the last one), and `chiTerms` — every χ² term of the run's logs (the columns after `Time moves_acc moves_gen`) and their total, in ln: `names` and `series` (null when the logs name different terms), `total` (the ln of each row's sum of terms) and `segments` (rows per log); null for a log whose line 1 names fewer than four columns — what the AI Copilot and the watchdog judge convergence on (the chart draws `series`); 400 for an unsupported file. An xPDF transform (`<stem>_FT_XFQ<n>.csv`) also carries `uncertainty`, its G(r) error ribbon (`rmc_toolkits.ft_uncertainty.ft_uncertainty_for_run`, from `<stem>.dat`, the input data file it names — read only inside the data roots —, `<stem>_XFQ<n>.csv` or `_FQ<n>.csv` and `<stem>_PDFpartials.csv`): `status` (`propagated`, `unavailable` or `failed`), `reason` (why there is no ribbon), `sigma` (σ(r) on the file's r grid, or null), `transform`, `reproduction` (`tolerance`; `gr` and `fq`: `residual`, `rms`, `pass`, the fitted `offset` and `scale`), `convolutionCheck`, `correlation` and `sources` (docs/algorithms/run-dashboard.md, "The G(r) error ribbon"); a file that cannot be read gives a `failed` payload, never an error. A column of an xPDF file whose header names an uncertainty is not a series: it is the experimental series' `sigma` when clean. |
-| `POST /api/convert/frac` | JSON `path` (a `.rmc6f`), `outputPath` (a `Frac*.txt` file; default next to the source), `overwrite` (false; a strict boolean) | `path`, `name` of the written `Frac_coord_<stem>.txt`, and `parseWarning` (atom lines the shared grammar skipped, or null); 409 if it exists and `overwrite` is false. A file with no full-layout atom line (none parsed, or coordinates-only lines), an `outputPath` not named `Frac*.txt` (a link counts as the file it leads to) or that is a directory, and a bad header are 400s. The file is written through a temporary sibling renamed into place, so a failed conversion never replaces an existing one. |
+| `POST /api/convert/frac` | JSON `path` (a `.rmc6f`), `outputPath` (a `Frac*.txt` file; default next to the source), `overwrite` (false; a strict boolean) | `path`, `name` of the written `Frac_coord_<stem>.txt`, and `parseWarning` (atom lines the shared grammar skipped, or null); 409 if it exists and `overwrite` is false. A file with no full-layout atom line (none parsed, or coordinates-only lines), an `outputPath` not named `Frac*.txt` (a link counts as the file it leads to), or that would replace a file whose own name differs (`FRAC_A.TXT` on a disk that ignores case), or that is a directory, and a bad header are 400s. The file is written through a temporary sibling renamed into place, so a failed conversion never replaces an existing one. |
 | `GET /api/structure` | `dir`; `maxPoints` (1 000 000; integer, clamped to [100, 1 000 000]) | Atoms folded into one unit cell (sampled per site above `maxPoints`), `totalAtoms`, `elementCounts`, `atomIndices`, `supercell`, `latticeVectors`, the `.rmc6f` move counters `moves` (`generated`, `tried`, `accepted`, `accumulatedTimeS`) when the header has them, the parse report `parseReport` with its one-line `parseWarning` (or `null`), and `basis`, the average-structure basis from the same read (`rmc_toolkits.structure_basis`, the rows `structureFromRmc6f` gives a browser-loaded run): per reference number, sorted, `el` (the first atom's species), `referenceNumber`, `frac` (per-axis circular mean of the unit-cell fraction, in [0, 1)), `mean` (the arithmetic mean unwrapped about it), `covFrac` (population covariance, unit-cell fractions²), `dispA` (rms displacement, Å, full metric), `count` and `elementCounts` over every copy; `[]` when no atom carries a reference number (a coords-only file). The Detected SG card, its CIF export and the AI Copilot's `detect_symmetry` / `measure_symmetry_lowering` read it. Above `MAX_BASIS_SITES` = 2000 sites (the space-group finder's cap, `MAX_SYMMETRY_SITES`, above which every reader reports "not analysed") `basis` is `null` and `basisOmitted` is `{sites, cap}`; otherwise `basisOmitted` is `null`. An invalid header or a file with no parseable atom is a 400, and so is a basis that is not finite (a coordinate too large to fold into the cell). Unlike the other routes, its keys are not sorted: `elementCounts`, `atomIndices` and each basis row's `elementCounts` list the species in the order the `.rmc6f` first lists them, as `structureFromRmc6f` does. |
 | `GET /api/kde/slice` | `dir`; `element` (all; case-insensitive; an element the file lacks is a 400 naming those it has, and a file with no parseable atom is a 400); `orientation` `a`/`b`/`c` (`c`), any other value = custom normal `nx`, `ny`, `nz` (0, 0, 1; finite, not all zero) with an optional in-plane frame `ux`, `uy`, `uz`, `vx`, `vy`, `vz` (all six or none; each axis non-zero and orthogonal to the normal and to the other, within 10⁻⁶; ignored for the presets; the page always sends it, and without it the library's own frame is used, which for e.g. (1 1 0) is the page's rotated by 90°); `z` (0.5; finite, clamped to [0, 1]); `dz` (0.08; 0 < dz ≤ 1); `bw` (0.03; > 0, SciPy `gaussian_kde` scalar factor); `grid` (120; integer, clamped to [16, 400]); `levels` (8; integer in [0, 64]); `log` (false) | Density grid, `extent`, contour polylines, `slabCount`, `fitCount`, slab/plane geometry, `kernel` (`covariance`, `sigmaMinor`, `sigmaMajor`; in-plane fractional units; `H = bw²·C`, `C` the covariance of the slab's atoms), `message` (why nothing was drawn — the same texts as the browser worker, plus `engine` when the server's SciPy cannot evaluate the kernel), `messageCode` (that reason's `KDE_MESSAGES` key, `null` when drawn) and `warnings` (`subgrid`, `unresolved`). **`z` and `dz` are fractions of the unit cube's projection range along the slice normal** (equal to cell-edge fractions only for the `a`/`b`/`c` presets). `z` is clamped to [0, 1], and the payload's `z` and `center` echo the clamped value; `dz` is echoed as given. `depth`/`depthThickness` are in depth-projection units. The slab, bandwidth and grid stay in fractional coordinates, with no conversion to Å. The KDE fit uses at most 6000 rows — slab atoms plus their periodic images within the kernel margin, so at larger `bw` a few thousand atoms already reach the cap; above it the server and the browser sum different subsamples (maps differ by several percent of the peak). |
 | `GET /api/pca/sites` | `dir`; `probability` (0.5; 0 < p < 1) | Per-site displacement tensor and thermal ellipsoid table (`sites`: per site also `nonGaussianity` — Mardia's multivariate excess kurtosis — `excessKurtosis` with `axisResolved`, `zeroSpread`, `elementCounts` and `mixed`), `referenceNumbers`, `elements`, `totalAtoms`, `latticeVectors`, `supercell`, `parseWarning` (atom lines the `.rmc6f` grammar skipped — non-finite coordinates, unparsed lines, a header count mismatch — or `null`). |
