@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buildRunContext } from './context/runContext';
 import { checkConnection } from './provider/client';
-import { saveSettings, useLlmSettings } from './settings';
+import { loadSettings, saveSettings, useLlmSettings } from './settings';
 
 // Connection state for the Copilot chatbox (CopilotChat): settings, the
 // connection probe (+ auto-connect), the settings-drawer toggle, and the
@@ -26,7 +26,8 @@ export const useAssistant = ({
     const settings = useLlmSettings();
     const [showSettings, setShowSettings] = useState(false);
     const [connection, setConnection] = useState({ status: 'idle', models: [], error: null, hint: null });
-    const autoTestedRef = useRef(null);
+    const probedUrlRef = useRef(null);
+    const lastProbeRef = useRef(0);
 
     const context = useMemo(() => (
         enabled
@@ -37,9 +38,16 @@ export const useAssistant = ({
     // `manual` records whether the user actively pressed Test (vs. the automatic
     // on-load probe): a failed auto-probe is shown as a gentle "connect a model"
     // prompt, while a failed manual test surfaces the full error + hint.
+    // The settings are read at the call, since Test saves a typed address and
+    // probes it in one click; only the latest probe reports.
     const probe = useCallback(async (manual) => {
+        const { baseUrl, apiKey } = loadSettings();
+        probedUrlRef.current = baseUrl;
+        lastProbeRef.current += 1;
+        const id = lastProbeRef.current;
         setConnection({ status: 'testing', models: [], error: null, hint: null, manual });
-        const result = await checkConnection(settings.baseUrl, { apiKey: settings.apiKey });
+        const result = await checkConnection(baseUrl, { apiKey });
+        if (id !== lastProbeRef.current) return result;
         setConnection({
             status: result.ok ? 'ok' : 'error',
             models: result.models,
@@ -48,21 +56,20 @@ export const useAssistant = ({
             manual
         });
         // Auto-pick a model when none is chosen (or the chosen one is gone).
-        if (result.ok && result.models.length && !result.models.includes(settings.model)) {
+        if (result.ok && result.models.length && !result.models.includes(loadSettings().model)) {
             saveSettings({ model: result.models[0] });
         }
         return result;
-    }, [settings.baseUrl, settings.apiKey, settings.model]);
+    }, []);
 
     const runTest = useCallback(() => probe(true), [probe]);
 
     // Probe the server once per base URL when active, so the status indicator
-    // and model list populate without a manual click. The ref guard keeps a
-    // model switch (which changes probe) from re-probing.
+    // and model list populate without a manual click. The ref guard skips an
+    // address that Test has just probed.
     useEffect(() => {
         if (!enabled) return;
-        if (autoTestedRef.current === settings.baseUrl) return;
-        autoTestedRef.current = settings.baseUrl;
+        if (probedUrlRef.current === settings.baseUrl) return;
         // One-shot probe of the user's local server — an intentional sync with
         // an external system, not React-derived state.
         // eslint-disable-next-line react-hooks/set-state-in-effect

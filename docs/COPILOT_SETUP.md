@@ -37,10 +37,11 @@ All settings are in one place:
 
 The drawer has five **Provider** buttons (**Ollama**, **LM Studio**, **OpenAI**, **Gemini**,
 **Anthropic**; the last three are marked *Cloud*), the **Server URL** box with the **Test** button,
-and, for a cloud provider, the **API key** box. The model list (**Select a model…**) is at the top
-of the panel, left of the gear.
+and the **API key** box. The model list (**Select a model…**) is at the top of the panel, left of the
+gear.
 
-Settings are saved as you type. There is no Save button.
+There is no Save button. A typed **Server URL** is saved, and the server asked for its models, when
+you leave the box, press Enter or click **Test**; the other settings are saved as you type.
 
 ![The Connection drawer beside the Demo run, connected to a local Ollama](../assets/workbench-copilot-connection.webp)
 
@@ -75,13 +76,18 @@ Then go to [Check it works](#5-check-it-works).
 - The key is stored in this browser only, in the site's local storage (the entry
   `rmc-llm-settings-v1`), as plain text. It is not uploaded to the Workbench: the hosted site is a
   set of static files and has no server that could receive it.
-- The key leaves the browser only inside requests to the address in **Server URL**. With a
-  provider button chosen, that is the provider itself. If you type another address into **Server
-  URL**, the key goes to that address, so clear **API key** first.
+- A key belongs to the **Server URL** it was saved for and is sent only there. Another provider button
+  or another typed address starts with its own key, or an empty **API key** box; go back, and the
+  first key is there again. The whole address counts: `https://example.org/v1` and
+  `https://example.org/v2` have separate keys.
+- A key saved by version 0.8.1 or earlier, which kept one key for every address, now belongs to the
+  address that was in **Server URL** when you first open the new version. If the box shows a key that
+  belongs elsewhere, clear it there and paste it at the right provider. If that address was incomplete
+  (for example only `http`), the old key is deleted, not moved: paste it again.
 - While a cloud provider is selected, the Workbench asks it for its model list each time the page
   opens. That request carries the key and costs nothing.
-- Anyone who can use your browser profile can read the key. On a shared computer, delete it when
-  you finish: clear the **API key** box.
+- Anyone who can use your browser profile can read the keys. On a shared computer, delete them when
+  you finish: clear the **API key** box at each provider and address where you saved one.
 - A key is tied to one site address. A key saved on the hosted site is not visible to a local copy
   of the Workbench, and the other way round.
 
@@ -301,7 +307,8 @@ only and serves one site only.
 
    It prints the same model list as the model server itself.
 4. Point the Workbench at it: in the **Connection** drawer type `http://localhost:8787/v1` into
-   **Server URL** and click **Test**. The drawer shows **Connected — N models available.**
+   **Server URL** and click **Test**. The drawer shows **Connected — N models available.** If the
+   server behind the proxy needs a key, paste it into **API key** and click **Test** again.
 5. Choose the model from **Select a model…**.
 
 In Chrome and Edge the proxy is a local address like the model server, so the browser's
@@ -339,7 +346,9 @@ then says what failed.
 | *Could not reach http://localhost:11434/v1: the server is not running, or CORS blocks this page.* | The server is off, or it does not allow this page. The browser cannot tell the two apart | Run `curl http://localhost:11434/v1/models`. No answer: start the server. An answer: allow the page (section 3) |
 | The same message, and `curl` gets an answer (hosted site, Chrome or Edge) | The server does not allow the site, or the browser was not allowed to reach your local network | Ollama: section 3, step 3, then restart Ollama. LM Studio: start the server with CORS. Then open the site's permissions (the icon left of the address) and allow local network access |
 | The message starts with *Failed to fetch* or *Load failed* | The browser's own words for the same failure | As above |
-| *Got 401 — the provider rejected the API key.* | The key is wrong, revoked, or belongs to another provider | Paste the key again; check the **Provider** button matches the key |
+| *Enter the full server URL, starting with http:// or https://.* | **Server URL** is empty or incomplete. Nothing was sent | Type the whole address, or click a **Provider** button |
+| *Enter the server URL first* in the **API key** box | A key is saved for an address, and **Server URL** is not a whole one | As above, then paste the key |
+| *Got 401 — the provider rejected the API key.* | The key is missing, wrong, revoked, or belongs to another provider | Paste the key for this address again; check the **Provider** button matches the key |
 | *Got 404 — check that the base URL ends in /v1* | **Server URL** is not the server's `/v1` address. With **Gemini**: the **API key** box is empty (the hint about `/v1` does not apply) | Click the **Provider** button again to restore the address. Gemini: paste the key |
 | *HTTP 400: Please pass a valid API key* (Gemini) | The key is wrong | Paste the key again |
 | *Got 403 — the server rejected this origin or key.* | The server answered but refuses this page or this key | Check the key's permissions at the provider; for a local server, allow the page (section 3) |

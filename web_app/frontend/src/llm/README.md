@@ -97,7 +97,8 @@ server the user runs.
 Both are summaries of the same kind: site statistics, angle modes, significances, never the
 configuration file. Cloud use is opt-in, and the settings drawer warns that data leaves the device.
 The *Let the Copilot run analyses* switch turns the tools off. Nothing is sent until the user asks a
-question. API keys are stored in `localStorage` only.
+question. API keys are stored in `localStorage` only, one per server address, and each is sent only to
+the address it was saved for (`settings.js`; `__tests__/connectionKey.test.jsx`).
 
 **The analyses only compute; the view tools only change what is on screen; one change tool sets
 the Bond Geometry inputs, once the user approves.** Every tool's effect — `compute`, `view` or
@@ -1282,7 +1283,9 @@ terminates. A server folder goes to Flask with the request cancelled on abort.
   networks block direct browser calls (CORS).
 
 In the app: click the **AI Copilot** rail at the right edge (a bar at the bottom on portrait tablets and phones), open the settings (gear),
-pick a provider, press **Test**, then choose a model. Settings
+pick a provider, press **Test**, then choose a model. A typed server URL is saved and probed on leaving
+its field, on Enter or on **Test** (or with any other setting changed first, in the
+same patch, so a key is always saved for the address on screen: `components/useTypedUrl.js`). Settings
 persist in `localStorage` (`rmc-llm-settings-v1`; the analyses switch is `copilotTools`).
 
 HTTPS pages may call `http://localhost` in Chrome, Edge and Firefox (the trustworthy-origin
