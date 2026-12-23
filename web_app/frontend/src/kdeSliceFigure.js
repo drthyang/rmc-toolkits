@@ -21,7 +21,9 @@ const AXIS_LETTERS = { '1 0 0': 'a', '0 1 0': 'b', '0 0 1': 'c' };
 // { name, length }. A position on the axis is t * [direction] with
 // t = coordinate / length, so `a` runs 0..1 over the cell and [1 -1 0] counts
 // whole [1 -1 0] vectors. A vector along no direction with indices up to
-// MAX_INDEX keeps its own components as its name and its own coordinate.
+// MAX_INDEX keeps its own components as its name and its own coordinate; it can
+// be named `shorter` where that does not fit: two decimals, unless one of them
+// would read 0, then the bare letter (the page's help gives its components).
 export const planeAxis = (unit, letter) => {
     const largest = Math.max(...unit.map(Math.abs));
     for (let k = 1; k <= MAX_INDEX; k += 1) {
@@ -32,8 +34,9 @@ export const planeAxis = (unit, letter) => {
             return { name: AXIS_LETTERS[key] ?? `[${key}]`, length: Math.hypot(...indices) };
         }
     }
-    const components = unit.map((value) => String(Number(value.toFixed(3)) + 0)).join(' ');
-    return { name: `${letter} = [${components}]`, length: 1 };
+    const spelled = (digits) => `${letter} = [${unit.map((value) => String(Number(value.toFixed(digits)) + 0)).join(' ')}]`;
+    const vanishes = unit.some((value) => Math.abs(value) >= 0.0005 && Math.abs(value) < 0.005);
+    return { name: spelled(3), length: 1, shorter: vanishes ? [letter] : [spelled(2), letter] };
 };
 
 // Round tick values inside [min, max], at most `most` intervals.
@@ -135,11 +138,61 @@ const roomyTicks = (min, max, room, size) => {
     }) ?? choices.at(-1).slice(0, 1);
 };
 
+// The four corners of a text (or bar) centred on (x, y) and turned by `angle`.
+const boxAt = (x, y, width, height, angle = 0) => {
+    const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => {
+        const [along, across] = [(i * width) / 2, (j * height) / 2];
+        return { x: x + along * cos - across * sin, y: y + along * sin + across * cos };
+    });
+};
+
+// Two boxes are apart when a side of one of them separates them.
+const apart = (one, other) => [one, other].some((box) => [0, 1].some((side) => {
+    const normal = { x: box[side + 1].y - box[side].y, y: box[side].x - box[side + 1].x };
+    const [p, q] = [one, other].map((corners) => corners.map((corner) => corner.x * normal.x + corner.y * normal.y));
+    return Math.max(...p) <= Math.min(...q) || Math.max(...q) <= Math.min(...p);
+}));
+
+// What an axis can be called, longest first. A lattice direction is never
+// shortened to a letter, since its ticks count that direction.
+const nameForms = ({ name, shorter }) => (shorter
+    ? [name, ...shorter].map((form) => `${form} (fractional)`)
+    : [`${name} (fractional)`, name]);
+
+// The first name, and the first of its `spots`, inside `area` and clear of
+// every box in `taken`; the last one if there is none.
+const placeName = (ctx, axis, spots, { left, top, right, bottom }, taken, s) => {
+    let place;
+    for (const text of nameForms(axis)) {
+        const width = ctx.measureText(text).width;
+        for (const { x, y, angle } of spots(width)) {
+            const box = boxAt(x, y, width, LABEL_HEIGHT * s, angle);
+            place = { text, x, y, angle, box };
+            if (box.every((corner) => corner.x >= left && corner.x <= right && corner.y >= top && corner.y <= bottom)
+                && taken.every((other) => apart(box, other))) return place;
+        }
+    }
+    return place;
+};
+
+const drawName = (ctx, { text, x, y, angle }) => {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.fillText(text, 0, 0);
+    ctx.restore();
+};
+
 // Axes along the lower and left edges of the frame [uMin, uMax, vMin, vMax]
 // (`map` takes plane coordinates to the canvas; the left edge leans in an
-// oblique cell and its ticks and name follow it). The left name keeps between
-// `top` and `height` and stands upright beside an edge shorter than itself.
-export const drawAxes = (ctx, { map, frame, uAxis, vAxis, top, height, s, color, lineColor }) => {
+// oblique cell and its ticks and name follow it). The left name stands upright
+// beside an edge shorter than itself. Both names stay between the caption (`top`)
+// and the canvas edges and cross no label, the colour scale's boxes (`scale`)
+// included: a name that would is moved along its axis, then written shorter.
+export const drawAxes = (ctx, { map, frame, uAxis, vAxis, top, width, height, scale = [], s, color, lineColor }) => {
     const [uMin, uMax, vMin, vMax] = frame;
     ctx.save();
     ctx.font = labelFont(s);
@@ -158,6 +211,7 @@ export const drawAxes = (ctx, { map, frame, uAxis, vAxis, top, height, s, color,
     line(origin, uEnd);
     line(origin, vEnd);
 
+    const taken = [...scale];
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     // Fewer ticks where the labels would touch (long ones, or a narrow map).
@@ -167,8 +221,8 @@ export const drawAxes = (ctx, { map, frame, uAxis, vAxis, top, height, s, color,
         const at = map(value * uAxis.length, vMin);
         line(at, { x: at.x, y: at.y + TICK * s });
         ctx.fillText(label, at.x, at.y + (TICK + 3) * s);
+        taken.push(boxAt(at.x, at.y + (TICK + 3 + LABEL_HEIGHT / 2) * s, ctx.measureText(label).width, LABEL_HEIGHT * s));
     });
-    ctx.fillText(`${uAxis.name} (fractional)`, (origin.x + uEnd.x) / 2, origin.y + 24 * s);
 
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
@@ -177,32 +231,48 @@ export const drawAxes = (ctx, { map, frame, uAxis, vAxis, top, height, s, color,
         const at = map(uMin, value * vAxis.length);
         line(at, { x: at.x - TICK * s, y: at.y });
         ctx.fillText(label, at.x - (TICK + 3) * s, at.y);
-        widest = Math.max(widest, ctx.measureText(label).width);
+        const labelWidth = ctx.measureText(label).width;
+        taken.push(boxAt(at.x - (TICK + 3) * s - labelWidth / 2, at.y, labelWidth, LABEL_HEIGHT * s));
+        widest = Math.max(widest, labelWidth);
     });
+    const area = { left: 0, top, right: width, bottom: height };
     const dx = vEnd.x - origin.x;
     const dy = vEnd.y - origin.y;
     const length = Math.hypot(dx, dy) || 1;
     const outward = { x: dy / length, y: -dx / length };
-    const name = `${vAxis.name} (fractional)`;
-    const nameWidth = ctx.measureText(name).width;
-    ctx.textAlign = 'center';
-    if (nameWidth > length) {
-        const middle = Math.max(top + nameWidth / 2, Math.min(height - nameWidth / 2, (origin.y + vEnd.y) / 2));
-        ctx.translate(Math.min(origin.x, vEnd.x) - widest - (TICK + 3 + 10) * s, middle);
-        ctx.rotate(-Math.PI / 2);
-        ctx.fillText(name, 0, 0);
-        ctx.restore();
-        return;
-    }
     const clear = (widest + (TICK + 3) * s) * Math.abs(outward.x) + 6 * s * Math.abs(outward.y) + 10 * s;
-    ctx.translate((origin.x + vEnd.x) / 2 + outward.x * clear, (origin.y + vEnd.y) / 2 + outward.y * clear);
-    ctx.rotate(Math.atan2(dy, dx));
-    ctx.fillText(name, 0, 0);
+    const beside = {
+        x: (origin.x + vEnd.x) / 2 + outward.x * clear,
+        y: (origin.y + vEnd.y) / 2 + outward.y * clear,
+        angle: Math.atan2(dy, dx)
+    };
+    const vName = placeName(ctx, vAxis, (nameWidth) => [
+        ...(nameWidth > length ? [] : [beside]),
+        {
+            x: Math.min(origin.x, vEnd.x) - widest - (TICK + 3 + 10) * s,
+            y: Math.max(top + nameWidth / 2, Math.min(height - nameWidth / 2, (origin.y + vEnd.y) / 2)),
+            angle: -Math.PI / 2
+        }
+    ], area, taken, s);
+
+    // The lower name: centred, else as near to that as it is free, under its axis.
+    const uLength = uEnd.x - origin.x;
+    const uName = placeName(ctx, uAxis, (nameWidth) => {
+        const steps = Math.floor((nameWidth + uLength) / 2 / (2 * s));
+        return Array.from({ length: 2 * steps + 1 }, (_, i) => ({
+            x: (origin.x + uEnd.x) / 2 + Math.ceil(i / 2) * (i % 2 ? 2 : -2) * s,
+            y: origin.y + 29.5 * s,
+            angle: 0
+        }));
+    }, area, [...taken, vName.box], s);
+    drawName(ctx, uName);
+    drawName(ctx, vName);
     ctx.restore();
 };
 
 // The colour scale of the map on screen: `lut` is the table its pixels were
-// painted with, entry 0 at vmin (bottom) and entry 255 at vmax (top).
+// painted with, entry 0 at vmin (bottom) and entry 255 at vmax (top). Returns the
+// boxes it fills (bar with labels, title) for drawAxes to keep clear of.
 export const drawColorScale = (ctx, { x, top: mapTop, bottom: mapBottom, height, lut, vmin, vmax, title, s, color, lineColor }) => {
     const grow = Math.max(0, MIN_SCALE_HEIGHT * s - (mapBottom - mapTop)) / 2;
     const top = mapTop - grow;
@@ -234,11 +304,18 @@ export const drawColorScale = (ctx, { x, top: mapTop, bottom: mapBottom, height,
         widest = Math.max(widest, ctx.measureText(label).width);
     });
     // Beside the bar, moved only as far as the canvas edge asks on a short map.
-    const half = ctx.measureText(title).width / 2 + 4 * s;
+    const titleWidth = ctx.measureText(title).width;
+    const half = titleWidth / 2 + 4 * s;
     const middle = Math.max(half, Math.min(height - half, (top + bottom) / 2));
-    ctx.translate(x + barWidth + widest + TITLE_GAP * s, middle);
+    const titleX = x + barWidth + widest + TITLE_GAP * s;
+    ctx.translate(titleX, middle);
     ctx.rotate(-Math.PI / 2);
     ctx.textAlign = 'center';
     ctx.fillText(title, 0, 0);
     ctx.restore();
+    const barAndLabels = barWidth + 4 * s + widest;
+    return [
+        boxAt(x + barAndLabels / 2, (top + bottom) / 2, barAndLabels, bottom - top + LABEL_HEIGHT * s),
+        boxAt(titleX, middle, LABEL_HEIGHT * s, titleWidth)
+    ];
 };

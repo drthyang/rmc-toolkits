@@ -1275,7 +1275,12 @@ $t\,\mathbf{D}$ plus the slice's constant offset: `a`, `b`, `c` for the presets;
 `[0 0 -1]` for the $(1\,1\,0)$ plane. For integer $(hkl)$ both axes are always lattice directions, in
 any cell. A direction without a triple that small is not given one: the axis is labelled with its own
 components, e.g. `u = [-0.316 0.949 0]`, and keeps the coordinate $u$. Both axes show as many ticks as fit without
-touching, and a left name longer than its edge stands upright beside it. Next to a flat map the scale
+touching, and a left name longer than its edge stands upright beside it. Both names stay on the canvas
+and off every other label (tick numbers, the other name, the colour scale, the caption). One rule gives
+way in this order (`placeName()`): the lower name moves along its axis, as little as needed; then
+components are written with two decimals, `u = [0.85 -0.34 -0.41]`, unless a small one would read 0; then
+only the letter, `u`, whose components the page's ? help gives in full. A lattice direction never becomes
+a letter, because its ticks count that direction: it can only lose the word "(fractional)". Next to a flat map the scale
 keeps a height of its own (64 px), so its five labels stay apart. The caption (`slabCount`,
 `fitCount`, $z_c$, $\Delta z$, `bw`, the kernel's $\sigma$ in Å) stands above the map, never on it.
 
