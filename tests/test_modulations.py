@@ -693,11 +693,89 @@ class DiffuseOrderTests(unittest.TestCase):
         rng = np.random.default_rng(4)
         q = np.array([(h / 8, k / 8, l / 8) for h in range(8) for k in range(-3, 5) for l in range(-3, 5)][:150], dtype=float)
         power = rng.exponential(1.0, q.shape[0])
-        base = diffuse_order(power, q, 3)
-        self.assertAlmostEqual(diffuse_order(np.log(power) + 10.0, q, 3)["chiSquare"], base["chiSquare"], places=9)
+        base = diffuse_order(power, q, 3, (8, 8, 8))
+        self.assertAlmostEqual(diffuse_order(np.log(power) + 10.0, q, 3, (8, 8, 8))["chiSquare"], base["chiSquare"], places=9)
         spiked = power.copy()
         spiked[int(np.argmax(power))] = 1e6
-        self.assertAlmostEqual(diffuse_order(spiked, q, 3)["chiSquare"], base["chiSquare"], places=9)
+        self.assertAlmostEqual(diffuse_order(spiked, q, 3, (8, 8, 8))["chiSquare"], base["chiSquare"], places=9)
+
+    def test_known_correlations_come_back_on_every_box(self):
+        # The definition, inverted: the power of a chosen correlation Gamma(R)
+        # is its sum over every cell R of the box, each once. A lag that is its
+        # own negative in the box (every non-zero step on an axis of one or two
+        # cells)
+        # is one cell, not two, so it enters once; until 2026-12-22 the engine
+        # took it as twice and gave half its correlation. Over the whole grid
+        # the mean power is 1 and the fit is exact.
+        for box in [(2, 6, 6), (6, 2, 6), (6, 6, 2), (2, 2, 12), (2, 3, 8), (1, 2, 20), (1, 6, 8), (3, 4, 5), (6, 6, 6)]:
+            grid = np.array(list(np.ndindex(*box)))
+            gamma, first = {(0, 0, 0): 1.0}, {}
+            for index, lag in enumerate(DIFFUSE_LAGS):
+                pair = [tuple(int(v) for v in np.mod(np.multiply(sign, lag), box)) for sign in (1, -1)]
+                if pair[0] not in gamma:
+                    first[index] = 0.03 + 0.002 * index
+                    gamma.update(dict.fromkeys(pair, first[index]))
+            q = grid / np.array(box, dtype=float)
+            power = sum(value * np.cos(2.0 * np.pi * (q @ np.array(cell, dtype=float))) for cell, value in gamma.items())
+            diffuse = diffuse_order(power, q, 1, box)
+            self.assertEqual(diffuse["df"], len(first), box)
+            for index, value in enumerate(diffuse["correlations"]):
+                if index in first:
+                    self.assertAlmostEqual(value, first[index], places=12, msg=(box, DIFFUSE_LAGS[index]))
+                else:
+                    self.assertIsNone(value, (box, DIFFUSE_LAGS[index]))
+
+    def test_a_two_cell_axis_reads_the_correlation_of_its_displacements(self):
+        # Against the displacements themselves, the mean of u(c).u(c + a) over
+        # u(c).u(c), averaged over 20 configurations (one scatters by 0.05).
+        # Until 2026-12-22 a box two cells long gave 0.47 of it; what is left
+        # (0.94) is the mean power's, taken over the compared modes only.
+        engine, direct = [], []
+        for seed in range(20):
+            config = configs.diffuse(seed, supercell=(2, 10, 10), kappa=0.12, amp=0.12, anions=False)
+            u = config.displacements[:, 1].reshape(2, 10, 10, 3)
+            u = u - u.mean(axis=(0, 1, 2))
+            direct.append(float((u * np.roll(u, 1, axis=0)).sum() / (u * u).sum()))
+            nb = _element(displacement_modulations(configs.site_displacements(config), "Nb"), "Nb")
+            engine.append(nb["diffuse"]["correlations"][0])
+        self.assertLess(np.mean(direct), -0.3)
+        self.assertTrue(0.85 < np.mean(engine) / np.mean(direct) < 1.05, (np.mean(engine), np.mean(direct)))
+
+    def test_order_along_a_two_cell_axis_is_the_verdict(self):
+        # At half its size this correlation lost to a chance one in phase
+        # between other cells (+0.16 along [1 1 0]), and order in antiphase was
+        # reported as motion in phase.
+        config = configs.diffuse(22, supercell=(2, 10, 10), kappa=0.12, amp=0.12, anions=False)
+        nb = _element(displacement_modulations(configs.site_displacements(config)), "Nb")
+        self.assertEqual(nb["verdict"]["diffuseOrder"]["because"], "correlated_antiphase")
+        self.assertEqual(nb["diffuse"]["lag"], [1, 0, 0])
+
+    def test_the_box_sets_the_correlation_and_not_the_significance(self):
+        # The same modes and powers, read as a box two and four cells long:
+        # only the lag that is its own negative in the shorter one changes, by
+        # two. That its template is +-1 on these modes does not decide it.
+        rng = np.random.default_rng(6)
+        q = np.array([(h / 2, k / 12, l / 12) for h in range(2) for k in range(1, 6) for l in range(-5, 7)])
+        power = rng.exponential(1.0, len(q))
+        two, four = (diffuse_order(power, q, 3, (cells, 12, 12)) for cells in (2, 4))
+        for name in ("modes", "df", "chiSquare", "sigma"):
+            self.assertIsNotNone(two[name])
+            self.assertEqual(two[name], four[name], name)
+        self.assertEqual(two["correlations"][0], 2.0 * four["correlations"][0])
+        self.assertEqual(two["correlations"][1:], four["correlations"][1:])
+
+    def test_a_lag_with_one_template_value_on_the_modes_left_is_left_out(self):
+        # A whole plane of modes gone, the lag across it is +1 or -1 on every
+        # mode left: the constant, up to its sign. It gets no value, and takes
+        # no degree of freedom.
+        rng = np.random.default_rng(8)
+        for plane in (0, 1):
+            q = np.array([(plane / 2, k / 12, l / 12) for k in range(1, 6) for l in range(-5, 7)])
+            diffuse = diffuse_order(rng.exponential(1.0, len(q)), q, 3, (2, 12, 12))
+            left_out = [lag for lag, value in zip(DIFFUSE_LAGS, diffuse["correlations"]) if value is None]
+            self.assertEqual(left_out, [lag for lag in DIFFUSE_LAGS if lag[0]])
+            self.assertEqual(diffuse["df"], 4)
+            self.assertEqual(diffuse["lag"][0], 0)
 
     def test_too_few_modes(self):
         # A 4 x 4 x 4 grid leaves 15 compared modes outside the long waves and

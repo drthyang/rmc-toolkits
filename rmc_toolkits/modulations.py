@@ -185,8 +185,9 @@ DIFFUSE_LAGS = (
 DIFFUSE_SIGMA = 3
 #: The effect size diffuse order needs: the strongest neighbour-cell
 #: displacement correlation |Gamma(R)| (a +-2 |Gamma| modulation of the power
-#: across q). With thousands of cells a correlation of 0.02 is significant and
-#: still means nothing physically.
+#: across q; +-|Gamma| for a lag that is its own negative in the box). With
+#: thousands of cells a correlation of 0.02 is significant and still means
+#: nothing physically.
 DIFFUSE_CORRELATION = 0.1
 #: The test needs at least this many compared modes per term of the
 #: regression (the constant and every lag the grid resolves): fewer, and the
@@ -662,15 +663,23 @@ def _solve_dense(matrix: np.ndarray, rhs: np.ndarray) -> np.ndarray:
     return x
 
 
-def diffuse_order(power, q, family: int) -> dict:
+def _own_negative(lag, supercell) -> bool:
+    """Whether R and -R are one cell of the periodic box: 2R = 0 modulo the box
+    on every axis, so every non-zero step of R lies on an axis of one or two cells."""
+    return all(2 * step % int(size) == 0 for step, size in zip(lag, supercell))
+
+
+def diffuse_order(power, q, family: int, supercell) -> dict:
     """The diffuse test (plan item 4.4): is the power spread over many q in
     the pattern correlation between neighbouring cells makes?
 
     ``power`` holds the element's power at the K modes compared (one per
     +q/-q pair, no long wave, no zone-boundary point, none found ordered),
-    ``q`` their fractional wavevectors. Correlation Gamma(R) between a site's
-    displacements in cells R apart adds 2 Gamma(R) cos(2 pi q.R) to the power
-    over its mean (the power is the Fourier transform of that correlation).
+    ``q`` their fractional wavevectors, ``supercell`` the box in cells.
+    Correlation Gamma(R) between a site's displacements in cells R apart adds
+    2 Gamma(R) cos(2 pi q.R) to the power over its mean (the power is the
+    Fourier transform of that correlation, and R and -R both enter); a lag that
+    is its own negative in the box (:func:`_own_negative`) enters once.
     Under independent cells the power at every such q is identically
     distributed (its cross-spectral matrix is white), so the ranks of the
     power over q are exchangeable whatever the cells hold. The statistic
@@ -691,8 +700,9 @@ def diffuse_order(power, q, family: int) -> dict:
     DIFFUSE_MODES_PER_TERM modes per term or no lag), ``chiSquare``,
     ``sigma`` (family-wise), ``correlations`` (Gamma per DIFFUSE_LAGS from
     the least-squares fit of the power itself, beta_R / (2 mean power): the
-    lag's relative modulation of the power over these modes, halved; None for
-    a lag left out), and the strongest: ``lag``, ``correlation``, ``phase``
+    lag's relative modulation of the power over these modes, halved; beta_R /
+    mean power for a lag that is its own negative; None for a lag left out),
+    and the strongest: ``lag``, ``correlation``, ``phase``
     ('in_phase' for Gamma > 0, the power toward the zone centre; 'antiphase'
     for Gamma < 0, toward the zone boundary).
     """
@@ -714,7 +724,8 @@ def diffuse_order(power, q, family: int) -> dict:
     mean = float(power.mean())
     if mean > 0:
         for position, lag in enumerate(lags, start=1):
-            out["correlations"][lag] = float(beta[position] / (2.0 * mean))
+            cells = 1.0 if _own_negative(DIFFUSE_LAGS[lag], supercell) else 2.0
+            out["correlations"][lag] = float(beta[position] / (cells * mean))
     scores = ndtri((_average_ranks(power) - 0.5) / modes)
     scores = scores - scores.mean()
     total = float(scores @ scores)
@@ -792,7 +803,8 @@ def _decide(result: dict, family_elements: list[str], points: int, modes: int, s
         found = {key for key, mode in zip(spectrum["strongest"], entry["strongest"])
                  if mode["kind"] == "general" and mode["ordered"] is True}
         keep = np.array([int(key) not in found for key in diffuse["modes"]], dtype=bool)
-        entry["diffuse"] = diffuse_order(spectrum["power"][diffuse["modes"][keep]], diffuse["q"][keep], family["diffuse"])
+        entry["diffuse"] = diffuse_order(spectrum["power"][diffuse["modes"][keep]], diffuse["q"][keep], family["diffuse"],
+                                         result["supercell"])
         entry["verdict"] = _element_verdict(entry)
     result["family"] = family
     result["rules"] = dict(MODULATION_RULES)

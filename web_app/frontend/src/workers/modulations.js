@@ -679,6 +679,10 @@ const solveDense = (matrix, rhs) => {
     return x;
 };
 
+// Whether R and −R are one cell of the periodic box: 2R = 0 modulo the box on
+// every axis. Mirrors _own_negative.
+const ownNegative = (lag, supercell) => lag.every((step, axis) => (2 * step) % supercell[axis] === 0);
+
 /**
  * The diffuse test (plan item 4.4): the normal scores of the ranks of the
  * power over the modes compared (one per ±q pair, no long wave, no
@@ -686,12 +690,13 @@ const solveDense = (matrix, rhs) => {
  * lags' templates cos(2π q·R) (with the constant; a lag the grid does not
  * resolve is left out): χ² = (K − 1) |P a|² / |a|², χ² with r degrees of
  * freedom under independent cells, Šidák over `family` elements. `power`
- * holds those modes' powers, `q` their fractional wavevectors. Returns
- * { modes, df, chiSquare, sigma, correlations (Γ per DIFFUSE_LAGS from the
- * least-squares fit of the power, β_R / (2 · mean power)), lag, correlation,
- * phase }. Mirrors diffuse_order.
+ * holds those modes' powers, `q` their fractional wavevectors, `supercell`
+ * the box in cells. Returns { modes, df, chiSquare, sigma, correlations (Γ
+ * per DIFFUSE_LAGS from the least-squares fit of the power, β_R / (2 · mean
+ * power), or β_R / mean power for a lag that is its own negative in the box),
+ * lag, correlation, phase }. Mirrors diffuse_order.
  */
-export const diffuseOrder = (power, q, family) => {
+export const diffuseOrder = (power, q, family, supercell) => {
     const modes = power.length;
     const out = {
         modes, df: null, chiSquare: null, sigma: null, correlations: DIFFUSE_LAGS.map(() => null), lag: null, correlation: null, phase: null
@@ -706,7 +711,12 @@ export const diffuseOrder = (power, q, family) => {
     const gram = design.map((a) => design.map((b) => dot(a, b)));
     const beta = solveDense(gram, design.map((a) => dot(a, power)));
     const mean = power.reduce((sum, value) => sum + value, 0) / modes;
-    if (mean > 0) lags.forEach((lag, position) => { out.correlations[lag] = beta[position + 1] / (2 * mean); });
+    if (mean > 0) {
+        lags.forEach((lag, position) => {
+            const cells = ownNegative(DIFFUSE_LAGS[lag], supercell) ? 1 : 2;
+            out.correlations[lag] = beta[position + 1] / (cells * mean);
+        });
+    }
     const ranks = averageRanks(power);
     const raw = Array.from(ranks, (rank) => normalQuantile((rank - 0.5) / modes));
     const centre = raw.reduce((sum, value) => sum + value, 0) / modes;
@@ -864,7 +874,8 @@ const decide = (result, familyElements, points, modes, spectra, diffuse) => {
         entry.diffuse = diffuseOrder(
             diffuse.modes.filter((_, i) => keep[i]).map((q) => spectrum.power[q]),
             diffuse.q.filter((_, i) => keep[i]),
-            family.diffuse
+            family.diffuse,
+            result.supercell
         );
         entry.verdict = elementVerdict(entry);
     });

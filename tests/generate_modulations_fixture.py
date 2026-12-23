@@ -98,6 +98,14 @@ CASES = [
     ("diffuse order in phase along c (6, 6, 6)",
      lambda: configs.rmc6f_text(configs.diffuse(1, supercell=(6, 6, 6), kappa=0.35, amp=0.08, anions=False, sign=1.0, axis=2)),
      [None]),
+    # Boxes where a lag is its own negative, so its correlation enters the
+    # power once: order in antiphase along an axis of two cells (at half its
+    # size, a weaker lag in phase was the strongest and gave the verdict), and
+    # an axis of one cell beside one of two.
+    ("diffuse order along a two-cell axis (2, 10, 10)",
+     lambda: configs.rmc6f_text(configs.diffuse(22, supercell=(2, 10, 10), kappa=0.12, amp=0.12, anions=False)), [None]),
+    ("a one-cell and a two-cell axis (1, 2, 24)",
+     lambda: configs.rmc6f_text(configs.diffuse(1, supercell=(1, 2, 24), kappa=0.25, amp=0.1, axis=1, anions=False)), [None]),
 ]
 
 

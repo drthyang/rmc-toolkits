@@ -2259,7 +2259,10 @@ site's displacements in cells $\mathbf R$ apart enters the power as
 
 $$P(\mathbf q) = \bar P\Big(1 + 2\sum_{\mathbf R}\Gamma(\mathbf R)\cos 2\pi\mathbf q\cdot\mathbf R\Big)$$
 
-(the power is the Fourier transform of that correlation). Parseval fixes the mean power over
+(the power is the Fourier transform of that correlation; the sum takes one of each ±R pair, and the
+2 is for the two cells R and −R). Where R and −R are one cell of the periodic box
+($2\mathbf R = 0$ modulo the box on every axis: each non-zero step lies on an axis of one or two cells) the lag
+enters once, without the 2. Parseval fixes the mean power over
 $\mathbf q \ne 0$ ($N/(N-1)$, each site's mean subtracted), so the test is about how the power is
 spread, never its total. Over the **diffuse modes** — the compared modes (one per ±q pair, no long
 wave) that are not zone-boundary points (real sums, each tested on its own) and that the general
@@ -2280,7 +2283,9 @@ configurations: the power's fourth cumulant correlates the squared template coef
 bound what any one $\mathbf q$ adds: the statistic is unchanged by any increasing function of the
 power, and by making the strongest mode a million times stronger. The effect size is the strongest
 correlation $|\Gamma(\mathbf R)|$ of the least-squares fit of the power itself,
-$\Gamma = \beta_{\mathbf R}/(2\bar P)$ (a ±2|Γ| modulation of the power across the diffuse modes);
+$\Gamma = \beta_{\mathbf R}/(2\bar P)$ (a ±2|Γ| modulation of the power across the diffuse modes), or
+$\beta_{\mathbf R}/\bar P$ (±|Γ|) for a lag that is its own negative in the box, which until 2026-12-22
+was given half its correlation (σ does not depend on it);
 it estimates the neighbour-cell displacement correlation with a bias from the modes left out
 (−0.34 ± 0.14 for a planted −0.27, +0.25 ± 0.06 for +0.27, on 8³ cells). Diffuse order needs
 σ ≥ 3 (`DIFFUSE_SIGMA`) **and** $|\Gamma| \ge 0.1$ (`DIFFUSE_CORRELATION`): with thousands of
