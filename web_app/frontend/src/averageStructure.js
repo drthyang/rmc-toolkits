@@ -407,20 +407,24 @@ const differenceText = (element, file, box) => {
 
 /**
  * Where the file's atoms per cell differ from the box's: one text per site and element, such
- * as 'Pb 0.5 instead of 1', in the CIF's cell. The file's count is the multiplicity times the
- * occupancy AS PRINTED; it may miss the box's by half a unit of the last printed digit, plus,
- * for a share the writer adjusted (occupancyTexts), the amount of that adjustment, and never
- * by more than half a percent (three significant digits). Each site is compared by itself,
- * so a loss on one cannot hide a gain on another, of the same element or not.
+ * as 'Pb 0.5 instead of 1', in the CIF's cell. Two comparisons. The multiplicity times the
+ * exact occupancy must equal the box's count to round-off: no lost or gained position can hide
+ * in the rounding. The multiplicity times the occupancy AS PRINTED then guards the printing: it
+ * may miss by half a unit of the last printed digit, plus, for a share the writer adjusted
+ * (occupancyTexts), the amount of that adjustment, and never by more than half a percent
+ * (three significant digits). Each site is compared by itself, so a loss on one cannot hide a
+ * gain on another, of the same element or not.
  * `written` holds { elements:{element, occupancy}[], multiplicity, boxAtoms: Record<string, number> }.
  */
 function atomCountErrors(written) {
   return written.flatMap(({ elements, multiplicity, boxAtoms }) => {
     const printed = occupancyTexts(elements);
-    return elements.flatMap(({ element }, i) => {
+    return elements.flatMap(({ element, occupancy }, i) => {
+      const box = boxAtoms[element];
+      const exact = multiplicity * occupancy;
+      if (Math.abs(exact - box) > 1e-6 * box) return [differenceText(element, exact, box)];
       const { text, adjusted } = printed[i];
       const file = multiplicity * Number(text);
-      const box = boxAtoms[element];
       const rounding = multiplicity * (0.5 * 10 ** -text.split('.')[1].length + adjusted);
       const allowed = Math.min(rounding, 0.005 * box) * (1 + 1e-6);
       return Math.abs(file - box) > allowed ? [differenceText(element, file, box)] : [];

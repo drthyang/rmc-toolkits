@@ -4201,11 +4201,13 @@ members, but the file repeats a site once per *image*. The two numbers differ wh
 close sites on one position (atoms are lost) or spreads one site over several (atoms are gained). For
 a Pb site split over two half-filled positions 0.30 Å apart, `P4mm` at the default 0.2 Å has two
 members and one image, and would hold half the Pb. So for every orbit and every element the file's
-$\text{images}\times\text{occupancy}$, with the occupancy **as printed** (Step C5), is compared with
-the box's $\sum_s\texttt{elementCounts}_s[e]\,/\prod_i N_i$ times the cell ratio. The printed occupancy
-may be off by half a unit of its last digit, and a share adjusted in Step C5 by the amount of that
-adjustment as well, but never by more than 0.5 %. A larger difference refuses the export, and the message lists it ("Pb 0.5 instead of 1"). Each orbit is judged by itself, so a loss on
-one cannot hide a gain on another. A box with atoms that have no reference number is refused too: they
+$\text{images}\times\text{occupancy}$ is compared with the box's
+$\sum_s\texttt{elementCounts}_s[e]\,/\prod_i N_i$ times the cell ratio, twice. With the exact occupancy
+the two must agree to $10^{-6}$ relative, so no lost or gained position can hide in the rounding. With
+the occupancy **as printed** (Step C5) the comparison guards the printing: it may be off by half a unit
+of the last digit, and for a share adjusted in Step C5 by the amount of that adjustment as well, but
+never by more than 0.5 %. A larger difference in either refuses the export, and the message lists it
+("Pb 0.5 instead of 1"). Each orbit is judged by itself, so a loss on one cannot hide a gain on another. A box with atoms that have no reference number is refused too: they
 are on no average site.
 
 A split held under one reference number exports. With two reference numbers, a tighter brick exports
@@ -4294,7 +4296,7 @@ Problems row, including the refusal of a file that would lose atoms.
 | $\tau_\mathrm{CIF}$ | `symmetryCif.js` `brickTolerance()` | brick `from` $+10^{-6}$ | Å | tolerance of a brick's CIF: orbits, site symmetries and the stabilizer projection (Part C) |
 | closure defect limit | `averageStructure.js` `exactGroup()` | `0.25` | cell fractions | a detected set whose products miss by this much is not exported |
 | `EXACT_EPS` | `averageStructure.js` `exactGroup()` | `1e-6` | cell fractions | the exact operations must be distinct and closed to this, or nothing is exported |
-| atom-count match | `averageStructure.js` `atomCountErrors()` | half the last printed digit (plus a share's own adjustment), at most `0.005` | relative | printed file against box, per orbit and element; a larger difference refuses the export |
+| atom-count match | `averageStructure.js` `atomCountErrors()` | exact occupancy `1e-6`; printed: half the last digit (plus a share's own adjustment), at most `0.005` | relative | file against box, per orbit and element; a larger difference refuses the export |
 | translation grid | `averageStructure.js` `niceDenominator()` | divisors of 48, within `1e-6` | cell fractions | the denominators the CIF's operations are put on by the origin shift (Step C2) |
 | ridge | `averageStructure.js` `leastSquaresPoint()` | `1e-10` | — | keeps the point-on-an-element solve well posed along a rotation axis or mirror plane |
 | CIF digits | `cifWriter.js` | x y z 6, cell 5, angles 4, $U$ 5, occupancy 4 (below 0.01: three significant digits, as is a formula count below 0.01) | — | fixed-point output; `Uiso` (no aniso row) when $U_\mathrm{eq}\le10^{-8}$ Å² |

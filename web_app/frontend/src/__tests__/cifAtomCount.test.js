@@ -211,20 +211,23 @@ describe('an error of a fifth', () => {
 });
 
 describe('an error of one part in 193', () => {
-    it('is refused on a site of three elements whose shares were not adjusted', () => {
+    it.each([
+        // 27 atoms of each element per site in 1331 cells: 0.0203 printed.
+        [11, { Na: 27, K: 27, Rb: 27 }, '3.895 instead of 3.915'],
+        // 216 in 12,167: 0.0178 printed, rounded up so far that half a unit covers the lost position.
+        [23, { Na: 216, K: 216 }, '3.409 instead of 3.426'],
+    ])('is refused in a %i^3 box with %o on each site', (n, shares, difference) => {
         // A 192-fold position of a 20 Å cubic cell, one of its sites under two reference numbers.
-        // Each site holds 27 atoms of each element in 1331 cells: 0.0203 printed, nothing adjusted.
         const sites = (point) => itaOperations(225).map(({ R, t }) => R.map((row, i) => {
             const v = row[0] * point[0] + row[1] * point[1] + row[2] * point[2] + t[i];
             return v - Math.floor(v);
         }));
         const orbit = sites([0.07, 0.16, 0.27]);
-        const shares = { Na: 27, K: 27, Rb: 27 };
         const box = (positions) => boxOf([20, 20, 20], [...positions.map((x) => ['Na', x, shares]),
-            ...[[0, 0, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.5, 0.5, 0]].map((x) => ['Cl', x, 1331])], 11);
+            ...[[0, 0, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.5, 0.5, 0]].map((x) => ['Cl', x, n ** 3])], n);
         const structure = box([...orbit, orbit[0]]);
         const refusal = message(exportAt(structure, 0.2).write);
-        for (const el of Object.keys(shares)) expect(refusal).toContain(`${el} 3.898 instead of 3.915`);
+        for (const el of Object.keys(shares)) expect(refusal).toContain(`${el} ${difference}`);
         expect(message(exportAt(box(orbit), 0.2).write)).toBe('');
     });
 });
