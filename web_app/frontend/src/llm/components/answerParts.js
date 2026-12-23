@@ -21,6 +21,8 @@
 // FOLD_MIN_CHARS or longer or the rest holds more than FOLD_MAX_NUMBERS
 // numbers. Pure, no React.
 
+import { BRACKETED } from '../copilot/echoedReferences';
+
 /** An answer this long folds its rest. */
 export const FOLD_MIN_CHARS = 700;
 /** A rest shorter than this shows with the lead, unless it is a table, a heading or code. */
@@ -29,7 +31,8 @@ export const FOLD_MIN_REST_CHARS = 160;
 export const FOLD_MAX_NUMBERS = 8;
 // What a dump looks like: a table row, a heading, a fence.
 const STRUCTURED = /^\s*(?:\|.*\||#{1,6}\s|```|~~~)/m;
-// A number as written (not a digit inside a word: "Se6", "r2").
+// A number as written (not a digit inside a word: "Se6", "r2"); a typed one
+// with its computed one in brackets, "2.64 Å (2.637)", counts as one.
 const NUMBER = /(?<![\w.])\d+(?:\.\d+)?/g;
 // A first block this short leads with the next one too.
 const SHORT_LEAD_CHARS = 90;
@@ -78,5 +81,5 @@ export const answerParts = (markdown) => {
     const folded = { lead: blocks.slice(0, leadCount).join('\n\n'), rest };
     if (STRUCTURED.test(rest)) return folded;
     if (rest.length < FOLD_MIN_REST_CHARS) return whole;
-    return text.length >= FOLD_MIN_CHARS || (rest.match(NUMBER) || []).length > FOLD_MAX_NUMBERS ? folded : whole;
+    return text.length >= FOLD_MIN_CHARS || (rest.replace(BRACKETED, '').match(NUMBER) || []).length > FOLD_MAX_NUMBERS ? folded : whole;
 };

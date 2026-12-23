@@ -8,6 +8,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { answerParts } from '../components/answerParts';
 import MarkdownMessage from '../components/MarkdownMessage';
 import { displayReferences } from '../components/referenceDisplay';
 import { fillForDock } from '../copilot/echoedReferences';
@@ -39,6 +40,7 @@ const SENTENCES = [
     ['Site 3 has {3.23} Å', 'Site 3 has 3.23 Å'],
     ['2, {3}', '2, 3'],
     ['6 neighbours {6}', '6 neighbours 6'],
+    ['3 and/or {3.23} Å', '3 and/or 3.23 Å'],
     ['3.23(4) {3.23}', '3.23(4) 3.23'],
     ['R² {0.98}', 'R² 0.98'],
     ['CN 6.\n\n{3.23} Å', 'CN 6.\n\n3.23 Å'],
@@ -57,7 +59,22 @@ const SENTENCES = [
     ['Site 3\n{2.637} Å', 'Site 3\n(2.637) Å'],
     ['6{3} neighbours', '6 (3) neighbours'],
     ['2.64Å{2.637}', '2.64Å (2.637)'],
+    ['2.64\u00a0Å {2.637}', '2.64\u00a0Å (2.637)'],
+    ['2.64\u202f{2.637} Å', '2.64\u202f(2.637) Å'],
+    ['2.64\t{2.637}', '2.64\t(2.637)'],
+    ['3.4 Se/Ta {3.25}', '3.4 Se/Ta (3.25)'],
+    // At most nine spaces, as in a sentence and not a column
+    [`2.64${' '.repeat(9)}{2.637}`, `2.64${' '.repeat(9)}(2.637)`],
+    [`2.64${' '.repeat(10)}{2.637}`, `2.64${' '.repeat(10)}2.637`],
     // Unclear whether it is the same number: in brackets
+    ['2.64 ± 0.125 {0.125}', '2.64 ± 0.125 (0.125)'],
+    ['3.23 ± 0.02 Å {0.02}', '3.23 ± 0.02 Å (0.02)'],
+    ['3.23 +/- 0.02 Å {0.02}', '3.23 +/- 0.02 Å (0.02)'],
+    ['$3.23 \\pm 0.02 {0.02}$', '$3.23 \\pm 0.02 (0.02)$'],
+    ['3.1 – 3.23 {3.23}', '3.1 – 3.23 (3.23)'],
+    ['3.1 - 3.23 Å {3.23}', '3.1 - 3.23 Å (3.23)'],
+    ['3.1 Å – 3.23 Å {3.23}', '3.1 Å – 3.23 Å (3.23)'],
+    ['3.1 − 3.23 {3.23}', '3.1 − 3.23 (3.23)'],
     ['CN13.25 Se per Ta {3.25}', 'CN13.25 Se per Ta (3.25)'],
     ['13.25 {3.25}', '13.25 (3.25)'],
     ['1.3.25 {3.25}', '1.3.25 (3.25)'],
@@ -86,6 +103,16 @@ const SENTENCES = [
     ['(3.23 Å {3.23})', '(3.23 Å)'],
     ['3.23 Å {3.23}, so', '3.23 Å, so'],
     ['3.23 {3.23}Å', '3.23 Å'],
+    ['3.23\u00a0Å\u00a0{3.23}.', '3.23\u00a0Å.'],
+    ['3.25 Se/Ta {3.25}', '3.25 Se/Ta'],
+    ['- 3.23 Å {3.23}', '- 3.23 Å'],
+    ['Site 3\n- 3.23 Å {3.23}', 'Site 3\n- 3.23 Å'],
+    ['the mean – 3.23 Å {3.23}', 'the mean – 3.23 Å'],
+    // One space goes with it, and only where nothing would run together
+    ['3.23   {3.23}\nNext', '3.23  \nNext'],
+    ['3.23 {3.23}(4)', '3.23 (4)'],
+    ['3.23 {3.23}**6**', '3.23 **6**'],
+    ['3.23 {3.23}$6$', '3.23 $6$'],
     ['3.23 {3.23}.5', '3.23 .5'],
     ['3.23{3.23} Å', '3.23 Å'],
     ['3.25 Se per Ta {3.25}', '3.25 Se per Ta'],
@@ -106,6 +133,9 @@ const SENTENCES = [
     ['{6}{7}', '67'],
     ['2,{3}', '2,3'],
     ['3.23 Å {3.23} Å', '3.23 Å Å'],
+    ['25 K {25}', '25 K 25'],
+    ['2.64 **{2.637}**Å', '2.64 **(2.637)**Å'],
+    ['`{"d": 2.64 {2.637}}`', '`{"d": 2.64 (2.637)}`'],
     ['[x](https://y.z/2{6})', '[x](https://y.z/2 (6))'],
     ['$2.64\\,\\text{Å} {2.637}$', '$2.64\\,\\text{Å} 2.637$']
 ];
@@ -130,7 +160,13 @@ const DRAWN = [
     ['6 **{6}** neighbours', '6 (6) neighbours'],
     ['**3.23** {3.23}', '3.23 (3.23)'],
     ['**3.23 Å {3.23}** there', '3.23 Å there'],
-    ['`2.64` {2.637}', '2.64 (2.637)']
+    ['`2.64` {2.637}', '2.64 (2.637)'],
+    ['Site 3\n* {3.23} Å\n* {3.4} Å', 'Site 3 3.23 Å 3.4 Å'],
+    ['Site 3\n  * **{3.23}** Å', 'Site 3 3.23 Å'],
+    ['Site 3\n- {3.23} Å', 'Site 3 3.23 Å'],
+    ['Site 3\n+ {3.23} Å', 'Site 3 3.23 Å'],
+    ['Site 3\n1. {3.23} Å', 'Site 3 3.23 Å'],
+    ['Site 3\n**{3.23}** Å', 'Site 3 (3.23) Å']
 ];
 
 describe('a typed number directly before a computed one', () => {
@@ -150,6 +186,26 @@ describe('a typed number directly before a computed one', () => {
     });
 
     it.each([
+        ['**3.23 {3.23}**-fold', '<strong>3.23</strong>-fold'], ['**3.23 Å {3.23}**—short', '<strong>3.23 Å</strong>—short'],
+        ['__3.23 Å {3.23}__ here', '<strong>3.23 Å</strong> here'], ['_3.23 Å {3.23}_ here', '<em>3.23 Å</em> here'],
+        ['*3.23 Å {3.23}* here', '<em>3.23 Å</em> here'], ['~~3.23 {3.23}~~ here', '<del>3.23</del> here'],
+        ['**3.23 Å {3.23}**<br>next', '<strong>3.23 Å</strong><br/>next'], ['**3.23 Å {3.23}**–4', '<strong>3.23 Å</strong>–4'],
+        ['**3.23 Å {3.23}**/x', '<strong>3.23 Å</strong>/x'], ['3.23   {3.23}\nNext', '3.23<br/>\nNext']
+    ])('keeps the marks around a left-out number working: %s', (example, expected) => {
+        expect(html(example)).toBe(`<p>${expected}</p>`);
+    });
+
+    it('a pair counts as one number where a long answer folds', () => {
+        const pairs = 'The octahedra are slightly distorted.\n\nThe analysis gives a mean distance of 2.64 Å {2.637}, a second shell at 3.41 {3.412} Å, '
+            + 'a contact of **3.34 Å** {3.338}, an angle spread of 4.1° {4.12}, and a displacement of 0.12 Å {0.124} for the site.';
+        expect(shown(pairs)).toContain('2.64 Å (2.637), a second shell at 3.41 (3.412) Å, a contact of **3.34 Å** (3.338)');
+        expect(answerParts(shown(pairs)).rest).toBe('');
+        // Other numbers in brackets still count.
+        expect(answerParts(shown(pairs).replace(/ \(/g, ' x (')).rest).not.toBe('');
+        expect(answerParts(shown(pairs).replace(/ \(/g, ' (n = ')).rest).not.toBe('');
+    });
+
+    it.each([
         'Å', '\u212b', 'A\u030a', 'angstrom', 'Angstroms', 'Å²', 'Å^2', 'Å^{2}', 'Å**2', 'Å³', 'Å^3', 'Å**3', 'Å⁻¹', 'Å^-1', 'Å^{-1}', 'Å**-1',
         '°', 'deg', 'degree', 'degrees', '°²', 'deg²', 'deg^2', 'deg**2', 'σ', 'sigma', '%', '\\%', 'percent', 'X per Y'
     ])('knows the unit %s', (unit) => {
@@ -166,14 +222,18 @@ describe('a typed number directly before a computed one', () => {
     it('on random answers: every typed character stays, and a value is left out only after its own digits', () => {
         let seed = 11;
         const pick = (list) => { seed = (seed * 48271) % 2147483647; return list[seed % list.length]; };
-        const TYPED = ['3.23', '3.23', '6', '2.64', '-1.5', '−1.5', '215,252', ' ', ' ', ' ', ' ', ' Å', '°', ' X per Y', ' and ', 'Site ', '.', ',', '-', '–', '±', '(', ')', '**', '`', '$', '\n', '|', '^', '{', '}', '\\'];
+        const TYPED = [
+            '3.23', '3.23', '6', '2.64', '-1.5', '−1.5', '215,252', ' ', ' ', ' ', '  ', ' Å', '°', ' X per Y', ' and ', 'Site ', '.', ',', '-', '–', '±', ' ± ', ' – ', ' - ',
+            '(', ')', '**', '*', '_', '__', '~~', '`', '$', '\n', '\n* ', '\n- ', '\n1. ', '  \n', '\n\n', '|', '^', '{', '}', '\\'
+        ];
         const VALUES = ['3.23', '6', '2.637', '-1.5', '1.5', '215252'];
         const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         // The check's own reading of "the same digits directly before it".
         const sameBefore = (before, value) => {
             const number = before.trimEnd().replace(/ *(?:Å|°|X per Y)$/, '');
             const run = number.match(/[\p{L}\p{N}.,+−±^–-]*$/u)[0].replace('−', '-').replace(/^215,252$/, '215252');
-            return run === value && !(value === '6' && number === before.trimEnd());
+            return run === value && !(value === '6' && number === before.trimEnd())
+                && !/(?:± *|\d *(?:Å|°|X per Y)? *[–-] +)$/.test(number.slice(0, number.length - run.length));
         };
         for (let round = 0; round < 4000; round += 1) {
             const store = createReferenceStore();
@@ -184,15 +244,15 @@ describe('a typed number directly before a computed one', () => {
                 texts.push(Array.from({ length: 1 + (round % 5) }, () => pick(TYPED)).join(''));
                 values.push(pick(VALUES));
             }
-            const end = pick(['', ' Å', '.', ' there', '**']);
+            const end = pick(['', ' Å', '.', ' there', '**', '__', '_ x', '~~', '\n', '/', '–']);
             const raw = texts.map((text, n) => `${text}{{r1.v.${VALUES.indexOf(values[n])}}}`).join('') + end;
-            // Typed text in full, then the value, the value in brackets, or nothing (its space may go too).
+            // Typed text in full, then the value, the value in brackets, or nothing (one space may go with it).
             const found = fillForDock(raw, store).match(new RegExp(`^${texts.map((text, n) => (
-                `${literal(text.trimEnd())}(?:${literal(text.slice(text.trimEnd().length))}( ?\\(${literal(values[n])}\\)|${literal(values[n])})|\\s*())`
+                `(?:${literal(text)}(?:( ?\\(${literal(values[n])}\\)|${literal(values[n])})|())|${literal(text.replace(/ $/, ''))}())`
             )).join('')}${literal(end)}$`));
             expect({ raw, kept: Boolean(found) }).toEqual({ raw, kept: true });
             texts.forEach((text, n) => {
-                if (found[2 * n + 1] == null) expect({ raw, n, same: sameBefore(text, values[n]) }).toEqual({ raw, n, same: true });
+                if (found[3 * n + 1] == null) expect({ raw, n, same: sameBefore(text, values[n]) }).toEqual({ raw, n, same: true });
             });
         }
     });
