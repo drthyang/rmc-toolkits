@@ -176,7 +176,7 @@ class FracConversionTests(_EdgeCase):
             self.post(path=f"{folder}/run.rmc6f", outputPath=f"{folder}/run.rmc6f", overwrite=True)
         )
         self.assertEqual(status, 400, error)
-        self.assertIn("would overwrite its source", error)
+        self.assertIn("must name a Frac*.txt file", error)
         self.assertEqual((ROOT / folder / "run.rmc6f").read_bytes(), before)
 
     def test_overwrite_is_a_strict_boolean(self):
@@ -193,9 +193,9 @@ class FracConversionTests(_EdgeCase):
 
     def test_an_output_path_that_is_a_directory_is_a_400(self):
         folder = self.folder_with("frac_dir", (self.run_dir / "synthetic.rmc6f").read_text())
-        (ROOT / folder / "out").mkdir(exist_ok=True)
+        (ROOT / folder / "Frac_out.txt").mkdir(exist_ok=True)
         status, error = self.status_error(
-            self.post(path=f"{folder}/run.rmc6f", outputPath=f"{folder}/out", overwrite=True)
+            self.post(path=f"{folder}/run.rmc6f", outputPath=f"{folder}/Frac_out.txt", overwrite=True)
         )
         self.assertEqual(status, 400, error)
         self.assertIn("is a directory", error)

@@ -4,12 +4,15 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from fnmatch import fnmatchcase
 from pathlib import Path
 import io
+import ipaddress
 import json
 import math
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -149,7 +152,110 @@ class StrictJSONProvider(DefaultJSONProvider):
 
 app = Flask(__name__, static_folder=str(FRONTEND_DIST), static_url_path="")
 app.json = StrictJSONProvider(app)
-CORS(app)
+
+
+# --- Who may call the server --------------------------------------------------
+# The API has no login, so any page open in the user's browser could call it.
+# Origin names the page that sent a cross-site request. It is not enough alone:
+# a foreign name pointed at this machine makes that page same-origin, and only
+# the Host header shows it. Both are checked on every request, before any route.
+
+_HOST_NAME = r"[a-z0-9_.-]+"
+_HOST_RE = re.compile(rf"({_HOST_NAME}|\[[0-9a-f:.]+\])(?::(\d{{1,5}}))?")
+_ORIGIN_RE = re.compile(rf"(https?)://({_HOST_RE.pattern})")
+_DEFAULT_PORTS = {"http": "80", "https": "443"}
+_LOCAL_ORIGIN_RE = re.compile(
+    r"https?://(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d{1,5})?\Z", re.IGNORECASE
+)
+
+
+def access_settings(environ=None) -> tuple[frozenset[str], list[re.Pattern]]:
+    """``(host names, origin patterns)`` the server answers, from the environment.
+
+    - ``RMC_TOOLKITS_ALLOWED_HOSTS``: comma-separated names the server is opened
+      by, beside ``localhost`` and IP addresses. A name in ``RMC_TOOLKITS_HOST``
+      (the development server's bind address) counts as listed.
+    - ``RMC_TOOLKITS_ALLOWED_ORIGINS``: comma-separated origins
+      (``https://pages.example.org``) of pages served elsewhere that may call
+      the API, beside this server's own page and pages on this machine.
+
+    A malformed value is a ValueError naming the variable, never a guess.
+    """
+    environ = os.environ if environ is None else environ
+
+    def entries(name: str) -> list[str]:
+        return [item.strip().lower() for item in (environ.get(name) or "").split(",") if item.strip()]
+
+    hosts = entries("RMC_TOOLKITS_ALLOWED_HOSTS")
+    for host in hosts:
+        if not re.fullmatch(_HOST_NAME, host):
+            raise ValueError(
+                "RMC_TOOLKITS_ALLOWED_HOSTS must list host names without scheme or port "
+                f"(runs.example.org), separated by commas, got {host!r}"
+            )
+    origins = [_LOCAL_ORIGIN_RE]
+    for origin in entries("RMC_TOOLKITS_ALLOWED_ORIGINS"):
+        match = _ORIGIN_RE.fullmatch(origin.rstrip("/"))
+        if match is None:
+            raise ValueError(
+                "RMC_TOOLKITS_ALLOWED_ORIGINS must list origins "
+                f"(https://pages.example.org), separated by commas, got {origin!r}"
+            )
+        scheme, _, name, port = match.groups()
+        # A browser leaves the scheme's default port out of the Origin header.
+        suffix = f":{port}" if port and port != _DEFAULT_PORTS[scheme] else ""
+        origins.append(re.compile(re.escape(f"{scheme}://{name}{suffix}") + r"\Z", re.IGNORECASE))
+    return frozenset((*hosts, *entries("RMC_TOOLKITS_HOST"))), origins
+
+
+ALLOWED_HOSTS, ALLOWED_ORIGINS = access_settings()
+CORS(app, origins=ALLOWED_ORIGINS)
+
+
+def _host_allowed(host: str) -> bool:
+    """``localhost``, an IP address or a configured name (a foreign name pointed at
+    this machine keeps its name in Host, so an address there is never one)."""
+    match = _HOST_RE.fullmatch(host.lower())
+    if match is None:
+        return False
+    name = match[1]
+    if name == "localhost" or name in ALLOWED_HOSTS:
+        return True
+    try:
+        ipaddress.ip_address(name.strip("[]"))
+    except ValueError:
+        return False
+    return True
+
+
+def _origin_allowed(origin: str, host: str) -> bool:
+    """A page of this server (same name and port as Host; the scheme may differ
+    behind a TLS proxy), or one that :func:`access_settings` allows."""
+    page, server = _ORIGIN_RE.fullmatch(origin.lower()), _HOST_RE.fullmatch(host.lower())
+    if page is None or server is None:
+        return False
+    default = _DEFAULT_PORTS[page[1]]
+    if (page[3], page[4] or default) == (server[1], server[2] or default):
+        return True
+    return any(pattern.match(origin) for pattern in ALLOWED_ORIGINS)
+
+
+@app.before_request
+def _refuse_foreign_requests():
+    host = request.headers.get("Host", "")
+    if not _host_allowed(host):
+        return jsonify({"error": (
+            f"This server does not answer to the host name {host!r}. Open it as localhost or by its "
+            "IP address, or list the name in RMC_TOOLKITS_ALLOWED_HOSTS."
+        )}), 403
+    origin = request.headers.get("Origin")
+    if origin is not None and not _origin_allowed(origin, host):
+        return jsonify({"error": (
+            f"Pages from {origin!r} may not call this server. To allow them, list the origin in "
+            "RMC_TOOLKITS_ALLOWED_ORIGINS."
+        )}), 403
+    return None
+
 
 DATA_ROOT = Path(os.environ.get("RMC_TOOLKITS_DATA_ROOT", PROJECT_ROOT)).expanduser().resolve()
 SELECTED_DATA_ROOTS: set[Path] = set()
@@ -805,6 +911,9 @@ def convert_frac():
 
         output_raw = _payload_text(payload, "outputPath")
         output = _resolve_inside_root(output_raw) if output_raw else None
+        # Checked on the resolved path, so a link cannot lead to another file.
+        if output is not None and not fnmatchcase(output.name, "Frac*.txt"):
+            raise ValueError(f"outputPath must name a Frac*.txt file, got {output.name!r}")
         # The shared .rmc6f grammar's report: atom lines skipped (a torn or
         # partial file) are named, never silently left out of the Frac file.
         report = Rmc6fParseReport()
