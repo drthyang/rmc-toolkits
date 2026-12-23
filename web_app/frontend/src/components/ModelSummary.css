@@ -149,7 +149,8 @@
 }
 
 .sym-brick:focus-visible {
-    box-shadow: var(--focus-ring);
+    /* Inset: the ladder clips its bricks. */
+    box-shadow: var(--focus-ring-inset);
     z-index: 1;
 }
 

@@ -460,6 +460,7 @@ const FoldedCellPanel = ({
                             axes
                             active={showCellAxes}
                             onClick={() => setShowCellAxes((current) => !current)}
+                            aria-pressed={showCellAxes}
                             aria-label="Show the crystallographic axes (a, b, c)"
                         >
                             a b c

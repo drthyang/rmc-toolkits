@@ -1411,7 +1411,7 @@ This module is designed to be lifted into its own repository:
 - Styling: the module's own CSS lives in `components/Copilot.css` (the conversation, settings,
   watchdog badge, the breathing `[data-copilot-focus]` edge and the card chips) and
   `components/CopilotChat.css` (the dock, rail, sheet and resize handle). A kit token it reads
-  keeps its old literal as a fallback (`var(--warning, #b45309)`). It uses exactly one host UI-kit
+  keeps its old literal as a fallback (`var(--warning, #9a4608)`). It uses exactly one host UI-kit
   class, **by class name only** and never kit JS (see `src/ui/README.md`): `ui-pill`, on a step's
   Show in / Open button. An extracted copy needs a host stylesheet that defines it. The sheet's
   height is a share of `--viewport-h` (100vh without it), at least 19rem. On a touch screen its

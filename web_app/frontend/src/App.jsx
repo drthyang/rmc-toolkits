@@ -43,6 +43,12 @@ const SHOW_AUTO_STOG = false;
 // on its own uploads): opening another run keeps them listed.
 const RUN_INDEPENDENT_PAGES = ['autostog'];
 
+// The tab row scrolls sideways on a phone, and a browser leaves a tab that is
+// half in view where it is: bring one that takes keyboard focus wholly in.
+const showFocusedTab = ({ target }) => {
+  if (target.matches(':focus-visible')) target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+};
+
 function App() {
   const [activePage, setActivePage] = useState('dashboard');
   const [visitedPages, setVisitedPages] = useState({ autostog: false, dashboard: true, structure: false, ellipsoids: false, orientation: false, geometry: false });
@@ -520,10 +526,11 @@ function App() {
                 </h1>
               </div>
             </div>
-            <Segmented as="nav" variant="nav" className="page-tabs" aria-label="Workspace pages">
+            <Segmented as="nav" variant="nav" className="page-tabs" aria-label="Workspace pages" onFocus={showFocusedTab}>
               {SHOW_AUTO_STOG && (
                 <SegmentedButton
                   active={activePage === 'autostog'}
+                  aria-current={activePage === 'autostog' ? 'page' : undefined}
                   onClick={() => handlePageChange('autostog')}
                 >
                   Auto StoG
@@ -531,30 +538,35 @@ function App() {
               )}
               <SegmentedButton
                 active={activePage === 'dashboard'}
+                aria-current={activePage === 'dashboard' ? 'page' : undefined}
                 onClick={() => handlePageChange('dashboard')}
               >
                 Dashboard
               </SegmentedButton>
               <SegmentedButton
                 active={activePage === 'structure'}
+                aria-current={activePage === 'structure' ? 'page' : undefined}
                 onClick={() => handlePageChange('structure')}
               >
                 Atomic Density
               </SegmentedButton>
               <SegmentedButton
                 active={activePage === 'geometry'}
+                aria-current={activePage === 'geometry' ? 'page' : undefined}
                 onClick={() => handlePageChange('geometry')}
               >
                 Bond Geometry
               </SegmentedButton>
               <SegmentedButton
                 active={activePage === 'ellipsoids'}
+                aria-current={activePage === 'ellipsoids' ? 'page' : undefined}
                 onClick={() => handlePageChange('ellipsoids')}
               >
                 PCA Ellipsoid
               </SegmentedButton>
               <SegmentedButton
                 active={activePage === 'orientation'}
+                aria-current={activePage === 'orientation' ? 'page' : undefined}
                 onClick={() => handlePageChange('orientation')}
               >
                 Displacement Directions

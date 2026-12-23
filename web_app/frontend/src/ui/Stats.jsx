@@ -75,10 +75,11 @@ export const StatRail = ({ heading, headingProps, className, children, ...rest }
  * @param {boolean} [end]  - trailing group, flushed right.
  * @param {boolean} [band] - starts a band: a new row when the rail's stats
  *                           do not fit on one line (at most two per rail).
+ * @param {boolean} [symbol] - the label is an element symbol: keep its case.
  * @param {object} [dtProps] / [ddProps] - extra attributes for dt / dd.
  */
-export const Stat = ({ label, end, band, dtProps, ddProps, className, children, ...rest }) => (
-    <div className={cx('ui-stat', end && 'ui-stat--end', band && 'ui-stat--band', className)} {...rest}>
+export const Stat = ({ label, end, band, symbol, dtProps, ddProps, className, children, ...rest }) => (
+    <div className={cx('ui-stat', end && 'ui-stat--end', band && 'ui-stat--band', symbol && 'ui-stat--symbol', className)} {...rest}>
         <dt {...dtProps}>{label}</dt>
         <dd {...ddProps}>{children}</dd>
     </div>

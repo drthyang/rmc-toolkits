@@ -772,7 +772,7 @@ web_app/frontend/src/
   (a step's Show in / Open button); the dock, rail and sheet are the module's own look
   (`CopilotChat.css`), placed by the host in its own grid track (App.css `.app-copilot`, by
   `data-mode`), never over a page. A kit token its own CSS reads keeps the old literal as a fallback
-  (`var(--warning, #b45309)`), so an extracted copy still renders. **View tools** (the
+  (`var(--warning, #9a4608)`), so an extracted copy still renders. **View tools** (the
   maintainer's decision): `highlight_cards` (module, from the `cards` prop),
   `orient_3d_view` and `current_view` (host, `copilotViewTools.js`) may open a page, scroll, give a
   card its breathing edge (`data-copilot-focus`, Copilot.css), mark a plot, turn a 3D camera, ring

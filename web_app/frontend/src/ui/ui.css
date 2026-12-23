@@ -449,7 +449,7 @@
     padding: 0.28rem 0.75rem;
     border: 1px solid var(--border);
     border-radius: var(--radius-pill);
-    background: color-mix(in srgb, var(--canvas-bg) 82%, transparent);
+    background: var(--overlay-bg);
     box-shadow: var(--shadow-xs);
     backdrop-filter: blur(4px);
     pointer-events: none;
@@ -512,7 +512,7 @@
     border-radius: var(--radius);
     font-size: var(--fs-75);
     font-family: var(--font-mono);
-    background: color-mix(in srgb, var(--canvas-bg) 82%, transparent);
+    background: var(--overlay-bg);
     border: 1px solid var(--border);
     color: var(--text);
 }
@@ -762,7 +762,7 @@
 }
 
 .ui-tag.is-clean .ui-tag__count {
-    color: var(--ok);
+    color: var(--success);
 }
 
 .ui-tag.is-flagged {
@@ -771,7 +771,7 @@
 }
 
 .ui-tag.is-flagged .ui-tag__count {
-    color: var(--flag);
+    color: var(--warn-ink);
 }
 
 /* An info badge sits at the trailing edge of the tag row. */
@@ -967,7 +967,6 @@ input.ui-input:hover {
     border-color: var(--border-strong);
 }
 
-select.ui-select-native:focus-visible,
 input.ui-input:focus-visible {
     outline: none;
     box-shadow: var(--focus-ring);
@@ -1024,7 +1023,7 @@ input.ui-input-strong:focus-visible {
     transition: border-color var(--dur) ease, box-shadow var(--dur) ease;
 }
 
-.ui-unit-field:focus-within {
+.ui-unit-field:has(input:focus-visible) {
     border-color: var(--accent);
     box-shadow: var(--focus-ring);
 }
@@ -1033,7 +1032,7 @@ input.ui-input-strong:focus-visible {
     border-color: var(--danger);
 }
 
-.ui-unit-field.is-invalid:focus-within {
+.ui-unit-field.is-invalid:has(input:focus-visible) {
     box-shadow: var(--focus-ring-danger);
 }
 
@@ -1326,7 +1325,7 @@ input.ui-range::-moz-range-track {
 }
 
 .ui-chip-toggle.is-on {
-    color: var(--accent);
+    color: var(--accent-strong);
     border-color: color-mix(in srgb, var(--accent) 45%, transparent);
     background: var(--accent-soft);
 }
@@ -1388,6 +1387,10 @@ input.ui-range::-moz-range-track {
 .ui-dropdown__list button.is-selected {
     background: var(--panel-soft);
     color: var(--text-strong);
+}
+
+.ui-dropdown__list button:focus-visible {
+    box-shadow: var(--focus-ring-inset);
 }
 
 /* ── Buttons ─────────────────────────────────────────────────────────────
@@ -1529,6 +1532,10 @@ input.ui-range::-moz-range-track {
     box-shadow: var(--brand-glow);
 }
 
+.ui-btn-brand.is-active:focus-visible {
+    box-shadow: var(--focus-ring);
+}
+
 .ui-btn-brand.is-active:hover:not(:disabled) {
     background: var(--brand-strong);
     border-color: var(--brand-strong);
@@ -1564,7 +1571,7 @@ input.ui-range::-moz-range-track {
     padding: 0 0.6rem;
     font-size: var(--fs-74);
     font-weight: 600;
-    color: var(--accent);
+    color: var(--accent-strong);
     background: var(--accent-soft);
     border: 1px solid transparent;
     border-radius: var(--radius-pill);
@@ -1596,7 +1603,7 @@ input.ui-range::-moz-range-track {
 }
 
 .ui-pill-md.is-active {
-    color: var(--accent);
+    color: var(--accent-strong);
     border-color: color-mix(in srgb, var(--accent) 45%, transparent);
     background: var(--accent-soft);
 }
@@ -1668,7 +1675,7 @@ input.ui-range::-moz-range-track {
     height: 1.35rem;
     color: currentColor;
     box-shadow: none;
-    opacity: 0.72;
+    opacity: 0.9;
 }
 
 .ui-icon-btn--close:hover:not(:disabled),
@@ -1746,7 +1753,7 @@ input.ui-range::-moz-range-track {
     gap: 0.15rem;
     padding: 0.18rem;
     border-radius: var(--radius-pill);
-    background: color-mix(in srgb, var(--canvas-bg) 82%, transparent);
+    background: var(--overlay-bg);
     border: 1px solid var(--border);
     box-shadow: var(--shadow-xs);
     backdrop-filter: blur(4px);
@@ -1832,6 +1839,11 @@ input.ui-range::-moz-range-track {
     background: var(--panel-bg);
     color: var(--text-strong);
     box-shadow: var(--shadow-xs), var(--shadow-tab);
+}
+
+/* Inset: on a narrow screen the tab row scrolls, which would clip the ring. */
+.ui-seg--nav button:focus-visible {
+    box-shadow: var(--focus-ring-inset);
 }
 
 /* ── Chips and badges ────────────────────────────────────────────────────── */
@@ -1978,7 +1990,7 @@ input.ui-range::-moz-range-track {
 .ui-file-chip__kind {
     border: 1px solid var(--kind-border);
     border-radius: var(--radius-pill);
-    color: var(--kind-color);
+    color: color-mix(in srgb, var(--kind-color) 60%, var(--text-strong));
     background: var(--kind-soft);
     padding: 0.12rem 0.42rem;
     font-size: var(--fs-62);
@@ -2004,12 +2016,12 @@ input.ui-range::-moz-range-track {
 }
 
 .ui-file-chip.is-hidden .ui-file-chip__kind {
-    color: color-mix(in srgb, var(--kind-color) 58%, var(--subtle));
+    color: color-mix(in srgb, var(--kind-color) 35%, var(--muted));
     background: color-mix(in srgb, var(--kind-color) 4%, var(--panel-soft));
 }
 
 .ui-file-chip.is-hidden .ui-icon-btn--remove {
-    color: var(--accent);
+    color: var(--accent-strong);
 }
 
 .ui-file-chip.is-hidden .ui-icon-btn--remove:hover,
@@ -2117,6 +2129,11 @@ input.ui-range::-moz-range-track {
     font-weight: 650;
     text-transform: uppercase;
     letter-spacing: 0.06em;
+}
+
+/* A label that is an element symbol: capitals would misspell it (GA). */
+.ui-stat--symbol dt {
+    text-transform: none;
 }
 
 .ui-stat dd {
@@ -2347,7 +2364,6 @@ input.ui-range::-moz-range-track {
     font-weight: 650;
     letter-spacing: 0.06em;
     text-overflow: ellipsis;
-    text-transform: uppercase;
     white-space: nowrap;
 }
 
@@ -2588,7 +2604,6 @@ input.ui-range::-moz-range-track {
     font-size: var(--fs-72);
     font-weight: 600;
     letter-spacing: 0.05em;
-    text-transform: uppercase;
 }
 
 .ui-issue__text {
@@ -2796,7 +2811,7 @@ input.ui-range::-moz-range-track {
 
 /* Accent treatment for a prominent page-level save control. */
 .ui-save--accent .ui-save__trigger {
-    color: var(--accent);
+    color: var(--accent-strong);
     background: var(--accent-soft);
     border-color: color-mix(in srgb, var(--accent) 30%, transparent);
 }
@@ -3002,7 +3017,7 @@ input.ui-range::-moz-range-track {
     transition: border-color var(--dur) ease, box-shadow var(--dur) ease;
 }
 
-.ui-fieldbar:focus-within {
+.ui-fieldbar:has(input:focus-visible) {
     border-color: var(--accent);
     box-shadow: var(--focus-ring);
 }
@@ -3215,6 +3230,8 @@ input.ui-range::-moz-range-track {
         display: inline-block;
         padding-block: calc((var(--h-touch) - 1em * 1.2) / 2);
         margin-block: calc((var(--h-touch) - 1em * 1.2) / -2);
+        /* Inside the strip, which reaches the end of the page. */
+        outline-offset: -2px;
     }
 
     select.ui-select,

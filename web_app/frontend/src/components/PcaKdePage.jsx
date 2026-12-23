@@ -19,6 +19,7 @@ import SiteStructurePanel from './SiteStructurePanel';
 import {
     CELL_AXIS_COLORS,
     CELL_AXIS_CSS,
+    CELL_AXIS_INKS,
     CELL_AXIS_LABELS,
     PC_CSS_COLORS,
     TRIAD_COLORS,
@@ -1777,7 +1778,7 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
                                                             <th aria-hidden="true" />
                                                             {CELL_AXIS_LABELS.map((label, i) => (
                                                                 <th key={label} scope="col">
-                                                                    ∠<span style={{ color: CELL_AXIS_CSS[i] }}>{label}</span>
+                                                                    ∠<span style={{ color: CELL_AXIS_INKS[i] }}>{label}</span>
                                                                 </th>
                                                             ))}
                                                             <th scope="col" className="ui-table__center">[u v w]</th>
