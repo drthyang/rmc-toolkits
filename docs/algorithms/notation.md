@@ -477,8 +477,9 @@ server on one table, `open_model_fixture.json`). A model without an Atoms sectio
 passes over, cannot be told from a listing: when a structure answer for that very listing names another
 model, the server's counts (so the pages can read such a folder twice). A folder is listed *before* it is
 handed to the pages (`openServerFolder()`), so nothing they read is older than what the checks compare
-with, however slow that listing is. If it fails, the folder opens all the same, and the next good listing
-counts as another configuration, because nothing says what the pages have read. The Atomic
+with, however slow that listing is. If it fails, the folder opens all the same; the next good listing, or
+the Dashboard's structure answer with the listing it was asked for, is then compared with what the pages
+had before, and counts as another configuration if they had nothing of this folder. The Atomic
 Density, Bond Geometry, PCA Ellipsoid and Displacement Directions pages take it as a `dataEpoch`
 prop that sits in the dependencies of their backend fetches (`useSiteCloud`'s `requestPca` and
 site table — hence the PCA KDE volume and the orientation histogram — and the Atomic Density and

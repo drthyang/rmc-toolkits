@@ -45,7 +45,7 @@ vi.mock('../useCopilotRun', () => ({
 }));
 
 const { default: App } = await import('../App');
-const { fileSignature, makeRunFromEntries, WATCH_INTERVAL_MS } = await import('../browserData');
+const { makeRunFromEntries, WATCH_INTERVAL_MS } = await import('../browserData');
 const { markUnread } = await import('../modelFile');
 
 describe('App: the run after a folder change', () => {
@@ -222,7 +222,7 @@ describe('App: the run after a folder change', () => {
         const listing = (...entries) => entries.map(([name, modified = 1]) => ({
             name, path: `/runs/data/${name}`, type: 'file', plotKind: null, modified, size: 9
         }));
-        const read = (name) => act(async () => { state.dashboard.onServerRead(fileSignature(state.files), `/runs/data/${name}`); });
+        const read = (name) => act(async () => { state.dashboard.onServerRead(state.dashboard.directory, state.files, `/runs/data/${name}`); });
         const load = async (path) => {
             const input = container.querySelector('#data-path');
             await act(async () => {
@@ -364,6 +364,166 @@ describe('App: the run after a folder change', () => {
             const { epoch } = state;
             await poll();
             expect(state.epoch).toBe(epoch + 1);
+        });
+
+        // A check of the folder before that starts while the next opening waits for its listing.
+        const checkDuring = async (openNext) => {
+            const opening = holdListing();
+            await openNext();
+            const check = holdListing();
+            await poll();
+            return { opening, check };
+        };
+
+        it('a check of the folder before, started while the next one opens, does not replace its listing', async () => {
+            await watch(['box.rmc6f']);
+            const { opening, check } = await checkDuring(async () => {
+                state.files = listing(['a.rmc6f'], ['b.rmc6f']);
+                await load('/runs/two');
+                state.files = listing(['box.rmc6f']);
+            });
+            state.files = listing(['a.rmc6f'], ['b.rmc6f']);
+            await opening();
+            expect(state.page).toBe('/runs/two');
+            await check();
+            state.files = listing(['a.rmc6f'], ['b.rmc6f'], ['b-00.log']);
+            await poll();
+            expect(state.epoch).toBe(1);
+            // Nor does it lead Load back to the folder before.
+            state.asked = [];
+            await click(button('Load'));
+            expect([state.page, state.asked.includes('data')]).toEqual(['/runs/two', false]);
+        });
+
+        it('nor when it answers before the new folder is on screen', async () => {
+            await watch(['box.rmc6f']);
+            let opening;
+            state.hold = new Promise((resolve) => { opening = resolve; });
+            state.files = listing(['a.rmc6f'], ['b.rmc6f']);
+            await load('/runs/two');
+            state.files = listing(['box.rmc6f']);
+            let check;
+            state.hold = new Promise((resolve) => { check = resolve; });
+            await poll();
+            state.hold = null;
+            // The log comes just after the opening's listing, as the pages begin to read.
+            state.files = listing(['a.rmc6f'], ['b.rmc6f'], ['b-00.log']);
+            await act(async () => { opening(); check(); await vi.advanceTimersByTimeAsync(1); });
+            await poll();
+            expect([state.page, state.epoch]).toEqual(['/runs/two', 1]);
+        });
+
+        it('a check that answers after Live Data was switched off, or in a Demo pressed meanwhile, tells nothing', async () => {
+            await watch(['box.rmc6f']);
+            state.files = listing(['box.rmc6f', 2]);
+            const off = holdListing();
+            await poll();
+            await click(liveData());
+            await off();
+            expect(state.epoch).toBe(0);
+
+            state.files = listing(['box.rmc6f']);
+            await click(liveData());
+            const run = await state.demo();
+            let arrive;
+            state.demo = () => new Promise((resolve) => { arrive = () => resolve(run); });
+            await click(demoButton());
+            state.files = listing(['box.rmc6f', 3]);
+            const during = holdListing();
+            await poll();
+            await act(async () => { arrive(); await vi.advanceTimersByTimeAsync(1); });
+            await during();
+            expect([state.dashboard.localRun.name, state.epoch]).toEqual(['Demo', 0]);
+        });
+
+        it('a check from before a Load of the same folder does not count its change twice', async () => {
+            await watch(['box.rmc6f']);
+            await click(button('Load'));
+            const check = holdListing();
+            await poll();
+            state.hold = null;
+            state.files = listing(['box.rmc6f', 2]);
+            await click(button('Load'));
+            await check();
+            await poll();
+            expect(state.epoch).toBe(1);
+        });
+
+        it('an opening that was replaced never says that it opens', async () => {
+            const later = () => act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+            const status = () => container.querySelector('.ui-status')?.textContent ?? null;
+            await start(false);
+            holdListing();
+            await load('/runs/slow');
+            state.hold = null;
+            await load('/runs/fast');
+            await later();
+            expect(status()).toBeNull();
+
+            holdListing();
+            await load('/runs/slow');
+            const { demo } = state;
+            state.demo = () => new Promise(() => {});
+            await click(demoButton());
+            await later();
+            expect(status()).toContain('Loading demo dataset…');
+            await act(async () => { root.unmount(); });
+            root = createRoot(container);
+            state.hold = null;
+            state.demo = demo;
+            await start(false);
+            holdListing();
+            await load('/runs/slow');
+            state.hold = null;
+            await click(demoButton());
+            await later();
+            expect(status()).toBeNull();
+
+            holdListing();
+            await load('/runs/slow');
+            state.hold = null;
+            await click(button('Select Folder'));
+            await later();
+            expect([state.dashboard.directory, status()]).toEqual(['/runs/browsed', null]);
+        });
+
+        it.each([
+            ['a log opened another model', [['box.rmc6f'], ['other.rmc6f'], ['other-00.log']], 'other.rmc6f'],
+            ['the model was saved again', [['box.rmc6f', 2], ['other.rmc6f']], 'box.rmc6f'],
+        ])('after a Load without a listing the Dashboard\'s word counts: %s', async (_, entries, name) => {
+            state.files = listing(['box.rmc6f'], ['other.rmc6f']);
+            await start(false);
+            await click(button('Atomic Density'));
+            await read('box.rmc6f');
+            const before = state.files;
+            state.files = new Error('busy');
+            await load('data');
+            // An answer still on its way about the listing before settles nothing for good.
+            state.files = before;
+            await read('box.rmc6f');
+            expect(state.epoch).toBe(0);
+            state.files = listing(...entries);
+            await read(name);
+            await read(name);
+            expect(state.epoch).toBe(1);
+            // Nor does the next good listing count it again.
+            await click(liveData());
+            await poll();
+            expect(state.epoch).toBe(1);
+        });
+
+        it('takes no word about another folder than the one that opens', async () => {
+            await watch(['box.rmc6f']);
+            await click(liveData());
+            const { files } = state;
+            state.files = new Error('busy');
+            await load('/runs/two');
+            await act(async () => { state.dashboard.onServerRead('data', files, '/runs/data/box.rmc6f'); });
+            expect(state.epoch).toBe(0);
+            // The first good word about this one counts.
+            state.files = listing(['a.rmc6f']);
+            await read('a.rmc6f');
+            expect(state.epoch).toBe(1);
         });
 
         it('is told at once when the server read another model for the last listing', async () => {

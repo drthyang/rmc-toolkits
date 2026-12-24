@@ -347,10 +347,13 @@ function App() {
 
   // The Dashboard's word on which model the server read, and for which listing:
   // it settles the last check's if that saw the same listing, else the next one's.
-  const handleServerRead = useCallback((listing, path) => {
+  // After an opening without a listing it is all there is, and counts at once.
+  const handleServerRead = useCallback((directory, files, path) => {
+    const listing = fileSignature(files);
     serverReadRef.current = { listing, path };
     const known = configurationRef.current;
-    if (known.listing === listing) tellPages({ ...known, path });
+    if (known.directory !== directory || (known.listing && known.listing !== listing)) return;
+    tellPages({ ...serverConfiguration(known, directory, files, serverReadRef.current), listing: known.listing });
   }, [tellPages]);
 
   // Open a server folder (the one shown already, too); it replaces the Demo. It
@@ -361,7 +364,10 @@ function App() {
   const openServerFolder = useCallback(async (directory, chosen = true) => {
     opensRef.current += 1;
     const open = opensRef.current;
-    const slow = window.setTimeout(() => setBrowseStatus({ kind: 'loading', text: 'Opening the folder…' }), SLOW_OPEN_MS);
+    const slow = window.setTimeout(() => {
+      if (open !== opensRef.current) return;
+      setBrowseStatus((current) => (current?.kind === 'loading' ? current : { kind: 'loading', text: 'Opening the folder…' }));
+    }, SLOW_OPEN_MS);
     let files = null;
     let failure = null;
     try {
@@ -372,9 +378,11 @@ function App() {
     window.clearTimeout(slow);
     if (open !== opensRef.current) return;
     setBrowseStatus(null);
-    if (files) tellPages(serverConfiguration(configurationRef.current, directory, files, serverReadRef.current));
-    // No listing says what the pages will read: the next good one counts as new.
-    else if (configurationRef.current.directory !== directory) configurationRef.current = { directory };
+    const known = configurationRef.current;
+    if (files) tellPages(serverConfiguration(known, directory, files, serverReadRef.current));
+    // No listing says what the pages will read: what comes next is compared with
+    // what they had (another folder's files have other paths).
+    else configurationRef.current = { ...known, directory, listing: null };
     if (!chosen) {
       // Only the server's own words for a folder that is not there (list_files
       // in app.py), not any 404 (a missing route, a proxy).
@@ -394,6 +402,7 @@ function App() {
 
   useEffect(() => {
     if (staticMode || localRun || !watchFiles) return undefined;
+    let cancelled = false;
     let inFlight = false;
     const check = async () => {
       if (inFlight) return;
@@ -401,8 +410,9 @@ function App() {
       const open = opensRef.current;
       try {
         const { files } = (await axios.get(`${API_BASE_URL}/api/files`, { params: { dir: currentDirectory } })).data;
-        // Not once anything else was opened, or is about to be.
-        if (open !== opensRef.current) return;
+        // Not once another folder is on screen or listed, nor from before a Load
+        // of this one, whose listing is newer.
+        if (cancelled || configurationRef.current.directory !== currentDirectory || open !== opensRef.current) return;
         tellPages(serverConfiguration(configurationRef.current, currentDirectory, files || [], serverReadRef.current));
         if (!folderChosen) setStartFolder('present');
       } catch {
@@ -413,7 +423,10 @@ function App() {
     };
     check();
     const interval = window.setInterval(check, WATCH_INTERVAL_MS);
-    return () => window.clearInterval(interval);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
   }, [staticMode, localRun, watchFiles, currentDirectory, folderChosen, tellPages]);
 
   const handleDirectorySubmit = (event) => {

@@ -91,8 +91,8 @@ const plotVersion = (file) => `${file.modified ?? ''}:${file.size ?? ''}`;
 // folder's files are parsed. `dataEpoch` is App's Flask-mode configuration
 // epoch: the structure follows it (below). `loadRequest` counts App's Loads:
 // one of the folder already shown looks for changes, as a Live Data poll does.
-// `onServerRead(listing, path)` tells App which model the server read, and the
-// signature of the listing it was asked for.
+// `onServerRead(directory, files, path)` tells App which model the server read,
+// and the listing it was asked for.
 const Dashboard = ({
     directory, localRun, watchFiles = false, wantAssistantData = false, onRunChange, cardMarks = NO_MARKS, dataEpoch = 0,
     loadRequest = 0, onServerRead
@@ -183,7 +183,7 @@ const Dashboard = ({
     const loadServerStructure = useCallback(async ({ silent = false } = {}) => {
         structureRequestRef.current += 1;
         const request = structureRequestRef.current;
-        const listing = signatureRef.current;
+        const listing = filesRef.current;
         try {
             const structureResponse = await axios.get(`${API_BASE_URL}/api/structure`, {
                 params: { dir: directory || '.', maxPoints: DASHBOARD_MAX_POINTS }
@@ -192,7 +192,7 @@ const Dashboard = ({
             // A cut-off body arrives as a raw string.
             if (!structureResponse.data?.source) throw new Error('not a structure');
             failedRef.current = { ...failedRef.current, structure: false };
-            onServerRead?.(listing, structureResponse.data.source);
+            onServerRead?.(directory, listing, structureResponse.data.source);
             if (silent && structureRef.current?.source === structureResponse.data.source
                 && isIncompleteStructure(structureResponse.data)) {
                 setStructureStale(true);

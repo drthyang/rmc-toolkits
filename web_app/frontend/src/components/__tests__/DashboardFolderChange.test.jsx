@@ -101,7 +101,7 @@ describe('Dashboard: a server folder that changes', () => {
         state.titleFails = null;
         state.workers = [];
         models = [];
-        const onServerRead = (listing, path) => models.push([listing, path]);
+        const onServerRead = (dir, files, path) => models.push([dir, fileSignature(files), path]);
         globalThis.Worker = class {
             constructor() { state.workers.push(this); }
             postMessage() {}
@@ -453,7 +453,7 @@ describe('Dashboard: a server folder that changes', () => {
         const before = fileSignature(state.folders.a.files);
         state.folders.a = { files: [...state.folders.a.files, file('a', 'other-00.log')], structure: model('a/other.rmc6f') };
         await poll();
-        expect(models).toEqual([[before, 'a/box.rmc6f'], [fileSignature(state.folders.a.files), 'a/other.rmc6f']]);
+        expect(models).toEqual([['a', before, 'a/box.rmc6f'], ['a', fileSignature(state.folders.a.files), 'a/other.rmc6f']]);
     });
 
     it('keeps a previous read only of the same model', async () => {
