@@ -479,7 +479,11 @@ model, the server's counts (so the pages can read such a folder twice). A folder
 handed to the pages (`openServerFolder()`), so nothing they read is older than what the checks compare
 with, however slow that listing is. If it fails, the folder opens all the same; the next good listing, or
 the Dashboard's structure answer with the listing it was asked for, is then compared with what the pages
-had before, and counts as another configuration if they had nothing of this folder. The Atomic
+had before, and counts as another configuration if they had nothing of this folder. Listings that
+overlap can answer in another order than the server made them, so one save counts once: no check is sent
+while a **Load** of the folder on screen waits for its listing, and a check sent before such a Load, or
+before a change that the pages were told of meanwhile, is dropped; the next check sees any later save.
+The Atomic
 Density, Bond Geometry, PCA Ellipsoid and Displacement Directions pages take it as a `dataEpoch`
 prop that sits in the dependencies of their backend fetches (`useSiteCloud`'s `requestPca` and
 site table — hence the PCA KDE volume and the orientation histogram — and the Atomic Density and
