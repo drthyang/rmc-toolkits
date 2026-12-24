@@ -68,7 +68,8 @@ const justOutside = (cn, windows, held, { covered = windows, bounds = [0, Infini
  * wider than 2 Å, whose bins are wider than the strip, the answer is no.
  */
 const bondsAtEnd = ({ counts, count }, [lo, hi]) => {
-    const bins = Math.floor((INSIDE_STRIP_A * counts.length) / (hi - lo));
+    // 1e-6: 2.2 - 1.7 is a little over 0.5, and a bin that just fits must count.
+    const bins = Math.floor((INSIDE_STRIP_A * counts.length) / (hi - lo) + 1e-6);
     return Math.max(total(counts.slice(0, bins)), total(counts.slice(counts.length - bins))) >= EDGE_SHARE * count;
 };
 
