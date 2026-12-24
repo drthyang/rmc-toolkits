@@ -60,6 +60,23 @@ describe('files RMCProfile 6.9.0-rc.0 wrote', () => {
         expect(volume).not.toHaveProperty('logarithmic');
     });
 
+    it('puts a plane stored as [l, h, 1] on h and l', async () => {
+        const volume = await readBytes(fixtureBytes('swapped.h5'), fixtureBytes('swapped_calc.h5'));
+        const { grid } = volume;
+        expect(grid.size).toEqual([7, 1, 4]);
+        [[grid.corner, [-0.7, 0.15, 0.35]], [grid.step, [0.3, 0, 0.4]]]
+            .forEach(([found, known]) => found.forEach((value, i) => expect(value).toBeCloseTo(known[i], 8)));
+        expect(volume.rw).toBeCloseTo(0.2975453230700154, 14);
+        expect([...volume.leftOut].flatMap((out, i) => (out ? [i] : []))).toEqual([3]); // h = 0.2, l = 0.35
+        const made = (h, l) => Math.log(3 + 2 * Math.sin(0.9 * h) + 0.35 * l * l + 0.2 * h * l);
+        // [h, l index, fitted signal], found in the file by the Q vector beside each value (q_cartesian).
+        [[0, 0, 1.5717278054121508], [2, 2, 1.6672477174794798], [6, 1, 1.1340933960548012], [4, 3, 1.5850735670160203]]
+            .forEach(([h, l, fitted]) => {
+                expect(volume.fitted[h + 7 * l]).toBeCloseTo(fitted, 14);
+                expect(volume.data[h + 7 * l]).toBeCloseTo(made(h, l), 14);
+            });
+    });
+
     it('reads the parts it needs, not the whole file', async () => {
         const [data, calc] = [fixtureBytes('box.h5'), fixtureBytes('box_calc.h5')];
         DiskBlob.bytesRead = 0;
@@ -122,6 +139,43 @@ describe('every voxel of an invented pair', () => {
         expect(read(Uint8Array, 200, false)).toBe(200);
         expect(read(Uint16Array, 40000, false)).toBe(40000);
         expect(read(Int32Array, -3, true)).toBe(-3);
+    });
+
+    // RMCProfile 6.9.0-rc.0 takes all six orders and writes its result in the order of the data.
+    it.each([[[0, 2, 1]], [[1, 0, 2]], [[1, 2, 0]], [[2, 0, 1]], [[2, 1, 0]]])('is the same when the stored indices run along %j', async (order) => {
+        const volume = await readPair({ order });
+        expectKnown(volume);
+        expect(volume.grid.size).toEqual(INVENTED.size);
+        expect(volume.grid.corner).toEqual([-1, 0.25, 2]);
+        expect(volume.grid.step).toEqual([0.5, 0.25, -0.75]);
+        expect(volume.grid.axes).toEqual(['h', 'k', 'l']);
+        const { data, calc } = await inventedPair({ order });
+        for (const blockValues of [3, 5, 9, 25, 50]) expectKnown(await readBytes(data, calc, blockValues));
+    });
+
+    it.each([
+        ['[h, l, 1]', [0, 2, 1], [6, 1, 4]], ['[l, h, 1]', [2, 0, 1], [6, 1, 4]], ['[1, l, h]', [1, 2, 0], [6, 1, 4]],
+        ['[k, l, 1]', [1, 2, 0], [1, 3, 4]], ['[l, k, 1]', [2, 1, 0], [1, 3, 4]], ['[l, 1, k]', [2, 0, 1], [1, 3, 4]],
+        ['[k, h, 1]', [1, 0, 2], [6, 3, 1]]
+    ])('is the same in a plane stored as %s, whatever the unused step says', async (_, order, size) => {
+        const inPlane = (h, k, l) => 2 + 0.3 * h + 0.05 * k * k + 0.01 * l * l * l;
+        const [nh, nk] = size;
+        const known = (volume) => {
+            expect(volume.grid.size).toEqual(size);
+            expect(volume.grid.step).toEqual([0.5, 0.25, -0.75].map((step, axis) => (size[axis] === 1 ? 0 : step)));
+            volume.data.forEach((value, i) => {
+                const [h, k, l] = [i % nh, Math.floor(i / nh) % nk, Math.floor(i / (nh * nk))];
+                expect(value).toBe(inPlane(h, k, l));
+                expect(volume.fitted[i]).toBe(3 * INVENTED.calculated(h, k, l) + 0.5);
+            });
+        };
+        known(await readPair({ order, size, measured: inPlane }));
+        // RMCProfile fills the column of an axis with one point with rounding noise along any direction.
+        const single = order.findIndex((along) => size[along] === 1);
+        const vectors = new Array(9).fill(0);
+        order.forEach((along, j) => { vectors[3 * along + j] = j === single ? 0 : INVENTED.step[along]; });
+        vectors[single] = 5e-17;
+        known(await readPair({ order, size, measured: inPlane, vectors }));
     });
 
     it('is the same without data_axes', async () => {
@@ -255,9 +309,13 @@ describe('refusals, in words and never as a picture', () => {
         expect(skew.message).toContain('HHL');
         // (½ ½ 0), (0 ¼ 0), (0 0 ¼): every step has its own component, one has another too.
         expect((await refusal(readPair({ vectors: [0.5, 0, 0, 0.5, 0.25, 0, 0, 0, 0.25] }))).code).toBe('grid');
-        const exchanged = await refusal(readPair({ vectors: [0, 0.25, 0, 0, 0, 0.4, 0.3, 0, 0], axes: [3, 1, 2] }));
-        expect(exchanged.code).toBe('grid');
+        // data_axes that contradict the steps, and two axes along h.
         expect((await refusal(readPair({ axes: [2, 1, 3] }))).code).toBe('grid');
+        expect((await refusal(readPair({ order: [0, 2, 1], axes: [1, 2, 3] }))).code).toBe('grid');
+        expect((await refusal(readPair({ vectors: [0.5, 0.25, 0, 0, 0, 0, 0, 0, 0.25], axes: null }))).code).toBe('grid');
+        // A tilted plane, [h h l] with one point across.
+        const tilted = await refusal(readPair({ size: [6, 3, 1], vectors: [0.5, 0, 0, 0.5, 0, 0, 0, 0.25, 0], axes: null }));
+        expect([tilted.code, tilted.message]).toEqual(['grid', expect.stringContaining('HHL')]);
     });
 
     it('a file caught in the middle of a save, wherever the cut falls', async () => {

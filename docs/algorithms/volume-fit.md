@@ -5,7 +5,7 @@
 The measured 3D scattering volume of a run beside the one RMCProfile fitted to it. So far this is the
 reader and the slicing; no page shows them yet. The reader is browser-only, with no Python twin.
 
-Facts marked *measured* were read off small runs of RMCProfile 6.9.0-rc.0 on an invented box; two of
+Facts marked *measured* were read off small runs of RMCProfile 6.9.0-rc.0 on an invented box; three of
 them are the test files in `src/__tests__/fixtures/rmcprofile_volume/`.
 
 ## The two files
@@ -21,15 +21,15 @@ uses these fields, all under `/entry/data`:
 
 | Field | File | Use | Checked |
 |---|---|---|---|
-| `data_values` `[h, k, l]`, `l` fastest | data | the measured volume; exactly 0 means left out of the fit (manual, 2.13) | the sum of its squares is `sum_ee` |
+| `data_values`, usually `[h, k, l]`, the last index fastest | data | the measured volume; exactly 0 means left out of the fit (manual, 2.13) | the sum of its squares is `sum_ee` |
 | `data_values` | calculated | the signal **before** scale and offset; not returned | against the fitted record, voxel by voxel |
-| `accepted_scattering/selected_fitted_signal`, `h` fastest | calculated | what was fitted, scale · calculated + offset | at every voxel against `data_values`; its misfit is `objective` |
+| `accepted_scattering/selected_fitted_signal`, the first index fastest | calculated | what was fitted, scale · calculated + offset | at every voxel against `data_values`; its misfit is `objective` |
 | `…/selected_fitted_signal_stage` | calculated | says what the record holds | must be `POST_AFFINE_SCALE_TIMES_CALCULATED_PLUS_OFFSET` |
 | `…/scale`, `…/offset` | calculated | returned | through the fitted record, as above |
 | `…/objective`, `…/sum_ee` | calculated | $R_w$ | against the sums over the two volumes |
 | `data_dimension` | both | the size of the grid | against the shape of `data_values` |
 | `data_corner`, `data_increment_vector` | both | the places of the grid points | first and last point of the two files agree to 10⁻⁶ r.l.u. and to 1/1000 of a step |
-| `data_axes`, may be absent | both | which of $h$, $k$, $l$ each grid axis follows | must be 1, 2, 3 on every axis with more than one point |
+| `data_axes`, may be absent | both | which of $h$, $k$, $l$ each grid axis follows | must name the direction of the steps on every axis with more than one point |
 | `unit_cell_lengths`, `unit_cell_angles` | both | the calculated file's is returned, which is the configuration's | a cell that can exist; the two agree to 1 % and 2°, a little wider than RMCProfile's own limit |
 
 A failed read of any of them is a refusal.
@@ -39,12 +39,21 @@ are the Q vectors, the raw intensities, the amplitudes, the radiation and the sp
 
 ## Index order
 
-Voxel $(h, k, l)$ of every array the reader returns is at $i_h + n_h\,(i_k + n_k\,i_l)$, the order of the
-fitted record (*measured*: its `q_cartesian` steps along $\mathbf a^*$ from one entry to the next).
-`data_values` is stored the other way round and is reordered. The point $i$ of an axis is at
-corner + $i$ · step. `data_increment_vector` holds one grid axis per **column**, its rows being $h$, $k$,
-$l$ (*measured* on a plane along $[110]$). A grid that does not run along $h$, $k$ and $l$ in that order is
-refused. A line or a plane is a grid with axes of one point, whose step means nothing and is given as 0.
+Voxel $(h, k, l)$ of every array the reader returns is at $i_h + n_h\,(i_k + n_k\,i_l)$, whatever the order in
+the files. The point $i$ of an axis is at corner + $i$ · step. `data_increment_vector` holds one grid axis
+per **column**, its rows being $h$, $k$, $l$ (*measured* on a plane along $[110]$); `data_corner` is by $h$,
+$k$, $l$ too.
+
+The three stored indices may run along $h$, $k$ and $l$ in any order: a plane HL can be `[h, 1, l]`,
+`[h, l, 1]`, `[l, h, 1]` and so on. RMCProfile takes all of them (*measured* on 14 planes, among them every
+order of HL and KL but the usual one, and on the five other orders of a volume). It writes `data_values` of
+the result in the order of the data, and the fitted record as one list with the **first stored index
+fastest** (*measured* in each: its `q_cartesian` is the Q of corner + steps, to 10⁻¹⁰ r.l.u.). The reader
+finds the direction of each stored index from its step and puts the values where $h$, $k$, $l$ say. An index
+with one point has no step (RMCProfile leaves rounding noise there); it stands for the axis that is left,
+and its step is given as 0. RMCProfile goes by the steps even where `data_axes` of the data file say
+something else (*measured*); the reader refuses such a file, which contradicts itself. A tilted grid, along
+$[110]$ for example, is refused.
 
 ## Rw, and the checks that the two files are consistent
 
@@ -58,7 +67,7 @@ of three checks:
    of $n$ doubles of one sign agree about that closely in any order of adding.
 2. **The fitted record is what the file says**: at every voxel, left out or not, it is scale · `data_values`
    + offset, to $2^{-51}(|\text{scale}\cdot C|+|\text{offset}|)$, the rounding of the two operations. This finds a
-   damaged value, scale or offset, and a record in another order than `[h, k, l]`.
+   damaged value, scale or offset, and a record in another order than the one above.
 3. **The misfit is the stored one**: `objective`, to $\max(10^{-12}, (n+8)\,2^{-52})$ relative.
 
 They show that the files are consistent, not that they must belong together: the sums alone do not see an

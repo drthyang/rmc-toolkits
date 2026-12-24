@@ -120,7 +120,11 @@ const open = async (blob, path, label) => {
     return refuse('not-hdf5', `The ${label} file is not an HDF5 file.`);
 };
 
-/** The grid of an /entry/data volume, h, k, l along its three indices, or a refusal. */
+/**
+ * The grid of an /entry/data volume, or a refusal. `grid` is by h, k, l;
+ * `order` says what the three stored indices run along (0, 1, 2 for h, k, l),
+ * for RMCProfile takes them in any order.
+ */
 const readGrid = (file, label) => {
     const values = find(file, `${DATA}/data_values`);
     if (!values) {
@@ -129,33 +133,44 @@ const readGrid = (file, label) => {
             ? `The ${label} file holds its volume in another layout (DISCUS/Yell or NeXus) than ${DATA}, which this reader does not take yet.`
             : `The ${label} file holds no 3D scattering volume (no ${DATA}/data_values).`);
     }
-    const size = values.shape;
+    const stored = values.shape;
     const dimension = numbers(file, `${DATA}/data_dimension`, 3, label, isIntegers);
-    if (!isFloats(values) || size?.length !== 3 || !size.every((n, i) => n > 0 && n === dimension[i])) {
+    if (!isFloats(values) || stored?.length !== 3 || !stored.every((n, i) => n > 0 && n === dimension[i])) {
         refuse('layout', `The volume of the ${label} file is not a 3D grid of the size its data_dimension names.`);
     }
     const corner = numbers(file, `${DATA}/data_corner`, 3, label);
     // One grid axis per COLUMN; the rows are h, k, l. The step of an axis with
-    // one point is not used by RMCProfile, nor here.
+    // one point is not used by RMCProfile, nor here: it stands for what is left.
     const vectors = numbers(file, `${DATA}/data_increment_vector`, 9, label);
     const axesPath = `${DATA}/data_axes`;
     const follows = file.get(axesPath) && numbers(file, axesPath, 3, label, isIntegers);
-    const step = size.map((n, axis) => {
-        if (n === 1) return 0;
-        const along = vectors[3 * axis + axis];
-        const straight = [0, 1, 2].every((row) => row === axis
-            || Math.abs(vectors[3 * row + axis]) <= GRID_TOLERANCE * Math.abs(along));
-        if (!along || !straight || (follows && follows[axis] !== axis + 1)) {
-            refuse('grid', `The grid of the ${label} file does not run along h, k and l in that order (a plane such as HHL, or exchanged axes), which this reader does not take yet.`);
+    const order = stored.map((n, j) => {
+        if (n === 1) return null;
+        const along = [0, 1, 2].map((row) => Math.abs(vectors[3 * row + j]));
+        const axis = along.indexOf(Math.max(...along));
+        const straight = along[axis] > 0 && along.every((x, row) => row === axis || x <= GRID_TOLERANCE * along[axis]);
+        if (!straight) {
+            refuse('grid', `The grid of the ${label} file is tilted: it does not run along h, k and l (a plane such as HHL), which this reader does not take yet.`);
         }
-        return along;
+        if (follows && follows[j] !== axis + 1) {
+            refuse('grid', `The grid of the ${label} file contradicts itself: its steps (data_increment_vector) and its data_axes name different axes.`);
+        }
+        return axis;
     });
+    const free = [0, 1, 2].filter((axis) => !order.includes(axis));
+    if (free.length !== order.filter((axis) => axis === null).length) {
+        refuse('grid', `Two axes of the grid of the ${label} file run along the same direction.`);
+    }
+    order.forEach((axis, j) => { if (axis === null) order[j] = free.shift(); });
+    const byAxis = (value) => [0, 1, 2].map((axis) => value(order.indexOf(axis), axis));
+    const size = byAxis((j) => stored[j]);
+    const step = byAxis((j, axis) => (stored[j] === 1 ? 0 : vectors[3 * axis + j]));
     const lengths = numbers(file, `${DATA}/unit_cell_lengths`, 3, label);
     const angles = numbers(file, `${DATA}/unit_cell_angles`, 3, label);
     if (!isCell(lengths, angles)) {
         refuse('layout', `The unit cell of the ${label} file is not one that can exist.`);
     }
-    return { values, grid: { corner, step, size: [...size], axes: ['h', 'k', 'l'], cell: { lengths, angles } } };
+    return { values, order, grid: { corner, step, size, axes: ['h', 'k', 'l'], cell: { lengths, angles } } };
 };
 
 const requireSameGrid = (a, b) => {
@@ -176,22 +191,30 @@ const requireSameGrid = (a, b) => {
 };
 
 /**
- * Go through data_values, stored [h, k, l] with l fastest, in blocks of at most
- * `blockValues`: `visit(voxel, value)`, `voxel` being the place in the order of
- * the fitted record, h fastest.
+ * How far one step of each stored index moves in the arrays the reader returns,
+ * where voxel (h, k, l) is at ih + nh·(ik + nk·il).
  */
-const eachStoredVoxel = (dataset, [nh, nk, nl], blockValues, label, visit) => {
+const strides = ({ size }, order) => order.map((axis) => [1, size[0], size[0] * size[1]][axis]);
+
+/**
+ * Go through data_values, its last index fastest, in blocks of at most
+ * `blockValues`: `visit(voxel, value)`, `voxel` being the place of the value in
+ * the arrays the reader returns.
+ */
+const eachStoredVoxel = ({ values, grid, order }, blockValues, label, visit) => {
+    const [n0, n1, n2] = values.shape;
+    const [s0, s1, s2] = strides(grid, order);
     const most = (n, one) => Math.min(n, Math.max(1, Math.floor(blockValues / one)));
-    const [rowsH, rowsK, rowsL] = [most(nh, nk * nl), most(nk, nl), most(nl, 1)];
-    for (let h0 = 0; h0 < nh; h0 += rowsH) {
-        for (let k0 = 0; k0 < nk; k0 += rowsK) {
-            for (let l0 = 0; l0 < nl; l0 += rowsL) {
-                const [h1, k1, l1] = [Math.min(nh, h0 + rowsH), Math.min(nk, k0 + rowsK), Math.min(nl, l0 + rowsL)];
-                const block = readBlock(dataset, [h0, k0, l0], [h1 - h0, k1 - k0, l1 - l0], label);
+    const [rows0, rows1, rows2] = [most(n0, n1 * n2), most(n1, n2), most(n2, 1)];
+    for (let a0 = 0; a0 < n0; a0 += rows0) {
+        for (let b0 = 0; b0 < n1; b0 += rows1) {
+            for (let c0 = 0; c0 < n2; c0 += rows2) {
+                const [a1, b1, c1] = [Math.min(n0, a0 + rows0), Math.min(n1, b0 + rows1), Math.min(n2, c0 + rows2)];
+                const block = readBlock(values, [a0, b0, c0], [a1 - a0, b1 - b0, c1 - c0], label);
                 let next = 0;
-                for (let ih = h0; ih < h1; ih += 1) {
-                    for (let ik = k0; ik < k1; ik += 1) {
-                        for (let il = l0; il < l1; il += 1, next += 1) visit(ih + nh * (ik + nk * il), block[next]);
+                for (let a = a0; a < a1; a += 1) {
+                    for (let b = b0; b < b1; b += 1) {
+                        for (let c = c0; c < c1; c += 1, next += 1) visit(a * s0 + b * s1 + c * s2, block[next]);
                     }
                 }
             }
@@ -199,8 +222,12 @@ const eachStoredVoxel = (dataset, [nh, nk, nl], blockValues, label, visit) => {
     }
 };
 
-/** What the run fitted: scale · calculated + offset, h fastest, with its numbers. */
-const readFit = (file, count, blockValues) => {
+/**
+ * What the run fitted: scale · calculated + offset, with its numbers. The record
+ * is one list, the FIRST stored index fastest.
+ */
+const readFit = (file, { values, grid, order }, blockValues) => {
+    const count = values.metadata.total_size;
     const record = find(file, `${FIT}/selected_fitted_signal`);
     if (!record) {
         refuse('no-fit', 'The calculated file has no record of the fitted signal (accepted_scattering). What it does hold is the signal before scale and offset, which cannot be compared with the data. RMCProfile 6.9 writes the record.');
@@ -211,9 +238,16 @@ const readFit = (file, count, blockValues) => {
     }
     const [scale, offset, objective, sumEe] = ['scale', 'offset', 'objective', 'sum_ee']
         .map((name) => numbers(file, `${FIT}/${name}`, 1, 'calculated')[0]);
+    const [n0, n1] = values.shape;
+    const [s0, s1, s2] = strides(grid, order);
     const fitted = new Float64Array(count);
     for (let start = 0; start < count; start += blockValues) {
-        fitted.set(readBlock(record, [start], [Math.min(blockValues, count - start)], 'calculated'), start);
+        readBlock(record, [start], [Math.min(blockValues, count - start)], 'calculated').forEach((value, i) => {
+            const place = start + i;
+            const a = place % n0;
+            const b = Math.floor(place / n0) % n1;
+            fitted[a * s0 + b * s1 + Math.floor(place / (n0 * n1)) * s2] = value;
+        });
     }
     return { fitted, scale, offset, objective, sumEe };
 };
@@ -223,9 +257,9 @@ const readFit = (file, count, blockValues) => {
  * voxel, left out of the fit or not, it must be scale · data_values + offset.
  * So a damaged value, scale or offset, or another order of the record, shows.
  */
-const checkSignal = (calculated, size, { fitted, scale, offset }, blockValues) => {
+const checkSignal = (calculated, { fitted, scale, offset }, blockValues) => {
     let wrong = 0;
-    eachStoredVoxel(calculated, size, blockValues, 'calculated', (voxel, value) => {
+    eachStoredVoxel(calculated, blockValues, 'calculated', (voxel, value) => {
         const scaled = scale * value;
         const tolerance = signalTolerance(scaled, offset);
         // Written so that a value that is not a number, or not finite, counts as wrong.
@@ -278,11 +312,10 @@ export const readVolumePair = async ({ data: dataBlob, calc: calcBlob }, blockVa
         const calculated = readGrid(opened[1], 'calculated');
         requireSameGrid(measured.grid, calculated.grid);
         const { grid } = calculated;
-        const count = grid.size.reduce((product, n) => product * n, 1);
-        const fit = readFit(opened[1], count, blockValues);
-        checkSignal(calculated.values, grid.size, fit, blockValues);
-        const data = new Float64Array(count);
-        eachStoredVoxel(measured.values, grid.size, blockValues, 'data', (voxel, value) => { data[voxel] = value; });
+        const fit = readFit(opened[1], calculated, blockValues);
+        checkSignal(calculated, fit, blockValues);
+        const data = new Float64Array(fit.fitted.length);
+        eachStoredVoxel(measured, blockValues, 'data', (voxel, value) => { data[voxel] = value; });
         const leftOut = checkFit(data, fit);
         const { fitted, scale, offset, objective, sumEe } = fit;
         return { grid, data, fitted, leftOut, scale, offset, rw: Math.sqrt(objective) / Math.sqrt(sumEe) };
