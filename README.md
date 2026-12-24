@@ -42,6 +42,8 @@ results and names (folder or its path, title, material, files), never the files 
   calibrated significance for each preferred direction.
 - **Atomic Density:** KDE density slices (WebGPU with a CPU fallback), a draggable slab and a 3D
   folded unit cell.
+- **Volume Fit:** for a run that fits 3D diffuse scattering, the measured volume beside RMCProfile's
+  calculated one (split view, difference), with a slider through the slices.
 - **Live Data:** the charts refresh while a run writes new files (Chromium browsers, or the local
   Flask backend).
 - **Python package and CLIs:** the same engines as a library (`rmc_toolkits`), bond angles from the

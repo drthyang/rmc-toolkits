@@ -6,7 +6,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { VolumeFitError, isLogarithmicRun, pairVolumeFiles } from '../volumeFiles.js';
+import { VolumeFitError, isLogarithmicRun, pairVolumeFiles, readControlText } from '../volumeFiles.js';
 import { readVolumeFit } from '../volumeFit.js';
 import { planeAngle, sliceVolume } from '../volumeSlice.js';
 import { fixtureBytes, readBytes } from './volumeTestFiles.js';
@@ -151,7 +151,11 @@ describe('isLogarithmicRun: what RMCProfile 6.9.0-rc.0 did with each control fil
         ...['LOGARITHMIC %% ::', 'COMMENT :: LOGARITHMIC ::', '> LOGARITHMIC ::', 'NOT LOGARITHMIC ::', 'NO_LOGARITHMIC ::',
             'LOGARITHMICS ::', 'LOGARITHMIC SCALE ::', '# LOGARITHMIC ::', 'LOGARITHMIC : :', 'LOG', 'LOGA ::', 'LOG10 ::',
             'LN ::'].map((line) => [line, false]),
-        // Blanks are spaces and tabs: a no-break space or a byte-order mark makes another word.
+        // Blanks are the space, tab, vertical tab, form feed and carriage return: a no-break space or a byte-order mark makes another word.
+        ...['\fLOGARITHMIC ::', 'LOGARITHMIC\f::', '\vLOGARITHMIC ::', 'LOGARITHMIC \v ::', '\rLOGARITHMIC ::', 'LOGARITHMIC\r::',
+            '\f\v\r\t LOG\r\f::'].map((line) => [line, true]),
+        ...['\fEND ::', 'END\v::', '\rEND\r::'].map((end) => [`${end}\nLOGARITHMIC ::`, false]),
+        ['LOGARITHMIC ::\n\fLINEAR\r::', false],
         ...['\u00a0LOGARITHMIC ::', 'LOGARITHMIC\u00a0::', '\ufeffLOGARITHMIC ::'].map((line) => [line, false]),
         ['\u00a0END ::\nLOGARITHMIC ::', true], ['LOGARITHMIC ::\n\ufeffLINEAR ::', true],
         ...['linear ::', 'LINEAR::', 'LINEAR :: 1'].map((line) => [`LOGARITHMIC ::\n${line}`, false]),
@@ -159,6 +163,15 @@ describe('isLogarithmicRun: what RMCProfile 6.9.0-rc.0 did with each control fil
             'NOT LINEAR ::', 'LINEAR %% ::', 'LINEAR : :', 'LIN ::'].map((line) => [`LOGARITHMIC ::\n${line}`, true])
     ])('%j: %s', (line, known) => {
         expect(isLogarithmicRun(`TITLE :: box\r\n${line}\r\nEND ::`)).toBe(known);
+    });
+
+    it('gets the control file as it stands on the disk: a byte-order mark is part of the first word', async () => {
+        const bytes = new TextEncoder().encode('\ufeffLOGARITHMIC ::\nEND ::');
+        expect(await new Blob([bytes]).text()).not.toContain('\ufeff'); // what File.text() drops
+        const control = await readControlText(new Blob([bytes]));
+        expect(control.charCodeAt(0)).toBe(0xfeff);
+        expect(isLogarithmicRun(control)).toBe(false);
+        expect(isLogarithmicRun(await readControlText(new Blob(['LOGARITHMIC ::'])))).toBe(true);
     });
 
     it('is not known without the control file', () => {

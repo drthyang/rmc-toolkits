@@ -1,0 +1,21 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later
+   Copyright (C) 2026 Tsung-Han Yang
+
+   Volume Fit page layout. The look is the UI kit's; this only gives the slice
+   slider its length and keeps the readout's row from jumping. */
+
+.volume-slice input.ui-range {
+    width: clamp(8rem, 24vw, 24rem);
+}
+
+.volume-slice .ui-control-value {
+    min-width: 6.4rem;
+}
+
+.volume-readout {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem 1.4rem;
+    min-height: 2.2rem;
+    font-variant-numeric: tabular-nums;
+}

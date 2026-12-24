@@ -14,6 +14,7 @@ import os
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -2263,6 +2264,261 @@ def scaling_run():
         return jsonify({"error": str(exc)}), 409
     except Exception as exc:
         return jsonify({"error": str(exc)}), 500
+
+
+# --- A run's 3D volumes (Volume Fit page) --------------------------------------
+# The browser reads the files itself (volumeReader.js); this route only hands
+# them over. It serves a measured volume and the <name>_calc.h5 RMCProfile
+# writes beside it, never one without the other and no other file. A path is
+# resolved, must lie inside the data roots, and is then opened from the root down
+# without following a link, so a link put in its place meanwhile is refused. The
+# checks after that are made on the opened file, which is also the one sent.
+
+VOLUME_SUFFIXES = (".h5", ".hdf5", ".nx")
+HDF5_SIGNATURE = b"\x89HDF\r\n\x1a\n"
+MAX_CONTROL_BYTES = 1_000_000
+VOLUME_BLOCK_BYTES = 1 << 20
+# macOS and Linux; Windows has neither (_open_and_look_again).
+OPENS_STEP_BY_STEP = {os.open, os.stat} <= os.supports_dir_fd and hasattr(os, "O_NOFOLLOW")
+
+
+class _VolumeRefusal(Exception):
+    """An answer in one sentence, which names nothing but what the caller sent."""
+
+    def __init__(self, status: int, sentence: str):
+        super().__init__(sentence)
+        self.status = status
+
+
+def _resolve_for_volume(raw: str | None) -> Path:
+    """:func:`_resolve_inside_root`, which cannot tell where a loop of links lies:
+    one outside the roots is a PermissionError as everything there is."""
+    try:
+        return _resolve_inside_root(raw)
+    except (PermissionError, ValueError):
+        raise
+    except (OSError, RuntimeError):
+        loop = Path(os.path.realpath(DATA_ROOT / Path(raw or ".").expanduser()))
+        if not any(_is_inside_root(loop, root) for root in (DATA_ROOT, *SELECTED_DATA_ROOTS)):
+            raise PermissionError("outside the data roots") from None
+        raise
+
+
+def _volume_folder(raw: str | None) -> Path:
+    try:
+        directory = _resolve_for_volume(raw)
+        is_folder = directory.is_dir()
+    except PermissionError:
+        raise _VolumeRefusal(403, "The folder is outside the data folders of this server.") from None
+    except ValueError:
+        raise _VolumeRefusal(400, "The folder's name is not valid.") from None
+    except (OSError, RuntimeError):  # a name too long, a loop of links
+        is_folder = False
+    if not is_folder:
+        raise _VolumeRefusal(404, "Folder not found.")
+    return directory
+
+
+def _below_root(resolved: Path) -> tuple[Path, tuple[str, ...]]:
+    root = next(each for each in (DATA_ROOT, *SELECTED_DATA_ROOTS) if _is_inside_root(resolved, each))
+    return root, resolved.relative_to(root).parts
+
+
+def _open_folder_step_by_step(root: Path, parts: tuple[str, ...]) -> int:
+    """A descriptor of the folder ``parts`` below ``root``. Each folder is opened from
+    the one before it and no link is followed, so it lies below ``root`` whatever
+    is renamed or linked meanwhile. An OSError when a step is not there, or is a
+    link by now."""
+    # For passing through only (Linux, macOS): the folder need not be one that may be listed.
+    flags = os.O_DIRECTORY | getattr(os, "O_PATH", getattr(os, "O_SEARCH", os.O_RDONLY))
+    folder = os.open(root, flags)
+    try:
+        for part in parts:
+            below = os.open(part, flags | os.O_NOFOLLOW, dir_fd=folder)
+            os.close(folder)
+            folder = below
+    except BaseException:
+        os.close(folder)
+        raise
+    return folder
+
+
+def _open_step_by_step(root: Path, parts: tuple[str, ...]) -> int:
+    """The same for a file; a ValueError when it is not a regular one."""
+    if not parts:
+        raise ValueError("the root itself")
+    folder = _open_folder_step_by_step(root, parts[:-1])
+    try:
+        # Looked at first, for opening a device can have effects of its own; a pipe
+        # put there since would block without O_NONBLOCK.
+        mode = os.stat(parts[-1], dir_fd=folder, follow_symlinks=False).st_mode
+        if stat.S_ISLNK(mode):  # put there since, or one that leads to itself
+            raise FileNotFoundError(parts[-1])
+        if stat.S_ISREG(mode):
+            descriptor = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+            if stat.S_ISREG(os.fstat(descriptor).st_mode):
+                return descriptor
+            os.close(descriptor)
+        raise ValueError("not a regular file")
+    finally:
+        os.close(folder)
+
+
+def _open_and_look_again(path: Path) -> int:
+    """The same for a system without ``dir_fd`` (Windows): the opened file must be
+    the one a second look at ``path`` finds inside the roots. Someone who can write
+    there and swaps a link twice at the right moments can deceive it."""
+    if not stat.S_ISREG(os.stat(path).st_mode):
+        raise ValueError("not a regular file")
+    descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+    if os.path.samestat(os.fstat(descriptor), os.stat(_resolve_inside_root(str(path)))):
+        return descriptor
+    os.close(descriptor)
+    raise FileNotFoundError(path)
+
+
+def _open_inside_roots(path: Path, name: str):
+    """``path``, its links followed, opened for reading: a regular file inside the
+    data roots, or a refusal naming ``name``. Nothing outside them is looked at."""
+    try:
+        resolved = _resolve_for_volume(str(path))
+    except PermissionError:
+        raise _VolumeRefusal(403, f"{name} is outside the data folders of this server.") from None
+    except ValueError:
+        raise _VolumeRefusal(400, f"{name} is not a valid name.") from None
+    except (OSError, RuntimeError):  # a loop of links
+        raise _VolumeRefusal(404, f"{name} was not found.") from None
+    try:
+        if OPENS_STEP_BY_STEP:
+            descriptor = _open_step_by_step(*_below_root(resolved))
+        else:
+            descriptor = _open_and_look_again(resolved)
+    except PermissionError:
+        raise _VolumeRefusal(403, f"{name} may not be read.") from None
+    except ValueError:
+        raise _VolumeRefusal(400, f"{name} is not a file.") from None
+    except OSError:
+        raise _VolumeRefusal(404, f"{name} was not found.") from None
+    return os.fdopen(descriptor, "rb")
+
+
+def _file_names(directory: Path) -> set[str]:
+    """The names of the files in ``directory``, a resolved folder inside the roots."""
+    if not OPENS_STEP_BY_STEP:
+        return {item.name for item in directory.iterdir() if item.is_file()}
+    folder = _open_folder_step_by_step(*_below_root(directory))
+    try:
+        listed = os.open(".", os.O_RDONLY | os.O_DIRECTORY, dir_fd=folder)
+        try:
+            with os.scandir(listed) as items:
+                return {item.name for item in items if item.is_file()}
+        finally:
+            os.close(listed)
+    finally:
+        os.close(folder)
+
+
+def _volume_listing(directory: Path) -> dict:
+    """The run's control file, and the names of the volumes in the folder itself."""
+    try:
+        names = _file_names(directory)
+    except PermissionError:
+        raise _VolumeRefusal(403, "The folder may not be read.") from None
+    except OSError:  # gone, or a link by now
+        raise _VolumeRefusal(404, "Folder not found.") from None
+    files = {name for name in names if name.lower().endswith(VOLUME_SUFFIXES)}
+    for name in names:  # a text volume and its result
+        result = f"{name[:-4]}_calc.dat"
+        if name.lower().endswith((".dat", ".txt")) and result in names:
+            files |= {name, result}
+
+    control = None
+    try:
+        path = _find_rmc6f(directory).with_suffix(".dat")
+        with _open_inside_roots(path, path.name) as handle:
+            raw = handle.read(MAX_CONTROL_BYTES + 1)
+        too_large = len(raw) > MAX_CONTROL_BYTES
+        control = {
+            "name": path.name,
+            # "utf-8", not "utf-8-sig": a byte-order mark is a part of the first word for RMCProfile.
+            "text": None if too_large else raw.decode("utf-8", errors="replace"),
+            "problem": f"{path.name} is larger than 1 MB, so it was not read." if too_large else None,
+        }
+    except (OSError, _VolumeRefusal):  # no model, or no control file beside it
+        pass
+    return {"control": control, "files": sorted(files)}
+
+
+def _volume_pair(directory: Path, name: str) -> dict:
+    """``{"data": handle, "calc": handle}`` of the volume ``name`` below ``directory``, both checked."""
+    if not name or len(name) > 4096 or "\0" in name or "\\" in name or name.startswith("~") or Path(name).is_absolute():
+        raise _VolumeRefusal(400, "The volume must be named by its path below the run folder.")
+    stem, suffix = os.path.splitext(name)
+    if suffix.lower() not in VOLUME_SUFFIXES:
+        raise _VolumeRefusal(400, f"{name} is not the name of a measured volume (.h5, .hdf5 or .nx).")
+    handles: dict = {}
+    try:
+        for part, each in (("data", name), ("calc", f"{stem}_calc.h5")):
+            handles[part] = _open_inside_roots(directory / each, each)
+            if handles[part].read(len(HDF5_SIGNATURE)) != HDF5_SIGNATURE:
+                raise _VolumeRefusal(400, f"{each} is not an HDF5 file, or it is still being written.")
+            handles[part].seek(0)
+        return handles
+    except BaseException:
+        for handle in handles.values():
+            handle.close()
+        raise
+
+
+def _whole_or_broken(handle, name: str):
+    """The file's bytes. Its last block goes out only if the file did not change
+    meanwhile: otherwise the answer ends short of its Content-Length, which a
+    browser reports as a failed download."""
+    def state():
+        found = os.fstat(handle.fileno())
+        return found.st_size, found.st_mtime_ns
+
+    before = state()
+    left = before[0]
+    while left:
+        block = handle.read(min(VOLUME_BLOCK_BYTES, left))
+        left -= len(block)
+        if not block or (not left and state() != before):
+            raise SourceChangedError(f"{name} changed while it was being sent")
+        yield block
+
+
+@app.route("/api/volume", methods=["GET"])
+def volume_endpoint():
+    """A run's 3D volumes: what there is, or the bytes of one file of a pair.
+
+    ``dir`` alone: ``{control: {name, text, problem} | null, files}``, the control
+    file of the model the server opens (``<stem>.dat``, at most 1 MB, decoded
+    with its byte-order mark) and the names of the volumes in that folder, not
+    below it. With ``data``, a volume's path below ``dir`` as the control file
+    names it, and ``part`` (``data`` or ``calc``): that file.
+    """
+    try:
+        directory = _volume_folder(request.args.get("dir"))
+        name, part = request.args.get("data"), request.args.get("part")
+        if name is None:
+            response = jsonify(_volume_listing(directory))
+        else:
+            if part not in ("data", "calc"):
+                raise _VolumeRefusal(400, "part must be data or calc.")
+            handles = _volume_pair(directory, name)
+            handle = handles.pop(part)
+            for other in handles.values():
+                other.close()
+            response = app.response_class(_whole_or_broken(handle, name), mimetype="application/octet-stream")
+            response.content_length = os.fstat(handle.fileno()).st_size
+            response.call_on_close(handle.close)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    except _VolumeRefusal as exc:
+        return jsonify({"error": str(exc)}), exc.status
+    except Exception:  # its text may name a path
+        return jsonify({"error": "The volumes of this folder could not be read."}), 500
 
 
 def _is_api_path(path: str) -> bool:
