@@ -2290,9 +2290,23 @@ class _VolumeRefusal(Exception):
         self.status = status
 
 
+def _resolve_for_volume(raw: str | None) -> Path:
+    """:func:`_resolve_inside_root`, which cannot tell where a loop of links lies:
+    one outside the roots is a PermissionError as everything there is."""
+    try:
+        return _resolve_inside_root(raw)
+    except (PermissionError, ValueError):
+        raise
+    except (OSError, RuntimeError):
+        loop = Path(os.path.realpath(DATA_ROOT / Path(raw or ".").expanduser()))
+        if not any(_is_inside_root(loop, root) for root in (DATA_ROOT, *SELECTED_DATA_ROOTS)):
+            raise PermissionError("outside the data roots") from None
+        raise
+
+
 def _volume_folder(raw: str | None) -> Path:
     try:
-        directory = _resolve_inside_root(raw)
+        directory = _resolve_for_volume(raw)
         is_folder = directory.is_dir()
     except PermissionError:
         raise _VolumeRefusal(403, "The folder is outside the data folders of this server.") from None
@@ -2305,23 +2319,42 @@ def _volume_folder(raw: str | None) -> Path:
     return directory
 
 
-def _open_step_by_step(root: Path, parts: tuple[str, ...]) -> int:
-    """A descriptor of the file ``parts`` below ``root``. Each folder is opened from
-    the one before it and no link is followed, so the file lies below ``root``
-    whatever is renamed or linked meanwhile. An OSError when a step is not there,
-    or is a link by now; a ValueError when the last one is not a regular file."""
-    if not parts:
-        raise ValueError("the root itself")
-    folder_flags = os.O_DIRECTORY | getattr(os, "O_PATH", os.O_RDONLY)
-    folder = os.open(root, folder_flags)
+def _below_root(resolved: Path) -> tuple[Path, tuple[str, ...]]:
+    root = next(each for each in (DATA_ROOT, *SELECTED_DATA_ROOTS) if _is_inside_root(resolved, each))
+    return root, resolved.relative_to(root).parts
+
+
+def _open_folder_step_by_step(root: Path, parts: tuple[str, ...]) -> int:
+    """A descriptor of the folder ``parts`` below ``root``. Each folder is opened from
+    the one before it and no link is followed, so it lies below ``root`` whatever
+    is renamed or linked meanwhile. An OSError when a step is not there, or is a
+    link by now."""
+    # For passing through only (Linux, macOS): the folder need not be one that may be listed.
+    flags = os.O_DIRECTORY | getattr(os, "O_PATH", getattr(os, "O_SEARCH", os.O_RDONLY))
+    folder = os.open(root, flags)
     try:
-        for part in parts[:-1]:
-            below = os.open(part, folder_flags | os.O_NOFOLLOW, dir_fd=folder)
+        for part in parts:
+            below = os.open(part, flags | os.O_NOFOLLOW, dir_fd=folder)
             os.close(folder)
             folder = below
+    except BaseException:
+        os.close(folder)
+        raise
+    return folder
+
+
+def _open_step_by_step(root: Path, parts: tuple[str, ...]) -> int:
+    """The same for a file; a ValueError when it is not a regular one."""
+    if not parts:
+        raise ValueError("the root itself")
+    folder = _open_folder_step_by_step(root, parts[:-1])
+    try:
         # Looked at first, for opening a device can have effects of its own; a pipe
         # put there since would block without O_NONBLOCK.
-        if stat.S_ISREG(os.stat(parts[-1], dir_fd=folder, follow_symlinks=False).st_mode):
+        mode = os.stat(parts[-1], dir_fd=folder, follow_symlinks=False).st_mode
+        if stat.S_ISLNK(mode):  # put there since, or one that leads to itself
+            raise FileNotFoundError(parts[-1])
+        if stat.S_ISREG(mode):
             descriptor = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
             if stat.S_ISREG(os.fstat(descriptor).st_mode):
                 return descriptor
@@ -2348,7 +2381,7 @@ def _open_inside_roots(path: Path, name: str):
     """``path``, its links followed, opened for reading: a regular file inside the
     data roots, or a refusal naming ``name``. Nothing outside them is looked at."""
     try:
-        resolved = _resolve_inside_root(str(path))
+        resolved = _resolve_for_volume(str(path))
     except PermissionError:
         raise _VolumeRefusal(403, f"{name} is outside the data folders of this server.") from None
     except ValueError:
@@ -2357,8 +2390,7 @@ def _open_inside_roots(path: Path, name: str):
         raise _VolumeRefusal(404, f"{name} was not found.") from None
     try:
         if OPENS_STEP_BY_STEP:
-            root = next(each for each in (DATA_ROOT, *SELECTED_DATA_ROOTS) if _is_inside_root(resolved, each))
-            descriptor = _open_step_by_step(root, resolved.relative_to(root).parts)
+            descriptor = _open_step_by_step(*_below_root(resolved))
         else:
             descriptor = _open_and_look_again(resolved)
     except PermissionError:
@@ -2370,9 +2402,30 @@ def _open_inside_roots(path: Path, name: str):
     return os.fdopen(descriptor, "rb")
 
 
+def _file_names(directory: Path) -> set[str]:
+    """The names of the files in ``directory``, a resolved folder inside the roots."""
+    if not OPENS_STEP_BY_STEP:
+        return {item.name for item in directory.iterdir() if item.is_file()}
+    folder = _open_folder_step_by_step(*_below_root(directory))
+    try:
+        listed = os.open(".", os.O_RDONLY | os.O_DIRECTORY, dir_fd=folder)
+        try:
+            with os.scandir(listed) as items:
+                return {item.name for item in items if item.is_file()}
+        finally:
+            os.close(listed)
+    finally:
+        os.close(folder)
+
+
 def _volume_listing(directory: Path) -> dict:
     """The run's control file, and the names of the volumes in the folder itself."""
-    names = {item.name for item in directory.iterdir() if item.is_file()}
+    try:
+        names = _file_names(directory)
+    except PermissionError:
+        raise _VolumeRefusal(403, "The folder may not be read.") from None
+    except OSError:  # gone, or a link by now
+        raise _VolumeRefusal(404, "Folder not found.") from None
     files = {name for name in names if name.lower().endswith(VOLUME_SUFFIXES)}
     for name in names:  # a text volume and its result
         result = f"{name[:-4]}_calc.dat"

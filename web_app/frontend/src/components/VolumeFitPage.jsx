@@ -15,7 +15,7 @@ import InfoBadge from '../ui/InfoBadge';
 import { sampleColormap } from '../colormaps';
 import { readVolumeFit } from '../volumeFit';
 import { DIFFERENCE_MAP, LEFT_OUT, TOO_LARGE, VALUE_MAP, tooLargeDrawn } from '../volumeMap';
-import { formatIndex, formatValue } from '../volumeNumbers';
+import { formatEnds, formatIndex, formatValue } from '../volumeNumbers';
 import { colourLimits, firstIndex, planesOf, sliceVolume, volumePlanes } from '../volumeSlice';
 import AppFooter from './AppFooter';
 import VolumeMap from './VolumeMap';
@@ -291,13 +291,14 @@ function Readout({ slice, point, pixel }) {
 }
 
 function Legend({ quantity, colormap, scale, tooLarge }) {
+    const [low, high] = formatEnds(scale.low, scale.high);
     return (
         <div className="ui-legend">
             <span className="ui-legend__item">
                 {quantity}
-                <span>{formatValue(scale.low)}</span>
+                <span>{low}</span>
                 <span className="volume-colourbar" style={{ background: gradient(colormap) }} />
-                <span>{formatValue(scale.high)}</span>
+                <span>{high}</span>
                 {scale.log && <span>(log)</span>}
             </span>
             <span className="ui-legend__item">

@@ -161,15 +161,21 @@ class VolumeRouteTests(unittest.TestCase):
     def test_a_name_outside_the_roots_is_refused_alike_whether_it_exists_or_not(self):
         self.pair(self.outside)
         (self.outside / "folder.h5").mkdir()
+        (self.outside / "loop.h5").symlink_to(self.outside / "loop.h5")
         (self.run_dir / "away").symlink_to(self.outside)
         for start in ("../../outside", "away"):
             answers = {
                 (answer.status_code, answer.get_json()["error"].replace(name, "NAME"))
-                for name in ("v.h5", "absent.h5", "folder.h5", "deep/er.h5")
+                for name in ("v.h5", "absent.h5", "folder.h5", "deep/er.h5", "loop.h5", "loop.h5/er.h5")
                 for answer in [self.ask(f"{start}/{name}", "data")]
             }
             self.assertEqual(len(answers), 1, answers)
             self.assertEqual({status for status, _ in answers}, {403})
+        for directory in ("../outside/loop.h5", "run/away/loop.h5"):
+            self.assert_refused(self.ask(directory=directory), 403)
+        (self.run_dir / "round.h5").symlink_to(self.run_dir / "round.h5")
+        self.assert_refused(self.ask("round.h5", "data"), 404)
+        self.assert_refused(self.ask(directory="run/round.h5"), 404)
 
     def test_dots_that_stay_inside_the_roots(self):
         self.pair(self.root / "run", "x")
@@ -270,54 +276,81 @@ class VolumeRouteTests(unittest.TestCase):
         with mock.patch.object(backend_app.os, "open", swap_open_restore):
             self.assert_refused(self.ask("inputs/v.h5", "data"), 404)
 
-    @unittest.skipUnless(backend_app.OPENS_STEP_BY_STEP, "this system cannot open a path step by step")
-    def test_links_swapped_at_every_step_never_let_a_file_out(self):
-        """The file, or its folder, is a link out of the roots during any one or two
+    def swapped_at_every_step(self, target, away, ask):
+        """The answers of ``ask()`` while ``target`` is a link to ``away`` during any one or two
         stretches of the calls that touch the disk, and the real one otherwise."""
-        self.pair(self.outside)
-        (self.outside / "v.h5").write_bytes(SIGNATURE + b"secret")
-        (self.run_dir / "inputs" / "v.h5").write_bytes(SIGNATURE + b"inside")
+        kept = target.with_name("kept")
+
+        def turn(outwards):
+            if outwards and not target.is_symlink():
+                target.rename(kept)
+                target.symlink_to(away)
+            elif not outwards and target.is_symlink():
+                target.unlink()
+                kept.rename(target)
+
         steps = range(11)
         stretches = [(a, b, b, b) for a in steps for b in steps if a < b]
         stretches += [(a, b, c, d) for a in steps for b in steps for c in steps for d in steps if a < b < c < d]
+        calls = [0]
+        now = [None]
+
+        def around(real):
+            def call(*args, **kwargs):
+                if now[0] is not None:
+                    a, b, c, d = now[0]
+                    now[0] = None  # turning the link touches the disk too
+                    turn(a <= calls[0] < b or c <= calls[0] < d)
+                    calls[0] += 1
+                    now[0] = (a, b, c, d)
+                return real(*args, **kwargs)
+            return call
+
+        with mock.patch.multiple(
+            backend_app.os, open=around(os.open), stat=around(os.stat), scandir=around(os.scandir), listdir=around(os.listdir)
+        ), mock.patch.object(backend_app, "_resolve_inside_root", around(backend_app._resolve_inside_root)):
+            for stretch in stretches:
+                calls[0], now[0] = 0, stretch
+                answer = ask()
+                now[0] = None
+                turn(False)
+                yield stretch, answer
+
+    @unittest.skipUnless(backend_app.OPENS_STEP_BY_STEP, "this system cannot open a path step by step")
+    def test_links_swapped_at_every_step_never_let_a_file_out(self):
+        self.pair(self.outside)
+        (self.outside / "v.h5").write_bytes(SIGNATURE + b"secret")
+        (self.run_dir / "inputs" / "v.h5").write_bytes(SIGNATURE + b"inside")
         given = set()
         for target, away in ((self.run_dir / "inputs" / "v.h5", self.outside / "v.h5"), (self.run_dir / "inputs", self.outside)):
-            kept = target.with_name("kept")
-
-            def turn(outwards, target=target, away=away, kept=kept):
-                if outwards and not target.is_symlink():
-                    target.rename(kept)
-                    target.symlink_to(away)
-                elif not outwards and target.is_symlink():
-                    target.unlink()
-                    kept.rename(target)
-
-            calls = [0]
-            now = [None]
-
-            def around(real):
-                def call(*args, **kwargs):
-                    if now[0] is not None:
-                        a, b, c, d = now[0]
-                        now[0] = None  # turning the link touches the disk too
-                        turn(a <= calls[0] < b or c <= calls[0] < d)
-                        calls[0] += 1
-                        now[0] = (a, b, c, d)
-                    return real(*args, **kwargs)
-                return call
-
-            with mock.patch.object(backend_app.os, "open", around(os.open)), mock.patch.object(
-                backend_app.os, "stat", around(os.stat)
-            ), mock.patch.object(backend_app, "_resolve_inside_root", around(backend_app._resolve_inside_root)):
-                for stretch in stretches:
-                    calls[0], now[0] = 0, stretch
-                    answer = self.ask("inputs/v.h5", "data")
-                    now[0] = None
-                    turn(False)
-                    self.assertNotIn(b"secret", answer.get_data(), (target.name, stretch))
-                    given.add(answer.status_code)
+            for stretch, answer in self.swapped_at_every_step(target, away, lambda: self.ask("inputs/v.h5", "data")):
+                self.assertNotIn(b"secret", answer.get_data(), (target.name, stretch))
+                given.add(answer.status_code)
         self.assertLessEqual(given, {200, 400, 403, 404})
         self.assertIn(200, given)
+
+    @unittest.skipUnless(backend_app.OPENS_STEP_BY_STEP, "this system cannot open a path step by step")
+    def test_a_folder_swapped_at_every_step_never_lets_a_name_out(self):
+        for name in ("secret.h5", "secret.dat", "secret_calc.dat"):
+            (self.outside / name).write_text("")
+        (self.run_dir / "x.h5").write_bytes(DATA)
+        given = set()
+        for stretch, answer in self.swapped_at_every_step(self.run_dir, self.outside, self.ask):
+            self.assertNotIn(b"secret", answer.get_data(), stretch)
+            given.add((answer.status_code, *answer.get_json().get("files", ())))
+        self.assertLessEqual({status for status, *_ in given}, {200, 403, 404})
+        self.assertIn((200, "x.h5"), given)
+
+    @unittest.skipIf(not hasattr(os, "geteuid") or os.geteuid() == 0, "needs a user whom file modes stop")
+    def test_a_folder_on_the_way_that_may_be_searched_but_not_listed(self):
+        above = self.root / "above"
+        (above / "deep").mkdir(parents=True)
+        self.pair(above / "deep")
+        above.chmod(0o311)
+        self.addCleanup(above.chmod, 0o755)
+        self.assertEqual(self.ask(directory="above/deep").get_json()["files"], ["v.h5", "v_calc.h5"])
+        for part, known in (("data", DATA), ("calc", CALC)):
+            self.assertEqual(self.ask("v.h5", part, directory="above/deep").get_data(), known)
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "needs named pipes")
     def test_a_pipe_a_socket_or_a_folder_is_refused_at_once(self):

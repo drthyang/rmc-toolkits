@@ -273,6 +273,15 @@ describe('the picture and the pointer', () => {
         expect(legend()).toBe(own);
     });
 
+    it('tells the two ends of a narrow scale apart in the legend', async () => {
+        for (const [i, [low, high, shown]] of [[2000000, 2000500, ['2e+6', '2.0005e+6']], [123456, 123500, ['123456', '123500']], [0.5, 40, ['0.5', '40']]].entries()) {
+            readVolumeFit.mockImplementation(async () => volumeOf({}, (h) => (h < 4 ? low : high), (h) => (h < 4 ? low : high)));
+            await show({ volumes: [source()] }, { key: `narrow${i}` });
+            const [from, , to] = host.querySelectorAll('.ui-legend__item:first-child > span');
+            expect([from.textContent, to.textContent]).toEqual(shown);
+        }
+    });
+
     describe('limits typed on one scale', () => {
         const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
         const field = (name) => host.querySelector(`input[aria-label="${name}"]`);
