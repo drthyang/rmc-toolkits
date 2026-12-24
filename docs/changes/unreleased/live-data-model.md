@@ -21,3 +21,5 @@
   until the new folder is listed.
 - An answer for the folder opened before never replaces the one opened after it. A model kept on screen
   because its file cannot be read, or is gone, is marked *previous read*.
+- **Select Folder** that fails while the Demo loads (local server) keeps its error on screen; it went when
+  the Demo opened.

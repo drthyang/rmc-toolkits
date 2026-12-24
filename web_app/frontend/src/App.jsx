@@ -43,6 +43,7 @@ const STATUS_TIMEOUT_MS = 15000;
 const MAX_FAILED_READS = 3;
 // A server folder that takes longer than this to list says that it opens.
 const SLOW_OPEN_MS = 300;
+const OPENING_FOLDER = 'Opening the folder…';
 // Auto StoG is still under development; flip to true to expose the tab again.
 const SHOW_AUTO_STOG = false;
 
@@ -88,7 +89,13 @@ function App() {
   // was open, so a later loss is the Dashboard's to report.
   const [folderChosen, setFolderChosen] = useState(false);
   const [startFolder, setStartFolder] = useState('checking');
+  // The line under the header is a message ({ kind, text, link }, until it is
+  // closed, times out or the next action begins), else what goes on: one entry
+  // ({ key: 'picker' | 'opening' | 'demo', text }) for each server-folder pick,
+  // folder opening and Demo not finished yet, in the order they began; the
+  // newest with a text shows, and each action ends only its own.
   const [browseStatus, setBrowseStatus] = useState(null);
+  const [progress, setProgress] = useState([]);
   const [localRun, setLocalRun] = useState(null);
   const [localLoading, setLocalLoading] = useState(false);
   // Whether the bundled demo run is the one currently loaded (drives the header toggle).
@@ -360,13 +367,17 @@ function App() {
   // is listed first and handed to the pages after, so that nothing they read is
   // older than what App compares with: a change in between is seen by the next
   // check. A folder that cannot be listed opens as well, and the Dashboard says
-  // why. `chosen` is false for the default folder.
-  const openServerFolder = useCallback(async (directory, chosen = true) => {
+  // why. `chosen` is false for the default folder; a `picked` one says at once
+  // that it opens, in place of the picker's line.
+  const openServerFolder = useCallback(async (directory, { chosen = true, picked = false } = {}) => {
     opensRef.current += 1;
     const open = opensRef.current;
+    setBrowseStatus(null);
+    // It replaces an opening or a Demo still on its way, not an open picker.
+    setProgress((lines) => [...lines.filter((line) => line.key === 'picker'), { key: 'opening', text: picked ? OPENING_FOLDER : null }]);
     const slow = window.setTimeout(() => {
       if (open !== opensRef.current) return;
-      setBrowseStatus((current) => (current?.kind === 'loading' ? current : { kind: 'loading', text: 'Opening the folder…' }));
+      setProgress((lines) => lines.map((line) => (line.key === 'opening' ? { ...line, text: OPENING_FOLDER } : line)));
     }, SLOW_OPEN_MS);
     let files = null;
     let failure = null;
@@ -377,7 +388,7 @@ function App() {
     }
     window.clearTimeout(slow);
     if (open !== opensRef.current) return;
-    setBrowseStatus(null);
+    setProgress((lines) => lines.filter((line) => line.key !== 'opening'));
     const known = configurationRef.current;
     if (files) tellPages(serverConfiguration(known, directory, files, serverReadRef.current));
     // No listing says what the pages will read: what comes next is compared with
@@ -397,7 +408,7 @@ function App() {
   }, [tellPages]);
 
   useEffect(() => {
-    if (!staticMode) openServerFolder('data', false);
+    if (!staticMode) openServerFolder('data', { chosen: false });
   }, [staticMode, openServerFolder]);
 
   useEffect(() => {
@@ -456,20 +467,21 @@ function App() {
   copilotOpenPageRef.current = handleCopilotOpenPage;
 
   const handleNativeBrowse = async () => {
-    setBrowseStatus({ kind: 'loading', text: 'Opening folder picker…' });
+    const picker = { key: 'picker', text: 'Opening folder picker…' };
+    const closePicker = () => setProgress((lines) => lines.filter((line) => line !== picker));
+    setBrowseStatus(null);
+    setProgress((lines) => [...lines, picker]);
     try {
       const response = await axios.post(`${API_BASE_URL}/api/dialog/folder`, {
         dir: draftDirectory || currentDirectory || '.'
       });
+      closePicker();
       setDraftDirectory(response.data.path);
-      await openServerFolder(response.data.path);
+      await openServerFolder(response.data.path, { picked: true });
     } catch (err) {
+      closePicker();
       const message = err.response?.data?.error || 'Could not open the folder picker';
-      if (message !== 'Folder selection cancelled') {
-        setBrowseStatus({ kind: 'error', text: message });
-      } else {
-        setBrowseStatus(null);
-      }
+      if (message !== 'Folder selection cancelled') setBrowseStatus({ kind: 'error', text: message });
     }
   };
 
@@ -532,7 +544,7 @@ function App() {
       setPageRequest(null);
       setBrowseStatus(null);
       if (!staticMode) {
-        openServerFolder('data', false);
+        openServerFolder('data', { chosen: false });
         return;
       }
       setLocalRun(null);
@@ -541,15 +553,15 @@ function App() {
       return;
     }
     setLocalLoading(true);
-    setBrowseStatus({ kind: 'loading', text: 'Loading demo dataset…' });
+    setBrowseStatus(null);
+    setProgress((lines) => [...lines, { key: 'demo', text: 'Loading demo dataset…' }]);
     const opens = opensRef.current;
     try {
       const nextRun = await loadDemoRun();
-      if (opens !== opensRef.current) {
-        setBrowseStatus(null);
-        return;
-      }
+      if (opens !== opensRef.current) return;
       opensRef.current += 1;
+      // An opening still on its way is dropped, with its line.
+      setProgress((lines) => lines.filter((line) => line.key === 'picker'));
       // The Demo replaces a picked folder: Live Data stops watching that folder.
       dirHandleRef.current = null;
       lastSignatureRef.current = '';
@@ -559,9 +571,9 @@ function App() {
       setDemoNotice(nextRun.demoNotice ?? null);
       setCurrentDirectory(nextRun.name);
       setDraftDirectory(nextRun.name);
-      setBrowseStatus(null);
       setActivePage('dashboard');
     } catch (error) {
+      setProgress((lines) => lines.filter((line) => line.key !== 'demo'));
       setBrowseStatus({ kind: 'error', text: error.message || 'Could not load the demo dataset' });
     } finally {
       setLocalLoading(false);
@@ -580,9 +592,16 @@ function App() {
   };
 
   const renderBrowseStatus = () => {
-    // The Demo's line stays while the Demo is open, behind any other message.
-    const status = browseStatus || (demoActive && demoNotice ? { kind: 'info', text: demoNotice } : null);
+    const current = progress.filter((line) => line.text).at(-1);
+    // The Demo's line stays while the Demo is open, behind any other.
+    const status = browseStatus || (current ? { kind: 'loading', text: current.text }
+      : demoActive && demoNotice ? { kind: 'info', text: demoNotice } : null);
     if (!status) return null;
+    const close = () => {
+      if (browseStatus) setBrowseStatus(null);
+      else if (current) setProgress((lines) => lines.filter((line) => line !== current));
+      else setDemoNotice(null);
+    };
     return (
       <div className={`ui-status is-${status.kind}`} role="status">
         <span>
@@ -598,7 +617,7 @@ function App() {
         </span>
         <IconButton
           variant="close"
-          onClick={() => (browseStatus ? setBrowseStatus(null) : setDemoNotice(null))}
+          onClick={close}
           aria-label="Close notification"
           title="Close"
         >
