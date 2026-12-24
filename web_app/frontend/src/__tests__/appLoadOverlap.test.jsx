@@ -12,7 +12,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { inventedRun } from './fixtures/twoRunFolders';
 
-const state = vi.hoisted(() => ({ gets: [], posts: [], dashboard: null, demo: null }));
+const state = vi.hoisted(() => ({ gets: [], posts: [], dashboard: null, demo: null, demoFails: null }));
 
 // Every request waits until the test answers it.
 vi.mock('axios', () => {
@@ -23,7 +23,7 @@ vi.mock('../browserData', async (importOriginal) => ({
     ...(await importOriginal()),
     isStaticMode: () => false,
     supportsFileSystemAccess: () => false,
-    loadDemoRun: () => new Promise((resolve) => { state.demo = resolve; }),
+    loadDemoRun: () => new Promise((resolve, reject) => { state.demo = resolve; state.demoFails = reject; }),
 }));
 vi.mock('../components/Dashboard', () => ({ default: (props) => { state.dashboard = props; return null; } }));
 vi.mock('../components/StructurePage', () => ({ default: () => null }));
@@ -52,6 +52,7 @@ describe('App: what overlaps with a Load', () => {
     let root;
     let save;
     let folder;
+    let second;
 
     beforeEach(async () => {
         globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -59,6 +60,7 @@ describe('App: what overlaps with a Load', () => {
         Object.assign(state, { gets: [], posts: [], dashboard: null });
         save = 1;
         folder = '/runs/data';
+        second = false;
         container = document.createElement('div');
         document.body.appendChild(container);
         root = createRoot(container);
@@ -78,9 +80,10 @@ describe('App: what overlaps with a Load', () => {
     const step = (action, ms = 0) => act(async () => { action?.(); await vi.advanceTimersByTimeAsync(ms); });
     const button = (label) => [...container.querySelectorAll('button')].find((element) => element.textContent.trim() === label);
     const status = () => container.querySelector('.ui-status span')?.textContent ?? null;
-    const listing = () => [{ name: 'box.rmc6f', path: `${folder}/box.rmc6f`, type: 'file', plotKind: null, modified: save, size: 9 }];
+    // The folder now: one model in its last save and, with `second`, another one that its log opens.
+    const listing = () => [['box.rmc6f', save], ...(second ? [['other.rmc6f', 1], ['other-00.log', 1]] : [])]
+        .map(([name, modified]) => ({ name, path: `${folder}/${name}`, type: 'file', plotKind: null, modified, size: 9 }));
     const answer = (request, files = listing()) => step(() => request?.resolve({ data: { files } }));
-    const fail = () => step(() => state.gets.pop().reject(new Error('busy')));
     const answerAll = async () => { for (const request of state.gets.splice(0)) await answer(request); };
     const settle = async () => {
         for (let checks = 0; checks < 2; checks += 1) {
@@ -88,6 +91,14 @@ describe('App: what overlaps with a Load', () => {
             await answerAll();
         }
     };
+
+    const live = async () => { await step(() => container.querySelector('label.ui-switch-outline input').click()); await answerAll(); };
+    const load = async () => { await step(() => button('Load').click()); return state.gets.pop(); };
+    const loadFails = async () => { const request = await load(); await step(() => request.reject(new Error('busy'))); };
+    const check = async () => { await step(null, WATCH_INTERVAL_MS); return state.gets.pop(); };
+    const epoch = () => state.dashboard.dataEpoch;
+
+    const word = (files, name) => step(() => state.dashboard.onServerRead('data', files, `/runs/data/${name}`));
 
     // "x sent" asks, "x listed" is when the server looks at the folder, "x answered" when App hears.
     const LOAD = ['load sent', 'load listed', 'load answered'];
@@ -107,10 +118,7 @@ describe('App: what overlaps with a Load', () => {
         const wrong = [];
         for (const order of orders) {
             await settle();
-            if (failedBefore) {
-                await step(() => button('Load').click());
-                await fail();
-            }
+            if (failedBefore) await loadFails();
             const before = state.dashboard.dataEpoch;
             const [requests, listed] = [{}, {}];
             for (const event of order) {
@@ -131,8 +139,6 @@ describe('App: what overlaps with a Load', () => {
         expect(wrong).toEqual([]);
     });
 
-    const word = (files, name) => step(() => state.dashboard.onServerRead('data', files, `/runs/data/${name}`));
-
     it('a Load counts its listing although a structure answer about the listing before counted meanwhile', async () => {
         const before = listing();
         await step(() => button('Load').click());
@@ -145,11 +151,94 @@ describe('App: what overlaps with a Load', () => {
         expect(state.dashboard.dataEpoch).toBe(2);
     });
 
+    it('follows the saves while the listing of a Load hangs', async () => {
+        await live();
+        await load();
+        for (const count of [1, 2]) {
+            save += 1;
+            await answer(await check());
+            expect(epoch()).toBe(count);
+        }
+    });
+
+    it('a Load counts at once the save after the one that a check counted while it waited', async () => {
+        await live();
+        const request = await load();
+        save += 1;
+        await answer(await check());
+        save += 1;
+        await answer(request);
+        expect(epoch()).toBe(2);
+    });
+
+    it('with Live Data off, a Load counts a save after the one that a structure answer counted while it waited', async () => {
+        await loadFails();
+        const request = await load();
+        save += 1;
+        await word(listing(), 'box.rmc6f');
+        expect(epoch()).toBe(1);
+        save += 1;
+        await answer(request);
+        expect(epoch()).toBe(2);
+    });
+
+    it('with Live Data off, a Load counts a folder that is again as it was when it was sent', async () => {
+        await loadFails();
+        const request = await load();
+        second = true;
+        await word(listing(), 'other.rmc6f');
+        expect(epoch()).toBe(1);
+        // The second model goes again: a listing cannot tell this from an older answer.
+        second = false;
+        await answer(request);
+        expect(epoch()).toBe(2);
+    });
+
+    describe('a listing passed over as the older one', () => {
+        // A Load listed before a save, answered after a check counted the save; another check is on its way.
+        const passOver = async () => {
+            await live();
+            const request = await load();
+            const older = listing();
+            save += 1;
+            await answer(await check());
+            const onItsWay = await check();
+            await answer(request, older);
+            expect(epoch()).toBe(1);
+            return onItsWay;
+        };
+
+        it('is settled by the next check', async () => {
+            await answer(await passOver());
+            await settle();
+            await live();
+            expect(epoch()).toBe(1);
+        });
+
+        it('counts once when Live Data is switched off before that, also after a Load that failed', async () => {
+            await passOver();
+            await loadFails();
+            const toggle = () => step(() => container.querySelector('label.ui-switch-outline input').click());
+            await toggle();
+            expect(epoch()).toBe(2);
+            await toggle();
+            await toggle();
+            expect(epoch()).toBe(2);
+        });
+
+        it('is settled neither by a check that was on its way nor by a structure answer', async () => {
+            const onItsWay = await passOver();
+            await answer(onItsWay);
+            await word(listing(), 'box.rmc6f');
+            await live();
+            expect(epoch()).toBe(2);
+        });
+    });
+
     it('another folder is compared with its own listing, whatever counted in the one before while it was listed', async () => {
         await step(() => container.querySelector('label.ui-switch-outline input').click());
         await answerAll();
-        await step(() => button('Load').click());
-        await fail();
+        await loadFails();
         const input = container.querySelector('#data-path');
         await step(() => {
             Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '/runs/two');
@@ -250,6 +339,24 @@ describe('App: what overlaps with a Load', () => {
         await step(() => endPick.fails(state.posts.pop()));
         await step(() => state.demo(run));
         expect([status(), state.dashboard.localRun?.name]).toEqual([FAILED, 'Demo']);
+        await step(() => container.querySelector('.ui-status button').click());
+        expect(status()).toBeNull();
+    });
+
+    it('closes the line that says what goes on, and shows it no more', async () => {
+        await step(() => button('Load').click());
+        await step(null, 300);
+        expect(status()).toBe(OPENING);
+        await step(() => container.querySelector('.ui-status button').click());
+        expect(status()).toBeNull();
+        await step(null, 1000);
+        expect(status()).toBeNull();
+    });
+
+    it('a Demo that cannot be loaded ends its line, behind its error too', async () => {
+        await step(() => button('Demo').click());
+        await step(() => state.demoFails(new Error('No Demo here')));
+        expect(status()).toBe('No Demo here');
         await step(() => container.querySelector('.ui-status button').click());
         expect(status()).toBeNull();
     });

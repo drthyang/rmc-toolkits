@@ -51,6 +51,10 @@ const SHOW_AUTO_STOG = false;
 // on its own uploads): opening another run keeps them listed.
 const RUN_INDEPENDENT_PAGES = ['autostog'];
 
+// Whether two serverConfiguration()s of one folder are different configurations.
+const isChange = (known, next) => known.directory === next.directory
+  && (known.saves !== next.saves || known.path !== next.path);
+
 // The tab row scrolls sideways on a phone, and a browser leaves a tab that is
 // half in view where it is: bring one that takes keyboard focus wholly in.
 const showFocusedTab = ({ target }) => {
@@ -119,10 +123,9 @@ function App() {
   // the Dashboard's word on which model the server read for which listing.
   const configurationRef = useRef({ directory: null });
   const serverReadRef = useRef(null);
-  // configEpoch as last told to the pages, and the folder whose opening waits
-  // for its listing (null: none does).
-  const epochRef = useRef(0);
-  const openingRef = useRef(null);
+  // Whether Live Data is on, for an answer that comes after a switch.
+  const watchFilesRef = useRef(watchFiles);
+  watchFilesRef.current = watchFiles;
   // Counts the server folders and Demos opened: an answer from before the last
   // one (a folder's listing, a Demo still loading) is dropped.
   const opensRef = useRef(0);
@@ -339,7 +342,8 @@ function App() {
   // listing (checked on every Load of a folder -- the same one included, by
   // openServerFolder -- then every poll while Live Data is on): the .rmc6f saves and which of them is the
   // open model, which a new log or fit file can change too. configEpoch is bumped
-  // by tellPages alone, once per change, against what the pages were last told.
+  // by tellPages, once per change, against what the pages were last told (and by
+  // handleLiveData for a listing that no check can settle any more).
   // The pages receive it as `dataEpoch`, which is in the dependencies of their
   // backend fetches, so they re-read everything from the one new file in
   // place — keeping the picks and view settings that still apply, as static
@@ -351,11 +355,25 @@ function App() {
   const tellPages = useCallback((next) => {
     const known = configurationRef.current;
     configurationRef.current = next;
-    if (known.directory === next.directory && (known.saves !== next.saves || known.path !== next.path)) {
-      epochRef.current += 1;
-      setConfigEpoch(epochRef.current);
-    }
+    if (isChange(known, next)) setConfigEpoch((epoch) => epoch + 1);
   }, []);
+
+  // A listing of the open folder, or of the one that opens; `sent` is what the
+  // pages were told of when it was asked for. Listings that overlap can answer in
+  // another order than the server made them: one that brings nothing new since
+  // `sent`, though the pages were told of a change meanwhile, is taken for the older
+  // one. Only Live Data may pass it over (`passed`), whose next check settles it.
+  const hearListing = useCallback((sent, directory, files) => {
+    const next = (known) => serverConfiguration(known, directory, files, serverReadRef.current);
+    const known = configurationRef.current;
+    const older = isChange(known, next(known)) && !isChange(sent, next(sent));
+    if (older && watchFilesRef.current) {
+      configurationRef.current = { ...known, passed: true };
+      return;
+    }
+    // Settled by a listing asked for after it, not by one on its way already.
+    tellPages({ ...next(known), passed: known.passed && sent !== known });
+  }, [tellPages]);
 
   // The Dashboard's word on which model the server read, and for which listing:
   // it settles the last check's if that saw the same listing, else the next one's.
@@ -365,7 +383,7 @@ function App() {
     serverReadRef.current = { listing, path };
     const known = configurationRef.current;
     if (known.directory !== directory || (known.listing && known.listing !== listing)) return;
-    tellPages({ ...serverConfiguration(known, directory, files, serverReadRef.current), listing: known.listing });
+    tellPages({ ...serverConfiguration(known, directory, files, serverReadRef.current), listing: known.listing, passed: known.passed });
   }, [tellPages]);
 
   // Open a server folder (the one shown already, too); it replaces the Demo. It
@@ -377,8 +395,7 @@ function App() {
   const openServerFolder = useCallback(async (directory, { chosen = true, picked = false } = {}) => {
     opensRef.current += 1;
     const open = opensRef.current;
-    const epoch = epochRef.current;
-    openingRef.current = directory;
+    const sent = configurationRef.current;
     setBrowseStatus(null);
     // It replaces an opening or a Demo still on its way, not an open picker.
     setProgress((lines) => [...lines.filter((line) => line.key === 'picker'), { key: 'opening', text: picked ? OPENING_FOLDER : null }]);
@@ -395,16 +412,11 @@ function App() {
     }
     window.clearTimeout(slow);
     if (open !== opensRef.current) return;
-    openingRef.current = null;
     setProgress((lines) => lines.filter((line) => line.key !== 'opening'));
-    const known = configurationRef.current;
-    // Without a listing to go by, the Dashboard's word may have counted a change
-    // of this folder meanwhile: this listing can be from before it.
-    const older = known.directory === directory && !known.listing && epoch !== epochRef.current;
-    if (files && !older) tellPages(serverConfiguration(known, directory, files, serverReadRef.current));
+    if (files) hearListing(sent, directory, files);
     // No listing says what the pages will read: what comes next is compared with
     // what they had (another folder's files have other paths).
-    else configurationRef.current = { ...known, directory, listing: null };
+    else configurationRef.current = { ...configurationRef.current, directory, listing: null };
     if (!chosen) {
       // Only the server's own words for a folder that is not there (list_files
       // in app.py), not any 404 (a missing route, a proxy).
@@ -416,7 +428,7 @@ function App() {
     setFolderChosen(chosen);
     setCurrentDirectory(directory);
     setLoadRequest((count) => count + 1);
-  }, [tellPages]);
+  }, [hearListing]);
 
   useEffect(() => {
     if (!staticMode) openServerFolder('data', { chosen: false });
@@ -427,20 +439,16 @@ function App() {
     let cancelled = false;
     let inFlight = false;
     const check = async () => {
-      // While a Load of this folder waits, its listing is the check: of two that
-      // overlap, the one that answers last can be the older one.
-      if (inFlight || openingRef.current === currentDirectory) return;
+      if (inFlight) return;
       inFlight = true;
       const open = opensRef.current;
-      const epoch = epochRef.current;
+      const sent = configurationRef.current;
       try {
         const { files } = (await axios.get(`${API_BASE_URL}/api/files`, { params: { dir: currentDirectory } })).data;
         // Not once another folder is on screen or listed, nor from before a Load
-        // of this one or a change the pages were told of: that is newer, and the
-        // next check sees any later one.
-        if (cancelled || configurationRef.current.directory !== currentDirectory
-          || open !== opensRef.current || epoch !== epochRef.current) return;
-        tellPages(serverConfiguration(configurationRef.current, currentDirectory, files || [], serverReadRef.current));
+        // of this one, whose listing is newer.
+        if (cancelled || configurationRef.current.directory !== currentDirectory || open !== opensRef.current) return;
+        hearListing(sent, currentDirectory, files || []);
         if (!folderChosen) setStartFolder('present');
       } catch {
         // The Dashboard's own check lists the failure.
@@ -454,7 +462,15 @@ function App() {
       cancelled = true;
       window.clearInterval(interval);
     };
-  }, [staticMode, localRun, watchFiles, currentDirectory, folderChosen, tellPages]);
+  }, [staticMode, localRun, watchFiles, currentDirectory, folderChosen, hearListing]);
+
+  const handleLiveData = (event) => {
+    setWatchFiles(event.target.checked);
+    // No check follows now that would settle a listing passed over: count it.
+    if (event.target.checked || !configurationRef.current.passed) return;
+    configurationRef.current = { ...configurationRef.current, passed: false };
+    setConfigEpoch((epoch) => epoch + 1);
+  };
 
   const handleDirectorySubmit = (event) => {
     event.preventDefault();
@@ -577,7 +593,6 @@ function App() {
       if (opens !== opensRef.current) return;
       opensRef.current += 1;
       // An opening still on its way is dropped, with its line.
-      openingRef.current = null;
       setProgress((lines) => lines.filter((line) => line.key === 'picker'));
       // The Demo replaces a picked folder: Live Data stops watching that folder.
       dirHandleRef.current = null;
@@ -793,7 +808,7 @@ function App() {
                 <input
                   type="checkbox"
                   checked={watchFiles}
-                  onChange={(event) => setWatchFiles(event.target.checked)}
+                  onChange={handleLiveData}
                 />
                 <span aria-hidden="true" />
                 <b>Live Data</b>
