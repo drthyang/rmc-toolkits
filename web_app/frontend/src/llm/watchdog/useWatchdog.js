@@ -6,7 +6,7 @@ import { completeChat } from '../provider/client';
 import { detectServer } from '../provider/contextGuard';
 import { temperatureFor } from '../provider/sampling';
 import { buildWatchdogMessages, parseWatchdogReply } from '../prompts/templates';
-import { keySettlesIn } from '../settings';
+import { settingsSettleIn } from '../settings';
 import { classifyRun, significantChange, watchdogRunStats } from './heuristics';
 
 // Live convergence watchdog. No timers of its own: the existing Live Data poll
@@ -79,8 +79,8 @@ export const useWatchdog = ({ rValueFile, settings }) => {
     // A run being opened comes first with its log not read yet; a Live Data
     // save never does. So a folder of the same name is told apart too.
     const opening = Boolean(rValueFile && !plotData && !rValueFile.parseError);
-    // Counts the waits for a key to settle, to look again after each.
-    const [keyWaits, setKeyWaits] = useState(0);
+    // Counts the waits for changed settings to settle, to look again after each.
+    const [waits, setWaits] = useState(0);
 
     // A request belongs to its target and key: another one (or leaving the
     // page) ends it, so it never holds up the next.
@@ -98,7 +98,8 @@ export const useWatchdog = ({ rValueFile, settings }) => {
         if (!enabled || nSteps < 2) return undefined;
         const status = classifyRun(plotDataRef.current);
         const stats = watchdogRunStats(plotDataRef.current);
-        const last = lastLlmRef.current.target === target ? lastLlmRef.current : NOT_ASKED;
+        if (lastLlmRef.current.target !== target) lastLlmRef.current = NOT_ASKED;
+        const last = lastLlmRef.current;
 
         // The note goes with the verdict, and with what it was written for.
         setState((current) => (
@@ -113,9 +114,9 @@ export const useWatchdog = ({ rValueFile, settings }) => {
         if (!statusChanged && !(intervalElapsed && significantChange(last.stats, stats))) {
             return undefined;
         }
-        const keyWait = keySettlesIn(baseUrl);
-        if (keyWait > 0) {
-            const timer = setTimeout(() => setKeyWaits((count) => count + 1), keyWait);
+        const wait = settingsSettleIn();
+        if (wait > 0) {
+            const timer = setTimeout(() => setWaits((count) => count + 1), wait);
             return () => clearTimeout(timer);
         }
 
@@ -150,7 +151,7 @@ export const useWatchdog = ({ rValueFile, settings }) => {
             inFlightRef.current = false;
         });
         return undefined;
-    }, [enabled, nSteps, lastValue, target, baseUrl, model, apiKey, keyWaits, watchdogIntervalMin, column]);
+    }, [enabled, nSteps, lastValue, target, baseUrl, model, apiKey, waits, watchdogIntervalMin, column]);
 
     if (!enabled || nSteps < 2) {
         return { status: 'off', source: 'heuristic', note: null, lastCheckedAt: null, column, allTerms };

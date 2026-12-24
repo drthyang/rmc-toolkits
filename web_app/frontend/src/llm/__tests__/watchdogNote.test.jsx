@@ -9,6 +9,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import AssistantConnectionBar from '../components/AssistantConnectionBar';
+import ConnectionSettings from '../components/ConnectionSettings';
 import { forgetServers } from '../provider/contextGuard';
 import { DEFAULT_SETTINGS, saveSettings, useLlmSettings } from '../settings';
 import { useWatchdog } from '../watchdog/useWatchdog';
@@ -69,8 +71,9 @@ beforeEach(async () => {
         sent.push({ host: new URL(url).host, model, key: headers.Authorization ?? null, signal, prompt: messages.at(-1).content });
         return answer(signal);
     }));
-    saveSettings({ ...DEFAULT_SETTINGS, baseUrl: OTHER });
-    saveSettings({ baseUrl: BOX, model: 'm', apiKey: '', watchdogEnabled: true });
+    saveSettings({ ...DEFAULT_SETTINGS, baseUrl: BOX, model: 'm', watchdogEnabled: true });
+    // Saved long before the badge appears.
+    vi.advanceTimersByTime(MINUTE);
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -119,11 +122,33 @@ describe('a note belongs to the run, the address and the model it was written fo
         await show(RUN_A);
         answer = pending;
         await save(patch);
+        await wait(3000);
         expect(shown()).toBe('improving|heuristic|');
         expect(sent).toHaveLength(2);
         expect(sent[1]).toMatchObject({ host: 'box.test', model: 'm', ...(patch.model ? { model: 'm2' } : { host: 'other.test' }) });
         await show(logFile(RUN_A.path, falling(41)));
         expect(sent).toHaveLength(2);
+    });
+
+    it('another address where the connection test then picks a model: one request, with that model', async () => {
+        await show(RUN_A);
+        await save({ baseUrl: OTHER });
+        await wait(300);
+        await save({ model: 'theirs' });
+        await wait(MINUTE);
+        expect(sent.map(({ host, model }) => [host, model])).toEqual([['box.test', 'm'], ['other.test', 'theirs']]);
+    });
+
+    it('back at the first model before the second has answered: it is asked again', async () => {
+        await show(RUN_A);
+        answer = pending;
+        await save({ model: 'm2' });
+        await wait(3000);
+        answer = () => noteReply('again');
+        await save({ model: 'm' });
+        await wait(3000);
+        expect(sent.map(({ model }) => model)).toEqual(['m', 'm2', 'm']);
+        expect(shown()).toBe('improving|llm|again');
     });
 
     it('a log that is hidden or cannot be read for a moment leaves the run the same', async () => {
@@ -211,5 +236,75 @@ describe('a key that is being typed', () => {
         await show(logFile(RUN_A.path, falling(300)));
         expect(keys()).toEqual([null, 'Bearer key']);
         expect(shown()).toBe('improving|llm|with the key');
+    });
+});
+
+// The fields themselves, on the app's store: which of them save while they are
+// typed, and how many requests that makes.
+describe('a field that is being typed', () => {
+    const noModels = { status: 'idle', models: [] };
+    const Fields = ({ file }) => {
+        const settings = useLlmSettings();
+        return (
+            <>
+                <AssistantConnectionBar connection={noModels} settings={settings} onSave={saveSettings} />
+                <ConnectionSettings settings={settings} connection={noModels} onSave={saveSettings} onTest={async () => null} />
+                <Badge file={file} />
+            </>
+        );
+    };
+    const showFields = async (file) => {
+        await act(async () => { root.render(<Fields file={file} />); });
+        await wait(0);
+    };
+    const setText = async (field, text) => {
+        await act(async () => {
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, text);
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        await wait(150);
+    };
+    const typeIn = async (selector, text) => {
+        const field = container.querySelector(selector);
+        await act(async () => { field.focus(); });
+        for (let end = 0; end <= text.length; end += 1) await setText(field, text.slice(0, end));
+        return field;
+    };
+    const models = () => sent.map(({ model }) => model);
+
+    it('the model: one request, with the whole name, two seconds after the last character', async () => {
+        await showFields(RUN_A);
+        expect(models()).toEqual(['m']);
+        await typeIn('.llm-model-input', 'llama');
+        await wait(1800);
+        expect(models()).toEqual(['m']);
+        await wait(100);
+        expect(models()).toEqual(['m', 'llama']);
+        // Past the name in use on the way.
+        await typeIn('.llm-model-input', 'llama-2');
+        await wait(MINUTE);
+        expect(models()).toEqual(['m', 'llama', 'llama-2']);
+    });
+
+    it('the interval: a part of the number does not make a note due', async () => {
+        await showFields(RUN_A);
+        await wait(4 * MINUTE);
+        await showFields(logFile(RUN_A.path, falling(300)));
+        await typeIn('input[aria-label="Watchdog interval in minutes"]', '15');
+        await wait(MINUTE);
+        expect(sent).toHaveLength(1);
+        await wait(12 * MINUTE);
+        await showFields(logFile(RUN_A.path, falling(301)));
+        expect(sent).toHaveLength(2);
+    });
+
+    it('the address: one request, once the field is left', async () => {
+        await showFields(RUN_A);
+        const field = await typeIn('#llm-base-url', OTHER);
+        await wait(MINUTE);
+        expect(sent).toHaveLength(1);
+        await act(async () => { field.blur(); });
+        await wait(MINUTE);
+        expect(sent.map(({ host }) => host)).toEqual(['box.test', 'other.test']);
     });
 });

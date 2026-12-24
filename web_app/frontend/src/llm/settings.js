@@ -83,18 +83,19 @@ const readStorage = () => {
 let snapshot = null;
 const listeners = new Set();
 
-// The key field saves a key at every character, so one is taken for whole only
-// after it has stayed the same for this long at the address in use. The time of
-// the last change, by address; Infinity: left for another address before that.
-// The keys that were there when the page opened are whole.
-const KEY_SETTLE_MS = 2000;
-const keyTypedAt = new Map();
+// The fields of the key, the model and the watchdog's interval save at every
+// character, and after a new address the connection test may choose a model. So
+// a change of one of these is taken for whole only after all have stayed the
+// same for this long. What was there when the page opened is whole.
+const SETTLE_MS = 2000;
+const SETTLING = ['baseUrl', 'model', 'apiKey', 'watchdogIntervalMin'];
+let changedAt = -Infinity;
 
-/** Milliseconds until the key saved for an address counts as whole; 0 when it does. */
-export const keySettlesIn = (baseUrl) => {
-    const age = Date.now() - keyTypedAt.get(serverAddress(baseUrl));
-    // No time of a change (NaN), or the clock was set back: whole.
-    return age >= 0 && age < KEY_SETTLE_MS ? KEY_SETTLE_MS - age : 0;
+/** Milliseconds until the settings a request is made with count as whole; 0 when they do. */
+export const settingsSettleIn = () => {
+    const age = Date.now() - changedAt;
+    // Below 0 the computer's clock was set back: whole.
+    return age >= 0 && age < SETTLE_MS ? SETTLE_MS - age : 0;
 };
 
 export const loadSettings = () => {
@@ -106,16 +107,9 @@ export const loadSettings = () => {
 export const saveSettings = (patch) => {
     const before = loadSettings();
     const next = { ...before, ...patch };
-    const [left, address] = [before.baseUrl, next.baseUrl].map(serverAddress);
-    if (left !== address) {
-        if (keySettlesIn(left)) keyTypedAt.set(left, Infinity);
-        if (keyTypedAt.get(address) === Infinity) keyTypedAt.set(address, Date.now());
-    }
-    if (patch.apiKey !== undefined) {
-        if (patch.apiKey !== keyFor(next, address)) keyTypedAt.set(address, Date.now());
-        next.apiKeys = setKey(next.apiKeys, next.baseUrl, patch.apiKey);
-    }
+    if (patch.apiKey !== undefined) next.apiKeys = setKey(next.apiKeys, next.baseUrl, patch.apiKey);
     snapshot = resolve(next);
+    if (SETTLING.some((name) => snapshot[name] !== before[name])) changedAt = Date.now();
     writeStorage(snapshot);
     listeners.forEach((listener) => listener());
     return snapshot;

@@ -31,7 +31,11 @@ beforeEach(() => {
         asked += 1;
         return Response.json({ choices: [{ message: { content: `STATUS: improving — note ${asked}` }, finish_reason: 'stop' }] });
     }));
+    // Saved a minute before the badge appears.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() - 60000);
     saveSettings({ ...DEFAULT_SETTINGS, baseUrl: 'http://box.test/v1', model: 'm', watchdogEnabled: true });
+    vi.useRealTimers();
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
