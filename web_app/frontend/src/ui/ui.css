@@ -2992,27 +2992,36 @@ input.ui-range::-moz-range-track {
     }
 }
 
+/* Where the shell scrolls (App.css), popoverEdge.js measures the place beside
+   the badge that keeps the popover on the screen. Fixed, so that a card that
+   clips its content does not cut it. (A fixed box with no top would be laid
+   out as if the page were not scrolled.) */
+@media (max-width: 760px), (max-height: 540px) {
+    .ui-info__popover,
+    .ui-info__popover--start,
+    .ui-info__popover--end,
+    .ui-info__popover--above {
+        position: fixed;
+        top: var(--popover-top, 0px);
+        right: auto;
+        bottom: auto;
+        left: var(--popover-left, 0px);
+        max-height: var(--popover-max-h, none);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+}
+
 /* Phones: a 20rem popover beside a `?` near the right edge runs off the
-   screen. Show it as a sheet spanning the screen just under its trigger (a
-   fixed box with no top keeps its static, in-flow position vertically). */
+   screen. Show it as a sheet spanning the screen. */
 @media (max-width: 760px) {
     .ui-info__popover,
     .ui-info__popover--start,
     .ui-info__popover--end {
-        position: fixed;
-        top: auto;
         left: calc(0.75rem + var(--safe-left));
         right: calc(0.75rem + var(--safe-right));
         width: auto;
         max-width: none;
-        margin-top: 1.5rem;
-    }
-
-    /* One that opens upward sits at the screen's foot instead: fixed, its
-       `bottom: 100%` put it above the top of the screen. */
-    .ui-info__popover--above {
-        bottom: calc(0.75rem + var(--safe-bottom));
-        margin-top: 0;
     }
 }
 
