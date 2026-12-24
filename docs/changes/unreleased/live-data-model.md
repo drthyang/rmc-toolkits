@@ -3,10 +3,8 @@
 - **A mistyped run folder** (local server) no longer keeps the previous run's plots on screen. Once the
   folder exists, **Load** or Live Data opens it.
 - **Live Data shows large models.** While a job wrote its log every few seconds, a model that took
-  longer to read never appeared, or the previous one stayed. The read now finishes. The Atomic Density,
-  PCA Ellipsoid and Displacement Directions pages no longer read an unchanged model again at each new
-  log line. **Bond Geometry is not covered yet:** with a picked folder it still reads the model again at
-  every change, so for a large one its model card can stay empty while a log grows.
+  longer to read never appeared, or the previous one stayed. The read now finishes. The analysis pages
+  no longer read an unchanged model again at each new log line.
 - **Live Data goes on** after a pick of a wrong folder, after a file that was being replaced just then,
   and after a failed answer of the local server. It stops, with a message, when the picked folder cannot
   be read three times in a row.

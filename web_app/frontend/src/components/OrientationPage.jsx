@@ -21,7 +21,7 @@
 // readouts come from the raw histogram whatever the smoothing
 // (useDirectionHistogram).
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { isStaticMode } from '../browserData';
 import { buildElementColors, speciesCounts } from '../atomColors';
 import { COLORMAP_NAMES } from '../colormaps';
@@ -64,6 +64,7 @@ export default function OrientationPage({ directory, localRun, dataEpoch = 0, re
     const [showOutline, setShowOutline] = useState(true);
     const [showAxes, setShowAxes] = useState(true);
 
+    const pageRef = useRef(null);
     const {
         sites,
         sitesError,
@@ -75,7 +76,7 @@ export default function OrientationPage({ directory, localRun, dataEpoch = 0, re
         localFile,
         ready,
         unitCell
-    } = useSiteCloud({ directory, localRun, clusterThreshold, dataEpoch });
+    } = useSiteCloud({ directory, localRun, clusterThreshold, dataEpoch, pageRef });
 
     // The selected site's readout (raw histogram) and drawn map.
     const histogram = useDirectionHistogram({
@@ -83,7 +84,8 @@ export default function OrientationPage({ directory, localRun, dataEpoch = 0, re
         ready,
         selectedRef,
         clusterThreshold,
-        settings: { frequency, weight, frame, minQuantile, smoothing }
+        settings: { frequency, weight, frame, minQuantile, smoothing },
+        pageRef
     });
     // Auto's label names the ν the engine chose for the site on screen.
     const autoLabel = autoResolutionLabel(histogram.loadedRef === selectedRef ? histogram.readout : null);
@@ -118,7 +120,7 @@ export default function OrientationPage({ directory, localRun, dataEpoch = 0, re
     useIssue('sites-atoms-skipped', sitesError ? null : sites?.parseWarning, { severity: 'warning', source: 'Atoms skipped' });
 
     return (
-        <Page as="div" column>
+        <Page as="div" column ref={pageRef}>
             <PageIssues />
             <ControlsBar>
                 {/* Site & resolution */}

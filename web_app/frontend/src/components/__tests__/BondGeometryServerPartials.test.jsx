@@ -14,6 +14,9 @@ const state = vi.hoisted(() => ({ files: [], answerStructure: null, answerPlot: 
 
 const partialsFile = (name) => ({ name, path: `/data/run/${name}`, type: 'file', plotKind: 'pdf_partials' });
 
+// The server's answer about the model of the folder, as far as the page draws it.
+const modelAnswer = (source) => ({ data: { source, elements: [], points: [] } });
+
 vi.mock('axios', () => ({
     default: {
         get: vi.fn((url, config) => {
@@ -76,7 +79,7 @@ describe('Bond Geometry on a server folder with two runs', () => {
     it('waits for the model, then asks for its partials only', async () => {
         await open(['box_a_PDFpartials.csv', 'box_b_PDFpartials.csv']);
         expect(state.plots).toEqual([]);
-        await act(async () => { state.answerStructure.resolve({ data: { source: '/data/run/box_b.rmc6f' } }); });
+        await act(async () => { state.answerStructure.resolve(modelAnswer('/data/run/box_b.rmc6f')); });
         expect(state.plots).toEqual(['/data/run/box_b_PDFpartials.csv']);
     });
 
@@ -97,12 +100,15 @@ describe('Bond Geometry on a server folder with two runs', () => {
         await open(['box_a_PDFpartials.csv'], ['box_b.rmc6f']);
         await act(async () => { state.answerStructure.reject(new Error('Network Error')); });
         expect(state.plots).toEqual([]);
-        expect(await grText()).toContain('No PDFpartials.csv in this run.');
+        // The folder has the file: only which model it belongs to is unknown.
+        const text = await grText();
+        expect(text).toContain('The partial g(r) could not be loaded.');
+        expect(text).not.toContain('No PDFpartials.csv');
     });
 
     it('asks for no other run\'s partials when the model has none', async () => {
         await open(['box_a_PDFpartials.csv'], ['box_a.rmc6f', 'box_b.rmc6f', 'box_b-00.log']);
-        await act(async () => { state.answerStructure.resolve({ data: { source: '/data/run/box_b.rmc6f' } }); });
+        await act(async () => { state.answerStructure.resolve(modelAnswer('/data/run/box_b.rmc6f')); });
         expect(state.plots).toEqual([]);
     });
 
@@ -111,13 +117,13 @@ describe('Bond Geometry on a server folder with two runs', () => {
         const { resolve } = state.answerStructure;
         state.files = [];
         await act(async () => { root.render(<BondGeometryPage directory="next" localRun={null} />); });
-        await act(async () => { resolve({ data: { source: '/data/run/box_a.rmc6f' } }); });
+        await act(async () => { resolve(modelAnswer('/data/run/box_a.rmc6f')); });
         expect(state.plots).toEqual([]);
     });
 
     it('drops the partials of a folder left while they were read', async () => {
         await open(['box_a_PDFpartials.csv'], [], 'later');
-        await act(async () => { state.answerStructure.resolve({ data: { source: '/data/run/box_a.rmc6f' } }); });
+        await act(async () => { state.answerStructure.resolve(modelAnswer('/data/run/box_a.rmc6f')); });
         expect(state.plots).toHaveLength(1);
         state.files = [];
         await act(async () => { root.render(<BondGeometryPage directory="next" localRun={null} />); });

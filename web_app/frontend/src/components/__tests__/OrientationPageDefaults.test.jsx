@@ -28,6 +28,7 @@ const payload = (params) => {
         recommendedFrequency: RECOMMENDED,
         smoothing: params.smoothing,
         weight: params.weight,
+        polygons: [], centers: [], counts: [], enhancement: [],
         // Raw and smoothed maps disagree, as the engines' peak cells can.
         peakSignificance: params.smoothing > 0 ? 1.5 : 4.5,
         peakDirection: params.smoothing > 0 ? [0, 0, -1] : [0, 0, 1]

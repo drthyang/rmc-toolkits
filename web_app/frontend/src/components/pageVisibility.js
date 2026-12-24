@@ -11,3 +11,14 @@ const HIDDEN_PAGE = '.workspace-page.is-hidden';
 
 /** Whether `element` sits on the page in view (not in a hidden workspace page). */
 export const isDisplayed = (element) => !element?.closest?.(HIDDEN_PAGE);
+
+/** Calls `callback` once, when the hidden workspace page `element` sits on shows; returns how to stop waiting. */
+export const onceDisplayed = (element, callback) => {
+    const observer = new MutationObserver(() => {
+        if (!isDisplayed(element)) return;
+        observer.disconnect();
+        callback();
+    });
+    observer.observe(element.closest(HIDDEN_PAGE), { attributes: true, attributeFilter: ['class'] });
+    return () => observer.disconnect();
+};

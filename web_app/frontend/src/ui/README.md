@@ -188,9 +188,14 @@ lines with stray dividers.
 
 Media blocks in `ui.css` adapt the kit to handhelds: at ≤ 760px card headers
 wrap their actions under the title and `InfoBadge` popovers open as a
-full-width sheet under their trigger, and on touch phones / portrait
+full-width sheet, and on touch phones / portrait
 tablets (`hover: none` and `pointer: coarse`, ≤ 1040 wide or ≤ 540 tall) the
 kit's fields use 16px text, below which iOS Safari zooms the page on focus.
+Where the shell scrolls (≤ 760px wide or ≤ 540px tall), `popoverEdge.js` places
+an open popover between the pinned header and the Copilot's rail: under its
+badge, else above it, else on the roomier side, where it scrolls. It never covers
+the badge, follows it while the page scrolls, and hides while the badge is off
+the screen.
 
 ## Rules
 
