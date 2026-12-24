@@ -2,8 +2,10 @@
 
 > Part of the [Algorithms and Math Reference](../ALGORITHMS.md). Every step is anchored to the source; if this document and the code disagree, **the code wins**.
 
-The measured 3D scattering volume of a run beside the one RMCProfile fitted to it. So far this is the
-reader and the slicing; no page shows them yet. The reader is browser-only, with no Python twin.
+The measured 3D scattering volume of a run beside the one RMCProfile fitted to it: finding the two files,
+reading them, and the page that draws them slice by slice
+([`VolumeFitPage.jsx`](../../web_app/frontend/src/components/VolumeFitPage.jsx)). The engine is
+browser-only, with no Python twin; the local server only hands the files over.
 
 Facts marked *measured* were read off small runs of RMCProfile 6.9.0-rc.0 on an invented box; three of
 them are the test files in `src/__tests__/fixtures/rmcprofile_volume/`.
@@ -15,6 +17,25 @@ write `x_calc.h5` beside it at every save (manual, H.10.6). `pairVolumeFiles()`
 ([`volumeFiles.js`](../../web_app/frontend/src/volumeFiles.js)) matches whole names within one folder.
 A save goes to `x_calc.h5.tmp.…` first and is then renamed (*measured*), so a half-written result has
 another name and pairs with nothing. A text volume (`x.dat` with `x_calc.dat`) is named, not read.
+
+### Which volumes a run has
+
+`runVolumes()` ([`volumeRun.js`](../../web_app/frontend/src/volumeRun.js)) goes by the control file, `<stem>.dat`
+beside the open model: every `> FILENAME ::` of a `DIFFUSE_SCATTERING3D ::` block, in its order, relative to
+the folder of the control file, so also in a subfolder or above it. `controlVolumes()` reads the lines as
+RMCProfile does (*measured* on 27 control files: capitals do not matter, `%%` starts a comment, a comment or an
+empty line does not end a block, a name may hold spaces, quotes are not taken). Only if the control file
+names no volume, or is not there, do the pairs in the model's own folder count, and then nothing says whether
+their values are logarithms.
+
+The page has a tab when the run has such a volume, also before RMCProfile has written the first
+`_calc.h5`; the page then says which file it did not find and where it looked. Nothing of a volume is read
+before the page is opened. Another run ends a read under way and lets the memory go.
+
+- **A folder picked in the browser** comes with all its subfolders. A name that differs from the one in the
+  control file in capitals alone counts if it is the only such one, for on such a disk RMCProfile opened it.
+- **The local server** has one read-only route, `GET /api/volume` ([REFERENCE.md](../REFERENCE.md)): the
+  control file with the names in the folder, and the bytes of one file of a pair. Everything else is refused.
 
 `readVolumePair()` ([`workers/volumeReader.js`](../../web_app/frontend/src/workers/volumeReader.js))
 uses these fields, all under `/entry/data`:
@@ -89,6 +110,21 @@ it, which `File.text()` does not; `END ::` ends the file, and what follows is no
 `null`, not known. An intensity of 0 becomes
 $\ln 10^{-300}=-690.8$ before scale and offset (*measured*), so one such voxel can be far below the rest.
 
+### Shown as intensity
+
+A logarithmic run is shown as intensity (the owner's decision, 2026-12-24): `sliceVolume()` with `exponential`
+gives $e^{I_i}$, $e^{F_i}$ and the difference of these two, not of the logarithms. So the difference on
+screen is not the one RMCProfile made small, and the page says so; $R_w$, scale and offset stay
+RMCProfile's own and are labelled as those of the logarithms.
+
+- Whether a voxel was left out is decided on the stored value, exactly 0, before the exponential: it never
+  becomes $e^0=1$.
+- A value the exponential cannot hold (above $\ln$ of the largest double, 709.8) has a colour of its own and is counted in
+  the legend, on each side of the split for itself. It is never drawn as the top colour.
+- A calculated zero comes out as the very small number it is.
+- Without a control file the values are shown as stored, with a line that says so and a switch, "Values are
+  logarithms", off at first.
+
 ## Slices
 
 `sliceVolume()` ([`volumeSlice.js`](../../web_app/frontend/src/volumeSlice.js)) takes the plane HK, HL or
@@ -98,6 +134,30 @@ its calculated value is kept, because RMCProfile calculates it. The two axes of 
 **reciprocal** axes, so for HK the angle between them is $\gamma^*$, not $\gamma$:
 
 $$\cos\gamma^*=\frac{\cos\alpha\cos\beta-\cos\gamma}{\sin\alpha\sin\beta}.$$
+
+## The map
+
+[`volumeMap.js`](../../web_app/frontend/src/volumeMap.js) draws a slice with the first axis to the right and the
+second upwards at the angle above. One r.l.u. is as long as $a^*$, $b^*$ or $c^*$, so that distances are
+those in 1/Å in every direction:
+
+$$a^*=\frac{\sin\alpha}{a\sqrt{1-\cos^2\alpha-\cos^2\beta-\cos^2\gamma+2\cos\alpha\cos\beta\cos\gamma}}.$$
+
+A voxel reaches half a step to each side of its point and is one parallelogram in one colour. `pixelMap()` gives
+the voxel of every pixel of the canvas, by the centre of the pixel; the canvas is painted from this list, and
+the numbers under the pointer are looked up in the same list. The canvas has the screen's own pixels.
+
+- **Split:** data below, calculated above the diagonal from the upper left to the lower right corner. It cuts
+  through voxels, whose two parts then show the two values.
+- **Colours:** one scale for data and calculated (viridis), linear or logarithmic, the same for every slice;
+  the difference, data minus calculated, has its own, centred on 0 (blue, white, red). A value beyond the ends takes the colour
+  of the end. The scale opens at the middle 99 % of the values of both volumes (`colourLimits()`, from an even
+  sample of at most 200 000 voxels), the logarithmic one no lower than 10⁻⁴ of its top, so that a single bright voxel does
+  not darken the rest. The limits can be typed; they enter no number.
+- **Grey** is a voxel left out of the fit, in every view. Its calculated value is still under the pointer.
+- **HKL grid:** the lines at whole $h$, $k$, $l$, thinned where they would run together.
+
+A plane file has its one plane and no slider. The page opens at the slice nearest to 0.
 
 ## Reading in parts
 

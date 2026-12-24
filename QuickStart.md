@@ -67,8 +67,12 @@ After loading, use the pages:
   directions binned on a hex-tiled sphere, with the peak's calibrated significance, the anisotropy
   and the ±u asymmetry the ellipsoid can't show. Hover a cell (tap on touch) for its direction and
   count.
+- `Volume Fit`, in the tab row when the run's control file names a 3D diffuse-scattering volume (`.h5`):
+  the data beside what RMCProfile calculated. `Split` shows both on one map, `Difference` data minus
+  calculated. Pick a plane, drag the slider through the slices (or use the arrow keys), and point at a voxel to
+  read h, k, l and its values. Grey voxels were left out of the fit.
 
-Every plot and 3D view has a `Save` button.
+Every plot and 3D view has a `Save` button; the Volume Fit map does not have one yet.
 
 ## 3. Live Data (Auto-Refresh)
 
