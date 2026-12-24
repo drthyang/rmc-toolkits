@@ -263,7 +263,7 @@ describe('Dashboard: a server folder\'s structure', () => {
         await render({ dataEpoch: 1, directory: '/runs/b' });
         await act(async () => { previousFolder(withoutBasis); });
         await flush();
-        expect(headline()).toMatch(/^F-43m/);
+        expect(modelCard()).toBeNull();
 
         await act(async () => { state.pendingFiles[0](); });
         await flush();

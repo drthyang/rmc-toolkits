@@ -51,6 +51,13 @@ export const plotDataFromServer = (payload) => ({
 
 const failure = (message, invalidPayload = false) => Object.assign(new Error(message), { invalidPayload });
 
+// Whether a failed request is worth another though no file changed. 400: the
+// server read the file and refused it, so it has to change first.
+export const mayRecover = (error) => error.response?.status !== 400;
+
+// Paths whose last answer was a failure worth another request.
+const retryable = new Set();
+
 const request = (path) => axios.get(`${API_BASE_URL}/api/plot/data`, { params: { path } }).then(
     (response) => {
         // A body that is not valid JSON arrives as a raw string: never hand
@@ -59,7 +66,16 @@ const request = (path) => axios.get(`${API_BASE_URL}/api/plot/data`, { params: {
         if (payloadError) throw failure(payloadError, true);
         return plotDataFromServer(response.data);
     },
-    (error) => { throw failure(error.response?.data?.error || 'Failed to load interactive plot'); }
+    (error) => {
+        throw Object.assign(failure(error.response?.data?.error || 'Failed to load interactive plot'), { response: error.response });
+    }
+).then(
+    (plotData) => { retryable.delete(path); return plotData; },
+    (error) => {
+        if (mayRecover(error)) retryable.add(path);
+        else retryable.delete(path);
+        throw error;
+    }
 );
 
 /**
@@ -81,5 +97,8 @@ export const fetchPlotData = (path, version) => {
     return promise;
 };
 
+/** Whether the last answer for one of these files was a failure worth another request. */
+export const hasRetryablePlot = (files) => files.some((file) => retryable.has(file.path));
+
 /** Forget every cached payload (tests). */
-export const clearPlotDataCache = () => entries.clear();
+export const clearPlotDataCache = () => { entries.clear(); retryable.clear(); };

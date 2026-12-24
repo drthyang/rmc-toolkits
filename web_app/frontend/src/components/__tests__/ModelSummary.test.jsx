@@ -34,7 +34,7 @@ describe('Model information card', () => {
         expect(render({ structure: structure() })).not.toMatch(/previous read/);
         const html = render({ structure: structure(), stale: true });
         expect(html).toMatch(/class="ui-chip ui-chip--warn"[^>]*>previous read<\/span>/);
-        expect(html).toMatch(/title="The \.rmc6f is shorter than its header declares \(still being written\?\); showing the previous complete read\."/);
+        expect(html).toMatch(/title="The \.rmc6f could not be read to its end \(still being written\?\); showing the previous complete read\."/);
     });
 
     it('puts the parse warning in the label help, with no "hover for details"', () => {

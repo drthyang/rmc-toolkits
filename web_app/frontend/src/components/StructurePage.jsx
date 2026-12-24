@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import API_BASE_URL from '../api';
 import { isStaticMode } from '../browserData';
+import { markUnread } from '../modelFile';
 import { COLORMAP_NAMES, getLut } from '../colormaps';
 import { buildElementColors, DEFAULT_ELEMENT_COLOR, elementColorNote } from '../atomColors';
 import { canvasToPngBlob, downloadBlob, sanitizeFilename, saveCanvasAsPng } from '../figureExport';
@@ -390,6 +391,8 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
     // The request the KDE worker is on: { id, request }.
     const localKdeRequestRef = useRef({ id: 0, request: null });
     const isLocalStructure = Boolean(localRun);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the run on screen when its read failed
+    useEffect(() => { if (error) markUnread(localRun?.structureFile?.sourceFile); }, [error]);
     const themeVars = useMemo(() => {
         if (typeof window === 'undefined') {
             return {

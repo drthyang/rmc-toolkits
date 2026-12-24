@@ -135,7 +135,7 @@ Both runtimes implement the same rule, and it is not "the only one there":
   `<stem>_PDF*.csv`; **2** = `Frac_coord_<stem>.txt`. Matches are sorted by `(priority, lowercased
   filename)` and the first `.rmc6f` whose stem matches wins. If nothing matches, **the first usable
   `.rmc6f` by name is used**.
-* `web_app/frontend/src/browserData.js` → `chooseStructureFile()` is the parallel implementation,
+* `web_app/frontend/src/browserData.js` → `chooseStructureFile()` (its rule is `pickStructureFile()`) is the parallel implementation,
   keyed on `directory + '/' + stem` so the match is per-subfolder, with the same priority table and
   the same tie-breaking: candidates sorted by path and outputs by (priority, lower-cased name,
   stem), all in code-point order as Python's `sorted()` compares strings (since 0.6.0; before it the

@@ -12,6 +12,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { makeRunFromEntries, structureFromRmc6f } from '../../browserData';
 import { copilotRun } from '../../copilotRun';
+import { withReadModel } from '../../modelFile';
 import { buildRunContext } from '../../llm/context/runContext';
 import { inventedRun } from '../../__tests__/fixtures/twoRunFolders';
 
@@ -56,6 +57,7 @@ describe('Dashboard Live Data: another run\'s model opens', () => {
                         this.onmessage({ data: { error: error.message } });
                     }
                 };
+                read.fail = () => this.onerror();
                 this.read = read;
                 state.reads.push(read);
             }
@@ -144,30 +146,115 @@ describe('Dashboard Live Data: another run\'s model opens', () => {
         expect([state.card, state.stale]).toEqual([null, false]);
     });
 
-    it('reads the new model again when a folder change cut its read short', async () => {
+    it('lets the new model\'s read run on when the folder changes beside it', async () => {
         await show(both());
         await finish(0);
         const log = logOf('picked/b', 'bb');
         await show([...both(), log]);
         await show([...both(), log, logOf('picked/a', 'later')]);
-        expect(state.reads.map(({ path, ended }) => [path, ended])).toEqual([[A, true], [B, true], [B, false]]);
-        await finish(2);
+        expect(state.reads.map(({ path, ended }) => [path, ended])).toEqual([[A, true], [B, false]]);
+        await finish(1);
         expect(state.card).toBe(B);
         neverMixed();
     });
 
-    it('reads the first model again when a folder change cut its first read short', async () => {
+    it('shows a large first model though the folder changes faster than it is read', async () => {
         const run = inventedRun('picked', 'box', 1.77, { withLog: false });
         await show(run);
+        for (const name of ['box', 'late', 'later']) await show([...run, logOf('picked', name)]);
+        expect(state.reads).toHaveLength(1);
+        await finish(0);
+        expect(state.card).toBe('picked/box.rmc6f');
+        expect(container.textContent).not.toContain('Loading structure…');
+    });
+
+    it('drops the read of a model saved again, and of the run before', async () => {
+        const run = inventedRun('picked', 'box', 1.77, { withLog: false });
+        const saved = run.map((entry) => (entry.path.endsWith('.rmc6f')
+            ? { ...entry, file: new File([entry.file], entry.file.name, { lastModified: 2 }) }
+            : entry));
+        await show(run);
+        await show(saved);
+        expect(state.reads.map(({ ended }) => ended)).toEqual([true, false]);
+        // The same folder picked again is a new run: read again.
+        await show(saved, 'local-2');
+        expect(state.reads.map(({ ended }) => ended)).toEqual([true, true, false]);
+        await act(async () => { root.render(null); });
+        expect(state.reads[2].ended).toBe(true);
+    });
+
+    it('stops saying that it loads when the plot files went away during their first parse', async () => {
+        const runOf = async (entries) => ({ ...(await makeRunFromEntries(entries)), runId: 'local-1' });
+        const [model, ...plots] = inventedRun('picked', 'box', 1.77, { withLog: false });
+        const [first, second] = [await runOf([model, ...plots]), await runOf([model])];
+        const page = (run) => <IssueStoreProvider><IssueScope page="dashboard"><Dashboard directory="." localRun={run} /></IssueScope></IssueStoreProvider>;
+        act(() => root.render(page(first)));
+        act(() => root.render(page(second)));
+        await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 20); }); });
+        expect(container.textContent).toContain('No plot files in this folder.');
+    });
+
+    it('reads a model again after its read failed, at the next change of the folder', async () => {
+        const run = inventedRun('picked', 'box', 1.77, { withLog: false });
+        await show(run);
+        await act(async () => { state.reads[0].fail(); });
+        expect(state.card).toBeNull();
         await show([...run, logOf('picked', 'box')]);
         await finish(1);
         expect(state.card).toBe('picked/box.rmc6f');
-        // The same folder picked again is a new run: read again, cut short or not.
+    });
+
+    it('reads the same folder again when it is picked again', async () => {
+        const run = inventedRun('picked', 'box', 1.77);
+        await show(run);
+        await finish(0);
         await show(run, 'local-2');
-        await show([...run, logOf('picked', 'box')], 'local-2');
-        expect(state.reads).toHaveLength(4);
-        await finish(3);
+        await finish(1);
         expect(state.card).toBe('picked/box.rmc6f');
+    });
+
+    it('clears the line of an unreadable save once a later one is being written', async () => {
+        const [model, ...others] = inventedRun('picked', 'box', 1.77);
+        const saved = (text, lastModified) => [{ path: model.path, file: new File([text], 'box.rmc6f', { lastModified }) }, ...others];
+        const text = await model.file.text();
+        await show([model, ...others]);
+        await finish(0);
+        await show(saved('Atoms:\n 1 Kr no\n', 2));
+        await finish(1);
+        await show(saved(text.slice(0, text.lastIndexOf('\n')), 3));
+        await finish(2);
+        expect([state.card, state.stale]).toEqual(['picked/box.rmc6f', true]);
+        expect(container.querySelector('.ui-issue--error')).toBeNull();
+    });
+
+    it('marks a model file it could not read, for another attempt', async () => {
+        const run = inventedRun('picked', 'box', 1.77);
+        const [first, next] = [await makeRunFromEntries(run), await makeRunFromEntries(run.map((entry) => ({
+            ...entry, file: new File([entry.file], entry.file.name, { lastModified: 1 })
+        })))];
+        expect(withReadModel(next, first)).not.toBe(next);
+        await show(run);
+        await act(async () => { state.reads[0].fail(); });
+        expect(withReadModel(next, first)).toBe(next);
+    });
+
+    it('marks the model on screen as a previous read when the saved one cannot be read, or is gone', async () => {
+        const run = inventedRun('picked', 'box', 1.77, { withLog: false });
+        const others = run.filter(({ path }) => !path.endsWith('.rmc6f'));
+        await show(run);
+        await finish(0);
+        await show([{ path: 'picked/box.rmc6f', file: new File(['Atoms:\n 1 Kr no\n'], 'box.rmc6f', { lastModified: 2 }) }, ...others]);
+        await finish(1);
+        const errors = () => container.querySelectorAll('.ui-issue--error').length;
+        expect([state.card, state.stale, errors()]).toEqual(['picked/box.rmc6f', true, 1]);
+        await show(run);
+        expect([state.card, state.stale, errors()]).toEqual(['picked/box.rmc6f', false, 0]);
+        await show(others);
+        expect([state.card, state.stale]).toEqual(['picked/box.rmc6f', true]);
+        expect(container.textContent).toContain('No model structure detected');
+        await show(run);
+        expect([state.card, state.stale]).toEqual(['picked/box.rmc6f', false]);
+        expect(state.reads).toHaveLength(2);
     });
 
     it('goes back to the first model, still read, when the other run\'s log is gone again', async () => {

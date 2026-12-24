@@ -996,24 +996,34 @@ items.map(f => `${f.path}:${f.modified ?? ''}:${f.size ?? ''}:${f.plotKind ?? ''
 so any added, removed, resized, or re-timestamped file changes it. `WATCH_INTERVAL_MS = 3000`
 (3 seconds) is the single polling constant, shared by both runtimes.
 
-**Flask mode** (`Dashboard.jsx`, the `watchFiles` effect): every 3 s, `GET /api/files`; if the new
-signature differs from `signatureRef.current`, call `loadServerDashboard({silent: true})`, which
-re-fetches `/api/plot/metadata` for every plot file and `/api/structure`. `pollInFlightRef` blocks
-overlapping polls. `silent: true` suppresses the loading spinner and preserves the user's
-hidden-chart selection. Freshness is `st_mtime` (seconds, float) plus byte size. The structure alone
-is also re-read (`loadServerStructure({silent: true})`) when App's configuration epoch moves — the
-`dataEpoch` prop, bumped when the `.rmc6f` entries of `/api/files` change, on a Load of the same folder
-too ([notation.md](notation.md) §3c) — so the Model information card, the Detected SG card and the
-basis the Copilot's symmetry tools read follow the configuration the analysis pages read even with
-Live Data off. Every structure request is numbered and only the latest one's answer is applied
-(a poll and an epoch re-read in flight together, or a request for the folder open before).
+**Flask mode** (`Dashboard.jsx`, `checkFolder()`): every 3 s with Live Data on, and once on a **Load** of
+the folder already shown, `GET /api/files`; if the new signature differs from `signatureRef.current`,
+call `loadServerDashboard({silent: true})`, which re-fetches `/api/plot/metadata` for every plot file
+and `/api/structure`. One check runs at a time. `silent: true` suppresses the loading spinner and
+preserves the user's hidden-chart selection. Freshness is `st_mtime` (seconds, float) plus byte size.
+The structure alone is also re-read (`loadServerStructure({silent: true})`) when App's configuration
+epoch moves — the `dataEpoch` prop ([notation.md](notation.md) §3c). In the other direction the page
+tells App which model each `/api/structure` answer is of, and for which listing (`onServerRead`).
+
+*Failed and late answers.* Opening another folder clears the page at once, so a folder that cannot be
+listed shows its error and no other run's plots; the next check that can list it opens it. Loads and
+structure requests are numbered, and only the latest one's answer is applied. A failed
+`/api/structure`, `/api/plot/metadata` or `/api/plot/data`, or one with an unusable body, is asked again
+although no file changed, except after a 400 (the server read the file and refused it). Only what
+failed is asked again, at the next check and then 6, 12, 24 s and every 30 s later while something
+keeps failing, or at once on a **Load**; a folder where nothing failed costs the listing alone. A failed check leaves the plots with a line in the Problems section, which the
+next good check clears.
 
 **Static mode** (`App.jsx`, the `fsAccess && watchFiles` effect): every 3 s,
 `buildLocalRunFromHandle(dirHandleRef.current)` re-walks the picked directory handle recursively.
 `FileSystemFileHandle.getFile()` returns a **fresh `File`** each call, so `size` and `lastModified`
 reflect the current on-disk state; only metadata is read at this stage, not contents. If the
-signature changed, `setLocalRun({...nextRun, runId: runIdRef.current})` — reusing the **same
-`runId`** is what tells the Dashboard "same run, new files".
+signature changed, App sets a new `localRun` with the **same `runId`**, which is what tells the
+Dashboard "same run, new files". An unchanged `.rmc6f` keeps its earlier `structureFile` entry
+(`withReadModel()` in `modelFile.js`), so the pages do not read it again; if one of them could not read
+it (`markUnread()`), the next change of the folder brings a new entry and one more attempt. A walk can fail because a file was being
+replaced: Live Data stops, with a message, only after three failures in a row on the same folder. A folder picked by
+mistake (nothing readable in it) leaves the open run open and watched.
 
 **In-place refresh (both modes).** When `localRun.runId` matches the previous one, `Dashboard.jsx`
 does not tear down the view. Instead:
@@ -1021,9 +1031,12 @@ does not tear down the view. Instead:
 * Per plot file: if `prev.plotData` exists **and** `prev.modified === file.modified` **and**
   `prev.size === file.size`, the already-parsed data is reused. Otherwise the file is re-read
   (`readAndParseLocalPlotFile()` → `sourceFile.text()`, the **whole** file) and re-parsed.
-* The `.rmc6f` is re-parsed (in `workers/localStructureWorker.js`) only if its mtime or size
-  changed; the previous model summary stays on screen until the new one arrives, so there is no
-  flash to empty.
+* The `.rmc6f` is re-parsed (in `workers/localStructureWorker.js`) only if it is not the save last
+  read to the end (path, mtime, size); the previous model summary stays on screen until the new one
+  arrives, so there is no flash to empty. A parse under way runs on while other files change (a large
+  box takes longer to parse than the 3 s between polls) and is dropped when the model file itself
+  changes or another run opens. A model whose new save cannot be read, or whose file is gone, stays
+  with the *previous read* chip.
 * `InteractivePlot` receives `refreshKey = "${file.modified}:${file.size}"`, which forces the
   Flask-mode `/api/plot/data` fetch to re-run when a file changes. The χ² panel's key is the
   `fileSignature` of every log of its run, because the server concatenates them all: the chart
@@ -3067,7 +3080,7 @@ same message; a file with no Atoms marker fails with `<file> does not contain an
 both. On a **Live Data** re-read whose atom lines are *missing* — parsed plus coords-only plus
 non-finite lines short of the declared count, i.e. a configuration RMCProfile is still writing
 (a line cut mid-write counts as missing, since it is unparsed) — the Dashboard keeps the previous
-complete summary and flags it with the *previous read* chip (`structureReport.js` →
+complete summary of the same file and flags it with the *previous read* chip (`structureReport.js` →
 `isIncompleteStructure()`), in both runtimes.
 A complete file whose atom blew up to NaN/Inf/`****` has every line present, so it is shown at once
 with its parse warning (before 0.6.0's review fix such a read was held back as "still being written").
