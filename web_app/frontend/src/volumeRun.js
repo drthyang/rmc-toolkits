@@ -118,7 +118,9 @@ export const serverRunVolumes = async (directory, signal) => {
                 throw new VolumeFitError('unreadable', `${each} did not arrive whole: it may have changed meanwhile, or the server stopped. Load the folder again.`);
             }
             const sentence = await response.json().then(({ error }) => error, () => null);
-            if (response.status === 404 && sentence) throw missing(sentence.replace(/ was not found\.$/, ''), `the folder ${directory}`);
+            const absent = response.status === 404 && / was not found\.$/.exec(sentence ?? '');
+            if (absent) throw missing(sentence.slice(0, absent.index), `the folder ${directory}`);
+            if (sentence === 'Folder not found.') throw new VolumeFitError('unreadable', `The folder ${directory} was not found: it may have been moved or renamed.`);
             throw new VolumeFitError('unreadable', sentence || `The server could not hand over ${each} (${response.status}).`);
         };
         const data = await get('data');

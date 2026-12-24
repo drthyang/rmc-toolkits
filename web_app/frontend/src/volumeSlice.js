@@ -101,48 +101,68 @@ export const sliceVolume = (volume, plane, index, { exponential = false } = {}) 
     };
 };
 
-// The most values looked at for the colour limits, and the share of them that
-// may lie outside at either end: one bright voxel must not make the rest dark.
+// The colour limits are taken from about this many voxels, and leave out this
+// share of the values at either end: one bright voxel must not make the rest dark.
 const LIMIT_SAMPLE = 200000;
 const LIMIT_SHARE = 0.005;
 // A logarithmic scale starts no lower than this share of its top.
 const LOG_RANGE = 1e-4;
 
-const rounded = (value) => Number(value.toPrecision(3));
+/** Numbers from 0 to 1 without a pattern, the same ones every time (mulberry32). */
+const scattered = () => {
+    let state = 41;
+    return () => {
+        state = (state + 0x6d2b79f5) | 0;
+        let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+        mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+        return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+    };
+};
+
+/** `value` with three digits, or as many as a scale `range` wide needs for its own three. */
+const rounded = (value, range) => {
+    const digits = Math.floor(Math.log10(Math.abs(value))) - Math.floor(Math.log10(range)) + 3;
+    const short = Number(value.toPrecision(Math.min(17, Math.max(3, digits || 0))));
+    return Number.isFinite(short) ? short : value;
+};
 
 /**
  * The colour limits a volume opens with, the same for every slice: `low`, `high`
  * for data and calculated together, `lowPositive` in place of `low` on a
  * logarithmic scale (null when nothing is positive), and `difference`, the size
- * of the largest difference on a scale centred on 0. Taken from an even sample
- * without the voxels left out and the values too large to show; they choose
- * colours and enter no number.
+ * of the largest difference on a scale centred on 0. All finite, low < high.
+ * Taken from a scattered sample (every n-th voxel can miss whole planes of the
+ * grid), without the voxels left out and the values too large to show; they
+ * choose colours and enter no number.
  */
 export const colourLimits = (volume, { exponential = false } = {}) => {
     const shown = exponential ? Math.exp : (value) => value;
-    const stride = Math.max(1, Math.ceil(volume.data.length / LIMIT_SAMPLE)) | 1;
+    const fitted = volume.leftOut.reduce((count, out) => count + 1 - out, 0);
+    const random = scattered();
     const values = [];
     const differences = [];
-    for (let i = 0; i < volume.data.length; i += stride) {
-        if (volume.leftOut[i]) continue;
-        const [data, calculated] = [shown(volume.data[i]), shown(volume.fitted[i])];
-        values.push(...[data, calculated].filter(Number.isFinite));
+    for (let i = 0; i < volume.data.length; i += 1) {
+        if (volume.leftOut[i] || (fitted > LIMIT_SAMPLE && random() * fitted >= LIMIT_SAMPLE)) continue;
+        const data = shown(volume.data[i]);
+        const calculated = shown(volume.fitted[i]);
+        if (Number.isFinite(data)) values.push(data);
+        if (Number.isFinite(calculated)) values.push(calculated);
         if (Number.isFinite(data - calculated)) differences.push(Math.abs(data - calculated));
     }
     const quantile = (sorted, share) => (sorted.length ? sorted[Math.round(share * (sorted.length - 1))] : 0);
-    values.sort((a, b) => a - b);
-    differences.sort((a, b) => a - b);
-    const low = rounded(quantile(values, LIMIT_SHARE));
-    const top = rounded(quantile(values, 1 - LIMIT_SHARE));
-    const high = top > low ? top : low + (Math.abs(low) || 1);
-    // Below the top also where nearly all positive values agree.
-    const positive = values.filter((value) => value > 0);
-    const least = rounded(Math.max(quantile(positive, LIMIT_SHARE), high * LOG_RANGE));
-    const lowPositive = least < high ? least : rounded(high * LOG_RANGE);
+    const sorted = Float64Array.from(values).sort();
+    let [low, high] = [quantile(sorted, LIMIT_SHARE), quantile(sorted, 1 - LIMIT_SHARE)];
+    // One value everywhere: from 0 to it.
+    if (low === high) [low, high] = high ? [Math.min(low, 0), Math.max(high, 0)] : [0, 1];
+    else [low, high] = [low, high].map((value) => rounded(value, high - low));
+    const positive = sorted.filter((value) => value > 0);
+    const least = Math.max(quantile(positive, LIMIT_SHARE), high * LOG_RANGE);
+    const lowPositive = least < high ? rounded(least, high - least) : rounded(high * LOG_RANGE, high);
+    const difference = quantile(Float64Array.from(differences).sort(), 1 - LIMIT_SHARE);
     return {
         low,
         high,
-        lowPositive: positive.length && high > 0 && lowPositive > 0 ? lowPositive : null,
-        difference: rounded(quantile(differences, 1 - LIMIT_SHARE)) || 1
+        lowPositive: positive.length && lowPositive > 0 ? lowPositive : null,
+        difference: difference ? rounded(difference, difference) : 1
     };
 };

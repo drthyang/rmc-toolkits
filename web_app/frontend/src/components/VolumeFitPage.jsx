@@ -204,7 +204,7 @@ function VolumeView({ volume, name }) {
                 <ControlGroup label="Colours">
                     {isDifference ? (
                         <LimitField
-                            key="difference" label="Colours ±" value={scales.difference.high}
+                            key={`difference${exponential}`} label="Colours ±" value={scales.difference.high}
                             accept={(value) => value > 0} onChange={(high) => chooseLimit({ high })}
                         />
                     ) : (
@@ -221,12 +221,12 @@ function VolumeView({ volume, name }) {
                                 </Segmented>
                             </Control>
                             <LimitField
-                                key={`low${logScale}`} label="From" value={scales.values.low}
+                                key={`low${logScale}${exponential}`} label="From" value={scales.values.low}
                                 accept={(value) => value < scales.values.high && (!logScale || value > 0)}
                                 onChange={(low) => chooseLimit({ low })}
                             />
                             <LimitField
-                                key={`high${logScale}`} label="To" value={scales.values.high}
+                                key={`high${logScale}${exponential}`} label="To" value={scales.values.high}
                                 accept={(value) => value > scales.values.low} onChange={(high) => chooseLimit({ high })}
                             />
                         </>

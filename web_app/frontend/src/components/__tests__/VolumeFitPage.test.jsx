@@ -218,6 +218,32 @@ describe('the picture and the pointer', () => {
         expect(errors).not.toHaveBeenCalled();
     });
 
+    it.each(['HK', 'HL', 'KL'])('%s: the HKL grid runs through whole numbers, and each mark names the voxel it stands at', async (plane) => {
+        await press(plane);
+        const [left, top] = [parseFloat(canvas().style.left), parseFloat(canvas().style.top)];
+        const ends = (path) => [...path.getAttribute('d').matchAll(/[ML](\S+?) (-?[\d.]+)/g)].map(([, x, y]) => [Number(x) - left, Number(y) - top]);
+        const [across, up] = plane.toLowerCase().split('');
+        const whole = { h: [0, 1], k: [-1, 0, 1], l: [-1, 0, 1] };
+        const found = { [across]: [], [up]: [] };
+        const lines = [...host.querySelectorAll('.volume-hkl-grid path')];
+        expect(lines).toHaveLength(whole[across].length + whole[up].length);
+        for (const [i, line] of lines.entries()) {
+            const [[x0, y0], [x1, y1]] = ends(line);
+            await pointAtPixel(Math.floor((x0 + x1) / 2), Math.floor((y0 + y1) / 2));
+            found[i < whole[across].length ? across : up].push(numbers()[i < whole[across].length ? across : up]);
+        }
+        expect(found).toEqual({ [across]: whole[across], [up]: whole[up] });
+        const step = { h: 0.25, k: 0.5, l: 0.5 };
+        for (const tick of host.querySelectorAll('.volume-tick')) {
+            const [[x, y], [outX]] = ends(tick);
+            const bottom = Math.abs(outX - x) < 0.01; // straight down: a mark of the first axis
+            await pointAtPixel(Math.floor(x + (bottom ? 0 : 3)), Math.floor(y - (bottom ? 2 : 0)));
+            const axis = bottom ? across : up;
+            expect(Math.abs(numbers()[axis] - Number(tick.parentElement.querySelector('text').textContent))).toBeLessThanOrEqual(step[axis] / 2 + 0.02);
+        }
+        expect(host.querySelectorAll('.volume-tick').length).toBeGreaterThan(4);
+    });
+
     it('says that a voxel was left out, and still gives what was calculated there', async () => {
         const { width, height } = canvas();
         for (let row = 5; row < height; row += 12) {
@@ -322,6 +348,16 @@ describe('logarithms', () => {
         await act(async () => { box.click(); });
         expect(Number(numbers().data)).toBeCloseTo(Math.exp(asStored), 3);
         expect(host.textContent).toContain('as you chose');
+        // Limits typed for the stored values mean nothing for the intensities, and the other way round.
+        const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        const field = host.querySelector('input[aria-label="To"]');
+        const own = field.value;
+        await act(async () => { setValue.call(field, '77'); field.dispatchEvent(new Event('input', { bubbles: true })); });
+        await act(async () => { box.click(); });
+        const without = host.querySelector('input[aria-label="To"]').value;
+        expect(['77', own]).not.toContain(without);
+        await act(async () => { box.click(); });
+        expect(host.querySelector('input[aria-label="To"]').value).toBe(own);
         expect(host.querySelector('.ui-legend').textContent).toMatch(/^Intensity/);
     });
 });

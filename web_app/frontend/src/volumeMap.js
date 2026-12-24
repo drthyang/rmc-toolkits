@@ -96,7 +96,8 @@ export const TOO_LARGE = [255, 0, 255];
  * too close to be told apart part the values into below and above.
  */
 export const onScale = (value, { low, high, log }) => {
-    const [at, from, to] = log ? [Math.log(value > 0 ? value : 0), Math.log(low), Math.log(high)] : [value, low, high];
+    // Halves, for the width of a scale can be more than a number holds.
+    const [at, from, to] = log ? [Math.log(value > 0 ? value : 0), Math.log(low), Math.log(high)] : [value / 2, low / 2, high / 2];
     if (!(to > from)) return value < high ? 0 : 1;
     return Math.min(1, Math.max(0, (at - from) / (to - from)));
 };

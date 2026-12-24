@@ -174,6 +174,13 @@ describe('the colours', () => {
         expect(farAbove).toEqual(sampleColormap('seismic', 1));
     });
 
+    it('have 0 in the middle of the difference scale, however wide it is', () => {
+        [1e-300, 3.73, 1e154, 1e308, Number.MAX_VALUE].forEach((high) => {
+            expect([-high, 0, high].map((value) => onScale(value, { low: -high, high, log: false }))).toEqual([0, 0.5, 1]);
+            expect(onScale(high / 2, { low: -high, high, log: false })).toBeCloseTo(0.75, 12);
+        });
+    });
+
     it('follow the decades on a logarithmic scale; a value at or below 0 is at the low end', () => {
         const scale = { low: 0.01, high: 100, log: true };
         [[0.01, 0], [0.1, 0.25], [1, 0.5], [10, 0.75], [100, 1], [1e5, 1], [1e-5, 0], [0, 0], [-3, 0]]
@@ -256,8 +263,58 @@ describe('colour limits and the plane to open', () => {
         expect([limits.low, limits.high, limits.difference]).toEqual([1, 7, 4]);
     });
 
+    // A pattern along one axis alone: its limits over all voxels follow from the values along that axis.
+    it.each([
+        [[100, 100, 100]], [[60, 60, 60]], [[90, 90, 90]], [[120, 40, 60]], [[50, 120, 60]], [[70, 60, 100]]
+    ])('are those of all voxels for %j points, whatever the pattern along h, k or l', (size) => {
+        [[0, 0.2, 1], [0, 1 / 3, 1], [0, 0.1, 0.5], [1, 0.2, 1], [1, 0.05, 0.5], [2, 0.1, 1]].forEach(([axis, step, period]) => {
+            const along = Array.from({ length: size[axis] }, (_, i) => {
+                const place = (i * step) / period;
+                return 1 + 23 * Math.exp(-(((place - Math.floor(place) - 0.5) / 0.2) ** 2));
+            });
+            const all = along.flatMap((value) => [value, 0.5]).sort((a, b) => a - b); // the fit is 0.5 everywhere
+            const top = all[Math.round(0.995 * (all.length - 1))];
+            const limits = colourLimits(volumeOf((...at) => along[at[axis]], () => 0.5, size));
+            expect([axis, step, period, limits.low, limits.high]).toEqual([axis, step, period, 0.5, Number(top.toPrecision(3))]);
+        });
+    });
+
+    it('are the same every time, and found where nearly all voxels are left out', () => {
+        // Scattered values with a long tail: another sample would give other limits.
+        const uneven = volumeOf((h, k, l) => Math.tan(1.57 * ((Math.sin(12.9898 * h + 78.233 * k + 37.719 * l) * 43758.5453) % 1)), () => 1, [80, 80, 80]);
+        expect(colourLimits(uneven)).toEqual(colourLimits(uneven));
+        const few = () => volumeOf((h, k, l) => (h === 7 && k % 9 === 0 && l % 9 === 0 ? 3 + l / 10 : 0), () => 3, [80, 80, 80]);
+        expect(colourLimits(few())).toEqual(colourLimits(few()));
+        expect(colourLimits(few())).toMatchObject({ low: 3, high: 10.2 });
+    });
+
+    it('do not look at a voxel left out, though something was calculated there', () => {
+        const volume = volumeOf((h) => (h % 4 ? 1 + h : 0), (h) => (h % 4 ? 2 : 1e6), [20, 20, 20]);
+        expect(colourLimits(volume)).toMatchObject({ low: 2, high: 20 });
+        const large = volumeOf((h) => (h % 4 ? 1 + h : 0), (h) => (h % 4 ? 2 : 1e6), [80, 60, 60]);
+        expect(colourLimits(large)).toMatchObject({ low: 2, high: 80 });
+    });
+
+    it('are not widened by the rounding, and stay finite', () => {
+        const over = (low, high) => colourLimits(volumeOf((h) => low + ((high - low) * h) / 19, () => low, [20, 20, 20]));
+        expect(over(100000, 100100)).toMatchObject({ low: 100000, high: 100100, lowPositive: 100000 });
+        [[123456, 123500], [-100100, -100000], [1, 1 + 1e-9], [1e-300, 3e-300], [5e153, 5.0001e153]].forEach(([low, high]) => {
+            const found = over(low, high);
+            expect(found.low).toBeLessThan(found.high);
+            expect(Math.abs(found.low - low) + Math.abs(found.high - high)).toBeLessThan(0.02 * (high - low));
+        });
+        [[709.7827, 709.7827], [709.7, 709.7827], [-745, 709.7827], [-745, -745], [-900, -900]].forEach(([data, fit]) => {
+            const found = colourLimits(volumeOf(() => data, () => fit), { exponential: true });
+            Object.values(found).filter((value) => value !== null).forEach((value) => expect(Number.isFinite(value)).toBe(true));
+            expect(found.low).toBeLessThan(found.high);
+            expect(found.difference).toBeGreaterThan(0);
+            if (found.lowPositive !== null) expect(found.lowPositive).toBeLessThan(found.high);
+        });
+    });
+
     it('are a range also where all values are the same, or none is positive', () => {
-        expect(colourLimits(volumeOf(() => 5, () => 5))).toEqual({ low: 5, high: 10, lowPositive: 5, difference: 1 });
+        expect(colourLimits(volumeOf(() => 5, () => 5))).toEqual({ low: 0, high: 5, lowPositive: 0.0005, difference: 1 });
+        expect(colourLimits(volumeOf(() => -5, () => -5))).toMatchObject({ low: -5, high: 0 });
         expect(colourLimits(volumeOf(() => -5, () => -5)).lowPositive).toBeNull();
     });
 

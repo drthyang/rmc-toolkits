@@ -35,7 +35,11 @@ before the page is opened. Another run ends a read under way and lets the memory
 - **A folder picked in the browser** comes with all its subfolders. A name that differs from the one in the
   control file in capitals alone counts if it is the only such one, for on such a disk RMCProfile opened it.
 - **The local server** has one read-only route, `GET /api/volume` ([REFERENCE.md](../REFERENCE.md)): the
-  control file with the names in the folder, and the bytes of one file of a pair. Everything else is refused.
+  control file with the names in the folder, and the bytes of one file of a pair. Everything else is refused. On macOS
+  and Linux a path, its links resolved and found inside the data folders, is opened from there down one folder at a time without
+  following a link, so one put in its place meanwhile is refused. Windows does not offer that: there the opened
+  file is compared with a second look at the path, which someone who can write in the folder could deceive by
+  swapping a link twice at the right moments.
 
 `readVolumePair()` ([`workers/volumeReader.js`](../../web_app/frontend/src/workers/volumeReader.js))
 uses these fields, all under `/entry/data`:
@@ -151,9 +155,10 @@ the numbers under the pointer are looked up in the same list. The canvas has the
   through voxels, whose two parts then show the two values.
 - **Colours:** one scale for data and calculated (viridis), linear or logarithmic, the same for every slice;
   the difference, data minus calculated, has its own, centred on 0 (blue, white, red). A value beyond the ends takes the colour
-  of the end. The scale opens at the middle 99 % of the values of both volumes (`colourLimits()`, from an even
-  sample of at most 200 000 voxels), the logarithmic one no lower than 10⁻⁴ of its top, so that a single bright voxel does
-  not darken the rest. The limits can be typed; they enter no number. Each scale (linear, logarithmic, difference)
+  of the end. The scale opens at the middle 99 % of the values of both volumes, the logarithmic one no lower than 10⁻⁴ of its top, so that a single bright voxel does
+  not darken the rest. The limits can be typed; they enter no number. `colourLimits()` takes
+  them from about 200 000 voxels of those in the fit, scattered without a pattern (every n-th voxel would miss whole planes of some
+  grids) and the same ones every time, and rounds them to three digits of their range. Each scale (linear, logarithmic, difference)
   keeps the limits typed on it, and a pair with low ≥ high is not taken.
 - **Grey** is a voxel left out of the fit, in every view. Its calculated value is still under the pointer.
 - **HKL grid:** the lines at whole $h$, $k$, $l$, thinned where they would run together.

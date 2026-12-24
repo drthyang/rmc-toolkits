@@ -146,6 +146,8 @@ describe('a folder on the server', () => {
         };
         await expect(open(() => json({ error: 'in/v_calc.h5 was not found.' }, 404)))
             .rejects.toMatchObject({ code: 'missing', message: expect.stringMatching(/^in\/v_calc\.h5 was not found \(looked in the folder run\)/) });
+        await expect(open(() => json({ error: 'Folder not found.' }, 404)))
+            .rejects.toMatchObject({ code: 'unreadable', message: 'The folder run was not found: it may have been moved or renamed.' });
         await expect(open(() => json({ error: 'v.h5 is outside the data folders of this server.' }, 403)))
             .rejects.toMatchObject({ code: 'unreadable', message: 'v.h5 is outside the data folders of this server.' });
         await expect(open(() => new Response('<html>', { status: 502 }))).rejects.toMatchObject({ code: 'unreadable', message: expect.stringContaining('502') });

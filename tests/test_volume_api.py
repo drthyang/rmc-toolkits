@@ -86,6 +86,11 @@ class VolumeRouteTests(unittest.TestCase):
             self.pair(self.run_dir, f"w{suffix[1:]}", suffix)
             self.assertEqual(self.ask(f"w{suffix[1:]}{suffix}", "calc").get_data(), CALC)
 
+    def test_a_data_file_whose_own_name_ends_in_calc(self):
+        self.pair(self.run_dir, "observed_calc")
+        for part, known in (("data", DATA), ("calc", CALC)):
+            self.assertEqual(self.ask("observed_calc.h5", part).get_data(), known)
+
     def test_the_control_file_and_the_names_of_the_folder_itself(self):
         (self.run_dir / "a.rmc6f").write_text(RMC6F)
         (self.run_dir / "a.dat").write_bytes(b"\xef\xbb\xbfTITLE :: box\r\nLOG\x0b::\n")
@@ -139,7 +144,7 @@ class VolumeRouteTests(unittest.TestCase):
             self.assert_refused(self.ask("fake.h5", part), 400, "fake.h5")
             self.assert_refused(self.ask("half.h5", part), 400, "half_calc.h5")
             self.assert_refused(self.ask("none.h5", part), 404, "none.h5")
-            self.assert_refused(self.ask("inputs/v_calc.h5", part), 400, "v_calc.h5")
+            self.assert_refused(self.ask("inputs/v_calc.h5", part), 404, "v_calc_calc.h5")
             self.assert_refused(self.ask("inputs", part), 400)
             self.assert_refused(self.ask("", part), 400)
         for part in (None, "", "control", "../v"):
@@ -152,6 +157,19 @@ class VolumeRouteTests(unittest.TestCase):
         self.assert_refused(self.ask("v.h5", "data", directory=str(self.outside)), 403)
         self.assert_refused(self.ask(directory="../outside"), 403)
         self.assert_refused(self.ask(directory="../missing"), 403)
+
+    def test_a_name_outside_the_roots_is_refused_alike_whether_it_exists_or_not(self):
+        self.pair(self.outside)
+        (self.outside / "folder.h5").mkdir()
+        (self.run_dir / "away").symlink_to(self.outside)
+        for start in ("../../outside", "away"):
+            answers = {
+                (answer.status_code, answer.get_json()["error"].replace(name, "NAME"))
+                for name in ("v.h5", "absent.h5", "folder.h5", "deep/er.h5")
+                for answer in [self.ask(f"{start}/{name}", "data")]
+            }
+            self.assertEqual(len(answers), 1, answers)
+            self.assertEqual({status for status, _ in answers}, {403})
 
     def test_dots_that_stay_inside_the_roots(self):
         self.pair(self.root / "run", "x")
@@ -185,6 +203,38 @@ class VolumeRouteTests(unittest.TestCase):
         (self.run_dir / "away").symlink_to(self.outside)
         self.assert_refused(self.ask("away/v.h5", "data"), 403)
 
+    def test_a_system_that_cannot_open_step_by_step_keeps_the_same_rules(self):
+        self.pair(self.outside)
+        self.pair(self.root, "real")
+        for part, end in (("data", ""), ("calc", "_calc")):
+            (self.run_dir / f"in{end}.h5").symlink_to(self.root / f"real{end}.h5")
+            (self.run_dir / f"out{end}.h5").symlink_to(self.outside / f"v{end}.h5")
+        (self.run_dir / "dir.h5").mkdir()
+        with mock.patch.object(backend_app, "OPENS_STEP_BY_STEP", False):
+            for name in ("inputs/v.h5", "in.h5"):
+                self.assertEqual(self.ask(name, "calc").get_data(), CALC)
+            self.assert_refused(self.ask("out.h5", "data"), 403)
+            self.assert_refused(self.ask("../../outside/none.h5", "data"), 403)
+            self.assert_refused(self.ask("none.h5", "data"), 404)
+            self.assert_refused(self.ask("dir.h5", "data"), 400, "not a file")
+
+            # A link put there just before the file is opened: the second look sees it.
+            target = self.run_dir / "inputs" / "v.h5"
+            real_open = os.open
+
+            def swap_then_open(path, *args, **kwargs):
+                if str(path).endswith("v.h5") and not target.is_symlink():
+                    target.unlink()
+                    target.symlink_to(self.outside / "v.h5")
+                return real_open(path, *args, **kwargs)
+
+            with mock.patch.object(backend_app.os, "open", swap_then_open):
+                self.assert_refused(self.ask("inputs/v.h5", "data"), 403)
+
+    def test_a_link_to_the_data_folder_itself(self):
+        (self.run_dir / "root.h5").symlink_to(self.root)
+        self.assert_refused(self.ask("root.h5", "data"), 400, "not a file")
+
     def test_a_link_swapped_in_after_the_look_at_the_name(self):
         """The file that was opened is the one that is checked and sent."""
         self.pair(self.outside)
@@ -199,7 +249,7 @@ class VolumeRouteTests(unittest.TestCase):
             return real_open(path, *args, **kwargs)
 
         with mock.patch.object(backend_app.os, "open", swap_then_open):
-            self.assert_refused(self.ask("inputs/v.h5", "data"), 403)
+            self.assert_refused(self.ask("inputs/v.h5", "data"), 404)
         self.assertTrue(target.is_symlink())
 
         # Swapped back before the place is checked: what was opened is another file than the one there.
@@ -218,7 +268,56 @@ class VolumeRouteTests(unittest.TestCase):
             return descriptor
 
         with mock.patch.object(backend_app.os, "open", swap_open_restore):
-            self.assert_refused(self.ask("inputs/v.h5", "data"), 409, "try again")
+            self.assert_refused(self.ask("inputs/v.h5", "data"), 404)
+
+    @unittest.skipUnless(backend_app.OPENS_STEP_BY_STEP, "this system cannot open a path step by step")
+    def test_links_swapped_at_every_step_never_let_a_file_out(self):
+        """The file, or its folder, is a link out of the roots during any one or two
+        stretches of the calls that touch the disk, and the real one otherwise."""
+        self.pair(self.outside)
+        (self.outside / "v.h5").write_bytes(SIGNATURE + b"secret")
+        (self.run_dir / "inputs" / "v.h5").write_bytes(SIGNATURE + b"inside")
+        steps = range(11)
+        stretches = [(a, b, b, b) for a in steps for b in steps if a < b]
+        stretches += [(a, b, c, d) for a in steps for b in steps for c in steps for d in steps if a < b < c < d]
+        given = set()
+        for target, away in ((self.run_dir / "inputs" / "v.h5", self.outside / "v.h5"), (self.run_dir / "inputs", self.outside)):
+            kept = target.with_name("kept")
+
+            def turn(outwards, target=target, away=away, kept=kept):
+                if outwards and not target.is_symlink():
+                    target.rename(kept)
+                    target.symlink_to(away)
+                elif not outwards and target.is_symlink():
+                    target.unlink()
+                    kept.rename(target)
+
+            calls = [0]
+            now = [None]
+
+            def around(real):
+                def call(*args, **kwargs):
+                    if now[0] is not None:
+                        a, b, c, d = now[0]
+                        now[0] = None  # turning the link touches the disk too
+                        turn(a <= calls[0] < b or c <= calls[0] < d)
+                        calls[0] += 1
+                        now[0] = (a, b, c, d)
+                    return real(*args, **kwargs)
+                return call
+
+            with mock.patch.object(backend_app.os, "open", around(os.open)), mock.patch.object(
+                backend_app.os, "stat", around(os.stat)
+            ), mock.patch.object(backend_app, "_resolve_inside_root", around(backend_app._resolve_inside_root)):
+                for stretch in stretches:
+                    calls[0], now[0] = 0, stretch
+                    answer = self.ask("inputs/v.h5", "data")
+                    now[0] = None
+                    turn(False)
+                    self.assertNotIn(b"secret", answer.get_data(), (target.name, stretch))
+                    given.add(answer.status_code)
+        self.assertLessEqual(given, {200, 400, 403, 404})
+        self.assertIn(200, given)
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "needs named pipes")
     def test_a_pipe_a_socket_or_a_folder_is_refused_at_once(self):

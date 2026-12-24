@@ -2269,14 +2269,17 @@ def scaling_run():
 # --- A run's 3D volumes (Volume Fit page) --------------------------------------
 # The browser reads the files itself (volumeReader.js); this route only hands
 # them over. It serves a measured volume and the <name>_calc.h5 RMCProfile
-# writes beside it, never one without the other and no other file. What is
-# checked is the OPENED file, and it is sent from that handle, so a link put in
-# its place in between changes nothing.
+# writes beside it, never one without the other and no other file. A path is
+# resolved, must lie inside the data roots, and is then opened from the root down
+# without following a link, so a link put in its place meanwhile is refused. The
+# checks after that are made on the opened file, which is also the one sent.
 
 VOLUME_SUFFIXES = (".h5", ".hdf5", ".nx")
 HDF5_SIGNATURE = b"\x89HDF\r\n\x1a\n"
 MAX_CONTROL_BYTES = 1_000_000
 VOLUME_BLOCK_BYTES = 1 << 20
+# macOS and Linux; Windows has neither (_open_and_look_again).
+OPENS_STEP_BY_STEP = {os.open, os.stat} <= os.supports_dir_fd and hasattr(os, "O_NOFOLLOW")
 
 
 class _VolumeRefusal(Exception):
@@ -2302,32 +2305,69 @@ def _volume_folder(raw: str | None) -> Path:
     return directory
 
 
-def _open_inside_roots(path: Path, name: str):
-    """``path`` opened for reading: a regular file inside the data roots, or a refusal naming ``name``."""
-    descriptor = None
+def _open_step_by_step(root: Path, parts: tuple[str, ...]) -> int:
+    """A descriptor of the file ``parts`` below ``root``. Each folder is opened from
+    the one before it and no link is followed, so the file lies below ``root``
+    whatever is renamed or linked meanwhile. An OSError when a step is not there,
+    or is a link by now; a ValueError when the last one is not a regular file."""
+    if not parts:
+        raise ValueError("the root itself")
+    folder_flags = os.O_DIRECTORY | getattr(os, "O_PATH", os.O_RDONLY)
+    folder = os.open(root, folder_flags)
     try:
-        if not stat.S_ISREG(os.stat(path).st_mode):
-            raise _VolumeRefusal(400, f"{name} is not a file.")
-        # A pipe put there since would block without O_NONBLOCK.
-        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
-        opened = os.fstat(descriptor)
+        for part in parts[:-1]:
+            below = os.open(part, folder_flags | os.O_NOFOLLOW, dir_fd=folder)
+            os.close(folder)
+            folder = below
+        # Looked at first, for opening a device can have effects of its own; a pipe
+        # put there since would block without O_NONBLOCK.
+        if stat.S_ISREG(os.stat(parts[-1], dir_fd=folder, follow_symlinks=False).st_mode):
+            descriptor = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+            if stat.S_ISREG(os.fstat(descriptor).st_mode):
+                return descriptor
+            os.close(descriptor)
+        raise ValueError("not a regular file")
+    finally:
+        os.close(folder)
+
+
+def _open_and_look_again(path: Path) -> int:
+    """The same for a system without ``dir_fd`` (Windows): the opened file must be
+    the one a second look at ``path`` finds inside the roots. Someone who can write
+    there and swaps a link twice at the right moments can deceive it."""
+    if not stat.S_ISREG(os.stat(path).st_mode):
+        raise ValueError("not a regular file")
+    descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+    if os.path.samestat(os.fstat(descriptor), os.stat(_resolve_inside_root(str(path)))):
+        return descriptor
+    os.close(descriptor)
+    raise FileNotFoundError(path)
+
+
+def _open_inside_roots(path: Path, name: str):
+    """``path``, its links followed, opened for reading: a regular file inside the
+    data roots, or a refusal naming ``name``. Nothing outside them is looked at."""
+    try:
         resolved = _resolve_inside_root(str(path))
-        if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(opened, os.stat(resolved)):
-            raise _VolumeRefusal(409, f"{name} changed while it was being opened; try again.")
-        handle, descriptor = os.fdopen(descriptor, "rb"), None
-        return handle
-    except PermissionError as exc:
-        # The roots' own refusal carries no errno; the system's does.
-        raise _VolumeRefusal(
-            403, f"{name} may not be read." if exc.errno else f"{name} is outside the data folders of this server."
-        ) from None
+    except PermissionError:
+        raise _VolumeRefusal(403, f"{name} is outside the data folders of this server.") from None
     except ValueError:
         raise _VolumeRefusal(400, f"{name} is not a valid name.") from None
-    except (OSError, RuntimeError):
+    except (OSError, RuntimeError):  # a loop of links
         raise _VolumeRefusal(404, f"{name} was not found.") from None
-    finally:
-        if descriptor is not None:
-            os.close(descriptor)
+    try:
+        if OPENS_STEP_BY_STEP:
+            root = next(each for each in (DATA_ROOT, *SELECTED_DATA_ROOTS) if _is_inside_root(resolved, each))
+            descriptor = _open_step_by_step(root, resolved.relative_to(root).parts)
+        else:
+            descriptor = _open_and_look_again(resolved)
+    except PermissionError:
+        raise _VolumeRefusal(403, f"{name} may not be read.") from None
+    except ValueError:
+        raise _VolumeRefusal(400, f"{name} is not a file.") from None
+    except OSError:
+        raise _VolumeRefusal(404, f"{name} was not found.") from None
+    return os.fdopen(descriptor, "rb")
 
 
 def _volume_listing(directory: Path) -> dict:
@@ -2361,7 +2401,7 @@ def _volume_pair(directory: Path, name: str) -> dict:
     if not name or len(name) > 4096 or "\0" in name or "\\" in name or name.startswith("~") or Path(name).is_absolute():
         raise _VolumeRefusal(400, "The volume must be named by its path below the run folder.")
     stem, suffix = os.path.splitext(name)
-    if suffix.lower() not in VOLUME_SUFFIXES or stem.lower().endswith("_calc"):
+    if suffix.lower() not in VOLUME_SUFFIXES:
         raise _VolumeRefusal(400, f"{name} is not the name of a measured volume (.h5, .hdf5 or .nx).")
     handles: dict = {}
     try:
