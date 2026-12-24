@@ -25,6 +25,7 @@ import { WatchdogBadge } from '../llm';
 import { ribbonIssues, ribbonProp, ribbonSources } from '../grRibbon';
 import { isSameSave, markUnread } from '../modelFile';
 import { fetchPlotData, hasRetryablePlot, mayRecover } from '../plotDataCache';
+import { FIRST_RETRY, retryFailedReads, takeCheck } from '../serverReads';
 import { RibbonNote, RibbonToggle } from './GrRibbon';
 import { isIncompleteStructure } from '../structureReport';
 import InteractivePlot from './InteractivePlot';
@@ -48,10 +49,6 @@ const STRUCTURE_LOADING = 'Loading structure…';
 // What of the listing on screen could not be had: the plot files without their
 // title, and whether the structure is missing.
 const NOTHING_FAILED = Object.freeze({ titles: [], structure: false });
-const FIRST_RETRY = Object.freeze({ attempts: 0, pass: 0 });
-// The checks to let pass between two requests for what failed: 3, 6, 12, 24 s
-// apart with Live Data, then every 30 s.
-const checksToPass = (attempts) => Math.min(2 ** attempts, 10) - 1;
 
 // Structure messages that only say "there is none (yet)": with no plots the
 // single empty-state line covers them. Anything else is a real failure.
@@ -441,7 +438,7 @@ const Dashboard = ({
 
         let cancelled = false;
         let inFlight = false;
-        const checkFolder = async () => {
+        const checkFolder = async (isLoad = false) => {
             if (inFlight) return;
             inFlight = true;
             try {
@@ -450,15 +447,14 @@ const Dashboard = ({
                 });
                 if (cancelled) return;
                 const loadedFiles = response.data.files || [];
-                // What failed is asked for again though no file changed, and only that.
+                // What failed is asked for again though no file changed, and only that:
+                // the analysis pages' requests, then this page's own.
+                retryFailedReads(loadedFiles, isLoad);
                 const plotFailed = hasRetryablePlot(loadedFiles);
                 const { titles, structure: structureFailed } = failedRef.current;
                 const hasFailed = plotFailed || structureFailed || titles.length > 0;
-                const { attempts, pass } = hasFailed ? retryRef.current : FIRST_RETRY;
-                const isDue = hasFailed && pass === 0;
-                retryRef.current = isDue
-                    ? { attempts: attempts + 1, pass: checksToPass(attempts + 1) }
-                    : { attempts, pass: Math.max(0, pass - 1) };
+                const { isDue, pace } = hasFailed ? takeCheck(retryRef.current) : { isDue: false, pace: FIRST_RETRY };
+                retryRef.current = pace;
                 if (isDue && plotFailed) setPlotAttempt((count) => count + 1);
                 if (fileSignature(loadedFiles) !== signatureRef.current) {
                     await loadServerDashboard({ silent: true, loadedFiles });
@@ -478,9 +474,9 @@ const Dashboard = ({
 
         if (loaded.loadRequest !== loadRequest) {
             retryRef.current = FIRST_RETRY;
-            if (loaded.directory === directory) checkFolder();
+            if (loaded.directory === directory) checkFolder(true);
         }
-        const interval = watchFiles ? window.setInterval(checkFolder, WATCH_INTERVAL_MS) : null;
+        const interval = watchFiles ? window.setInterval(() => checkFolder(), WATCH_INTERVAL_MS) : null;
         return () => {
             cancelled = true;
             window.clearInterval(interval);

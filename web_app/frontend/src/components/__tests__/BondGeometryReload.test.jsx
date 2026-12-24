@@ -30,6 +30,7 @@ const TRIPLETS = {
     bond23: [2.0, 3.0],
     sharedEnds: true,
     binCenters: [0.5, 1.5],
+    binWidth: 1,
     sinCorrected: [0, 1],
     density: [0, 1],
     coordination: [0, 0, 1],
@@ -48,7 +49,7 @@ vi.mock('axios', () => ({
             if (url.endsWith('/api/pca/sites')) return { data: SITES };
             if (url.endsWith('/api/triplets')) return { data: TRIPLETS };
             if (url.endsWith('/api/files')) return { data: { files: [] } };
-            if (url.endsWith('/api/structure')) return { data: { atomCount: 52, elements: SITES.elements } };
+            if (url.endsWith('/api/structure')) return { data: { source: 'runs/a/box.rmc6f', atomCount: 52, elements: SITES.elements, points: [] } };
             throw new Error(`unexpected ${url}`);
         }),
     },

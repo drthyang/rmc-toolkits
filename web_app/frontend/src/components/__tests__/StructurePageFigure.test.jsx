@@ -79,6 +79,7 @@ const lattice = (gamma) => {
 const makeRun = (gamma = 90, latticeVectors = lattice(gamma)) => ({
     runId: `run-${gamma}`,
     structure: {
+        source: 'run/box.rmc6f',
         points: [0.1, 0.12, 0.6].flatMap((z, i) => [
             { x: 0.2 + i / 50, y: 0.3, z, element: 'A' }, { x: 0.7, y: 0.6 + i / 50, z, element: 'B' },
         ]),
