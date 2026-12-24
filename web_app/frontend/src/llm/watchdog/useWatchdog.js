@@ -4,9 +4,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { completeChat } from '../provider/client';
 import { detectServer } from '../provider/contextGuard';
-import { serverAddress } from '../provider/presets';
 import { temperatureFor } from '../provider/sampling';
 import { buildWatchdogMessages, parseWatchdogReply } from '../prompts/templates';
+import { settingsSettleIn } from '../settings';
 import { classifyRun, significantChange, watchdogRunStats } from './heuristics';
 
 // Live convergence watchdog. No timers of its own: the existing Live Data poll
@@ -15,17 +15,26 @@ import { classifyRun, significantChange, watchdogRunStats } from './heuristics';
 // updates on every change for free: every chi^2 term of the .log and their
 // total, by the rule the Copilot's assess_convergence reads (heuristics.js
 // judgeConvergence; the chart draws the last column only). The LLM is only
-// asked to narrate, and only when the status flips or enough genuinely new
-// data arrived — never on the raw 3-second poll cadence. Its request runs at
-// temperature 0, or with none for a model that takes none (Claude:
-// provider/sampling.js).
+// asked to narrate, and only about a new run, at a new address or model, when
+// the status flips or when enough genuinely new data arrived — never on the raw
+// 3-second poll cadence. Its request runs at temperature 0, or with none for a
+// model that takes none (Claude: provider/sampling.js).
 
 const MS_PER_MINUTE = 60000;
 // How long the question what kind of server it is may take.
 const SERVER_KIND_MS = 2000;
-// How long a key must stay as it is before it is used: the key field saves it at
-// every character.
-const KEY_SETTLE_MS = 2000;
+
+// The run a chi^2 history belongs to: the folder and stem of its first log
+// (`<stem>-NN.log`; several logs come joined as `r-value:<path>|<path>`), so a
+// restart's new log leaves it the same.
+const runOf = (path = '') => /^(?:r-value:)?(.+?)-\d{2,}\.log(?:\||$)/.exec(path)?.[1] ?? path;
+
+// How long another run must stay the charted one before it is asked about: when a
+// folder is opened, the Dashboard passes the files of the folder before once more,
+// and with the new model they can chart another of its runs, which nobody opened.
+const RUN_SETTLE_MS = 100;
+
+const NOT_ASKED = { target: null, status: null, stats: null, at: 0 };
 
 // Whether the server always marks the end of a reply: Ollama and LM Studio do.
 // One that does not say in time what it is counts as any other.
@@ -65,45 +74,62 @@ export const useWatchdog = ({ rValueFile, settings }) => {
     const inFlightRef = useRef(false);
     const abortRef = useRef(null);
     // Last LLM call bookkeeping for the throttle gate.
-    const lastLlmRef = useRef({ status: null, stats: null, at: 0 });
+    const lastLlmRef = useRef(NOT_ASKED);
 
     const { baseUrl, model, apiKey, watchdogIntervalMin = 5 } = settings || {};
 
-    // The keys that are not being typed, by address: those saved when the page
-    // opened, and each new one once it has settled.
-    const address = serverAddress(baseUrl);
-    const [settledKeys, setSettledKeys] = useState(() => ({ ...settings?.apiKeys, [address]: apiKey }));
-    const keySettled = (settledKeys[address] || '') === (apiKey || '');
-    useEffect(() => {
-        if (keySettled) return undefined;
-        const timer = setTimeout(() => setSettledKeys((current) => ({ ...current, [address]: apiKey })), KEY_SETTLE_MS);
-        return () => clearTimeout(timer);
-    }, [keySettled, address, apiKey]);
+    // What a note is written for, and by: neither the note nor its record
+    // (lastLlmRef) counts for another run, address or model.
+    const run = runOf(rValueFile?.path);
+    const target = [run, baseUrl, model].join('\n');
+    // The run now charted, and since when; the badge's first one counts at once.
+    const chartedRef = useRef(null);
+    // A run being opened comes first with its log not read yet; a Live Data
+    // save never does. So a folder of the same name is told apart too.
+    const opening = Boolean(rValueFile && !plotData && !rValueFile.parseError);
+    // Counts the waits for a change to settle, to look again after each.
+    const [waits, setWaits] = useState(0);
 
-    // A request belongs to the server and model it was sent to: another one
-    // (or leaving the page) ends it, so it never holds up the next.
+    // A request belongs to its target and key: another one (or leaving the
+    // page) ends it, so it never holds up the next.
     useEffect(() => () => {
         abortRef.current?.abort();
         abortRef.current = null;
         inFlightRef.current = false;
-    }, [baseUrl, model, apiKey]);
+    }, [target, opening, apiKey]);
 
     useEffect(() => {
-        if (!enabled || nSteps < 2) return;
+        if (opening) lastLlmRef.current = NOT_ASKED;
+    }, [opening]);
+
+    useEffect(() => {
+        if (!enabled || nSteps < 2) return undefined;
         const status = classifyRun(plotDataRef.current);
         const stats = watchdogRunStats(plotDataRef.current);
+        if (lastLlmRef.current.target !== target) lastLlmRef.current = NOT_ASKED;
+        const last = lastLlmRef.current;
 
+        // The note goes with the verdict, and with what it was written for.
         setState((current) => (
-            current.status === status
+            current.status === status && (last !== NOT_ASKED || current.source === 'heuristic')
                 ? current
                 : { ...current, status, source: 'heuristic', note: null }
         ));
 
-        if (!baseUrl || !model || !keySettled || inFlightRef.current) return;
-        const statusChanged = status !== lastLlmRef.current.status;
-        const intervalElapsed = Date.now() - lastLlmRef.current.at >= watchdogIntervalMin * MS_PER_MINUTE;
-        if (!statusChanged && !(intervalElapsed && significantChange(lastLlmRef.current.stats, stats))) {
-            return;
+        if (chartedRef.current?.run !== run) {
+            chartedRef.current = { run, since: chartedRef.current ? performance.now() : -Infinity };
+        }
+
+        if (!baseUrl || !model || inFlightRef.current) return undefined;
+        const statusChanged = status !== last.status;
+        const intervalElapsed = Date.now() - last.at >= watchdogIntervalMin * MS_PER_MINUTE;
+        if (!statusChanged && !(intervalElapsed && significantChange(last.stats, stats))) {
+            return undefined;
+        }
+        const wait = Math.max(settingsSettleIn(), RUN_SETTLE_MS - (performance.now() - chartedRef.current.since));
+        if (wait > 0) {
+            const timer = setTimeout(() => setWaits((count) => count + 1), wait);
+            return () => clearTimeout(timer);
         }
 
         inFlightRef.current = true;
@@ -114,7 +140,7 @@ export const useWatchdog = ({ rValueFile, settings }) => {
             baseUrl,
             model,
             apiKey,
-            messages: buildWatchdogMessages(stats, status, lastLlmRef.current.status, column),
+            messages: buildWatchdogMessages(stats, status, last.status, column),
             temperature: temperatureFor({ baseUrl, model }, 0),
             signal: controller.signal
         })).then((reply) => {
@@ -133,10 +159,11 @@ export const useWatchdog = ({ rValueFile, settings }) => {
             if (abortRef.current !== controller) return;
             // Record the attempt either way so a broken server is retried on
             // the throttle schedule instead of every poll.
-            lastLlmRef.current = { status, stats, at: Date.now() };
+            lastLlmRef.current = { target, status, stats, at: Date.now() };
             inFlightRef.current = false;
         });
-    }, [enabled, nSteps, lastValue, baseUrl, model, apiKey, keySettled, watchdogIntervalMin, column]);
+        return undefined;
+    }, [enabled, nSteps, lastValue, run, target, baseUrl, model, apiKey, waits, watchdogIntervalMin, column]);
 
     if (!enabled || nSteps < 2) {
         return { status: 'off', source: 'heuristic', note: null, lastCheckedAt: null, column, allTerms };

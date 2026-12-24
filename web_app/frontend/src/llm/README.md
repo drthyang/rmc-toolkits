@@ -258,11 +258,20 @@ validation's live arms are offered compute-only tools: no view or change tool re
    reader's line.
 9. **`watchdog/`**: the convergence rule over every ln(χ²) term of the .log and their total
    (`seriesTrend`, `judgeConvergence`) is the **source of truth** for the badge, `assess_convergence`
-   and the context's `watchdog_status`. The LLM only writes the tooltip note, and only when the status flips or enough new data
-   arrived. Its request runs at temperature 0, or with none for a model that takes none (Claude:
-   `provider/sampling.js`). Another address, model or key ends the request before it. A new address
-   is asked at once with its own saved key; a key being typed is used only once it has stayed the
-   same for two seconds (`KEY_SETTLE_MS`), so no part of one is ever sent.
+   and the context's `watchdog_status`. The LLM only writes the tooltip note, and only about a new run, at a new address or model,
+   when the status flips or when enough new data arrived. A note is shown only for the run, address and
+   model it was written for; a run is told by the folder and stem of its first log, and by being opened
+   anew, and one that is charted for less than a tenth of a second on the way to another (while a folder
+   is opened) is not asked about. Its request runs at temperature 0, or with none for a model that
+   takes none (Claude: `provider/sampling.js`). Another run, address, model or key ends the request before it. The key,
+   model and interval fields save at every character, and after a new address the connection test may
+   choose a model: so a change of address, key, model or interval, made in whatever way, is used only
+   once none of the four has been saved for two seconds (`settings.js` `settingsSettleIn`; a save of the
+   same value counts, as an empty interval and "1" are both saved as 1), also when the badge first
+   appears in the middle of it. A new address is then asked with its own saved key. A part
+   of a key is sent only when the typing pauses for longer than that or the page is reloaded in the
+   middle of it, and only to that key's own address. A new key alone does not make a note due: one
+   refused for want of a key comes with the next new status or data.
 10. **`useAssistant.js`, `useCopilot.js` and `components/`**
     - `useAssistant()` holds the settings, the connection probe (with auto-connect) and the run
       context.

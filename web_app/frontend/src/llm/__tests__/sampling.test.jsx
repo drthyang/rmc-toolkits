@@ -228,8 +228,10 @@ describe('the watchdog\'s request (useWatchdog → completeChat)', () => {
                 sent.push({ host: new URL(url).host, key: headers.Authorization ?? null, signal });
                 signal?.addEventListener('abort', () => reject(signal.reason));
             })));
-            saveSettings({ ...DEFAULT_SETTINGS, baseUrl: OTHER, apiKey: 'other-key' });
-            saveSettings({ baseUrl: BOX, model: 'm', apiKey: '', watchdogEnabled: true });
+            saveSettings({ ...DEFAULT_SETTINGS, baseUrl: OTHER, apiKey: 'other-key', model: 'm' });
+            saveSettings({ baseUrl: BOX, apiKey: '', watchdogEnabled: true });
+            // All saved long before the badge appears.
+            await wait(60000);
         });
         afterEach(() => {
             vi.useRealTimers();
@@ -263,11 +265,11 @@ describe('the watchdog\'s request (useWatchdog → completeChat)', () => {
             expect(keys()).toEqual([['box.test', null], ['box.test', 'Bearer other-key-2']]);
         });
 
-        it('another address is asked at once with its own key, in the middle of the typing too', async () => {
+        it('another address, chosen in the middle of the typing, is asked with its own key', async () => {
             await show();
             await type('sec');
             await save({ baseUrl: OTHER });
-            await wait(0);
+            await wait(2000);
             expect(keys()).toEqual([['box.test', null], ['other.test', 'Bearer other-key']]);
             await wait(5000);
             expect(sent).toHaveLength(2);

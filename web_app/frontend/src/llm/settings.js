@@ -83,6 +83,20 @@ const readStorage = () => {
 let snapshot = null;
 const listeners = new Set();
 
+// The fields of the key, the model and the watchdog's interval save at every
+// character, and after a new address the connection test may choose a model. So
+// one of these is taken for whole only once none has been saved for this long.
+// What was there when the page opened is whole.
+const SETTLE_MS = 2000;
+const SETTLING = ['baseUrl', 'model', 'apiKey', 'watchdogIntervalMin'];
+let changedAt = -Infinity;
+
+/** Milliseconds until the settings a request is made with count as whole; 0 when they do. */
+export const settingsSettleIn = () => {
+    // Not the time of day, which jumps when the computer's clock is set.
+    return Math.max(0, SETTLE_MS - (performance.now() - changedAt));
+};
+
 export const loadSettings = () => {
     if (!snapshot) snapshot = readStorage();
     return snapshot;
@@ -93,6 +107,8 @@ export const saveSettings = (patch) => {
     const next = { ...loadSettings(), ...patch };
     if (patch.apiKey !== undefined) next.apiKeys = setKey(next.apiKeys, next.baseUrl, patch.apiKey);
     snapshot = resolve(next);
+    // Also when the value is the same: an empty interval and "1" are both saved as 1.
+    if (SETTLING.some((name) => name in patch)) changedAt = performance.now();
     writeStorage(snapshot);
     listeners.forEach((listener) => listener());
     return snapshot;
