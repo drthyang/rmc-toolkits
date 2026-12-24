@@ -97,7 +97,7 @@ class VolumeRouteTests(unittest.TestCase):
         answer = self.ask()
         self.assertEqual(answer.status_code, 200)
         self.assertEqual(answer.get_json(), {
-            "control": {"name": "a.dat", "text": "﻿TITLE :: box\r\nLOG\x0b::\n", "problem": None},
+            "control": {"name": "a.dat", "text": "\ufeffTITLE :: box\r\nLOG\x0b::\n", "problem": None},
             "files": ["t.dat", "t_calc.dat", "x.h5", "x_calc.h5"],
         })
 

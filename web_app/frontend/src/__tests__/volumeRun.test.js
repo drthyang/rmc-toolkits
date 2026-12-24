@@ -52,7 +52,7 @@ describe('a picked folder', () => {
 
     it('finds the pair the control file names in a subfolder, and hands the control file on', async () => {
         const run = await pick({
-            'a.rmc6f': RMC6F, 'a.dat': `﻿LOGARITHMIC ::\n${control('./inputs/v.h5')}`, 'a_FQ1.csv': '',
+            'a.rmc6f': RMC6F, 'a.dat': `\ufeffLOGARITHMIC ::\n${control('./inputs/v.h5')}`, 'a_FQ1.csv': '',
             'inputs/v.h5': 'measured', 'inputs/v_calc.h5': 'fitted', 'v.h5': 'another', 'v_calc.h5': 'another'
         });
         const { volumes, textOnly } = await pickedRunVolumes(run);

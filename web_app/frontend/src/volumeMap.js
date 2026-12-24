@@ -135,6 +135,28 @@ export const sliceColours = (slice, view, scales) => {
     return new Uint32Array(bytes.buffer);
 };
 
+/**
+ * How many voxels of the slice are drawn as too large to show. In the split view
+ * each side counts what it shows: the data below the diagonal, the fit above it,
+ * and a voxel the diagonal cuts, both.
+ */
+export const tooLargeDrawn = (slice, view) => {
+    const [nx, ny] = [slice.x.values.length, slice.y.values.length];
+    const [lower, upper] = VIEWS[view].map((name) => slice[name]);
+    // Counted from the lower left, where an axis stored downwards ends.
+    const place = (values, i) => (values.at(-1) < values[0] ? values.length - 1 - i : i);
+    let count = 0;
+    for (let pixel = 0; pixel < slice.leftOut.length; pixel += 1) {
+        if (slice.leftOut[pixel] || (lower[pixel] !== Infinity && upper[pixel] !== Infinity)) continue;
+        const ix = place(slice.x.values, pixel % nx);
+        const iy = place(slice.y.values, Math.floor(pixel / nx));
+        const below = ix * ny + iy * nx < nx * ny;
+        const above = (ix + 1) * ny + (iy + 1) * nx > nx * ny;
+        if ((below && lower[pixel] === Infinity) || (above && upper[pixel] === Infinity)) count += 1;
+    }
+    return count;
+};
+
 /** The picture's pixels (RGBA bytes); clear outside the grid. */
 export const paintSlice = (map, colours) => {
     const pixels = new Uint32Array(map.length);

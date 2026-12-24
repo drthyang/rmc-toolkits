@@ -14,7 +14,7 @@ import {
 import InfoBadge from '../ui/InfoBadge';
 import { sampleColormap } from '../colormaps';
 import { readVolumeFit } from '../volumeFit';
-import { DIFFERENCE_MAP, LEFT_OUT, TOO_LARGE, VALUE_MAP, VIEWS } from '../volumeMap';
+import { DIFFERENCE_MAP, LEFT_OUT, TOO_LARGE, VALUE_MAP, tooLargeDrawn } from '../volumeMap';
 import { formatIndex, formatValue } from '../volumeNumbers';
 import { colourLimits, firstIndex, planesOf, sliceVolume, volumePlanes } from '../volumeSlice';
 import AppFooter from './AppFooter';
@@ -149,14 +149,8 @@ function VolumeView({ volume, name }) {
     const handlePoint = useCallback((pixel) => setPointed(pixel), []);
     const point = pointed === null ? null : { ix: pointed % across, iy: Math.floor(pointed / across) };
     const isDifference = view === 'difference';
-    const tooLarge = useMemo(() => {
-        const names = new Set(VIEWS[view]);
-        let count = 0;
-        for (let i = 0; i < slice.leftOut.length; i += 1) {
-            if (!slice.leftOut[i] && [...names].some((each) => slice[each][i] === Infinity)) count += 1;
-        }
-        return count;
-    }, [slice, view]);
+    const tooLarge = useMemo(() => tooLargeDrawn(slice, view), [slice, view]);
+    const quantity = isDifference ? 'Data − calculated' : logarithmic === null && !takenAsLogarithms ? 'As stored' : 'Intensity';
 
     return (
         <>
@@ -180,6 +174,7 @@ function VolumeView({ volume, name }) {
                             ))}
                         </Segmented>
                     </Control>
+                    <Switch label="HKL grid" checked={showGrid} onChange={(event) => setShowGrid(event.target.checked)} />
                 </ControlGroup>
                 {last > 0 && (
                     <ControlGroup label="Slice">
@@ -228,9 +223,6 @@ function VolumeView({ volume, name }) {
                         </>
                     )}
                     <Pill size="md" onClick={() => setChosen({})} disabled={!Object.keys(chosen).length}>Auto</Pill>
-                </ControlGroup>
-                <ControlGroup label="Options">
-                    <Switch label="HKL grid" checked={showGrid} onChange={(event) => setShowGrid(event.target.checked)} />
                     {logarithmic === null && (
                         <Switch
                             label="Values are logarithms" checked={takenAsLogarithms}
@@ -256,7 +248,7 @@ function VolumeView({ volume, name }) {
                     point={point} onPoint={handlePoint} label={`${VIEW_LABELS[view]}, ${plane} plane at ${place} r.l.u.`}
                 />
                 <Readout slice={slice} point={point} pixel={pointed} />
-                <Legend view={view} scale={isDifference ? scales.difference : scales.values} tooLarge={tooLarge} />
+                <Legend quantity={quantity} colormap={isDifference ? DIFFERENCE_MAP : VALUE_MAP} scale={isDifference ? scales.difference : scales.values} tooLarge={tooLarge} />
                 {logarithmic && (
                     <CardNote>
                         RMCProfile fitted the logarithms. The map shows intensities, so the difference here is not the one it made small.
@@ -267,11 +259,6 @@ function VolumeView({ volume, name }) {
                         {takenAsLogarithms
                             ? 'Linear or logarithmic: not known. Shown as intensity, exp() of the stored values, as you chose.'
                             : 'Linear or logarithmic: not known. Shown as stored.'}
-                    </CardNote>
-                )}
-                {tooLarge > 0 && (
-                    <CardNote>
-                        {tooLarge === 1 ? '1 voxel of this slice is' : `${tooLarge} voxels of this slice are`} too large to show.
                     </CardNote>
                 )}
             </Card>
@@ -294,14 +281,13 @@ function Readout({ slice, point, pixel }) {
     );
 }
 
-function Legend({ view, scale, tooLarge }) {
-    const isDifference = view === 'difference';
+function Legend({ quantity, colormap, scale, tooLarge }) {
     return (
         <div className="ui-legend">
             <span className="ui-legend__item">
-                {isDifference ? 'Data − calculated' : 'Intensity'}
+                {quantity}
                 <span>{formatValue(scale.low)}</span>
-                <span className="volume-colourbar" style={{ background: gradient(isDifference ? DIFFERENCE_MAP : VALUE_MAP) }} />
+                <span className="volume-colourbar" style={{ background: gradient(colormap) }} />
                 <span>{formatValue(scale.high)}</span>
                 {scale.log && <span>(log)</span>}
             </span>
@@ -312,7 +298,7 @@ function Legend({ view, scale, tooLarge }) {
             {tooLarge > 0 && (
                 <span className="ui-legend__item">
                     <span className="ui-legend__swatch" style={{ background: cssColour(TOO_LARGE) }} />
-                    Too large to show
+                    Too large to show: {tooLarge} {tooLarge === 1 ? 'voxel' : 'voxels'} of this slice
                 </span>
             )}
         </div>

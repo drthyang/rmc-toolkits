@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import { COLORMAP_NAMES, getLut, sampleColormap } from '../colormaps.js';
 import {
-    LEFT_OUT, TOO_LARGE, marksBetween, markStep, onScale, paintSlice, pixelMap, pointAt, reciprocalLengths, sliceColours, sliceGeometry
+    LEFT_OUT, TOO_LARGE, marksBetween, markStep, onScale, paintSlice, pixelMap, pointAt, reciprocalLengths, sliceColours, sliceGeometry, tooLargeDrawn
 } from '../volumeMap.js';
 import { colourLimits, firstIndex, planesOf, sliceVolume } from '../volumeSlice.js';
 
@@ -222,6 +222,21 @@ describe('a logarithmic run shown as intensity', () => {
         expect(at('split', 24 + 4)).toEqual(TOO_LARGE);
         expect(at('difference', 4)).toEqual(TOO_LARGE);
         expect(at('data', 4)).not.toEqual(TOO_LARGE);
+    });
+
+    it.each([['HK', 0], ['HL', 1], ['KL', 2]])('%s: counts the voxels too large that are drawn, each side of the split its own', (plane, index) => {
+        // Both files hold some; l runs downwards.
+        const large = (every) => (h, k, l) => ((h + 2 * k + 3 * l) % every ? 1 : 800);
+        const cut = sliceVolume(volumeOf(large(4), large(5)), plane, index, { exponential: true });
+        const geometry = sliceGeometry(cut, CELL);
+        const map = pixelMap(geometry, 900, Math.round((900 * geometry.height) / geometry.width));
+        const count = cut.leftOut.length;
+        ['data', 'split', 'calculated', 'difference'].forEach((view) => {
+            const colours = sliceColours(cut, view, { values: { low: 0, high: 5 }, difference: { low: -1, high: 1 } });
+            const magenta = new Uint32Array(new Uint8Array([...TOO_LARGE, 255]).buffer)[0];
+            const drawn = new Set([...new Set(map)].filter((value) => value >= 0 && colours[value] === magenta).map((value) => value % count));
+            expect([view, tooLargeDrawn(cut, view)]).toEqual([view, drawn.size]);
+        });
     });
 
     it('has colour limits that follow the intensities, not the left-out, the too large or the smallest one', () => {

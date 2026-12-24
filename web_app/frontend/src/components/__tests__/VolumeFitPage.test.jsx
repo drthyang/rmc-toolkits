@@ -234,17 +234,21 @@ describe('logarithms', () => {
         await show({ volumes: [source()] });
         expect(host.textContent).toContain('RMCProfile fitted the logarithms. The map shows intensities, so the difference here is not the one it made small.');
         expect(host.textContent).toContain('Rw of the logarithms 0.2119');
-        expect(host.textContent).toContain('1 voxel of this slice is too large to show.');
+        expect(host.textContent).toContain('Too large to show: 1 voxel of this slice');
         await pointAtPixel(Math.floor(canvas().width * 0.4), Math.floor(canvas().height * 0.7));
         const { h, k, l, data } = numbers();
         expect(Number(data)).toBeCloseTo(Math.exp(stored(h / 0.25, (k + 1) / 0.5, (l - 1) / -0.5)), 2);
         expect(host.textContent).not.toContain('Values are logarithms');
+        expect(host.querySelector('.ui-legend').textContent).toMatch(/^Intensity/);
+        await press('Calculated');
+        expect(host.textContent).not.toContain('Too large to show');
     });
 
     it('are not guessed: values as stored, until the switch says otherwise', async () => {
         readVolumeFit.mockImplementation(async () => volumeOf({ logarithmic: null }, stored, () => 0.5));
         await show({ volumes: [source()] });
         expect(host.textContent).toContain('Linear or logarithmic: not known. Shown as stored.');
+        expect(host.querySelector('.ui-legend').textContent).toMatch(/^As stored/);
         const box = [...host.querySelectorAll('label')].find((label) => label.textContent === 'Values are logarithms').querySelector('input');
         expect(box.checked).toBe(false);
         await pointAtPixel(Math.floor(canvas().width * 0.4), Math.floor(canvas().height * 0.7));
@@ -252,5 +256,6 @@ describe('logarithms', () => {
         await act(async () => { box.click(); });
         expect(Number(numbers().data)).toBeCloseTo(Math.exp(asStored), 3);
         expect(host.textContent).toContain('as you chose');
+        expect(host.querySelector('.ui-legend').textContent).toMatch(/^Intensity/);
     });
 });

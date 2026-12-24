@@ -18,12 +18,11 @@ vi.mock('../components/PcaKdePage', () => ({ default: () => null }));
 vi.mock('../components/OrientationPage', () => ({ default: () => null }));
 vi.mock('../components/VolumeFitPage', async () => {
     const { useEffect } = await import('react');
-    return {
-        default: ({ run, active }) => {
-            useEffect(() => { pages.volume.push('open'); return () => pages.volume.push('gone'); }, []);
-            return <p>{`volumes ${run.volumes.map(({ name }) => name).join()} ${active ? 'shown' : 'hidden'}`}</p>;
-        }
-    };
+    function PageStub({ run, active }) {
+        useEffect(() => { pages.volume.push('open'); return () => pages.volume.push('gone'); }, []);
+        return <p>{`volumes ${run.volumes.map(({ name }) => name).join()} ${active ? 'shown' : 'hidden'}`}</p>;
+    }
+    return { default: PageStub };
 });
 vi.mock('../browserData', async (original) => ({ ...await original(), isStaticMode: () => mode.fixed, supportsFileSystemAccess: () => false }));
 const mode = vi.hoisted(() => ({ fixed: true }));
