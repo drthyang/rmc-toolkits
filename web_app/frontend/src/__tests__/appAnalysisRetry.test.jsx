@@ -311,8 +311,11 @@ describe('App: an analysis request that failed on a server folder', () => {
         await open('PCA Ellipsoid');
         const held = [];
         server.hold = (kind) => (kind === 'pca/sites' ? new Promise((resolve) => { held.push(resolve); }) : null);
+        const [line] = problems();
         for (let i = 0; i < 6; i += 1) await check();
         expect(held).toHaveLength(1);
+        // What failed stays said, in the same line, until the answer comes.
+        expect(problems()[0]).toBe(line);
         server.fail = null;
         await act(async () => { held[0](); });
         await settle();
