@@ -82,7 +82,8 @@ const formatBin = (value) => {
     const number = Number(value);
     return Number.isFinite(number) ? String(Math.round(number * 1e6) / 1e6) : (String(value).trim() || '…');
 };
-const formatWindow = (min, max) => `${formatBound(min)}–${formatBound(max)} Å`;
+/** A window as the page labels it: "2.21–2.65 Å". */
+export const formatWindow = (min, max) => `${formatBound(min)}–${formatBound(max)} Å`;
 
 /** The triplet as the page names it: "Se–Ta–Se". */
 export const tripletText = (inputs) => {

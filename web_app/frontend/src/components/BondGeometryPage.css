@@ -129,9 +129,41 @@
     }
 }
 
-/* The picked angle range in the angle card's header: "85–95°" and Clear. */
-.geom-range {
+/* The picked angle range in the angle card's header, "85–95°" and Clear, and
+   the bond-window warning with its "?". */
+.geom-range,
+.geom-window-cut {
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
+}
+
+/* The bond-window warning and a picked range together are wider than the card
+   on a two-column laptop page: they take a second row, never run off it. */
+.geom-hero > .ui-card__header > .ui-card__actions {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 0.25rem;
+}
+
+/* On a phone the kit's popover is a fixed sheet that keeps its place in the
+   unscrolled page, below the screen once the page has scrolled to this card.
+   The warning's numbers open under the card's header instead. */
+@media (max-width: 760px) {
+    .geom-hero > .ui-card__header {
+        position: relative;
+    }
+
+    .geom-window-cut .ui-info {
+        position: static;
+    }
+
+    .geom-window-cut .ui-info__popover {
+        position: absolute;
+        top: calc(100% + 0.4rem);
+        left: 0.75rem;
+        right: 0.75rem;
+        margin-top: 0;
+    }
 }

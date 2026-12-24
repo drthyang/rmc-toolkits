@@ -114,6 +114,7 @@ web_app/frontend/src/
   copilotHostTools.js            the host's tools for the dock as App passes them (CopilotChat's `tools`): the run's engine tools, the view tools and the change tool — one function for App and the tests that capture what the dock sends
   bondGeometryInputs.js          the Bond Geometry page's inputs, pure: the controls (DEFAULT_INPUTS, strings as typed), the boxes' ranges (BOND_GEOMETRY_LIMITS: windows 0–15 Å, bins 0.1–45°; the page reads them too), sameInputs / requestOf / sameRequest (the page's stale test), changedInputs (a change merged onto the boxes, refused in plain words naming the box and the argument), describeChange (the approval card's line and details) and toolInputs (the boxes as the tool's arguments)
   bondGeometryTabs.js            the Bond Geometry hero card's tabs as the Copilot's highlights reach them: grTabForFocus (which tab a data-copilot-focus on the card or its g(r) panel asks for)
+  bondWindowCheck.js             the Bond Geometry page's warning for a window that cuts a shell, pure: windowWarning(result, { partials, structure }) → { line, details } or null, by llm's windowCut (imported, never copied) and then only where each sentence is true of the engine's own count: it falls short too, neighbours lie just outside an end, and two windows on one pair are judged together; known misses in docs/algorithms/bond-geometry.md; the page's words only, nothing the Copilot reads
   bondNetwork.js                 the folded cell's bonds, pure: findSiteBonds (a linked-cell search over the 27 images of the average sites, the bonds the panel's earlier all-pairs loop drew), buildBondNetwork (capped at MAX_DRAWN_BONDS = 1500, those nearest the cell centre, counted), bondRadius, cloudOpacity
   bondGeometryControl.js         the Bond Geometry page's controller as the change tool reaches it: registerBondGeometry / getBondGeometry / waitForBondGeometry (the page registers while mounted), the controller's state() / stamp() / apply(inputs, { compute, clear }) (the page's own setters, then Compute once the boxes hold exactly those inputs), and createChangeHistory (the agent's changes: actor 'agent', before, after, epoch, for Undo)
   viewer3d.js                    crystal-direction math for the view tools (parseDirection, [uvw] ⟷ Cartesian, nearestLowIndex, viewUp: c up, b up down c) and the 3D-view registry (registerViewer / waitForViewer)
@@ -715,7 +716,7 @@ web_app/frontend/src/
   `--header-pinned-h`, which `App.jsx` measures — keep the tabs the header's last row there.
   A control reached with a key or focused by the app scrolls clear of that strip (`scroll-margin-block`,
   App.css); one being pressed gets no margin (`data-pressing`, inputModality.js), or the page would
-  jump under the finger. (WebKit does not scroll an input the app focuses clear of the strip.)
+  jump under the finger. (WebKit does not scroll an input the app focuses clear of the strip, so Bond Geometry scrolls the box Compute finds empty itself: `scrollIntoView({ block: 'nearest' })` after `focus()`.)
   WebGL canvases inside `.pca-canvas` / `.pca-structure` are absolutely positioned so their last
   pixel size never props a panel open. Stat rails never wrap raggedly: on a phone they are a
   two-column grid, and wider up `StatRail` measures whether its stats fit on one line and, if
