@@ -425,3 +425,8 @@ The AGPL is a strong copyleft license: you may use, study, modify, and redistrib
 software, but derivative works must also be released under the AGPLv3. Notably, if you run a
 modified version as a **network service**, you must offer its complete source code to the users
 of that service (AGPL §13). If you use rmc-toolkits in published research, please cite it.
+
+HDF5 files are read with [h5wasm](https://github.com/usnistgov/h5wasm), software developed by the National
+Institute of Standards and Technology (NIST), which contains the HDF5 library of The HDF Group. Their
+licences are in [`web_app/frontend/public/licenses/h5wasm.txt`](../web_app/frontend/public/licenses/h5wasm.txt)
+and are published with the site.
