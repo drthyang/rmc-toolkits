@@ -146,24 +146,3 @@
     justify-content: flex-end;
     row-gap: 0.25rem;
 }
-
-/* On a phone the kit's popover is a fixed sheet that keeps its place in the
-   unscrolled page, below the screen once the page has scrolled to this card.
-   The warning's numbers open under the card's header instead. */
-@media (max-width: 760px) {
-    .geom-hero > .ui-card__header {
-        position: relative;
-    }
-
-    .geom-window-cut .ui-info {
-        position: static;
-    }
-
-    .geom-window-cut .ui-info__popover {
-        position: absolute;
-        top: calc(100% + 0.4rem);
-        left: 0.75rem;
-        right: 0.75rem;
-        margin-top: 0;
-    }
-}

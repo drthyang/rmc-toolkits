@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Tsung-Han Yang
 
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { act } from 'react';
@@ -89,12 +89,13 @@ describe('popover on a phone', () => {
     beforeEach(() => {
         screen = { trigger: 400, text: 200, origin: 0, header: 70, shown: true, sheet: true };
         vi.stubGlobal('innerHeight', 874);
-        vi.stubGlobal('matchMedia', () => ({ matches: screen.sheet }));
+        vi.stubGlobal('matchMedia', (query) => ({ matches: screen.sheet && (query === popover.PLACED_QUERY || !screen.wide) }));
         vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function rect() {
             if (this.matches('.app-header')) return box(screen.header - 195, 195);
             if (this.matches('.main-content')) return box(0, RAIL);
-            if (this.matches('.ui-info__popover')) return screen.shown ? box(spot().top, spot().bottom - spot().top) : box(0, 0);
-            return box(screen.trigger, 16);
+            if (this.matches('.ui-info__popover')) return screen.shown ? { ...box(spot().top, spot().bottom - spot().top), width: 300 } : box(0, 0);
+            const left = screen.left ?? 0;
+            return { ...box(screen.trigger, 16), left, right: left + 16 };
         });
         vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(() => (screen.shown ? [{}] : []));
         vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(() => screen.text);
@@ -184,6 +185,64 @@ describe('popover on a phone', () => {
         screen.shown = true;
         window.dispatchEvent(new Event('scroll'));
         expect(spot().top).toBeCloseTo(222, 0);
+    });
+
+    it('takes the edge that fits the window as it is now, also once the phone is turned', () => {
+        const left = () => px(pop().style.getPropertyValue('--popover-left'));
+        open();
+        // Turned: the badge is near the right edge of an 874 px window.
+        Object.assign(screen, { wide: true, left: 800 });
+        vi.stubGlobal('innerWidth', 874);
+        window.dispatchEvent(new Event('resize'));
+        expect(left()).toBe(816 - 300);
+        window.dispatchEvent(new Event('scroll'));
+        expect(left()).toBe(816 - 300);
+    });
+
+    it('is placed again when the header strip changes its height', () => {
+        const observers = [];
+        vi.stubGlobal('ResizeObserver', class {
+            constructor(callback) { observers.push(callback); }
+
+            observe() {}
+
+            disconnect() {}
+        });
+        Object.assign(screen, { trigger: 700, text: 2000 });
+        open();
+        expect(spot().top).toBeCloseTo(76, 0);
+        screen.header = 120;
+        observers.forEach((callback) => callback([]));
+        expect(spot().top).toBeCloseTo(126, 0);
+    });
+
+    it('leaves no listener behind when it is taken off the page while open', () => {
+        const live = new Set();
+        const key = (type, listener) => `${type} ${listener}`;
+        const { addEventListener, removeEventListener } = window;
+        vi.spyOn(window, 'addEventListener').mockImplementation((type, listener, ...rest) => {
+            live.add(key(type, listener));
+            addEventListener.call(window, type, listener, ...rest);
+        });
+        vi.spyOn(window, 'removeEventListener').mockImplementation((type, listener, ...rest) => {
+            live.delete(key(type, listener));
+            removeEventListener.call(window, type, listener, ...rest);
+        });
+        const ours = () => [...live].filter((name) => /^(scroll|resize) /.test(name));
+        open();
+        expect(ours()).toHaveLength(2);
+        act(() => root.render(null));
+        expect(ours()).toHaveLength(0);
+    });
+
+    it('no page style sheet places the popover itself', () => {
+        const src = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+        const placing = readdirSync(src, { recursive: true })
+            .filter((file) => file.endsWith('.css') && !file.endsWith('ui.css'))
+            .flatMap((file) => [...readFileSync(resolve(src, file), 'utf8').matchAll(/([^{}]*\.ui-info[^{}]*)\{([^{}]*)\}/g)]
+                .filter(([, , body]) => /(^|[\s;])(position|inset|top|right|bottom|left|max-height|overflow[-\w]*|transform)\s*:/.test(body))
+                .map(([, selector]) => `${file}: ${selector.trim()}`));
+        expect(placing).toEqual([]);
     });
 
     it('sets nothing on a desktop window', () => {

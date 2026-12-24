@@ -79,7 +79,7 @@ const visibleArea = (badge) => {
     return { top, bottom };
 };
 
-const place = (badge, popover, side, edge) => {
+const place = (badge, popover, { side, align }) => {
     const { style } = popover;
     // The offsets count from the box that holds a fixed popover: the window or,
     // in older WebKit, the scrolling shell. Read where 0 lands, less the
@@ -99,7 +99,7 @@ const place = (badge, popover, side, edge) => {
         height: popover.scrollHeight + popover.offsetHeight - popover.clientHeight,
         gap: PLACE_GAP_REM * rem
     });
-    const left = edge === 'end' ? at.right - origin.width : at.left;
+    const left = measurePopoverEdge(badge, align) === 'end' ? at.right - origin.width : at.left;
     style.setProperty('--popover-top', `${top - origin.top + shift}px`);
     style.setProperty('--popover-left', `${left - origin.left}px`);
     style.setProperty('--popover-max-h', `${maxHeight}px`);
@@ -107,26 +107,33 @@ const place = (badge, popover, side, edge) => {
     style.visibility = at.bottom > area.top && at.top < area.bottom ? '' : 'hidden';
 };
 
-const following = new WeakSet();
-
-/** Place an open popover, and keep it by its badge until it closes. */
-export const placePopover = (badge, popover, side, edge) => {
+/**
+ * Place an open popover, and keep it by its badge until it closes.
+ * Returns what ends that (its next opening and its unmount call it).
+ */
+export const placePopover = (badge, popover, options) => {
     const wanted = () => popover.getClientRects().length > 0 && window.matchMedia?.(PLACED_QUERY).matches;
-    if (!wanted()) return;
-    place(badge, popover, side, edge);
-    if (following.has(popover)) return;
-    following.add(popover);
-    const follow = (event) => {
-        if (event.target === popover) return;
-        if (wanted()) {
-            place(badge, popover, side, edge);
-            return;
-        }
+    if (!wanted()) return undefined;
+    // The shell measures its pinned header after a resize event (App.jsx).
+    let header = null;
+    const stop = () => {
         popover.style.visibility = '';
-        following.delete(popover);
+        header?.disconnect();
         window.removeEventListener('scroll', follow, true);
         window.removeEventListener('resize', follow);
     };
+    const follow = (event) => {
+        if (event.target === popover) return;
+        if (wanted()) place(badge, popover, options);
+        else stop();
+    };
+    place(badge, popover, options);
     window.addEventListener('scroll', follow, true);
     window.addEventListener('resize', follow);
+    const strip = document.querySelector('.app-header');
+    if (strip && typeof ResizeObserver !== 'undefined') {
+        header = new ResizeObserver(follow);
+        header.observe(strip);
+    }
+    return stop;
 };

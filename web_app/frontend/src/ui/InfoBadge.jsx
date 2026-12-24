@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Tsung-Han Yang
 
-import React, { useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { measurePopoverEdge, placePopover } from './popoverEdge';
 
 /**
@@ -27,10 +27,12 @@ import { measurePopoverEdge, placePopover } from './popoverEdge';
 const InfoBadge = ({ label = 'More information', children, align = 'start', side = 'below' }) => {
     const id = useId();
     const [edge, setEdge] = useState(null);
+    const stopRef = useRef(undefined);
+    useEffect(() => () => stopRef.current?.(), []);
     const place = ({ currentTarget: badge }) => {
-        const fitting = measurePopoverEdge(badge, align);
-        setEdge(fitting);
-        placePopover(badge, badge.querySelector('.ui-info__popover'), side, fitting);
+        setEdge(measurePopoverEdge(badge, align));
+        stopRef.current?.();
+        stopRef.current = placePopover(badge, badge.querySelector('.ui-info__popover'), { side, align });
     };
     // A tap opens the popover after its pointerenter, with its mouseenter.
     return (
