@@ -635,7 +635,8 @@ A **new configuration of the same run** — a Live Data save, picked up through 
 the same epoch, keeps the triplet and the typed windows, reloads the element list, the Model
 information card and the partials in place, and **drops** the computed distribution; the hero
 header shows a *new configuration* chip and the empty-state prompt reads "New configuration —
-Compute again.". The distribution is computed on demand, so it is never recomputed unasked, and a
+Compute again.". On a server folder the old model card stays until the new save is read; opening another
+folder clears it at once. The distribution is computed on demand, so it is never recomputed unasked, and a
 result from the previous configuration never sits next to the new model.
 
 ### Step 3 — The KPI rail

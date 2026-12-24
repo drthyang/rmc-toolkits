@@ -25,11 +25,12 @@ vi.mock('axios', () => ({
         get: vi.fn(async (url, { params }) => {
             const kind = url.split('/api/')[1];
             server.asked.push(kind);
-            if (server.hold) await server.hold(kind);
+            if (server.hold) await server.hold(kind, params);
             if (!server.isUp) throw new Error('Network Error');
             const dir = params.dir ?? params.path.split('/')[0];
-            const status = server.fail?.(kind);
+            const status = server.fail?.(kind, params);
             if (status === 'cut off') return { data: '{"sites": [' };
+            if (status?.shape !== undefined) return { data: status.shape };
             if (status) throw Object.assign(new Error('failed'), { response: { status, data: { error: `${kind} failed` } } });
             return { data: await server.answer(kind, dir) };
         }),
@@ -40,7 +41,7 @@ vi.mock('axios', () => ({
 vi.mock('../browserData', async (importOriginal) => ({
     ...(await importOriginal()), isStaticMode: () => false, supportsFileSystemAccess: () => false,
 }));
-vi.mock('../llm', () => ({ CopilotChat: () => null, WatchdogBadge: () => null }));
+vi.mock('../llm', async (importOriginal) => ({ ...(await importOriginal()), CopilotChat: () => null, WatchdogBadge: () => null }));
 vi.mock('../useCopilotRun', () => ({ default: () => ({ props: { plotFiles: [], rValueFile: null, symmetry: null }, tools: [] }) }));
 // What each page draws, as the text of its cards: which save of which folder.
 vi.mock('../components/ModelSummary', () => ({ default: ({ structure }) => (structure ? <i data-has="structure">{structure.of}</i> : null) }));
@@ -76,7 +77,11 @@ const ANSWERS = {
         referenceNumber: 1, element: 'A', grid: 2, axes: UNIT, mean: [0, 0, 0], halfWidths: [1, 1, 1], vmax: 1,
         axisCoords: [[-1, 1], [-1, 1], [-1, 1]], density: [0, 0, 0, 0, 0, 0, 0, 1], massLevels: {}, projections: null, count: 8, fitCount: 8, mass: 1,
     },
-    'pca/orientation': { frequency: 1 },
+    'pca/orientation': { frequency: 1, polygons: [], centers: [], counts: [], enhancement: [] },
+    triplets: {
+        triplet: ['A', 'B', 'A'], bond12: [2, 3], bond23: [2, 3], sharedEnds: true, binCenters: [90], binWidth: 180, sinCorrected: [1], density: [1],
+        angleCount: 8, apexCount: 8, coordination: [0, 8], coordinationSummary: { mean: 1, modal: 1, modalShare: 1 }, lengths12: { count: 8, uniqueBonds: 8, meanLength: 2.5 },
+    },
     'kde/slice': { density: [[-12, -12], [-12, -12]], grid: 2, vmin: -12, vmax: -12, contours: [], warnings: [], extent: [0, 1, 0, 1], planePolygon: [], slabCount: 0, fitCount: 0, messageCode: 'empty', message: 'No atoms in this slab.', bw: 0.03, center: 0.5, thickness: 0.08, log: true, kernel: null, uVector: [1, 0, 0], vVector: [0, 1, 0] },
     'plot/data': { title: 'partials' },
     'plot/metadata': { title: 't', metrics: {} },
@@ -258,15 +263,156 @@ describe('App: an analysis request that failed on a server folder', () => {
         expect(problems()).toHaveLength(0);
     });
 
-    it.each(CASES)('%s: a cut-off answer for %s counts as a failure', async (page, kind) => {
+    // Not the JSON this request is answered with: an error page, a proxy's own reply, a body cut off.
+    const SHAPES = ['cut off', { shape: {} }, { shape: [] }, { shape: null }, { shape: 7 }, { shape: { source: 'x', elements: ['A'], sites: 3, points: {}, density: 'no' } }];
+    it.each(CASES)('%s: an answer for %s that is not one counts as a failure, whatever its shape', async (page, kind) => {
         await liveData();
-        failing(kind, 'cut off');
-        await openPage(page);
+        for (const shape of SHAPES) {
+            failing(kind, shape);
+            await openPage(page);
+            expect(problems()).toHaveLength(1);
+            server.fail = null;
+            await check();
+            await settle();
+            expect(problems()).toHaveLength(0);
+            expect(PAGES[page].flatMap(drawn).every((text) => text === label('data'))).toBe(true);
+            // Asked anew, for the next shape.
+            await open('Dashboard');
+            failing(kind, shape);
+            server.files.data = folder('data', server.files.data[0].modified + 1);
+            await check();
+            await settle();
+        }
+    });
+
+    it('Compute: an answer that is not one is a line on the page, and is not repeated', async () => {
+        await openPage('Bond Geometry');
+        await click(inView().querySelector('#geom-tab-sin'));
+        const compute = () => act(async () => { inView().querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+        await liveData();
+        for (const shape of SHAPES) {
+            failing('triplets', shape);
+            await compute();
+            expect(problems()).toHaveLength(1);
+            expect(await askedBy(async () => { for (let i = 0; i < 3; i += 1) await check(); })).toEqual([]);
+            server.fail = null;
+            await compute();
+            expect(problems()).toHaveLength(0);
+            expect(inView().querySelector('[aria-label="Triplet result"]').textContent).toContain('1.0');
+        }
+    });
+
+    // RMCProfile saves the model first; the page asks for the partials while
+    // that file is still being written, and the server refuses it.
+    const partials = (extra) => { server.files.data = server.files.data.map((file) => (file.name.includes('partials') ? { ...file, ...extra } : file)); };
+    it.each(['a check', 'a Load', 'opening the page again'])('asks for a refused file once more when it changed: %s', async (how) => {
+        if (how !== 'a Load') await liveData();
+        await openPage('Bond Geometry');
+        failing('plot/data', 400);
+        server.files.data = folder('data', 2, 2);
+        partials({ modified: 2, size: 0 });
+        await (how === 'a Load' ? load() : check());
+        await settle();
+        expect(problems()).toHaveLength(1);
+        // Nothing of that file changed: not asked again, by a log line, a check or a Load.
+        expect((await askedBy(async () => {
+            for (let i = 3; i < 6; i += 1) {
+                server.files.data = server.files.data.map((file) => (file.name.endsWith('.log') ? { ...file, size: i } : file));
+                await (how === 'a Load' ? load() : check());
+            }
+            await load();
+        })).filter((kind) => kind !== 'structure')).toEqual([]);
+        // Gone for a moment, then whole.
+        const whole = server.files.data;
+        server.files.data = whole.filter((file) => !file.name.includes('partials'));
+        await (how === 'a Load' ? load() : check());
+        server.files.data = whole;
+        partials({ modified: 3, size: 500 });
+        server.fail = null;
+        if (how === 'opening the page again') await open('Dashboard');
+        const again = await askedBy(() => (how === 'a Load' ? load() : check()));
+        expect(again.filter((kind) => kind === 'plot/data')).toHaveLength(how === 'opening the page again' ? 0 : 1);
+        if (how === 'opening the page again') await openPage('Bond Geometry');
+        expect(problems()).toHaveLength(0);
+        expect(drawn('plot/data')).toEqual(['data2']);
+        expect((await askedBy(async () => { await check(); await check(); })).filter((kind) => kind !== 'structure')).toEqual([]);
+    });
+
+    it('a refused file that changes and is refused again keeps its line', async () => {
+        await liveData();
+        failing('plot/data', 400);
+        await openPage('Bond Geometry');
+        for (let i = 2; i < 5; i += 1) {
+            partials({ modified: i });
+            expect((await askedBy(check)).filter((kind) => kind === 'plot/data')).toHaveLength(1);
+            expect(problems()).toHaveLength(1);
+        }
+    });
+
+    it('the readout and the map end together before they are asked again', async () => {
+        await liveData();
+        const held = [];
+        // The readout is asked with smoothing 0; the map takes its time.
+        server.fail = (kind, params) => (kind === 'pca/orientation' && !params.smoothing ? 500 : null);
+        server.hold = (kind, params) => (kind === 'pca/orientation' && params.smoothing ? new Promise((resolve) => { held.push(resolve); }) : null);
+        await openPage('Displacement Directions');
+        for (let i = 0; i < 8; i += 1) await check();
+        expect(held).toHaveLength(1);
+        await act(async () => { held[0](); });
         expect(problems()).toHaveLength(1);
         server.fail = null;
         await check();
-        await settle();
+        expect(held).toHaveLength(2);
+        await act(async () => { held[1](); });
         expect(problems()).toHaveLength(0);
+        expect(drawn('pca/orientation')).toEqual(['data1']);
+    });
+
+    it.each(CASES)('%s: a Load while %s is on its way counts when that request fails, once', async (page, kind) => {
+        const held = [];
+        server.hold = (one) => (one === kind ? new Promise((resolve) => { held.push(resolve); }) : null);
+        await openPage(page);
+        let left = held.length;
+        expect(left).toBeGreaterThan(0);
+        // The Dashboard asks for its own structure.
+        server.hold = null;
+        await load();
+        await load();
+        // What was on its way fails; what is asked after it does not.
+        server.fail = (one) => (one === kind && left-- > 0 ? 500 : null);
+        const again = await askedBy(async () => { await act(async () => { held.forEach((answer) => answer()); }); await settle(); });
+        expect(again).toContain(kind);
+        expect(problems()).toHaveLength(0);
+        expect(await askedBy(async () => { await check(); await check(); })).toEqual([]);
+    });
+
+    it('a Load while a request is on its way that fails for good adds one request, not more', async () => {
+        const held = [];
+        server.hold = (kind) => (kind === 'pca/sites' ? new Promise((resolve) => { held.push(resolve); }) : null);
+        failing('pca/sites');
+        await openPage('PCA Ellipsoid');
+        await load();
+        server.hold = null;
+        expect(await askedBy(async () => { await act(async () => { held[0](); }); await settle(); await check(); })).toEqual(['pca/sites']);
+        expect(problems()).toHaveLength(1);
+    });
+
+    it('Bond Geometry: another folder clears the model card at once, a save of the same one keeps it', async () => {
+        await liveData();
+        await openPage('Bond Geometry');
+        expect(drawn('structure')).toEqual(['data1']);
+        const held = [];
+        server.hold = (kind) => (kind === 'structure' ? new Promise((resolve) => { held.push(resolve); }) : null);
+        server.files.data = folder('data', 2);
+        await check();
+        expect(drawn('structure')).toEqual(['data1']);
+        await act(async () => { held.splice(0).forEach((answer) => answer()); });
+        expect(drawn('structure')).toEqual(['data2']);
+        await loadFolder('b');
+        expect(drawn('structure')).toEqual([]);
+        await act(async () => { held.splice(0).forEach((answer) => answer()); });
+        await settle();
+        expect(drawn('structure')).toEqual(['b1']);
     });
 
     it.each([500, 'cut off'])('Bond Geometry: a listing that failed (%s) is no word on the partials', async (status) => {
@@ -386,18 +532,30 @@ describe('App: an analysis request that failed on a server folder', () => {
         let page = names[0];
         let dir = 'data';
         let save = 1;
+        // The partials' file is being written: refused, until it is whole and its entry another one.
+        let isWriting = false;
+        let share = 0;
+        let stamp = 1;
+        const write = (writing) => {
+            isWriting = writing;
+            stamp += 1;
+            server.files[dir] = server.files[dir].map((file) => (file.name.includes('partials') ? { ...file, modified: stamp, size: writing ? 0 : 9 } : file));
+        };
+        server.fail = (kind) => (isWriting && kind === 'plot/data' ? 400 : random(3) < share ? 500 : null);
         await openPage(page);
-        for (let round = 0; round < 6; round += 1) {
+        for (let round = 0; round < 4; round += 1) {
             for (let i = 0; i < 8; i += 1) {
-                const event = random(7);
-                if (event < 2) { const share = random(3); server.fail = () => (random(3) < share ? 500 : null); }
+                const event = random(8);
+                if (event < 2) share = random(3);
+                else if (event === 6) write(!isWriting);
                 else if (event === 2) { page = names[random(4)]; await openPage(page); }
                 else if (event === 3) { save += 1; server.files[dir] = folder(dir, save); }
                 else if (event === 4) { dir = dir === 'b' ? 'data' : 'b'; await loadFolder(dir); }
                 else if (event === 5) await load();
                 await check();
             }
-            server.fail = null;
+            share = 0;
+            if (isWriting) write(false);
             // The longest pause is ten checks.
             for (let i = 0; i < 11; i += 1) await check();
             await settle();

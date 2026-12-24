@@ -1019,7 +1019,10 @@ and Displacement Directions pages send theirs through `readServer()`: structure,
 volume, direction histogram, partials. After each listing the Dashboard's check calls `retryFailedReads()`,
 which asks again for what failed on the page in view, by the same rules: the same pace (each request counts
 its own), at once on a **Load**, not after a 400, and not in a folder without a model, where a new one is a
-new configuration. The page's message stays until the next outcome. A hidden page asks nothing; what fell due
+new configuration. A **Load** made while a request is out counts too: if that request fails, it is asked once
+more. A 400 about the partials' file, which the run may still be writing, holds until that file's size or
+time in the listing changes. An answer that lacks what the page draws (`usable()`: a cut-off body, another
+server's reply) is a failure like any other. The page's message stays until the next outcome. A hidden page asks nothing; what fell due
 meanwhile, by a check or a **Load**, is asked when the page is opened. Bond Geometry's **Compute** is not
 among them: it runs when pressed, and is never repeated unasked.
 

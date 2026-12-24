@@ -33,7 +33,7 @@ import AppFooter from './AppFooter';
 import useCopilotViewer from '../useCopilotViewer';
 import './PcaKdePage.css';
 import { isDisplayed } from './pageVisibility';
-import { readServer } from '../serverReads';
+import { readServer, usable } from '../serverReads';
 import useSceneRenderer from './useSceneRenderer';
 import LostView from './LostView';
 
@@ -570,7 +570,7 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
         // cubicBox keeps all three axes on one scale, so the wall
         // projections come out the same size (Maksim's cubic layout).
         const params = { referenceNumber: selectedRef, grid, bw, extent, probability, clusterThreshold, cubicBox: true, projections: true };
-        return readServer(() => requestPca('kde', params), {
+        return readServer(() => requestPca('kde', params).then(usable('kde')), {
             pageRef,
             onAnswer: (data) => {
                 // Silent view reset on a genuinely new run: null the framing marker

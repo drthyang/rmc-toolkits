@@ -10,6 +10,7 @@
 
 import { hasModelFile } from './browserData';
 import { isDisplayed, onceDisplayed } from './components/pageVisibility';
+import { isSameSave } from './modelFile';
 import { mayRecover } from './plotDataCache';
 
 export const FIRST_RETRY = Object.freeze({ attempts: 0, pass: 0 });
@@ -22,47 +23,75 @@ export const takeCheck = ({ attempts, pass }) => (pass === 0
     ? { isDue: true, pace: { attempts: attempts + 1, pass: checksToPass(attempts + 1) } }
     : { isDue: false, pace: { attempts, pass: pass - 1 } });
 
-/** A payload as it came, if it is one: a cut-off body arrives as a raw string. */
-export const usablePayload = (payload) => {
-    if (payload && typeof payload === 'object') return payload;
+const areLists = (...values) => values.every((value) => Array.isArray(value) || ArrayBuffer.isView(value));
+const areNumbers = (...values) => values.every(Number.isFinite);
+// What the pages draw of each answer without asking whether it is there. Every
+// answer of the server (and of the browser engines) has it, an empty one too.
+const HOLDS = {
+    files: ({ files }) => areLists(files),
+    structure: ({ source, elements, points }) => typeof source === 'string' && areLists(elements, points),
+    slice: ({ density, center, thickness }) => areLists(density) && areNumbers(center, thickness),
+    sites: ({ elements, sites }) => areLists(elements, sites),
+    kde: ({ axes, mean, halfWidths, axisCoords, density, grid, vmax, count, fitCount }) => (
+        areLists(axes, mean, halfWidths, axisCoords, density) && areNumbers(grid, vmax, count, fitCount)),
+    orientation: ({ polygons, centers, counts, enhancement }) => areLists(polygons, centers, counts, enhancement),
+    triplets: ({ triplet, bond12, bond23, binCenters, sinCorrected, density, binWidth, angleCount, apexCount }) => (
+        areLists(triplet, bond12, bond23, binCenters, sinCorrected, density) && areNumbers(binWidth, angleCount, apexCount))
+};
+
+/** Passes on an answer of this kind; anything else (a cut-off body, another server's reply) is a failure. */
+export const usable = (kind) => (answer) => {
+    if (answer && HOLDS[kind](answer)) return answer;
     throw new Error('No usable answer from the server');
 };
 
-// The reads without an answer yet, in the order the pages began them.
+// The reads a check may still ask again, in the order the pages began them.
 const reads = new Set();
 
 /**
- * Asks with `ask()` (a promise of the payload, an object) and calls `onAnswer(payload)`
+ * Asks with `ask()` (a promise of a usable answer) and calls `onAnswer(answer)`
  * or `onFailure(error)`: once for each attempt, until an answer comes, the
  * server refuses the request (mayRecover) or the returned cancel is called,
  * after which nothing is called. The page keeps what a failure says on screen
- * until the next outcome. `pageRef` is an element of the page: while that is
- * hidden nothing is asked again, and what fell due meanwhile is when it shows.
+ * until the next outcome. A refusal of a file, named by its entry in the
+ * listing as the error's `file`, holds only until that entry changes. `pageRef`
+ * is an element of the page: while that is hidden nothing is asked again, and
+ * what fell due meanwhile is when it shows.
  */
 export const readServer = (ask, { pageRef, onAnswer, onFailure }) => {
     let pace = FIRST_RETRY;
     let isAsking = false;
-    let isCancelled = false;
     let stopWaiting = null;
+    let refusedFile = null;
+    // The listing of a Load that came while the request was out.
+    let missedLoad = null;
     const send = async () => {
         stopWaiting = null;
+        refusedFile = null;
         isAsking = true;
+        let failure = null;
         try {
-            const answer = usablePayload(await ask());
-            if (isCancelled) return;
-            onAnswer(answer);
-            reads.delete(read);
+            const answer = await ask();
+            if (reads.has(read)) onAnswer(answer);
         } catch (error) {
-            if (isCancelled) return;
-            if (!mayRecover(error)) reads.delete(read);
-            onFailure(error);
-        } finally {
-            isAsking = false;
+            failure = error;
         }
+        isAsking = false;
+        if (!reads.has(read)) return;
+        if (failure && !mayRecover(failure)) refusedFile = failure.file ?? null;
+        if (!failure || (!mayRecover(failure) && !refusedFile)) reads.delete(read);
+        if (failure) onFailure(failure);
+        const files = missedLoad;
+        missedLoad = null;
+        if (files && reads.has(read)) read.check(files, true);
     };
     const read = {
-        check: (isLoad) => {
-            const { isDue, pace: next } = takeCheck(isLoad ? FIRST_RETRY : pace);
+        check: (files, isLoad) => {
+            if (isAsking && isLoad) missedLoad = files;
+            const isChanged = refusedFile !== null
+                && files.some((file) => file.path === refusedFile.path && !isSameSave(file, refusedFile));
+            if (refusedFile && !isChanged) return;
+            const { isDue, pace: next } = takeCheck(isLoad || isChanged ? FIRST_RETRY : pace);
             // Due while the last request is out, or waits for the page: that one counts.
             if (isDue && (isAsking || stopWaiting)) return;
             pace = next;
@@ -74,7 +103,6 @@ export const readServer = (ask, { pageRef, onAnswer, onFailure }) => {
     reads.add(read);
     send();
     return () => {
-        isCancelled = true;
         reads.delete(read);
         stopWaiting?.();
     };
@@ -86,5 +114,5 @@ export const readServer = (ask, { pageRef, onAnswer, onFailure }) => {
  * ask for, and a new one is a new configuration (App.jsx), which they read anyway.
  */
 export const retryFailedReads = (files, isLoad = false) => {
-    if (hasModelFile(files)) [...reads].forEach((read) => read.check(isLoad));
+    if (hasModelFile(files)) [...reads].forEach((read) => read.check(files, isLoad));
 };

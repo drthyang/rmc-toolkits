@@ -48,7 +48,7 @@ import useSiteCloud from '../useSiteCloud';
 import { tripletInputsFromRequest, tripletRequestFromInputs } from '../workers/triplets';
 import { registerBondGeometry } from '../bondGeometryControl';
 import { markUnread } from '../modelFile';
-import { readServer, usablePayload } from '../serverReads';
+import { readServer, usable } from '../serverReads';
 import { BOND_GEOMETRY_LIMITS, DEFAULT_INPUTS, sameRequest } from '../bondGeometryInputs';
 import { grTabForFocus } from '../bondGeometryTabs';
 import { windowWarning } from '../bondWindowCheck';
@@ -367,7 +367,7 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
         setComputing(true);
         setResultError(null);
         try {
-            const data = await requestPca('triplets', params);
+            const data = usable('triplets')(await requestPca('triplets', params));
             if (runEpoch.current !== epoch) return { ok: false, error: 'another run or configuration opened before it finished' };
             hasResult.current = true;
             setResult(data);
@@ -555,6 +555,9 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
             worker.terminate();
         };
     }, [isLocalRun, localStructure, localModel]);
+    // Another folder's model goes at once; the same folder's stays until its new
+    // save is read.
+    useEffect(() => { if (!isLocalRun) setStructure(null); }, [isLocalRun, directory]);
     useEffect(() => {
         if (isLocalRun) return undefined;
         setStructureError(null);
@@ -565,8 +568,8 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
         const ask = () => {
             const answer = axios
                 .get(`${API_BASE_URL}/api/structure`, { params: { dir: directory || '.', maxPoints: STRUCTURE_MAX_POINTS } })
-                .then((response) => response.data);
-            serverModelRef.current = answer.then((model) => model?.source ?? null);
+                .then((response) => usable('structure')(response.data));
+            serverModelRef.current = answer.then((model) => model.source);
             serverModelRef.current.catch(() => {}); // told below
             return answer;
         };
@@ -612,18 +615,18 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
             return () => { cancelled = true; };
         }
         // { partials }, null when the model has none; a failure when the server
-        // did not say which model it opened, or did not send its partials.
+        // did not say which model it opened, or did not send its partials. They
+        // can be refused because the run is still writing them.
         const ask = async () => {
-            const { files } = usablePayload((await axios.get(`${API_BASE_URL}/api/files`, { params: { dir: directory || '.' } })).data);
-            const isExpected = hasModelFile(files);
+            const { files } = usable('files')((await axios.get(`${API_BASE_URL}/api/files`, { params: { dir: directory || '.' } })).data);
             const model = await serverModelRef.current.catch((error) => {
-                if (isExpected) throw error;
+                if (hasModelFile(files)) throw error;
                 return null;
             });
-            if (!model && isExpected) throw new Error('The server did not name the open model');
             const [file] = modelPartials(files, model);
             if (!file || cancelled) return { partials: null };
-            const { data } = await axios.get(`${API_BASE_URL}/api/plot/data`, { params: { path: file.path } });
+            const { data } = await axios.get(`${API_BASE_URL}/api/plot/data`, { params: { path: file.path } })
+                .catch((error) => { throw Object.assign(error, { file }); });
             const unusable = plotPayloadError(data);
             if (unusable) throw new Error(unusable);
             return { partials: data };

@@ -19,7 +19,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { directionMapRequest, directionReadoutRequest } from './directionSettings';
-import { readServer, usablePayload } from './serverReads';
+import { readServer, usable } from './serverReads';
 
 const EMPTY = Object.freeze({ readout: null, map: null, ref: null });
 
@@ -55,7 +55,11 @@ export default function useDirectionHistogram({ requestPca, ready, selectedRef, 
             const mapPromise = smoothing > 0
                 ? requestPca('orientation', { ...directionMapRequest(site), ...extra })
                 : readoutPromise;
-            const [readout, map] = (await Promise.all([readoutPromise, mapPromise])).map(usablePayload);
+            // Both have ended before either is asked for again.
+            const ends = await Promise.allSettled([readoutPromise, mapPromise]);
+            const failed = ends.find(({ status }) => status === 'rejected');
+            if (failed) throw failed.reason;
+            const [readout, map] = ends.map(({ value }) => usable('orientation')(value));
             return { readout, map };
         };
         return readServer(ask, {

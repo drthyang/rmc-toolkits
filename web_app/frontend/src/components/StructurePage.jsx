@@ -44,7 +44,7 @@ import {
 import useCopilotViewer from '../useCopilotViewer';
 import './StructurePage.css';
 import { isDisplayed } from './pageVisibility';
-import { readServer } from '../serverReads';
+import { readServer, usable } from '../serverReads';
 import useSceneRenderer from './useSceneRenderer';
 import LostView from './LostView';
 
@@ -529,7 +529,7 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
         setError(null);
         return readServer(() => axios.get(`${API_BASE_URL}/api/structure`, {
             params: { dir: directory || '.', maxPoints: STRUCTURE_MAX_POINTS }
-        }).then((response) => response.data), {
+        }).then((response) => usable('structure')(response.data)), {
             pageRef,
             onAnswer: (data) => {
                 setStructure(data);
@@ -827,7 +827,7 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
         let cancel = null;
         const handle = setTimeout(() => {
             cancel = readServer(() => axios.get(`${API_BASE_URL}/api/kde/slice`, { params, signal: controller.signal })
-                .then((response) => response.data), {
+                .then((response) => usable('slice')(response.data)), {
                 pageRef,
                 onAnswer: (data) => setKdeResult({ request: kdeRequest, kde: data, error: null }),
                 onFailure: (err) => setKdeResult({

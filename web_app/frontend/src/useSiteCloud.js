@@ -17,7 +17,7 @@ import API_BASE_URL from './api';
 import { isStaticMode } from './browserData';
 import { markUnread } from './modelFile';
 import { unitCellVectors } from './pcaCrystalFrame';
-import { readServer } from './serverReads';
+import { readServer, usable } from './serverReads';
 import { analysisRoute } from './workers/requestGuards';
 
 // One worker for the whole app, never torn down: its parse cache is keyed by
@@ -182,7 +182,7 @@ export default function useSiteCloud({ directory, localRun, probability = 0.5, c
         }
         setLoadingSites(true);
         setSitesError(null);
-        return readServer(() => requestPca('sites', { probability, clusterThreshold }), {
+        return readServer(() => requestPca('sites', { probability, clusterThreshold }).then(usable('sites')), {
             pageRef,
             onAnswer: (data) => {
                 const refs = data.sites.map((site) => site.referenceNumber);

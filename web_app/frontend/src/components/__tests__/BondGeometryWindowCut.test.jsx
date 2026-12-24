@@ -42,7 +42,7 @@ vi.mock('axios', () => ({
             }
             if (url.endsWith('/api/structure')) {
                 await state.holdModel;
-                return { data: { ...BOX.structure, source: 'run/box.rmc6f' } };
+                return { data: { points: [], ...BOX.structure, elements: ['Kr', 'Ne'], source: 'run/box.rmc6f' } };
             }
             throw new Error(`unexpected ${url}`);
         }),
