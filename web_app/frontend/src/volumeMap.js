@@ -92,13 +92,13 @@ export const TOO_LARGE = [255, 0, 255];
 
 /**
  * Where a value lies on a colour scale, 0 to 1; what is outside the limits is
- * at the nearer end. `scale`: `{ low, high, log }`.
+ * at the nearer end. `scale`: `{ low, high, log }` with low < high; two limits
+ * too close to be told apart part the values into below and above.
  */
 export const onScale = (value, { low, high, log }) => {
-    const place = log
-        ? (Math.log(value > 0 ? value : 0) - Math.log(low)) / (Math.log(high) - Math.log(low))
-        : (value - low) / (high - low);
-    return Math.min(1, Math.max(0, place));
+    const [at, from, to] = log ? [Math.log(value > 0 ? value : 0), Math.log(low), Math.log(high)] : [value, low, high];
+    if (!(to > from)) return value < high ? 0 : 1;
+    return Math.min(1, Math.max(0, (at - from) / (to - from)));
 };
 
 const colourOf = (value, leftOut, scale, colormap) => {

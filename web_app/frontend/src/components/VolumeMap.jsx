@@ -6,7 +6,7 @@
 // canvas shows; the pointer looks its voxel up in the very numbers the canvas
 // was painted from.
 
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { formatIndex } from '../volumeNumbers';
 import { marksBetween, markStep, paintSlice, pixelMap, pointAt, sliceColours, sliceGeometry } from '../volumeMap';
 import './VolumeMap.css';
@@ -74,9 +74,6 @@ export default function VolumeMap({ slice, cell, view, scales, showGrid, point, 
         if (!context) return;
         context.putImageData(new ImageData(paintSlice(picture.map, colours), picture.width, picture.height), 0, 0);
     }, [picture, colours]);
-
-    // The voxel under the pointer goes with the shape of the plane.
-    useEffect(() => () => onPoint(null), [geometry, onPoint]);
 
     const handlePointer = (event) => {
         const area = canvasRef.current.getBoundingClientRect();

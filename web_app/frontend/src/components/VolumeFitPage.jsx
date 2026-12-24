@@ -6,7 +6,7 @@
 // the page on the open run, so another run ends a read under way and gives the
 // memory of the volume back. The volume is read when the page is first shown.
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
     Card, CardHeader, CardMeta, CardNote, Control, ControlGroup, ControlsBar, EmptyState, Hint, Page, PageIssues, Pill,
     Segmented, SegmentedButton, Switch, useIssue
@@ -123,17 +123,20 @@ function VolumeView({ volume, name }) {
     const [takenAsLogarithms, setTakenAsLogarithms] = useState(false);
     const [log, setLog] = useState(false);
     const [showGrid, setShowGrid] = useState(true);
+    // Limits typed in, by the scale they were typed on: `{ low, high }` for linear and log, `{ high }` for
+    // the difference. No scale takes over a limit of another one, so the fields' own check holds: low < high.
     const [chosen, setChosen] = useState({});
+    // The voxel under the pointer, `{ plane, pixel }`: a pixel's number means nothing on another plane.
     const [pointed, setPointed] = useState(null);
 
     const exponential = logarithmic ?? takenAsLogarithms;
     const automatic = useMemo(() => colourLimits(volume, { exponential }), [volume, exponential]);
     const logScale = log && automatic.lowPositive !== null;
     const scales = useMemo(() => {
-        const low = (logScale ? chosen.lowPositive : chosen.low) ?? (logScale ? automatic.lowPositive : automatic.low);
-        const difference = chosen.difference ?? automatic.difference;
+        const own = { low: logScale ? automatic.lowPositive : automatic.low, high: automatic.high, ...chosen[logScale ? 'log' : 'linear'] };
+        const difference = chosen.difference?.high ?? automatic.difference;
         return {
-            values: { low, high: chosen.high ?? automatic.high, log: logScale },
+            values: { ...own, log: logScale },
             difference: { low: -difference, high: difference, log: false }
         };
     }, [automatic, chosen, logScale]);
@@ -146,9 +149,15 @@ function VolumeView({ volume, name }) {
     const place = `${AXES[fixed]} = ${formatIndex(slice.fixed.value)}`;
 
     const across = slice.x.values.length;
-    const handlePoint = useCallback((pixel) => setPointed(pixel), []);
-    const point = pointed === null ? null : { ix: pointed % across, iy: Math.floor(pointed / across) };
+    const pixel = pointed?.plane === plane ? pointed.pixel : null;
+    const point = pixel === null ? null : { ix: pixel % across, iy: Math.floor(pixel / across) };
+    const choosePlane = (next) => {
+        setPlane(next);
+        setPointed(null);
+    };
     const isDifference = view === 'difference';
+    const scaleName = isDifference ? 'difference' : logScale ? 'log' : 'linear';
+    const chooseLimit = (limit) => setChosen((all) => ({ ...all, [scaleName]: { ...all[scaleName], ...limit } }));
     const tooLarge = useMemo(() => tooLargeDrawn(slice, view), [slice, view]);
     const quantity = isDifference ? 'Data − calculated' : logarithmic === null && !takenAsLogarithms ? 'As stored' : 'Intensity';
 
@@ -168,7 +177,7 @@ function VolumeView({ volume, name }) {
                     <Control as="div" label="Plane">
                         <Segmented role="group" aria-label="Plane">
                             {planes.map((each) => (
-                                <SegmentedButton key={each} type="button" active={plane === each} aria-pressed={plane === each} onClick={() => setPlane(each)}>
+                                <SegmentedButton key={each} type="button" active={plane === each} aria-pressed={plane === each} onClick={() => choosePlane(each)}>
                                     {each}
                                 </SegmentedButton>
                             ))}
@@ -196,7 +205,7 @@ function VolumeView({ volume, name }) {
                     {isDifference ? (
                         <LimitField
                             key="difference" label="Colours ±" value={scales.difference.high}
-                            accept={(value) => value > 0} onChange={(difference) => setChosen((all) => ({ ...all, difference }))}
+                            accept={(value) => value > 0} onChange={(high) => chooseLimit({ high })}
                         />
                     ) : (
                         <>
@@ -214,15 +223,15 @@ function VolumeView({ volume, name }) {
                             <LimitField
                                 key={`low${logScale}`} label="From" value={scales.values.low}
                                 accept={(value) => value < scales.values.high && (!logScale || value > 0)}
-                                onChange={(value) => setChosen((all) => ({ ...all, [logScale ? 'lowPositive' : 'low']: value }))}
+                                onChange={(low) => chooseLimit({ low })}
                             />
                             <LimitField
-                                key="high" label="To" value={scales.values.high}
-                                accept={(value) => value > scales.values.low} onChange={(high) => setChosen((all) => ({ ...all, high }))}
+                                key={`high${logScale}`} label="To" value={scales.values.high}
+                                accept={(value) => value > scales.values.low} onChange={(high) => chooseLimit({ high })}
                             />
                         </>
                     )}
-                    <Pill size="md" onClick={() => setChosen({})} disabled={!Object.keys(chosen).length}>Auto</Pill>
+                    <Pill size="md" onClick={() => setChosen((all) => ({ ...all, [scaleName]: undefined }))} disabled={!chosen[scaleName]}>Auto</Pill>
                     {logarithmic === null && (
                         <Switch
                             label="Values are logarithms" checked={takenAsLogarithms}
@@ -245,9 +254,9 @@ function VolumeView({ volume, name }) {
                 />
                 <VolumeMap
                     slice={slice} cell={grid.cell} view={view} scales={scales} showGrid={showGrid}
-                    point={point} onPoint={handlePoint} label={`${VIEW_LABELS[view]}, ${plane} plane at ${place} r.l.u.`}
+                    point={point} onPoint={(at) => setPointed(at === null ? null : { plane, pixel: at })} label={`${VIEW_LABELS[view]}, ${plane} plane at ${place} r.l.u.`}
                 />
-                <Readout slice={slice} point={point} pixel={pointed} />
+                <Readout slice={slice} point={point} pixel={pixel} />
                 <Legend quantity={quantity} colormap={isDifference ? DIFFERENCE_MAP : VALUE_MAP} scale={isDifference ? scales.difference : scales.values} tooLarge={tooLarge} />
                 {logarithmic && (
                     <CardNote>

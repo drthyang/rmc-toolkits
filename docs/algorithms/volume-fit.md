@@ -153,7 +153,8 @@ the numbers under the pointer are looked up in the same list. The canvas has the
   the difference, data minus calculated, has its own, centred on 0 (blue, white, red). A value beyond the ends takes the colour
   of the end. The scale opens at the middle 99 % of the values of both volumes (`colourLimits()`, from an even
   sample of at most 200 000 voxels), the logarithmic one no lower than 10⁻⁴ of its top, so that a single bright voxel does
-  not darken the rest. The limits can be typed; they enter no number.
+  not darken the rest. The limits can be typed; they enter no number. Each scale (linear, logarithmic, difference)
+  keeps the limits typed on it, and a pair with low ≥ high is not taken.
 - **Grey** is a voxel left out of the fit, in every view. Its calculated value is still under the pointer.
 - **HKL grid:** the lines at whole $h$, $k$, $l$, thinned where they would run together.
 

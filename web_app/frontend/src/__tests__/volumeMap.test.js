@@ -261,6 +261,25 @@ describe('colour limits and the plane to open', () => {
         expect(colourLimits(volumeOf(() => -5, () => -5)).lowPositive).toBeNull();
     });
 
+    it('have low < high on both scales, also for values that nearly all agree', () => {
+        const cases = [
+            [(h) => (h % 10 ? -1 : 5), () => -1], // the only positive value is the top one
+            [() => 5, () => 5], [() => 1e-320, () => 1e-320], [(h) => (h ? 1e-9 : 1), () => 1e-9], [() => -5, () => 2]
+        ];
+        for (let positive = 1; positive < 90; positive += 1) cases.push([(h, k, l) => (h + 20 * k + 400 * l < positive ? 1 + h : -3), () => -3]);
+        cases.forEach(([data, fit], i) => {
+            const { low, high, lowPositive } = colourLimits(volumeOf(data, fit, [20, 20, 20]));
+            expect([i, low < high]).toEqual([i, true]);
+            if (lowPositive !== null) expect([i, lowPositive > 0 && lowPositive < high]).toEqual([i, true]);
+        });
+    });
+
+    it('give every value a place even where the two limits cannot be told apart', () => {
+        [{ low: 1e10, high: 1e10 + 1e-5, log: true }, { low: 5, high: 5, log: false }].forEach((scale) => {
+            expect([0, scale.low - 1, scale.high, 1e12].map((value) => onScale(value, scale))).toEqual([0, 0, 1, 1]);
+        });
+    });
+
     it('opens at 0 where the grid holds it, else at the nearest end', () => {
         const at = (corner, step, size = [9, 9, 9]) => firstIndex({ size, corner: [0, 0, corner], step: [1, 1, step] }, 'HK');
         expect([at(-2, 0.5), at(2, -0.5), at(1, 0.5), at(-9, 0.5), at(3, 0, [9, 9, 1])]).toEqual([4, 4, 0, 8, 0]);

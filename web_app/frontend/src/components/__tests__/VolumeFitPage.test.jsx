@@ -196,6 +196,28 @@ describe('the picture and the pointer', () => {
         expect(slider().getAttribute('aria-valuetext')).toBe('l = 1 r.l.u.');
     });
 
+    // A tap leaves its voxel read out; the keyboard changes the plane while the mouse rests on the map.
+    it.each([['HK', 'HL'], ['HK', 'KL'], ['HL', 'HK'], ['HL', 'KL'], ['KL', 'HK'], ['KL', 'HL']])('a voxel read out in %s is not carried over to %s, nor back', async (from, to) => {
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+        await press(from);
+        const { width, height } = canvas();
+        for (const [u, v] of [[0.72, 0.02], [0.3, 0.98], [0.5, 0.5]]) { // the top row, the bottom row, the middle
+            await pointAtPixel(Math.floor(u * width), Math.floor(v * height));
+            expect(numbers()).not.toBeNull();
+            const shown = [];
+            const watch = new MutationObserver(() => { shown.push(readout()); });
+            watch.observe(host, { childList: true, subtree: true, characterData: true });
+            await press(to);
+            watch.disconnect();
+            expect(canvas()).not.toBeNull();
+            expect([...shown, readout()].every((text) => text.startsWith('Point at the map'))).toBe(true);
+            expect(host.querySelector('.volume-pointed')).toBeNull();
+            await press(from);
+            expect(numbers()).toBeNull();
+        }
+        expect(errors).not.toHaveBeenCalled();
+    });
+
     it('says that a voxel was left out, and still gives what was calculated there', async () => {
         const { width, height } = canvas();
         for (let row = 5; row < height; row += 12) {
@@ -223,6 +245,50 @@ describe('the picture and the pointer', () => {
         expect(legend()).not.toContain('2000');
         await press('Auto');
         expect(legend()).toBe(own);
+    });
+
+    describe('limits typed on one scale', () => {
+        const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        const field = (name) => host.querySelector(`input[aria-label="${name}"]`);
+        const type = async (name, value) => {
+            await act(async () => { setValue.call(field(name), value); field(name).dispatchEvent(new Event('input', { bubbles: true })); });
+            await act(async () => { field(name).dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
+        };
+        const limits = () => ['From', 'To'].map((name) => Number(field(name).value));
+        const drawn = () => { // [low, the bar, high]
+            const [low, , high] = host.querySelectorAll('.ui-legend__item:first-child > span');
+            return [low, high].map((each) => Number(each.textContent));
+        };
+
+        it('stay with it: the other scale keeps its own, and From is below To on both', async () => {
+            const linear = limits();
+            await press('Log');
+            const log = limits();
+            await type('To', '400');
+            await type('From', '300');
+            await press('Linear');
+            expect(limits()).toEqual(linear);
+            await type('To', '100');
+            await press('Log');
+            expect(limits()).toEqual([300, 400]);
+            expect(drawn()).toEqual([300, 400]);
+            await press('Auto');
+            expect(limits()).toEqual(log);
+            await press('Linear');
+            expect(limits()).toEqual([linear[0], 100]);
+        });
+
+        it('hold From < To after any order of entries', async () => {
+            const entries = ['Log', ['To', '3'], 'Linear', ['From', '2'], ['To', '2'], 'Log', ['From', '3'], ['From', '2.9'], ['To', '2.8'], 'Linear',
+                ['To', '2.5'], 'Log', 'Linear', ['From', '-7'], 'Log', ['From', '-7'], ['To', '1e9'], 'Linear', 'Auto', 'Log', 'Auto'];
+            for (const entry of entries) {
+                await (typeof entry === 'string' ? press(entry) : type(...entry));
+                const [low, high] = limits();
+                expect([entry, low < high]).toEqual([entry, true]);
+                expect(drawn()).toEqual([low, high]);
+                if (button('Log').getAttribute('aria-pressed') === 'true') expect(low).toBeGreaterThan(0);
+            }
+        });
     });
 });
 

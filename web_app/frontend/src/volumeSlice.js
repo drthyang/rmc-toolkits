@@ -135,11 +135,14 @@ export const colourLimits = (volume, { exponential = false } = {}) => {
     const low = rounded(quantile(values, LIMIT_SHARE));
     const top = rounded(quantile(values, 1 - LIMIT_SHARE));
     const high = top > low ? top : low + (Math.abs(low) || 1);
+    // Below the top also where nearly all positive values agree.
     const positive = values.filter((value) => value > 0);
+    const least = rounded(Math.max(quantile(positive, LIMIT_SHARE), high * LOG_RANGE));
+    const lowPositive = least < high ? least : rounded(high * LOG_RANGE);
     return {
         low,
         high,
-        lowPositive: positive.length && high > 0 ? rounded(Math.max(quantile(positive, LIMIT_SHARE), high * LOG_RANGE)) : null,
+        lowPositive: positive.length && high > 0 && lowPositive > 0 ? lowPositive : null,
         difference: rounded(quantile(differences, 1 - LIMIT_SHARE)) || 1
     };
 };
