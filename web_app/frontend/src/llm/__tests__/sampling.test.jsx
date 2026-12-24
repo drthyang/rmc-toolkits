@@ -229,6 +229,8 @@ describe('the watchdog\'s request (useWatchdog → completeChat)', () => {
                 signal?.addEventListener('abort', () => reject(signal.reason));
             })));
             saveSettings({ ...DEFAULT_SETTINGS, baseUrl: OTHER, apiKey: 'other-key' });
+            // Its key was saved long before.
+            await wait(60000);
             saveSettings({ baseUrl: BOX, model: 'm', apiKey: '', watchdogEnabled: true });
         });
         afterEach(() => {
