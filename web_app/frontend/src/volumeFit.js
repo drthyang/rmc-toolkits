@@ -18,8 +18,8 @@ const startWorker = () => new Worker(new URL('./workers/volumeFitWorker.js', imp
  *   data, fitted, leftOut, scale, offset, logarithmic, rw }`. `data`, `fitted` (scale ·
  *   calculated + offset) and `leftOut` (1 where the data is 0, so not fitted) hold voxel
  *   (h, k, l) at ih + nh·(ik + nk·il). `cell` is the configuration's. `logarithmic` is
- *   null when no control text was given. `rw` is RMCProfile's own, over the voxels with
- *   data. Rejects with a VolumeFitError, or an AbortError.
+ *   null when no control text was given. `rw` comes from the two sums RMCProfile stored,
+ *   over the voxels with data. Rejects with a VolumeFitError, or an AbortError.
  */
 export const readVolumeFit = ({ data, calc, control, signal }, createWorker = startWorker) => (
     new Promise((resolve, reject) => {
@@ -37,6 +37,10 @@ export const readVolumeFit = ({ data, calc, control, signal }, createWorker = st
             else settle(resolve, { ...result, logarithmic: isLogarithmicRun(control) });
         };
         worker.onerror = () => settle(reject, new VolumeFitError('unreadable', 'The volume reader could not start. Reload the page and try again.'));
-        worker.postMessage({ data, calc });
+        try {
+            worker.postMessage({ data, calc });
+        } catch {
+            settle(reject, new VolumeFitError('unreadable', 'The two files could not be handed to the volume reader.'));
+        }
     })
 );

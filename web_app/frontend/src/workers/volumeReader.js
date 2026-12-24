@@ -14,16 +14,22 @@ const DATA = '/entry/data';
 const FIT = `${DATA}/accepted_scattering`;
 // What selected_fitted_signal holds, in RMCProfile's own words.
 const FITTED_STAGE = 'POST_AFFINE_SCALE_TIMES_CALCULATED_PLUS_OFFSET';
-// Values read at once (8 MB): what the read costs in memory beside its result.
+// The most values read at once (8 MB): what the read costs in memory beside its result.
 const BLOCK_VALUES = 1 << 20;
-// Grid points agree to 1e-6 r.l.u. RMCProfile itself takes a data file whose
+// Grid points agree to 1e-6 r.l.u., and to a thousandth of a step. RMCProfile itself takes a data file whose
 // cell is a little off the configuration's (0.3 % and 0.5° pass, 1 % and 2° do
 // not) and writes the configuration's cell, so the cells may differ that much.
 const GRID_TOLERANCE = 1e-6;
+const STEP_TOLERANCE = 1e-3;
 const CELL_TOLERANCE = { lengths: 0.01, angles: 2 };
-// The sums are of doubles, all of one sign, so in ANY order of adding they agree
-// to n·2^-52; RMCProfile 6.9.0-rc.0's own files agree to the last bit.
-const sumTolerance = (count) => Math.max(1e-9, count * Number.EPSILON);
+// RMCProfile 6.9.0-rc.0's own files pass every check below to the last bit; the
+// tolerances are what another build may differ by. A sum of n doubles of one sign
+// agrees to about n·2^-52 in ANY order of adding (8 more for the squares). The misfit
+// also feels the rounding of the fitted signal, hence its floor.
+const dataTolerance = (count) => (count + 8) * Number.EPSILON;
+const misfitTolerance = (count) => Math.max(1e-12, dataTolerance(count));
+// scale · c + offset, rounded twice or once (fused): 2^-52 (2 |scale · c| + |offset|) apart at most.
+const signalTolerance = (scaled, offset) => 2 * Number.EPSILON * (Math.abs(scaled) + Math.abs(offset));
 
 const refuse = (code, message) => {
     throw new VolumeFitError(code, message);
@@ -33,11 +39,15 @@ const isFloats = ({ metadata }) => (
     metadata.type === Module.H5T_class_t.H5T_FLOAT.value && (metadata.size === 8 || metadata.size === 4)
 );
 
+const isIntegers = ({ metadata }) => (
+    metadata.type === Module.H5T_class_t.H5T_INTEGER.value && (metadata.size === 8 || metadata.size === 4)
+);
+
 /**
- * One block of a dataset of floats. Not h5wasm's own slice(): that ignores a
- * failed read and returns whatever the memory held.
+ * The bytes of one block of a dataset. Not h5wasm's .value or slice():
+ * those ignore a failed read and return whatever the memory held.
  */
-const readBlock = (dataset, offset, count, label) => {
+const readBytes = (dataset, offset, count, label) => {
     const bytes = dataset.metadata.size * count.reduce((product, n) => product * n, 1);
     const pointer = Module._malloc(bytes);
     if (!pointer) refuse('unreadable', `There is not enough memory to read the ${label} file.`);
@@ -47,11 +57,17 @@ const readBlock = (dataset, offset, count, label) => {
         if (status < 0) {
             refuse('unreadable', `A part of the ${label} file cannot be read: it is damaged, or packed with a compression this reader does not know.`);
         }
-        const buffer = Module.HEAPU8.buffer.slice(pointer, pointer + bytes);
-        return dataset.metadata.size === 8 ? new Float64Array(buffer) : new Float32Array(buffer);
+        return Module.HEAPU8.buffer.slice(pointer, pointer + bytes);
     } finally {
         Module._free(pointer);
     }
+};
+
+const readBlock = (dataset, offset, count, label) => {
+    const bytes = readBytes(dataset, offset, count, label);
+    const wide = dataset.metadata.size === 8;
+    if (isIntegers(dataset)) return wide ? new BigInt64Array(bytes) : new Int32Array(bytes);
+    return wide ? new Float64Array(bytes) : new Float32Array(bytes);
 };
 
 const find = (file, path) => {
@@ -59,15 +75,31 @@ const find = (file, path) => {
     return found instanceof Dataset ? found : null;
 };
 
-/** `count` finite numbers at `path`, or a refusal. */
-const numbers = (file, path, count, label) => {
+/** `count` finite numbers of the kind `is` at `path`, or a refusal. */
+const numbers = (file, path, count, label, is = isFloats) => {
     const dataset = find(file, path);
-    if (!dataset || !isFloats(dataset) || dataset.metadata.total_size !== count) {
+    if (!dataset || !is(dataset) || dataset.metadata.total_size !== count) {
         refuse('layout', `The ${label} file has no usable ${path}: this is not the layout RMCProfile writes.`);
     }
-    const values = Array.from(readBlock(dataset, dataset.shape.map(() => 0), dataset.shape, label));
+    const values = Array.from(readBlock(dataset, dataset.shape.map(() => 0), dataset.shape, label), Number);
     if (!values.every(Number.isFinite)) refuse('layout', `${path} of the ${label} file is not a number.`);
     return values;
+};
+
+/** The one fixed-length text at `path`, or null. */
+const text = (file, path, label) => {
+    const dataset = find(file, path);
+    if (!dataset || dataset.metadata.type !== Module.H5T_class_t.H5T_STRING.value
+        || dataset.metadata.vlen || dataset.metadata.total_size !== 1) return null;
+    const bytes = readBytes(dataset, dataset.shape.map(() => 0), dataset.shape, label);
+    return new TextDecoder().decode(bytes).split('\0')[0].trim();
+};
+
+/** A cell with a volume (its square over that of a box with these edges, above rounding). */
+const isCell = (lengths, angles) => {
+    const [a, b, c] = angles.map((x) => Math.cos((x * Math.PI) / 180));
+    return lengths.every((x) => x > 0) && angles.every((x) => x > 0 && x < 180)
+        && 1 - a * a - b * b - c * c + 2 * a * b * c > 1e-9;
 };
 
 const HDF5_SIGNATURE = [0x89, 0x48, 0x44, 0x46, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -93,41 +125,43 @@ const readGrid = (file, label) => {
             : `The ${label} file holds no 3D scattering volume (no ${DATA}/data_values).`);
     }
     const size = values.shape;
-    const dimension = find(file, `${DATA}/data_dimension`)?.value;
-    if (!isFloats(values) || size?.length !== 3 || !size.every((n) => n > 0)
-        || dimension?.length !== 3 || !size.every((n, i) => n === Number(dimension[i]))) {
+    const dimension = numbers(file, `${DATA}/data_dimension`, 3, label, isIntegers);
+    if (!isFloats(values) || size?.length !== 3 || !size.every((n, i) => n > 0 && n === dimension[i])) {
         refuse('layout', `The volume of the ${label} file is not a 3D grid of the size its data_dimension names.`);
     }
     const corner = numbers(file, `${DATA}/data_corner`, 3, label);
     // One grid axis per COLUMN; the rows are h, k, l. The step of an axis with
     // one point is not used by RMCProfile, nor here.
     const vectors = numbers(file, `${DATA}/data_increment_vector`, 9, label);
-    const follows = find(file, `${DATA}/data_axes`)?.value;
+    const axesPath = `${DATA}/data_axes`;
+    const follows = find(file, axesPath) && numbers(file, axesPath, 3, label, isIntegers);
     const step = size.map((n, axis) => {
         if (n === 1) return 0;
         const along = vectors[3 * axis + axis];
         const straight = [0, 1, 2].every((row) => row === axis
             || Math.abs(vectors[3 * row + axis]) <= GRID_TOLERANCE * Math.abs(along));
-        if (!along || !straight || (follows && Number(follows[axis]) !== axis + 1)) {
+        if (!along || !straight || (follows && follows[axis] !== axis + 1)) {
             refuse('grid', `The grid of the ${label} file does not run along h, k and l in that order (a plane such as HHL, or exchanged axes), which this reader does not take yet.`);
         }
         return along;
     });
     const lengths = numbers(file, `${DATA}/unit_cell_lengths`, 3, label);
     const angles = numbers(file, `${DATA}/unit_cell_angles`, 3, label);
-    if (!lengths.every((x) => x > 0) || !angles.every((x) => x > 0 && x < 180)) {
-        refuse('layout', `The unit cell of the ${label} file is not a cell.`);
+    if (!isCell(lengths, angles)) {
+        refuse('layout', `The unit cell of the ${label} file is not one that can exist.`);
     }
     return { values, grid: { corner, step, size: [...size], axes: ['h', 'k', 'l'], cell: { lengths, angles } } };
 };
 
 const requireSameGrid = (a, b) => {
     const near = (x, y, tolerance) => x.every((value, i) => Math.abs(value - y[i]) <= tolerance);
+    const nearPoint = (x, y) => x.every((value, i) => Math.abs(value - y[i])
+        <= Math.min(GRID_TOLERANCE, a.step[i] ? STEP_TOLERANCE * Math.abs(a.step[i]) : Infinity));
     const far = ({ corner, step, size }) => corner.map((x, i) => x + (size[i] - 1) * step[i]);
     if (!a.size.every((n, i) => n === b.size[i])) {
         refuse('grid', `The two files have different grids: ${a.size.join(' × ')} points in the data, ${b.size.join(' × ')} in the calculated file.`);
     }
-    if (!near(a.corner, b.corner, GRID_TOLERANCE) || !near(far(a), far(b), GRID_TOLERANCE)) {
+    if (!nearPoint(a.corner, b.corner) || !nearPoint(far(a), far(b))) {
         refuse('grid', 'The two files have different grids: their points are at different h, k, l.');
     }
     if (!near(a.cell.lengths.map((x, i) => x / b.cell.lengths[i]), [1, 1, 1], CELL_TOLERANCE.lengths)
@@ -136,21 +170,28 @@ const requireSameGrid = (a, b) => {
     }
 };
 
-/** data_values, stored [h, k, l] with l fastest, in the order of the fitted record: h fastest. */
-const readMeasured = (dataset, [nh, nk, nl], blockValues) => {
-    const data = new Float64Array(nh * nk * nl);
-    const rows = Math.max(1, Math.floor(blockValues / (nk * nl)));
-    for (let start = 0; start < nh; start += rows) {
-        const count = Math.min(rows, nh - start);
-        const block = readBlock(dataset, [start, 0, 0], [count, nk, nl], 'data');
-        let next = 0;
-        for (let ih = start; ih < start + count; ih += 1) {
-            for (let ik = 0; ik < nk; ik += 1) {
-                for (let il = 0; il < nl; il += 1, next += 1) data[ih + nh * (ik + nk * il)] = block[next];
+/**
+ * Go through data_values, stored [h, k, l] with l fastest, in blocks of at most
+ * `blockValues`: `visit(voxel, value)`, `voxel` being the place in the order of
+ * the fitted record, h fastest.
+ */
+const eachStoredVoxel = (dataset, [nh, nk, nl], blockValues, label, visit) => {
+    const most = (n, one) => Math.min(n, Math.max(1, Math.floor(blockValues / one)));
+    const [rowsH, rowsK, rowsL] = [most(nh, nk * nl), most(nk, nl), most(nl, 1)];
+    for (let h0 = 0; h0 < nh; h0 += rowsH) {
+        for (let k0 = 0; k0 < nk; k0 += rowsK) {
+            for (let l0 = 0; l0 < nl; l0 += rowsL) {
+                const [h1, k1, l1] = [Math.min(nh, h0 + rowsH), Math.min(nk, k0 + rowsK), Math.min(nl, l0 + rowsL)];
+                const block = readBlock(dataset, [h0, k0, l0], [h1 - h0, k1 - k0, l1 - l0], label);
+                let next = 0;
+                for (let ih = h0; ih < h1; ih += 1) {
+                    for (let ik = k0; ik < k1; ik += 1) {
+                        for (let il = l0; il < l1; il += 1, next += 1) visit(ih + nh * (ik + nk * il), block[next]);
+                    }
+                }
             }
         }
     }
-    return data;
 };
 
 /** What the run fitted: scale · calculated + offset, h fastest, with its numbers. */
@@ -159,8 +200,8 @@ const readFit = (file, count, blockValues) => {
     if (!record) {
         refuse('no-fit', 'The calculated file has no record of the fitted signal (accepted_scattering). What it does hold is the signal before scale and offset, which cannot be compared with the data. RMCProfile 6.9 writes the record.');
     }
-    const stage = find(file, `${FIT}/selected_fitted_signal_stage`)?.value;
-    if (stage?.[0] !== FITTED_STAGE || !isFloats(record) || record.metadata.total_size !== count || record.shape.length !== 1) {
+    const stage = text(file, `${FIT}/selected_fitted_signal_stage`, 'calculated');
+    if (stage !== FITTED_STAGE || !isFloats(record) || record.metadata.total_size !== count || record.shape.length !== 1) {
         refuse('layout', 'The fitted signal in the calculated file is not in the form this reader knows.');
     }
     const [scale, offset, objective, sumEe] = ['scale', 'offset', 'objective', 'sum_ee']
@@ -173,9 +214,23 @@ const readFit = (file, count, blockValues) => {
 };
 
 /**
- * The voxels left out (data exactly 0), after proving on the run's own numbers
- * that the two volumes belong together and are in one order: the sums that
- * RMCProfile stored must come out of them again.
+ * The fitted record against the calculated file's own data_values: at every
+ * voxel, left out of the fit or not, it must be scale · data_values + offset.
+ * So a damaged value, scale or offset, or another order of the record, shows.
+ */
+const checkSignal = (calculated, size, { fitted, scale, offset }, blockValues) => {
+    let wrong = 0;
+    eachStoredVoxel(calculated, size, blockValues, 'calculated', (voxel, value) => {
+        const scaled = scale * value;
+        // Written so that a value that is not a number counts as wrong.
+        if (!(Math.abs(fitted[voxel] - (scaled + offset)) <= signalTolerance(scaled, offset))) wrong += 1;
+    });
+    if (wrong) refuse('mismatch', `The calculated file contradicts itself: at ${wrong} of its voxels the fitted signal is not scale · calculated + offset.`);
+};
+
+/**
+ * The voxels left out (data exactly 0), after checking that the two files are
+ * consistent: both sums that RMCProfile stored must come out of them again.
  */
 const checkFit = (data, { fitted, objective, sumEe }) => {
     const leftOut = new Uint8Array(data.length);
@@ -190,11 +245,11 @@ const checkFit = (data, { fitted, objective, sumEe }) => {
         }
     }
     if (squares === 0) refuse('no-fit', 'Every voxel of the data is 0, which leaves it out of the fit: there is nothing to compare.');
-    const agrees = (ours, stored) => Math.abs(ours - stored) <= sumTolerance(data.length) * stored;
-    if (!agrees(squares, sumEe)) {
+    const agrees = (ours, stored, tolerance) => Math.abs(ours - stored) <= tolerance * stored;
+    if (!agrees(squares, sumEe, dataTolerance(data.length))) {
         refuse('mismatch', 'The calculated file was not fitted to this data file: the data changed after the run, or the files are from different runs.');
     }
-    if (!agrees(residual, objective)) {
+    if (!agrees(residual, objective, misfitTolerance(data.length))) {
         refuse('mismatch', 'The two volumes do not give the misfit RMCProfile stored with them, so they cannot be shown side by side.');
     }
     return leftOut;
@@ -217,11 +272,14 @@ export const readVolumePair = async ({ data: dataBlob, calc: calcBlob }, blockVa
         const calculated = readGrid(opened[1], 'calculated');
         requireSameGrid(measured.grid, calculated.grid);
         const { grid } = calculated;
-        const fit = readFit(opened[1], grid.size.reduce((product, n) => product * n, 1), blockValues);
-        const data = readMeasured(measured.values, grid.size, blockValues);
+        const count = grid.size.reduce((product, n) => product * n, 1);
+        const fit = readFit(opened[1], count, blockValues);
+        checkSignal(calculated.values, grid.size, fit, blockValues);
+        const data = new Float64Array(count);
+        eachStoredVoxel(measured.values, grid.size, blockValues, 'data', (voxel, value) => { data[voxel] = value; });
         const leftOut = checkFit(data, fit);
         const { fitted, scale, offset, objective, sumEe } = fit;
-        return { grid, data, fitted, leftOut, scale, offset, rw: Math.sqrt(objective / sumEe) };
+        return { grid, data, fitted, leftOut, scale, offset, rw: Math.sqrt(objective) / Math.sqrt(sumEe) };
     } catch (error) {
         if (error instanceof VolumeFitError) throw error;
         throw new VolumeFitError('unreadable', `The files could not be read to the end: one of them may have changed on disk since it was chosen (${error?.message || error}).`);

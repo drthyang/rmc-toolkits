@@ -6,11 +6,13 @@
 // known, with a different length and pattern along h, k and l.
 
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-    DiskBlob, INVENTED, fixtureBytes, hdf5Bytes, inventedPair, readBytes, readPair, readVolumePair
+    DiskBlob, INVENTED, fixtureBytes, hdf5Bytes, inventedPair, library, readBytes, readPair, readVolumePair
 } from './volumeTestFiles.js';
+
+afterEach(() => vi.restoreAllMocks());
 
 const refusal = (promise) => promise.then(
     () => { throw new Error('was not refused'); },
@@ -95,7 +97,26 @@ describe('every voxel of an invented pair', () => {
     it('is the same when the files are read in several blocks, the last one shorter', async () => {
         const { data, calc } = await inventedPair();
         // 6 planes of 12 voxels: blocks of 1, of 2, and of 4 + 2 planes.
-        for (const blockValues of [5, 25, 50]) expectKnown(await readBytes(data, calc, blockValues));
+        // 3: no whole l row of 4 fits, 5: one row, 9: two rows and then one.
+        for (const blockValues of [3, 5, 9, 25, 50]) {
+            const read = vi.spyOn(library, 'get_dataset_data');
+            expectKnown(await readBytes(data, calc, blockValues));
+            const volumes = read.mock.calls.filter(([, path]) => /data_values|fitted_signal$/.test(path));
+            const largest = Math.max(...volumes.map(([, , count]) => count.reduce((product, n) => product * Number(n), 1)));
+            expect(largest).toBeLessThanOrEqual(blockValues);
+            read.mockRestore();
+        }
+    });
+
+    it('comes with the cell of the calculated file, which is the configuration\'s', async () => {
+        const { data } = await inventedPair({ lengths: [4.01, 5, 7], angles: [75.2, 100, 110] });
+        const { grid } = await readBytes(data, (await inventedPair()).calc);
+        expect(grid.cell).toEqual({ lengths: [4, 5, 7], angles: [75, 100, 110] });
+    });
+
+    it('has a finite Rw even for residuals near the largest squares a double holds', async () => {
+        const volume = await readPair({ scale: 1, offset: 0, calculated: () => 1e149, measured: () => 1e-150 });
+        expect(volume.rw / 1e299).toBeCloseTo(1, 12);
     });
 
     it('is the same from a packed data file', async () => {
@@ -135,8 +156,64 @@ describe('refusals, in words and never as a picture', () => {
         expect((await other({ size: [6, 4, 3] })).message).toContain('6 × 3 × 4 points in the data, 6 × 4 × 3');
         expect((await other({ corner: [-1, 0.5, 2] })).code).toBe('grid');
         expect((await other({ step: [0.5, 0.25, 0.75] })).code).toBe('grid');
+        expect((await other({ corner: [-1, 0.25 + 1e-5, 2] })).code).toBe('grid');
         expect((await other({ lengths: [4, 5, 7.2] })).message).toContain('unit cells');
         expect((await other({ angles: [75, 100, 113] })).message).toContain('unit cells');
+    });
+
+    it('two grids apart by less than 1e-6 r.l.u., where that is many of their small steps', async () => {
+        const step = [1e-8, 0.25, 0.5];
+        const { data } = await inventedPair({ step });
+        const { calc } = await inventedPair({ step, corner: [-1 + 5e-7, 0.25, 2] });
+        expect((await refusal(readBytes(data, calc))).code).toBe('grid');
+        expect((await readBytes(data, (await inventedPair({ step })).calc)).grid.step).toEqual(step);
+    });
+
+    it.each([[[10, 10, 170]], [[120, 120, 120]], [[130, 120, 115]], [[60, 40, 100]]])('angles %j, which no cell has', async (angles) => {
+        expect(await refusal(readPair({ angles }))).toMatchObject({ code: 'layout', message: expect.stringContaining('unit cell') });
+    });
+
+    it.each(['data_dimension', 'data_axes', 'data_corner', 'data_increment_vector', 'unit_cell_lengths', 'unit_cell_angles',
+        'data_values', 'selected_fitted_signal', 'selected_fitted_signal_stage', 'scale', 'offset', 'objective', 'sum_ee'
+    ])('a failed read of %s, in either file', async (field) => {
+        const { data, calc } = await inventedPair();
+        const real = library.get_dataset_data;
+        const holders = field.startsWith('data_') || field.startsWith('unit_') ? 2 : 1;
+        for (let failing = 0; failing < holders; failing += 1) {
+            let seen = 0;
+            const spy = vi.spyOn(library, 'get_dataset_data').mockImplementation((id, path, ...rest) => {
+                if (path.endsWith(`/${field}`)) {
+                    seen += 1;
+                    if (seen > failing) return -1;
+                }
+                return real(id, path, ...rest);
+            });
+            expect((await refusal(readBytes(data, calc))).code).toBe('unreadable');
+            expect(seen).toBe(failing + 1);
+            spy.mockRestore();
+        }
+    });
+
+    it('a fitted value that is not scale · calculated + offset, also where the sums do not look', async () => {
+        const [nh, nk] = INVENTED.size;
+        const leftOut = 1 + nh * (2 + nk * 3);
+        for (const wrong of [NaN, Infinity, 1e6]) {
+            expect((await refusal(readPair({ spoil: (fitted) => { fitted[leftOut] = wrong; } }))).code).toBe('mismatch');
+        }
+        expect((await refusal(readPair({ storedScale: 3.0000001 }))).code).toBe('mismatch');
+        expect((await refusal(readPair({ storedOffset: 0.5000001 }))).code).toBe('mismatch');
+    });
+
+    it('a fitted record in another order, where data without a pattern leave both sums the same', async () => {
+        const flat = await refusal(readPair({ measured: () => 2, spoil: (fitted) => { fitted.reverse(); } }));
+        expect(flat.code).toBe('mismatch');
+    });
+
+    it('data changed after the run, beside one voxel so large that it hides the others in the sum', async () => {
+        const measured = (h, k, l) => (h + k + l === 0 ? 1e7 : 5);
+        const { calc } = await inventedPair({ measured });
+        const { data } = await inventedPair({ measured: (h, k, l) => (h > 2 ? 0 : measured(h, k, l)) });
+        expect((await refusal(readBytes(data, calc))).code).toBe('mismatch');
     });
 
     it('a grid that does not run along h, k, l: never read as if it did', async () => {

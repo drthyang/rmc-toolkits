@@ -19,15 +19,20 @@ another name and pairs with nothing. A text volume (`x.dat` with `x_calc.dat`) i
 `readVolumePair()` ([`workers/volumeReader.js`](../../web_app/frontend/src/workers/volumeReader.js))
 uses these fields, all under `/entry/data`:
 
-| Field | File | Use |
-|---|---|---|
-| `data_values` `[h, k, l]`, `l` fastest | data | the measured volume; exactly 0 means left out of the fit (manual, 2.13) |
-| `data_values` | calculated | only its shape: it is the signal **before** scale and offset |
-| `accepted_scattering/selected_fitted_signal`, `h` fastest | calculated | what was fitted, scale · calculated + offset |
-| `…/selected_fitted_signal_stage` | calculated | must say `POST_AFFINE_SCALE_TIMES_CALCULATED_PLUS_OFFSET` |
-| `…/scale`, `offset`, `objective`, `sum_ee` | calculated | returned, and the check below |
-| `data_dimension`, `data_corner`, `data_increment_vector`, `data_axes` | both | the grid; the two files must agree to 10⁻⁶ r.l.u. |
-| `unit_cell_lengths`, `unit_cell_angles` | both | the cell; the calculated file's, which is the configuration's, is returned |
+| Field | File | Use | Checked |
+|---|---|---|---|
+| `data_values` `[h, k, l]`, `l` fastest | data | the measured volume; exactly 0 means left out of the fit (manual, 2.13) | the sum of its squares is `sum_ee` |
+| `data_values` | calculated | the signal **before** scale and offset; not returned | against the fitted record, voxel by voxel |
+| `accepted_scattering/selected_fitted_signal`, `h` fastest | calculated | what was fitted, scale · calculated + offset | at every voxel against `data_values`; its misfit is `objective` |
+| `…/selected_fitted_signal_stage` | calculated | says what the record holds | must be `POST_AFFINE_SCALE_TIMES_CALCULATED_PLUS_OFFSET` |
+| `…/scale`, `…/offset` | calculated | returned | through the fitted record, as above |
+| `…/objective`, `…/sum_ee` | calculated | $R_w$ | against the sums over the two volumes |
+| `data_dimension` | both | the size of the grid | against the shape of `data_values` |
+| `data_corner`, `data_increment_vector` | both | the places of the grid points | first and last point of the two files agree to 10⁻⁶ r.l.u. and to 1/1000 of a step |
+| `data_axes`, may be absent | both | which of $h$, $k$, $l$ each grid axis follows | must be 1, 2, 3 on every axis with more than one point |
+| `unit_cell_lengths`, `unit_cell_angles` | both | the calculated file's is returned, which is the configuration's | a cell that can exist; the two agree to 1 % and 2°, a little wider than RMCProfile's own limit |
+
+A failed read of any of them is a refusal.
 
 `/scattering/data/data` is the same calculated volume with its indices reversed, and is not read. Nor
 are the Q vectors, the raw intensities, the amplitudes, the radiation and the space group.
@@ -41,24 +46,36 @@ corner + $i$ · step. `data_increment_vector` holds one grid axis per **column**
 $l$ (*measured* on a plane along $[110]$). A grid that does not run along $h$, $k$ and $l$ in that order is
 refused. A line or a plane is a grid with axes of one point, whose step means nothing and is given as 0.
 
-## Rw, and the check that the two volumes belong together
+## Rw, and the checks that the two files are consistent
 
 $$R_w=\sqrt{\frac{\sum_i (I_i-F_i)^2}{\sum_i I_i^2}}=\sqrt{\frac{\texttt{objective}}{\texttt{sum\_ee}}},\qquad F_i=\text{scale}\cdot C_i+\text{offset},$$
 
 over the voxels with $I_i\ne0$. The block's weight is in neither sum (*measured* with weights 0.1 and 7.5).
-The reader returns the stored value, and computes both sums again from the arrays it returns. If one
-differs, it refuses: the data changed after the run, or the order is not the one described here. The
-tolerance is $\max(10^{-9}, n\,2^{-52})$, relative: sums of $n$ doubles of one sign agree that closely
-in any order of adding. On 35 runs, up to 872 000 voxels, with and without smoothing, linear and
-logarithmic, with fitted and constant scale, single- and double-precision data, planes and a line, the
-sums agreed to the last bit. Not tested: a file written by a GPU run.
+RMCProfile stores the two sums, not $R_w$; the reader returns their ratio. It refuses a pair that fails one
+of three checks:
+
+1. **The data are the ones fitted**: the sum of their squares is `sum_ee`, to $(n+8)\,2^{-52}$ relative. Sums
+   of $n$ doubles of one sign agree about that closely in any order of adding.
+2. **The fitted record is what the file says**: at every voxel, left out or not, it is scale · `data_values`
+   + offset, to $2^{-51}(|\text{scale}\cdot C|+|\text{offset}|)$, the rounding of the two operations. This finds a
+   damaged value, scale or offset, and a record in another order than `[h, k, l]`.
+3. **The misfit is the stored one**: `objective`, to $\max(10^{-12}, (n+8)\,2^{-52})$ relative.
+
+They show that the files are consistent, not that they must belong together: the sums alone do not see an
+exchange of voxels that leaves both the same, nor a change smaller than their tolerance, which one very large
+voxel can hide. On 37 runs, up to 872 000 voxels, with and without smoothing, linear and logarithmic, with
+fitted and constant scale, single- and double-precision data, planes and a line, all three held to the last
+bit. Not tested: a file written by a GPU run.
 
 ## Logarithms
 
 Under `LOGARITHMIC ::` the data are natural logarithms, and so is the calculated signal before scale and
-offset. **No field of either file says so.** `isLogarithmicRun()` reads the control file as RMCProfile
-does (*measured*: the line needs its `::`, in either case; `LINEAR ::` wins over it in either order;
-neither means linear). Without the control file the answer is `null`, not known. An intensity of 0 becomes
+offset. **No field of either file says so.** `isLogarithmicRun()` reads the control file by the rules
+RMCProfile follows (*measured* on 79 control files): `%%` starts a comment, and nothing else does; the
+keyword is all that stands before the first `::` of its line, in either case, so a `>` line of a block is
+not one; `END ::` ends the file, and what follows is not read; `LOG ::` is the same as `LOGARITHMIC ::`;
+`LINEAR ::` wins over both in either order; neither means linear. Without the control file the answer is
+`null`, not known. An intensity of 0 becomes
 $\ln 10^{-300}=-690.8$ before scale and offset (*measured*), so one such voxel can be far below the rest.
 
 ## Slices
@@ -75,14 +92,15 @@ $$\cos\gamma^*=\frac{\cos\alpha\cos\beta-\cos\gamma}{\sin\alpha\sin\beta}.$$
 
 [`volumeFit.js`](../../web_app/frontend/src/volumeFit.js) starts a worker for each read and ends it
 afterwards. The worker holds the HDF5 library (h5wasm 0.11.1 with HDF5 2.3.0, 4.8 MB), which is loaded
-on the first read and never with the page. It reads the file in blocks of 2²⁰ values.
+on the first read and never with the page. It reads the files in blocks of at most 2²⁰ values.
 
 Measured on an invented pair of 161³ voxels (33 MB and 267 MB), alike in headless Chromium and WebKit, on
-the static build and on the local server: 67 MB of the 300 MB were read, in about 0.15 s from a warm disk.
-The result takes 71 MB (two arrays of doubles and the marks) and the library's own memory 19 MB. All
-processes of the browser together rose by about 155 MB in Chromium and 380 MB in WebKit, which had not
-given it back 1.5 s after the read (sampled every 40 ms, so a short peak can be higher).
+the static build and on the local server: 100 MB of the 300 MB were read, in about 0.2 s from a warm disk;
+a third of that is the calculated file's `data_values`, read only for the second check above. The result
+takes 71 MB (two arrays of doubles and the marks) and the library's own memory 19 MB. All processes of the
+browser together rose by about 150 MB in Chromium and 410 MB in WebKit, which had not given it back 1.5 s
+after the read (sampled every 40 ms, so a short peak can be higher).
 
 The reader refuses, in words, instead of drawing: a file that is not HDF5, one that is empty, cut short or
 damaged, a layout other than `/entry/data`, a result without the fitted record, two grids or cells that
-differ, and a pair whose sums do not agree.
+differ, a cell that cannot exist, a failed read, and a pair that fails a check above.

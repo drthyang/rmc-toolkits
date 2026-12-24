@@ -138,7 +138,22 @@ describe('isLogarithmicRun: what RMCProfile 6.9.0-rc.0 did with each control fil
         ['logarithmic ::', true], ['LOGARITHMIC :: 1', true],
         ['LINEAR ::', false], ['TITLE :: box', false], ['LOGARITHMIC', false],
         ['%% LOGARITHMIC ::', false], ['! LOGARITHMIC ::', false],
-        ['LOGARITHMIC ::\nLINEAR ::', false], ['LINEAR ::\nLOGARITHMIC ::', false]
+        ['LOGARITHMIC ::\nLINEAR ::', false], ['LINEAR ::\nLOGARITHMIC ::', false],
+        // What ends the file, so that the next line is not read; and what does not.
+        ...['END ::', 'end ::', '  END ::', '\tEND ::', 'END::', 'END    ::', 'END :: now', 'END :: %% x', 'END :: END ::', 'END\t::']
+            .map((end) => [`${end}\nLOGARITHMIC ::`, false]),
+        ...['END', 'END :', '  > END ::', '> END', '%% END ::', '! END ::', '# END ::', 'END %% ::', 'THE END ::', 'ENDING ::',
+            'END NOW ::', 'COMMENT :: END ::', 'ENDS ::', 'STOP ::'].map((line) => [`${line}\nLOGARITHMIC ::`, true]),
+        ['LOGARITHMIC ::\nEND ::\nLINEAR ::', true],
+        // The keyword is all that stands before the first `::`; LOG is another name for it.
+        ...['LOGARITHMIC    ::', '\tLOGARITHMIC ::', 'LOGARITHMIC\t::', 'LOGARITHMIC :: %% x', 'LOG ::', 'log::', 'LOG :: 5']
+            .map((line) => [line, true]),
+        ...['LOGARITHMIC %% ::', 'COMMENT :: LOGARITHMIC ::', '> LOGARITHMIC ::', 'NOT LOGARITHMIC ::', 'NO_LOGARITHMIC ::',
+            'LOGARITHMICS ::', 'LOGARITHMIC SCALE ::', '# LOGARITHMIC ::', 'LOGARITHMIC : :', 'LOG', 'LOGA ::', 'LOG10 ::',
+            'LN ::'].map((line) => [line, false]),
+        ...['linear ::', 'LINEAR::', 'LINEAR :: 1'].map((line) => [`LOGARITHMIC ::\n${line}`, false]),
+        ...['LINEAR', '> LINEAR ::', 'LINEARITY ::', '%% LINEAR ::', '! LINEAR ::', 'COMMENT :: LINEAR ::', 'LINEAR SCALE ::',
+            'NOT LINEAR ::', 'LINEAR %% ::', 'LINEAR : :', 'LIN ::'].map((line) => [`LOGARITHMIC ::\n${line}`, true])
     ])('%j: %s', (line, known) => {
         expect(isLogarithmicRun(`TITLE :: box\r\n${line}\r\nEND ::`)).toBe(known);
     });
@@ -167,12 +182,28 @@ describe('readVolumeFit', () => {
     it('rejects with the refusal, a worker that cannot start, or the abort', async () => {
         const refused = fakeWorker((worker) => worker.onmessage({ data: { error: { code: 'no-fit', message: 'words' } } }));
         await expect(readVolumeFit(files, () => refused)).rejects.toEqual(new VolumeFitError('no-fit', 'words'));
-        await expect(readVolumeFit(files, () => fakeWorker((worker) => worker.onerror()))).rejects.toMatchObject({ code: 'unreadable' });
+        expect(refused.terminate).toHaveBeenCalledOnce();
+        const broken = fakeWorker((worker) => worker.onerror());
+        await expect(readVolumeFit(files, () => broken)).rejects.toMatchObject({ code: 'unreadable' });
+        expect(broken.terminate).toHaveBeenCalledOnce();
         const controller = new AbortController();
         const silent = fakeWorker();
         const read = readVolumeFit({ ...files, signal: controller.signal }, () => silent);
         controller.abort();
         await expect(read).rejects.toMatchObject({ name: 'AbortError' });
         expect(silent.terminate).toHaveBeenCalledOnce();
+    });
+
+    it('starts no worker when it was aborted before', async () => {
+        const start = vi.fn(() => fakeWorker());
+        await expect(readVolumeFit({ ...files, signal: AbortSignal.abort() }, start)).rejects.toMatchObject({ name: 'AbortError' });
+        expect(start).not.toHaveBeenCalled();
+    });
+
+    it('ends the worker when the files cannot be handed to it', async () => {
+        const worker = fakeWorker();
+        worker.postMessage = () => { throw new DOMException('not cloneable', 'DataCloneError'); };
+        await expect(readVolumeFit(files, () => worker)).rejects.toMatchObject({ code: 'unreadable' });
+        expect(worker.terminate).toHaveBeenCalledOnce();
     });
 });

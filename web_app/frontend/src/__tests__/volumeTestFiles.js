@@ -35,7 +35,8 @@ globalThis.FileReaderSync ??= class {
 
 const { readVolumePair } = await import('../workers/volumeReader.js');
 const { File, ready } = await import('h5wasm');
-const { FS } = await ready;
+export const library = await ready;
+const { FS } = library;
 
 export { readVolumePair };
 
@@ -81,7 +82,8 @@ const diagonal = ([a, b, c]) => [a, 0, 0, 0, b, 0, 0, 0, c];
 /**
  * The bytes of the pair. `changes`: any key of INVENTED; `vectors`, `axes`
  * (data_axes), `dimension`; `fit` (false leaves the fitted record out),
- * `stage`, `objective`, `sumEe`; `datasets(name)` → h5wasm options for data_values.
+ * `stage`, `objective`, `sumEe`; `spoil(fitted)`, which changes the fitted record after the
+ * sums were taken, and `storedScale`, `storedOffset`, which only the file then holds; `datasets(name)` → h5wasm options for data_values.
  */
 export const inventedPair = async (changes = {}) => {
     const spec = { ...INVENTED, axes: [1, 2, 3], fit: true, ...changes };
@@ -103,6 +105,7 @@ export const inventedPair = async (changes = {}) => {
             objective += (measured[inFile] - fitted[inRecord]) ** 2;
         }
     });
+    spec.spoil?.(fitted);
     const volume = (file, values, options = {}) => {
         const put = (name, data, shape, dtype = '<d') => file.create_dataset({ name: `entry/data/${name}`, data, shape, dtype });
         file.create_group('entry');
@@ -128,8 +131,8 @@ export const inventedPair = async (changes = {}) => {
             name: 'entry/data/accepted_scattering/selected_fitted_signal_stage',
             data: [spec.stage ?? 'POST_AFFINE_SCALE_TIMES_CALCULATED_PLUS_OFFSET'], shape: [1], dtype: 'S46'
         });
-        record('scale', spec.scale);
-        record('offset', spec.offset);
+        record('scale', spec.storedScale ?? spec.scale);
+        record('offset', spec.storedOffset ?? spec.offset);
         record('objective', spec.objective ?? objective);
         record('sum_ee', spec.sumEe ?? sumEe);
     });
