@@ -172,8 +172,8 @@ takes 71 MB (two arrays of doubles and the marks) and the library's own memory 1
 browser together rose by about 150 MB in Chromium and 410 MB in WebKit, which had not given it back 1.5 s
 after the read (sampled every 40 ms, so a short peak can be higher).
 
-On the page, the same size of pair (161³ voxels, 300 MB) is on screen 0.4 s after the first click on the tab in
-headless Chromium and 0.6 s in WebKit from a picked folder, 0.45 s and 0.7 s from the local server, which sends
+On the page, the same size of pair (161³ voxels, 300 MB) is on screen 0.4 s after a click on the tab, the HDF5
+library already in the browser's cache, in headless Chromium and 0.6 s in WebKit from a picked folder, 0.45 s and 0.7 s from the local server, which sends
 both files whole. A step of the slider reaches the screen in 8 ms and 17 ms. With the volume shown, all processes of the browser
 together take about 650 MB (Chromium) and 1 GB (WebKit), and about 300 to 400 MB more from the local server. When
 another run is opened the volume is let go; Chromium gives the memory back at once, WebKit when it likes (level at
