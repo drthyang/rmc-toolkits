@@ -15,4 +15,4 @@
   an error.
 - **Phone:** pressing a control just under the pinned header no longer scrolls the page. Controls
   reached with Tab or Shift+Tab still stop clear of the header, and so does a box that Compute finds
-  empty, except in Safari, which leaves that box where it is, as before.
+  empty, in Safari too.

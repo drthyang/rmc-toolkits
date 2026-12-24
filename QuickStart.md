@@ -53,6 +53,8 @@ After loading, use the pages:
   angle count, the coordination of B and the mean bond length.
   - The angle card's tabs switch between the sin-corrected distribution, the raw density and the
     partial g(r) with your bond window marked, so you can bracket the whole coordination shell.
+  - An amber line in the card's header says when the window cuts through a shell, so the count and
+    the mean angle are for a part of it; its `?` gives the numbers.
   - Drag across the distribution to pick an angle range (drag its edges or the whole band;
     double-click or `Clear` removes it). The 3D cell strengthens each bond by the share of its angles
     in the range, and a shaded wedge at the central atom marks each angle. Hovering one bin previews
