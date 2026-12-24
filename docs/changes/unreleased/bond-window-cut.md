@@ -9,6 +9,7 @@
   between them say nothing.
 - Without a partial g(r) the page goes by how unevenly the central atoms are coordinated and says
   "The window may miss part of the Se shell", for windows up to 2 Å wide.
+  A rounding error no longer hides this in windows such as 1.70–2.20 Å.
 - Nothing shows for a window that ends in an empty gap, nor while a new result is computed. No
   number and no default window has changed, nor what the Copilot reads.
 - **It does not catch every cut.** It is silent when the window also reaches into the next shell, whose

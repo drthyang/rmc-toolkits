@@ -200,6 +200,18 @@ describe('without a shell in g(r) to compare with', () => {
         [[1.6, 2.06], [1.94, 2.4]].forEach((window) => expect(warn(box, window, { partials: false })).toBeNull());
     });
 
+    it('counts the bin that ends exactly 0.05 Å inside, though the division rounds below it', () => {
+        // Four of six bonds just inside the end, the others just outside; half the Kr have two in all.
+        const at = (inside, outside) => cutShellBox(centres([inside, inside, inside, inside, outside, outside], [inside, inside]), { n: 2, sigma: 0 });
+        const noGr = { partials: false };
+        // 40 bins over 0.5 Å: the fourth is 1.7375–1.75 Å, or 2.15–2.1625 Å from above.
+        expect((0.05 * 40) / (2.2 - 1.7)).toBeLessThan(4);
+        expect(warn(at(1.74, 1.69), [1.7, 2.2], noGr)?.line).toBe('The window may miss part of the Ne shell');
+        expect(warn(at(2.16, 2.21), [1.7, 2.2], noGr)?.line).toBe('The window may miss part of the Ne shell');
+        // 4.88 bins fit in the strip: the fifth reaches out of it and is left out.
+        expect(warn(at(1.7505, 1.69), [1.7, 2.11], noGr)).toBeNull();
+    });
+
     it('says how the counts differ, or how many atoms have none', () => {
         const box = cutShellBox(TWO_KINDS, { n: 3 });
         const spread = warn(box, [2, 2.6], { partials: false });
