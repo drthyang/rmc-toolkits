@@ -303,7 +303,10 @@ const ConnectionSettings = ({ settings, connection, onSave, onTest, autoApprove 
                         max="120"
                         step="1"
                         value={settings.watchdogIntervalMin}
-                        onChange={(event) => url.save({ watchdogIntervalMin: Math.max(1, Number(event.target.value) || 1) })}
+                        // Every edit, for the wait in settings.js: emptied, the field shows 1, and
+                        // React reports no change when 1 is then typed over it.
+                        onInput={(event) => url.save({ watchdogIntervalMin: Math.max(1, Number(event.target.value) || 1) })}
+                        onChange={() => {}}
                         aria-label="Watchdog interval in minutes"
                     />
                     <span className="llm-field-hint">min</span>
