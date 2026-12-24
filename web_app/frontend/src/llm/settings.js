@@ -93,9 +93,8 @@ let changedAt = -Infinity;
 
 /** Milliseconds until the settings a request is made with count as whole; 0 when they do. */
 export const settingsSettleIn = () => {
-    const age = Date.now() - changedAt;
-    // Below 0 the computer's clock was set back: whole.
-    return age >= 0 && age < SETTLE_MS ? SETTLE_MS - age : 0;
+    // Not the time of day, which jumps when the computer's clock is set.
+    return Math.max(0, SETTLE_MS - (performance.now() - changedAt));
 };
 
 export const loadSettings = () => {
@@ -109,7 +108,7 @@ export const saveSettings = (patch) => {
     const next = { ...before, ...patch };
     if (patch.apiKey !== undefined) next.apiKeys = setKey(next.apiKeys, next.baseUrl, patch.apiKey);
     snapshot = resolve(next);
-    if (SETTLING.some((name) => snapshot[name] !== before[name])) changedAt = Date.now();
+    if (SETTLING.some((name) => snapshot[name] !== before[name])) changedAt = performance.now();
     writeStorage(snapshot);
     listeners.forEach((listener) => listener());
     return snapshot;

@@ -93,6 +93,7 @@ describe('a note belongs to the run, the address and the model it was written fo
         expect(shown()).toBe('improving|llm|note 1');
         answer = pending;
         await show(RUN_B);
+        await wait(100);
         expect(shown()).toBe('improving|heuristic|');
         expect(sent).toHaveLength(2);
         // The verdict on the run before is no "previous assessment" of this one.
@@ -104,6 +105,7 @@ describe('a note belongs to the run, the address and the model it was written fo
         await show(RUN_A);
         answer = () => noteReply('of run B');
         await show(RUN_B);
+        await wait(100);
         expect(sent.map(({ signal }) => signal.aborted)).toEqual([true, false]);
         expect(shown()).toBe('improving|llm|of run B');
     });
@@ -116,6 +118,31 @@ describe('a note belongs to the run, the address and the model it was written fo
         await show(logFile(RUN_A.path, falling(40)));
         expect(shown()).toBe('improving|heuristic|');
         expect(sent).toHaveLength(2);
+    });
+
+    it('nor does a request about the folder before end up on it', async () => {
+        let reply;
+        answer = () => new Promise((resolve) => { reply = () => resolve(noteReply('of the folder before')); });
+        await show(RUN_A);
+        const before = reply;
+        await show({ path: RUN_A.path });
+        expect(sent[0].signal.aborted).toBe(true);
+        answer = pending;
+        await show(logFile(RUN_A.path, falling(40)));
+        await act(async () => { before(); });
+        await wait(0);
+        expect(shown()).toBe('improving|heuristic|');
+        expect(sent).toHaveLength(2);
+    });
+
+    it('a run that is only passed on the way to another one is not asked about', async () => {
+        await show(RUN_A);
+        const passed = logFile('picked/cc-00.log', falling(50));
+        await show(passed);
+        await show({ path: RUN_B.path });
+        await show(RUN_B);
+        await wait(MINUTE);
+        expect(sent.map(({ prompt }) => /"n_steps":(\d+)/.exec(prompt)[1])).toEqual(['40', '40']);
     });
 
     it.each([['address', { baseUrl: OTHER }], ['model', { model: 'm2' }]])('another %s: the note goes, and the new one is asked once', async (_, patch) => {
@@ -223,6 +250,18 @@ describe('a key that is being typed', () => {
         await wait(1990);
         expect(sent).toEqual([]);
         await wait(20);
+        expect(keys()).toEqual(['Bearer secret']);
+    });
+
+    it.each([['forward', 3600000], ['back', -3600000]])('is not sent when the computer\'s clock is set %s in the middle of the typing', async (_, jump) => {
+        answer = pending;
+        await type('sec', 150);
+        vi.setSystemTime(Date.now() + jump);
+        await show(RUN_A);
+        await wait(150);
+        expect(sent).toEqual([]);
+        await save({ apiKey: 'secret' });
+        await wait(3000);
         expect(keys()).toEqual(['Bearer secret']);
     });
 

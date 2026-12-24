@@ -261,8 +261,9 @@ validation's live arms are offered compute-only tools: no view or change tool re
    and the context's `watchdog_status`. The LLM only writes the tooltip note, and only about a new run, at a new address or model,
    when the status flips or when enough new data arrived. A note is shown only for the run, address and
    model it was written for; a run is told by the folder and stem of its first log, and by being opened
-   anew. Its request runs at temperature 0, or with none for a model that takes none (Claude:
-   `provider/sampling.js`). Another run, address, model or key ends the request before it. The key,
+   anew, and one that is charted for less than a tenth of a second on the way to another (while a folder
+   is opened) is not asked about. Its request runs at temperature 0, or with none for a model that
+   takes none (Claude: `provider/sampling.js`). Another run, address, model or key ends the request before it. The key,
    model and interval fields save at every character, and after a new address the connection test may
    choose a model: so a change of address, key, model or interval, made in whatever way, is used only
    once all four have stayed the same for two seconds (`settings.js` `settingsSettleIn`), also when the

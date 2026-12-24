@@ -29,6 +29,11 @@ const SERVER_KIND_MS = 2000;
 // restart's new log leaves it the same.
 const runOf = (path = '') => /^(?:r-value:)?(.+?)-\d{2,}\.log(?:\||$)/.exec(path)?.[1] ?? path;
 
+// How long another run must stay the charted one before it is asked about: when a
+// folder is opened, the Dashboard passes the files of the folder before once more,
+// and with the new model they can chart another of its runs, which nobody opened.
+const RUN_SETTLE_MS = 100;
+
 const NOT_ASKED = { target: null, status: null, stats: null, at: 0 };
 
 // Whether the server always marks the end of a reply: Ollama and LM Studio do.
@@ -75,11 +80,14 @@ export const useWatchdog = ({ rValueFile, settings }) => {
 
     // What a note is written for, and by: neither the note nor its record
     // (lastLlmRef) counts for another run, address or model.
-    const target = [runOf(rValueFile?.path), baseUrl, model].join('\n');
+    const run = runOf(rValueFile?.path);
+    const target = [run, baseUrl, model].join('\n');
+    // The run now charted, and since when; the badge's first one counts at once.
+    const chartedRef = useRef(null);
     // A run being opened comes first with its log not read yet; a Live Data
     // save never does. So a folder of the same name is told apart too.
     const opening = Boolean(rValueFile && !plotData && !rValueFile.parseError);
-    // Counts the waits for changed settings to settle, to look again after each.
+    // Counts the waits for a change to settle, to look again after each.
     const [waits, setWaits] = useState(0);
 
     // A request belongs to its target and key: another one (or leaving the
@@ -108,13 +116,17 @@ export const useWatchdog = ({ rValueFile, settings }) => {
                 : { ...current, status, source: 'heuristic', note: null }
         ));
 
+        if (chartedRef.current?.run !== run) {
+            chartedRef.current = { run, since: chartedRef.current ? performance.now() : -Infinity };
+        }
+
         if (!baseUrl || !model || inFlightRef.current) return undefined;
         const statusChanged = status !== last.status;
         const intervalElapsed = Date.now() - last.at >= watchdogIntervalMin * MS_PER_MINUTE;
         if (!statusChanged && !(intervalElapsed && significantChange(last.stats, stats))) {
             return undefined;
         }
-        const wait = settingsSettleIn();
+        const wait = Math.max(settingsSettleIn(), RUN_SETTLE_MS - (performance.now() - chartedRef.current.since));
         if (wait > 0) {
             const timer = setTimeout(() => setWaits((count) => count + 1), wait);
             return () => clearTimeout(timer);
@@ -151,7 +163,7 @@ export const useWatchdog = ({ rValueFile, settings }) => {
             inFlightRef.current = false;
         });
         return undefined;
-    }, [enabled, nSteps, lastValue, target, baseUrl, model, apiKey, waits, watchdogIntervalMin, column]);
+    }, [enabled, nSteps, lastValue, run, target, baseUrl, model, apiKey, waits, watchdogIntervalMin, column]);
 
     if (!enabled || nSteps < 2) {
         return { status: 'off', source: 'heuristic', note: null, lastCheckedAt: null, column, allTerms };
