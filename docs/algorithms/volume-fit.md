@@ -45,8 +45,8 @@ per **column**, its rows being $h$, $k$, $l$ (*measured* on a plane along $[110]
 $k$, $l$ too.
 
 The three stored indices may run along $h$, $k$ and $l$ in any order: a plane HL can be `[h, 1, l]`,
-`[h, l, 1]`, `[l, h, 1]` and so on. RMCProfile takes all of them (*measured* on 14 planes, among them every
-order of HL and KL but the usual one, and on the five other orders of a volume). It writes `data_values` of
+`[h, l, 1]`, `[l, h, 1]` and so on. RMCProfile takes all of them (*measured* on 15 planes, every order of
+HK, HL and KL but the usual one, and on the five other orders of a volume). It writes `data_values` of
 the result in the order of the data, and the fitted record as one list with the **first stored index
 fastest** (*measured* in each: its `q_cartesian` is the Q of corner + steps, to 10⁻¹⁰ r.l.u.). The reader
 finds the direction of each stored index from its step and puts the values where $h$, $k$, $l$ say. An index
