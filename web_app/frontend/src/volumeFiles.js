@@ -42,19 +42,29 @@ export const pairVolumeFiles = (names) => {
 };
 
 /**
+ * The text of a control file (a File or Blob) with its byte-order mark, if it
+ * has one. File.text() drops the mark; RMCProfile takes it for a part of the
+ * first word.
+ */
+export const readControlText = async (blob) => (
+    new TextDecoder('utf-8', { ignoreBOM: true }).decode(await blob.arrayBuffer())
+);
+
+/**
  * Whether the run compared natural logarithms, from the text of its control
  * file; null without it, because no field of the volume files says so. The
  * rules are what RMCProfile 6.9.0-rc.0 does: the keyword is all that stands
  * before the line's first `::`, in either case (so a comment, %%, before it makes
- * it another word; only spaces and tabs around it do not count), `END ::` ends the file, LOG is another name for LOGARITHMIC,
- * LINEAR wins when both are there, and neither means linear.
+ * it another word; only a space, tab, vertical tab, form feed or carriage return
+ * around it does not count), `END ::` ends the file, LOG is another name for
+ * LOGARITHMIC, LINEAR wins when both are there, and neither means linear.
  */
 export const isLogarithmicRun = (control) => {
     if (typeof control !== 'string') return null;
     const keywords = control.split('\n')
         .map((line) => line.split('::'))
         .filter((parts) => parts.length > 1)
-        .map(([keyword]) => keyword.replace(/^[ \t]+|[ \t]+$/g, '').toUpperCase());
+        .map(([keyword]) => keyword.replace(/^[ \t\v\f\r]+|[ \t\v\f\r]+$/g, '').toUpperCase());
     const end = keywords.indexOf('END');
     const read = new Set(end < 0 ? keywords : keywords.slice(0, end));
     return (read.has('LOGARITHMIC') || read.has('LOG')) && !read.has('LINEAR');

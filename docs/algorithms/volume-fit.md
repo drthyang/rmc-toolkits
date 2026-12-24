@@ -72,9 +72,10 @@ bit. Not tested: a file written by a GPU run.
 Under `LOGARITHMIC ::` the data are natural logarithms, and so is the calculated signal before scale and
 offset. **No field of either file says so.** `isLogarithmicRun()` reads the control file by the rules
 RMCProfile follows (*measured* on 84 control files): `%%` starts a comment, and nothing else does; the
-keyword is all that stands before the first `::` of its line, in either case and without the spaces and
-tabs around it, so a `>` line of a block is
-not one; `END ::` ends the file, and what follows is not read; `LOG ::` is the same as `LOGARITHMIC ::`;
+keyword is all that stands before the first `::` of its line, in either case and without the blanks around
+it (space, tab, vertical tab, form feed, carriage return), so a `>` line of a block is not one. A
+byte-order mark is no blank: it makes the first word of the file another one, so `readControlText()` keeps
+it, which `File.text()` does not; `END ::` ends the file, and what follows is not read; `LOG ::` is the same as `LOGARITHMIC ::`;
 `LINEAR ::` wins over both in either order; neither means linear. Without the control file the answer is
 `null`, not known. An intensity of 0 becomes
 $\ln 10^{-300}=-690.8$ before scale and offset (*measured*), so one such voxel can be far below the rest.
