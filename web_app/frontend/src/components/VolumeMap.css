@@ -1,0 +1,102 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later
+   Copyright (C) 2026 Tsung-Han Yang
+
+   VolumeMap component CSS (token-only): the canvas of one slice, the marks
+   over it and the colour bar. Cards, notes and legend are the UI kit's. */
+
+.volume-stage {
+    position: relative;
+    width: 100%;
+    height: clamp(18rem, calc(var(--viewport-h) - 23rem), 70rem);
+    overflow: hidden;
+}
+
+/* One pixel of the canvas is one of the screen; never blended. */
+.volume-canvas {
+    position: absolute;
+    display: block;
+    image-rendering: pixelated;
+    cursor: crosshair;
+    touch-action: manipulation;
+}
+
+.volume-marks {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+.volume-marks path {
+    fill: none;
+}
+
+.volume-hkl-grid path {
+    stroke: color-mix(in srgb, var(--on-accent) 45%, transparent);
+    stroke-width: 1;
+}
+
+.volume-hkl-grid.is-dark path {
+    stroke: var(--chart-tick);
+}
+
+.volume-marks .volume-frame,
+.volume-marks .volume-tick {
+    stroke: var(--chart-axis-text);
+    stroke-width: 1;
+}
+
+.volume-marks .volume-split-edge {
+    stroke: var(--chart-axis-text);
+    stroke-width: 3.5;
+}
+
+.volume-marks .volume-split-line,
+.volume-marks .volume-pointed {
+    stroke: var(--on-accent);
+    stroke-width: 1.5;
+}
+
+.volume-tick-text {
+    fill: var(--chart-tick-text);
+    font-size: var(--fs-78);
+    font-variant-numeric: tabular-nums;
+}
+
+.volume-axis-text {
+    fill: var(--chart-axis-text);
+    font-size: var(--fs-84);
+}
+
+.volume-axis-name {
+    font-style: italic;
+    font-weight: 650;
+}
+
+/* The name of each half, inside its corner. */
+.volume-half {
+    position: absolute;
+    padding: 0.15rem 0.5rem;
+    border-radius: var(--radius-sm);
+    background: var(--overlay-bg);
+    color: var(--text-strong);
+    font-size: var(--fs-80);
+    font-weight: 650;
+    pointer-events: none;
+}
+
+.volume-half[data-half='lower'] {
+    transform: translate(0.6rem, calc(-100% - 0.6rem));
+}
+
+.volume-half[data-half='upper'] {
+    transform: translate(calc(-100% - 0.6rem), 0.6rem);
+}
+
+.volume-colourbar {
+    width: 11rem;
+    height: 0.7rem;
+    border: 1px solid color-mix(in srgb, var(--text) 25%, transparent);
+    border-radius: var(--radius-xs);
+}

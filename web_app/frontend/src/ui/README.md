@@ -204,7 +204,8 @@ kit's fields use 16px text, below which iOS Safari zooms the page on focus.
 - **Domain visualizations keep their look in their component CSS**, token-only:
   the InteractivePlot SVG marks, legend and tooltip (`InteractivePlot.css`), the
   ModelSummary tolerance ladder (`ModelSummary.css`), the OrientationView
-  colorbar, axis-view panel and tooltip (`OrientationView.css`).
+  colorbar, axis-view panel and tooltip (`OrientationView.css`), the Volume Fit
+  map's marks, half names and colour bar (`VolumeMap.css`).
 - **The other look rules outside the kit** are these, and only these:
   - the app shell in `App.css`, token-only: the `.app-container` background,
     the `.app-header` bar (bottom border, background) and the brand lockup

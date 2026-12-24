@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Tsung-Han Yang
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import Dashboard from './components/Dashboard';
 import StructurePage from './components/StructurePage';
@@ -14,6 +14,7 @@ import { CopilotChat } from './llm';
 import { copilotSkills } from './copilotSkills';
 import { DEFAULT_VIEW } from './copilotRun';
 import useCopilotRun from './useCopilotRun';
+import useRunVolumes from './useRunVolumes';
 import { buildCopilotCards, COPILOT_PAGES } from './copilotCards';
 import { copilotHostTools } from './copilotHostTools';
 import { createChangeHistory } from './bondGeometryControl';
@@ -31,7 +32,7 @@ import {
 import { serverConfiguration, withReadModel } from './modelFile';
 import { SymTolContext, useRunTolerance } from './symTolContext';
 import {
-  IconButton, IssueScope, IssueStoreProvider, IssueWatcher, PageIssues, Segmented, SegmentedButton
+  Hint, IconButton, IssueScope, IssueStoreProvider, IssueWatcher, PageIssues, Segmented, SegmentedButton
 } from './ui';
 import InfoBadge from './ui/InfoBadge';
 import './App.css';
@@ -46,6 +47,11 @@ const SLOW_OPEN_MS = 300;
 const OPENING_FOLDER = 'Opening the folder…';
 // Auto StoG is still under development; flip to true to expose the tab again.
 const SHOW_AUTO_STOG = false;
+
+// Most runs have no 3D volume, so this page is fetched when it is first opened.
+const VolumeFitPage = lazy(() => import('./components/VolumeFitPage').catch(() => ({
+  default: () => <Hint>This page could not be loaded. Reload the app and try again.</Hint>
+})));
 
 // Pages whose one-off failures do not depend on the open run (Auto StoG works
 // on its own uploads): opening another run keeps them listed.
@@ -132,6 +138,12 @@ function App() {
   // page, since each would ask the server for the missing folder.
   const noServerFolder = !staticMode && !localRun && !folderChosen && startFolder !== 'present';
   const firstScreen = noServerFolder || (staticMode && !localRun);
+  // The run's 3D volumes, by name only: nothing of them is read before their
+  // page is opened. Without any, the page has no tab.
+  const { key: volumesKey, settled: volumesKnown, volumes: runVolumes } = useRunVolumes({
+    directory: currentDirectory, localRun, loadRequest, enabled: !firstScreen
+  });
+  if (activePage === 'volume' && volumesKnown && !runVolumes) setActivePage('dashboard');
   // The open run's identity: another run clears its one-off problems, starts
   // the AI Copilot on a new conversation and resets the Detected SG pick.
   const runKey = `${currentDirectory}|${localRun?.runId ?? ''}`;
@@ -703,6 +715,15 @@ function App() {
               >
                 Displacement Directions
               </SegmentedButton>
+              {(runVolumes || activePage === 'volume') && (
+                <SegmentedButton
+                  active={activePage === 'volume'}
+                  aria-current={activePage === 'volume' ? 'page' : undefined}
+                  onClick={() => handlePageChange('volume')}
+                >
+                  Volume Fit
+                </SegmentedButton>
+              )}
             </Segmented>
           </div>
           <div className="header-actions">
@@ -915,6 +936,18 @@ function App() {
                   localRun={localRun}
                   request={pageRequest?.page === 'geometry' ? pageRequest : null}
                 />
+              </IssueScope>
+            </div>
+          )}
+          {runVolumes && visitedPages.volume && (
+            <div
+              className={`workspace-page${activePage === 'volume' ? ' is-active' : ' is-hidden'}`}
+              aria-hidden={activePage !== 'volume'}
+            >
+              <IssueScope page="volume">
+                <Suspense fallback={null}>
+                  <VolumeFitPage key={volumesKey} run={runVolumes} active={activePage === 'volume'} />
+                </Suspense>
               </IssueScope>
             </div>
           )}
