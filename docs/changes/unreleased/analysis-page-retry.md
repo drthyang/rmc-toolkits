@@ -8,9 +8,9 @@
   waits until it is opened.
 - **Bond Geometry says when the model or the partial g(r) could not be loaded.** It showed no model card, and
   "No `PDFpartials.csv` in this run." though the folder had one.
-- **The partial g(r) appears once its file is whole.** Asked for while RMCProfile was still writing it, it
-  stayed away until the next save of the model.
-- An answer that is cut off, or is not what was asked for, is listed as a problem, Bond Geometry's
+- **A partial g(r) the server refused**, because RMCProfile was still writing its file, is asked for again
+  when that file changes. It stayed away until the next save of the model.
+- An answer that is cut off, or has not the fields the page draws, is listed as a problem, Bond Geometry's
   **Compute** included. It could blank the whole app.
 - Bond Geometry no longer shows the previous folder's model card while the next folder's model is read.
 - When the server does not answer, Atomic Density says so, no longer "No structure data available in this

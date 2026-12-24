@@ -25,8 +25,9 @@ export const takeCheck = ({ attempts, pass }) => (pass === 0
 
 const areLists = (...values) => values.every((value) => Array.isArray(value) || ArrayBuffer.isView(value));
 const areNumbers = (...values) => values.every(Number.isFinite);
-// What the pages draw of each answer without asking whether it is there. Every
-// answer of the server (and of the browser engines) has it, an empty one too.
+// The fields the pages draw of each answer without asking whether they are
+// there: that they are, as lists or numbers, not what is in the lists. Every
+// answer of the server (and of the browser engines) has them, an empty one too.
 const HOLDS = {
     files: ({ files }) => areLists(files),
     structure: ({ source, elements, points }) => typeof source === 'string' && areLists(elements, points),
@@ -39,7 +40,7 @@ const HOLDS = {
         areLists(triplet, bond12, bond23, binCenters, sinCorrected, density) && areNumbers(binWidth, angleCount, apexCount))
 };
 
-/** Passes on an answer of this kind; anything else (a cut-off body, another server's reply) is a failure. */
+/** Passes on an answer with this kind's fields; one without them (a cut-off body, another reply) is a failure. */
 export const usable = (kind) => (answer) => {
     if (answer && HOLDS[kind](answer)) return answer;
     throw new Error('No usable answer from the server');
@@ -54,9 +55,9 @@ const reads = new Set();
  * server refuses the request (mayRecover) or the returned cancel is called,
  * after which nothing is called. The page keeps what a failure says on screen
  * until the next outcome. A refusal of a file, named by its entry in the
- * listing as the error's `file`, holds only until that entry changes. `pageRef`
- * is an element of the page: while that is hidden nothing is asked again, and
- * what fell due meanwhile is when it shows.
+ * listing as the error's `file`, holds only until that entry changes or has been
+ * gone. `pageRef` is an element of the page: while that is hidden nothing is
+ * asked again, and what fell due meanwhile is when it shows.
  */
 export const readServer = (ask, { pageRef, onAnswer, onFailure }) => {
     let pace = FIRST_RETRY;
@@ -88,8 +89,10 @@ export const readServer = (ask, { pageRef, onAnswer, onFailure }) => {
     const read = {
         check: (files, isLoad) => {
             if (isAsking && isLoad) missedLoad = files;
-            const isChanged = refusedFile !== null
-                && files.some((file) => file.path === refusedFile.path && !isSameSave(file, refusedFile));
+            const entry = refusedFile && files.find((file) => file.path === refusedFile.path);
+            // Gone for now: whatever comes back is another file.
+            if (refusedFile && !entry) refusedFile = { path: refusedFile.path };
+            const isChanged = Boolean(entry) && !isSameSave(entry, refusedFile);
             if (refusedFile && !isChanged) return;
             const { isDue, pace: next } = takeCheck(isLoad || isChanged ? FIRST_RETRY : pace);
             // Due while the last request is out, or waits for the page: that one counts.

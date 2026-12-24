@@ -15,10 +15,12 @@
 // last readout answers the same request, so it is reused (nothing in it
 // depends on smoothing). A new `requestPca` (another run, or a new
 // configuration under Flask Live Data) always asks again. A request that failed
-// is asked for again, both parts together, as serverReads.js says.
+// is asked for again, both parts together, as serverReads.js says; when the
+// server refused either, neither is.
 
 import { useEffect, useRef, useState } from 'react';
 import { directionMapRequest, directionReadoutRequest } from './directionSettings';
+import { mayRecover } from './plotDataCache';
 import { readServer, usable } from './serverReads';
 
 const EMPTY = Object.freeze({ readout: null, map: null, ref: null });
@@ -57,8 +59,9 @@ export default function useDirectionHistogram({ requestPca, ready, selectedRef, 
                 : readoutPromise;
             // Both have ended before either is asked for again.
             const ends = await Promise.allSettled([readoutPromise, mapPromise]);
-            const failed = ends.find(({ status }) => status === 'rejected');
-            if (failed) throw failed.reason;
+            const failures = ends.filter(({ status }) => status === 'rejected').map(({ reason }) => reason);
+            // A refusal of either holds for both.
+            if (failures.length) throw failures.find((failure) => !mayRecover(failure)) ?? failures[0];
             const [readout, map] = ends.map(({ value }) => usable('orientation')(value));
             return { readout, map };
         };

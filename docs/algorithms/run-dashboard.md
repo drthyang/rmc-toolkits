@@ -1021,10 +1021,12 @@ which asks again for what failed on the page in view, by the same rules: the sam
 its own), at once on a **Load**, not after a 400, and not in a folder without a model, where a new one is a
 new configuration. A **Load** made while a request is out counts too: if that request fails, it is asked once
 more. A 400 about the partials' file, which the run may still be writing, holds until that file's size or
-time in the listing changes. An answer that lacks what the page draws (`usable()`: a cut-off body, another
-server's reply) is a failure like any other. The page's message stays until the next outcome. A hidden page asks nothing; what fell due
-meanwhile, by a check or a **Load**, is asked when the page is opened. Bond Geometry's **Compute** is not
-among them: it runs when pressed, and is never repeated unasked.
+time in the listing changes, or the file was gone and is back. Partials that the server answered with, or
+that the folder did not have yet, are not followed: the next save of the model asks for them. An answer
+without the fields the page draws (`usable()`: a cut-off body, another reply) is a failure like any other;
+what is inside those fields is not checked. The page's message stays until the next outcome. A hidden page
+asks nothing; what fell due meanwhile, by a check or a **Load**, is asked when the page is opened. Bond
+Geometry's **Compute** is not among them: it runs when pressed, and is never repeated unasked.
 
 **Static mode** (`App.jsx`, the `fsAccess && watchFiles` effect): every 3 s,
 `buildLocalRunFromHandle(dirHandleRef.current)` re-walks the picked directory handle recursively.

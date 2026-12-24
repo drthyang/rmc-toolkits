@@ -265,7 +265,7 @@ describe('App: an analysis request that failed on a server folder', () => {
 
     // Not the JSON this request is answered with: an error page, a proxy's own reply, a body cut off.
     const SHAPES = ['cut off', { shape: {} }, { shape: [] }, { shape: null }, { shape: 7 }, { shape: { source: 'x', elements: ['A'], sites: 3, points: {}, density: 'no' } }];
-    it.each(CASES)('%s: an answer for %s that is not one counts as a failure, whatever its shape', async (page, kind) => {
+    it.each(CASES)('%s: an answer for %s without its fields counts as a failure', async (page, kind) => {
         await liveData();
         for (const shape of SHAPES) {
             failing(kind, shape);
@@ -285,7 +285,7 @@ describe('App: an analysis request that failed on a server folder', () => {
         }
     });
 
-    it('Compute: an answer that is not one is a line on the page, and is not repeated', async () => {
+    it('Compute: an answer without its fields is a line on the page, and is not repeated', async () => {
         await openPage('Bond Geometry');
         await click(inView().querySelector('#geom-tab-sin'));
         const compute = () => act(async () => { inView().querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
@@ -366,6 +366,41 @@ describe('App: an analysis request that failed on a server folder', () => {
         await act(async () => { held[1](); });
         expect(problems()).toHaveLength(0);
         expect(drawn('pca/orientation')).toEqual(['data1']);
+    });
+
+    it.each([
+        ['map', 'readout', 400, 500], ['map', 'readout', 500, 400], ['readout', 'map', 400, 500], ['readout', 'map', 500, 400],
+    ])('a refusal of either direction request is the outcome: the %s first, then the %s (%i, %i)', async (first, _, early, late) => {
+        await liveData();
+        const isFirst = (params) => Boolean(params.smoothing) === (first === 'map');
+        let release;
+        server.fail = (kind, params) => (kind === 'pca/orientation' ? (isFirst(params) ? early : late) : null);
+        server.hold = (kind, params) => (kind === 'pca/orientation' && !isFirst(params) ? new Promise((resolve) => { release = resolve; }) : null);
+        await openPage('Displacement Directions');
+        await act(async () => { release(); });
+        expect(problems()).toHaveLength(1);
+        expect(await askedBy(async () => { for (let i = 0; i < 4; i += 1) await check(); })).toEqual([]);
+    });
+
+    it('a refused file that was gone from a listing is asked for once when it is back, though it looks the same', async () => {
+        await liveData();
+        failing('plot/data', 400);
+        await openPage('Bond Geometry');
+        const whole = server.files.data;
+        server.files.data = whole.filter((file) => !file.name.includes('partials'));
+        const ofPartials = async (action) => (await askedBy(action)).filter((kind) => kind === 'plot/data');
+        expect(await ofPartials(async () => { await check(); await check(); })).toEqual([]);
+        server.files.data = whole;
+        expect(await ofPartials(check)).toHaveLength(1);
+        // Refused again, and there all the time since.
+        expect(await ofPartials(async () => { await check(); await check(); })).toEqual([]);
+        server.files.data = whole.filter((file) => !file.name.includes('partials'));
+        await check();
+        server.files.data = whole;
+        server.fail = null;
+        await check();
+        expect(problems()).toHaveLength(0);
+        expect(drawn('plot/data')).toEqual(['data1']);
     });
 
     it.each(CASES)('%s: a Load while %s is on its way counts when that request fails, once', async (page, kind) => {
