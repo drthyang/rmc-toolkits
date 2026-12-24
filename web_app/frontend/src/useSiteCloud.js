@@ -17,6 +17,7 @@ import API_BASE_URL from './api';
 import { isStaticMode } from './browserData';
 import { markUnread } from './modelFile';
 import { unitCellVectors } from './pcaCrystalFrame';
+import { readServer } from './serverReads';
 import { analysisRoute } from './workers/requestGuards';
 
 // One worker for the whole app, never torn down: its parse cache is keyed by
@@ -99,8 +100,9 @@ export function requestAnalysis(kind, params, { rmc6fText, directory, worker = n
             // spread", a non-finite coordinate, ...) rather than axios's generic
             // "Request failed with status code 400".
             if (signal?.aborted) throw abortError();
+            // It keeps the answer, whose status says whether asking again may help.
             const message = error?.response?.data?.error;
-            throw message ? new Error(message) : error;
+            throw message ? Object.assign(new Error(message), { response: error.response }) : error;
         });
 }
 
@@ -108,8 +110,9 @@ export function requestAnalysis(kind, params, { rmc6fText, directory, worker = n
 // the run's .rmc6f changes on disk. A typed backend directory keeps the same
 // `directory` across such a save, so the epoch is what tells this hook (and
 // every consumer of `requestPca`) to re-read. A browser-loaded run needs no
-// epoch — its new text changes `rmc6fText` instead.
-export default function useSiteCloud({ directory, localRun, probability = 0.5, clusterThreshold, dataEpoch = 0 }) {
+// epoch — its new text changes `rmc6fText` instead. `pageRef` is the page's
+// element: a failed request is not asked for again while it is hidden.
+export default function useSiteCloud({ directory, localRun, probability = 0.5, clusterThreshold, dataEpoch = 0, pageRef = null }) {
     // The loaded .rmc6f text, tagged with the file it came from, so a
     // just-changed dataset never runs against the previous model's text.
     const [loadedText, setLoadedText] = useState({ file: null, text: null });
@@ -164,45 +167,43 @@ export default function useSiteCloud({ directory, localRun, probability = 0.5, c
 
     // --- Load the per-site ellipsoid table. -----------------------------------
     useEffect(() => {
-        let cancelled = false;
-        const loadSites = async () => {
-            // Wait for a local file's text before requesting; a backend
-            // directory needs no text and proceeds immediately. The static
-            // build has no backend: with no run open there is nothing to ask
-            // (asking /api/pca/sites there showed a false 404 error).
-            if (localFile && !rmc6fText) { setSites(null); return; }
-            if (!localFile && isStaticMode()) {
-                setSites(null);
+        // Wait for a local file's text before requesting; a backend
+        // directory needs no text and proceeds immediately. The static
+        // build has no backend: with no run open there is nothing to ask
+        // (asking /api/pca/sites there showed a false 404 error).
+        if (localFile && !rmc6fText) { setSites(null); return undefined; }
+        if (!localFile && isStaticMode()) {
+            setSites(null);
+            setSitesError(null);
+            setLoadingSites(false);
+            // A run was just closed: its pick no longer names a site.
+            setSelectedRef(null);
+            return undefined;
+        }
+        setLoadingSites(true);
+        setSitesError(null);
+        return readServer(() => requestPca('sites', { probability, clusterThreshold }), {
+            pageRef,
+            onAnswer: (data) => {
+                const refs = data.sites.map((site) => site.referenceNumber);
+                // Prefer a clean reconstructed site (members == one-per-cell) so
+                // the default view is a genuine thermal site, not a disordered
+                // shell. Inert for files with real site columns.
+                const clean = data.sites.find((site) => site.copiesPerCell && site.count === site.copiesPerCell);
+                setSites(data);
+                setSelectedRef((current) => (
+                    current != null && refs.includes(current) ? current : clean?.referenceNumber ?? refs[0] ?? null
+                ));
                 setSitesError(null);
                 setLoadingSites(false);
-                // A run was just closed: its pick no longer names a site.
-                setSelectedRef(null);
-                return;
+            },
+            onFailure: (error) => {
+                setSites(null);
+                setSitesError(error.message);
+                setLoadingSites(false);
             }
-            setLoadingSites(true);
-            setSitesError(null);
-            try {
-                const data = await requestPca('sites', { probability, clusterThreshold });
-                if (cancelled) return;
-                setSites(data);
-                setSelectedRef((current) => {
-                    const refs = data.sites.map((site) => site.referenceNumber);
-                    if (current != null && refs.includes(current)) return current;
-                    // Prefer a clean reconstructed site (members == one-per-cell) so
-                    // the default view is a genuine thermal site, not a disordered
-                    // shell. Inert for files with real site columns.
-                    const clean = data.sites.find((site) => site.copiesPerCell && site.count === site.copiesPerCell);
-                    return clean?.referenceNumber ?? refs[0] ?? null;
-                });
-            } catch (error) {
-                if (!cancelled) { setSites(null); setSitesError(error.message); }
-            } finally {
-                if (!cancelled) setLoadingSites(false);
-            }
-        };
-        loadSites();
-        return () => { cancelled = true; };
-    }, [requestPca, localFile, rmc6fText, probability, clusterThreshold]);
+        });
+    }, [requestPca, localFile, rmc6fText, probability, clusterThreshold, pageRef]);
 
     const selectedEllipsoid = useMemo(
         () => sites?.sites.find((site) => site.referenceNumber === selectedRef) || null,

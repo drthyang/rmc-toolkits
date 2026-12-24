@@ -1014,6 +1014,15 @@ failed is asked again, at the next check and then 6, 12, 24 s and every 30 s lat
 keeps failing, or at once on a **Load**; a folder where nothing failed costs the listing alone. A failed check leaves the plots with a line in the Problems section, which the
 next good check clears.
 
+*The analysis pages' failed requests* (`serverReads.js`). The Atomic Density, Bond Geometry, PCA Ellipsoid
+and Displacement Directions pages send theirs through `readServer()`: structure, KDE slice, site table, 3D
+volume, direction histogram, partials. After each listing the Dashboard's check calls `retryFailedReads()`,
+which asks again for what failed on the page in view, by the same rules: the same pace (each request counts
+its own), at once on a **Load**, not after a 400, and not in a folder without a model, where a new one is a
+new configuration. The page's message stays until the next outcome. A hidden page asks nothing; what fell due
+meanwhile, by a check or a **Load**, is asked when the page is opened. Bond Geometry's **Compute** is not
+among them: it runs when pressed, and is never repeated unasked.
+
 **Static mode** (`App.jsx`, the `fsAccess && watchFiles` effect): every 3 s,
 `buildLocalRunFromHandle(dirHandleRef.current)` re-walks the picked directory handle recursively.
 `FileSystemFileHandle.getFile()` returns a **fresh `File`** each call, so `size` and `lastModified`
@@ -1021,7 +1030,8 @@ reflect the current on-disk state; only metadata is read at this stage, not cont
 signature changed, App sets a new `localRun` with the **same `runId`**, which is what tells the
 Dashboard "same run, new files". An unchanged `.rmc6f` keeps its earlier `structureFile` entry
 (`withReadModel()` in `modelFile.js`), so the pages do not read it again; if one of them could not read
-it (`markUnread()`), the next change of the folder brings a new entry and one more attempt. A walk can fail because a file was being
+it (`markUnread()`), the next change of the folder brings a new entry and one more attempt. So a read that takes longer than the
+log takes to grow finishes and shows; Bond Geometry drops one under way only for another model file. A walk can fail because a file was being
 replaced: Live Data stops, with a message, only after three failures in a row on the same folder. A folder picked by
 mistake (nothing readable in it) leaves the open run open and watched.
 

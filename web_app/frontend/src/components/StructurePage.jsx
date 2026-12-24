@@ -44,6 +44,7 @@ import {
 import useCopilotViewer from '../useCopilotViewer';
 import './StructurePage.css';
 import { isDisplayed } from './pageVisibility';
+import { readServer } from '../serverReads';
 import useSceneRenderer from './useSceneRenderer';
 import LostView from './LostView';
 
@@ -361,6 +362,7 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
     // effect). Guards the first-visit race where a panel is measured before layout
     // settles and the canvas falls back to its minimum size ("raw resolution").
     const [sizeTick, setSizeTick] = useState(0);
+    const pageRef = useRef(null);
     const canvasRef = useRef(null);
     const slabCanvasRef = useRef(null);
     const mountRef = useRef(null);
@@ -523,29 +525,24 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
         // The previous structure stays on screen until the new one arrives, so
         // a Live Data reload does not blank the page; a response for a
         // directory or configuration that has since been replaced is dropped.
-        let cancelled = false;
-        const fetchStructure = async () => {
-            setLoading(true);
-            setError(null);
-            try {
-                const response = await axios.get(`${API_BASE_URL}/api/structure`, {
-                    params: { dir: directory || '.', maxPoints: STRUCTURE_MAX_POINTS }
-                });
-                if (!cancelled) {
-                    setStructure(response.data);
-                    setStructureOwner({ directory });
-                }
-            } catch (err) {
-                if (cancelled) return;
+        setLoading(true);
+        setError(null);
+        return readServer(() => axios.get(`${API_BASE_URL}/api/structure`, {
+            params: { dir: directory || '.', maxPoints: STRUCTURE_MAX_POINTS }
+        }).then((response) => response.data), {
+            pageRef,
+            onAnswer: (data) => {
+                setStructure(data);
+                setStructureOwner({ directory });
+                setError(null);
+                setLoading(false);
+            },
+            onFailure: (err) => {
                 setStructure(null);
-                setError(err.response?.data?.error || 'No structure data available in this folder');
-            } finally {
-                if (!cancelled) setLoading(false);
+                setError(err.response?.data?.error || 'No usable answer from the server about the model structure');
+                setLoading(false);
             }
-        };
-
-        fetchStructure();
-        return () => { cancelled = true; };
+        });
     }, [directory, localRun, dataEpoch]);
 
     useEffect(() => {
@@ -813,38 +810,36 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
         }
 
         const controller = new AbortController();
-        const handle = setTimeout(async () => {
-            try {
-                const response = await axios.get(`${API_BASE_URL}/api/kde/slice`, {
-                    params: {
-                        dir: directory || '.',
-                        element: selectedElement,
-                        // Orientation, normal and -- for a custom plane -- the
-                        // in-plane frame (ux..vz) the page draws in, so the
-                        // Flask map is not rotated against the Slab In Cell panel.
-                        ...kdeSliceQuery(sliceDirection, sliceConfig),
-                        z: zCenter,
-                        dz: thickness,
-                        bw: bandwidth,
-                        grid: gridSize,
-                        log: logScale,
-                        levels: 8
-                    },
-                    signal: controller.signal
-                });
-                setKdeResult({ request: kdeRequest, kde: response.data, error: null });
-            } catch (err) {
-                if (!axios.isCancel(err) && err.code !== 'ERR_CANCELED') {
-                    setKdeResult({
-                        request: kdeRequest,
-                        kde: null,
-                        error: err.response?.data?.error || 'KDE computation failed'
-                    });
-                }
-            }
+        const params = {
+            dir: directory || '.',
+            element: selectedElement,
+            // Orientation, normal and -- for a custom plane -- the
+            // in-plane frame (ux..vz) the page draws in, so the
+            // Flask map is not rotated against the Slab In Cell panel.
+            ...kdeSliceQuery(sliceDirection, sliceConfig),
+            z: zCenter,
+            dz: thickness,
+            bw: bandwidth,
+            grid: gridSize,
+            log: logScale,
+            levels: 8
+        };
+        let cancel = null;
+        const handle = setTimeout(() => {
+            cancel = readServer(() => axios.get(`${API_BASE_URL}/api/kde/slice`, { params, signal: controller.signal })
+                .then((response) => response.data), {
+                pageRef,
+                onAnswer: (data) => setKdeResult({ request: kdeRequest, kde: data, error: null }),
+                onFailure: (err) => setKdeResult({
+                    request: kdeRequest,
+                    kde: null,
+                    error: err.response?.data?.error || 'KDE computation failed'
+                })
+            });
         }, 160);
 
         return () => {
+            cancel?.();
             controller.abort();
             clearTimeout(handle);
         };
@@ -1473,7 +1468,7 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
     useIssue('kde', structure ? kdeError : null, { source: 'KDE slice' });
 
     return (
-        <Page>
+        <Page ref={pageRef}>
             <PageIssues />
 
             {noRun && <Hint>Open a run folder with an <code>.rmc6f</code> file.</Hint>}

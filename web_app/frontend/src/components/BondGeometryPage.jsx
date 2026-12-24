@@ -29,6 +29,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import API_BASE_URL from '../api';
+import { plotPayloadError } from '../plotDomain';
 import { hasModelFile, isStaticMode, modelPartials, readAndParseLocalPlotFile } from '../browserData';
 import { buildElementColors, speciesCounts } from '../atomColors';
 import { BOND_COLORS, PLOT_PALETTE } from '../plotPalette';
@@ -46,6 +47,8 @@ import { rangeText } from '../angleHighlight';
 import useSiteCloud from '../useSiteCloud';
 import { tripletInputsFromRequest, tripletRequestFromInputs } from '../workers/triplets';
 import { registerBondGeometry } from '../bondGeometryControl';
+import { markUnread } from '../modelFile';
+import { readServer, usablePayload } from '../serverReads';
 import { BOND_GEOMETRY_LIMITS, DEFAULT_INPUTS, sameRequest } from '../bondGeometryInputs';
 import { grTabForFocus } from '../bondGeometryTabs';
 import { windowWarning } from '../bondWindowCheck';
@@ -183,6 +186,7 @@ const createAngleTripletsWorker = () => new Worker(
 );
 
 export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, request = null }) {
+    const pageRef = useRef(null);
     const {
         sites,
         sitesError,
@@ -192,7 +196,7 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
         rmc6fText,
         ready,
         datasetKey
-    } = useSiteCloud({ directory, localRun, dataEpoch });
+    } = useSiteCloud({ directory, localRun, dataEpoch, pageRef });
 
     const elements = useMemo(() => sites?.elements ?? [], [sites]);
     const elementColors = useMemo(() => buildElementColors(sites?.elements ?? [], speciesCounts(sites?.sites)), [sites]);
@@ -518,68 +522,66 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
     // (showSymmetry={false}): the Detected SG card stays on the Dashboard and
     // Atomic Density pages.
     const [structure, setStructure] = useState(null);
-    const structureWorkerRef = useRef(null);
-    const structureRequestRef = useRef(0);
+    // Flask mode: why the server gave no structure, or no partials.
+    const [structureError, setStructureError] = useState(null);
+    const [partialsError, setPartialsError] = useState(null);
     // Flask mode: the path of the model the server opened, once it answers.
     const serverModelRef = useRef(null);
-    // Null the ref on terminate: StrictMode's dev double-mount runs this
-    // cleanup between the two mounts, and a ref still holding the terminated
-    // worker would make the second mount post requests into a dead worker.
-    useEffect(() => () => {
-        structureWorkerRef.current?.terminate();
-        structureWorkerRef.current = null;
-    }, []);
+    const isLocalRun = Boolean(localRun);
+    const localStructure = localRun?.structure ?? null;
+    // The same object while the model file is unchanged, whatever else of a
+    // picked folder changed (modelFile.js, withReadModel): a read under way
+    // goes on, and only another model file, or one no page could read, starts
+    // a new one in its place.
+    const localModel = localRun?.structureFile ?? null;
     useEffect(() => {
+        if (!isLocalRun) return undefined;
+        setStructure(localStructure);
+        setStructureError(null);
+        if (localStructure || !localModel) return undefined;
+        const worker = new Worker(new URL('../workers/localStructureWorker.js', import.meta.url), { type: 'module' });
         let cancelled = false;
-        if (localRun) {
-            if (localRun.structure) {
-                setStructure(localRun.structure);
-                return undefined;
-            }
-            if (!localRun.structureFile) {
-                setStructure(null);
-                return undefined;
-            }
-            if (!structureWorkerRef.current) {
-                structureWorkerRef.current = new Worker(
-                    new URL('../workers/localStructureWorker.js', import.meta.url),
-                    { type: 'module' }
-                );
-            }
-            const worker = structureWorkerRef.current;
-            const id = structureRequestRef.current + 1;
-            structureRequestRef.current = id;
-            setStructure(null);
-            const onMessage = (event) => {
-                if (event.data.id !== id) return;
-                worker.removeEventListener('message', onMessage);
-                if (!cancelled) setStructure(event.data.error ? null : event.data.result);
-            };
-            worker.addEventListener('message', onMessage);
-            worker.postMessage({ id, file: localRun.structureFile, maxPoints: STRUCTURE_MAX_POINTS });
-            return () => {
-                cancelled = true;
-                worker.removeEventListener('message', onMessage);
-            };
-        }
+        const settle = ({ result = null, error = null }) => {
+            if (cancelled) return;
+            worker.terminate();
+            if (error) markUnread(localModel.sourceFile);
+            setStructure(error ? null : result);
+        };
+        worker.onerror = () => settle({ error: 'Structure parser failed' });
+        worker.addEventListener('message', (event) => settle(event.data));
+        worker.postMessage({ id: 1, file: localModel, maxPoints: STRUCTURE_MAX_POINTS });
+        return () => {
+            cancelled = true;
+            worker.terminate();
+        };
+    }, [isLocalRun, localStructure, localModel]);
+    useEffect(() => {
+        if (isLocalRun) return undefined;
+        setStructureError(null);
         if (isStaticMode()) {
             setStructure(null);
             return undefined;
         }
-        serverModelRef.current = axios
-            .get(`${API_BASE_URL}/api/structure`, {
-                params: { dir: directory || '.', maxPoints: STRUCTURE_MAX_POINTS }
-            })
-            .then((response) => {
-                if (!cancelled) setStructure(response.data);
-                return response.data?.source ?? null;
-            })
-            .catch(() => {
-                if (!cancelled) setStructure(null);
-                return null;
-            });
-        return () => { cancelled = true; };
-    }, [localRun, directory, datasetKey, dataEpoch]);
+        const ask = () => {
+            const answer = axios
+                .get(`${API_BASE_URL}/api/structure`, { params: { dir: directory || '.', maxPoints: STRUCTURE_MAX_POINTS } })
+                .then((response) => response.data);
+            serverModelRef.current = answer.then((model) => model?.source ?? null);
+            serverModelRef.current.catch(() => {}); // told below
+            return answer;
+        };
+        return readServer(ask, {
+            pageRef,
+            onAnswer: (model) => {
+                setStructure(model);
+                setStructureError(null);
+            },
+            onFailure: (error) => {
+                setStructure(null);
+                setStructureError(error.response?.data?.error || 'No usable answer from the server about the model structure');
+            }
+        });
+    }, [isLocalRun, directory, datasetKey, dataEpoch]);
 
     // --- Partial g(r) for the window helper. ---------------------------------
     // The run's PDFpartials.csv (when present) shows where the first
@@ -590,39 +592,55 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
     useEffect(() => {
         let cancelled = false;
         setPartials(null);
+        setPartialsError(null);
+        // Static mode with no run loaded: there is no backend to ask.
+        if (!localRun && isStaticMode()) {
+            setPartialsLoading(false);
+            return undefined;
+        }
         setPartialsLoading(true);
-        const load = async () => {
-            try {
-                if (localRun) {
-                    const file = modelPartials(localRun.files, localRun.structureFile?.path)[0];
-                    if (!file) return;
-                    const parsed = file.plotData ?? (await readAndParseLocalPlotFile(file));
-                    if (!cancelled) setPartials(parsed);
-                    return;
-                }
-                // Static mode with no run loaded: there is no backend to ask.
-                if (isStaticMode()) return;
-                const listing = await axios.get(`${API_BASE_URL}/api/files`, {
-                    params: { dir: directory || '.' }
-                });
-                // Whose partials they are takes the model the server opened: none
-                // when the folder has a model and the server could not name it.
-                const model = await serverModelRef.current;
-                if (!model && hasModelFile(listing.data.files)) return;
-                const [file] = modelPartials(listing.data.files, model);
-                if (!file || cancelled) return;
-                const parsed = await axios.get(`${API_BASE_URL}/api/plot/data`, {
-                    params: { path: file.path }
-                });
-                if (!cancelled) setPartials(parsed.data);
-            } catch {
-                if (!cancelled) setPartials(null);
-            } finally {
-                if (!cancelled) setPartialsLoading(false);
-            }
+        const show = (parsed) => {
+            if (cancelled) return;
+            setPartials(parsed);
+            setPartialsError(null);
+            setPartialsLoading(false);
         };
-        load();
-        return () => { cancelled = true; };
+        if (localRun) {
+            const file = modelPartials(localRun.files, localRun.structureFile?.path)[0];
+            const parsed = file && !file.plotData ? readAndParseLocalPlotFile(file) : file?.plotData;
+            Promise.resolve(parsed ?? null).then(show, () => show(null));
+            return () => { cancelled = true; };
+        }
+        // { partials }, null when the model has none; a failure when the server
+        // did not say which model it opened, or did not send its partials.
+        const ask = async () => {
+            const { files } = usablePayload((await axios.get(`${API_BASE_URL}/api/files`, { params: { dir: directory || '.' } })).data);
+            const isExpected = hasModelFile(files);
+            const model = await serverModelRef.current.catch((error) => {
+                if (isExpected) throw error;
+                return null;
+            });
+            if (!model && isExpected) throw new Error('The server did not name the open model');
+            const [file] = modelPartials(files, model);
+            if (!file || cancelled) return { partials: null };
+            const { data } = await axios.get(`${API_BASE_URL}/api/plot/data`, { params: { path: file.path } });
+            const unusable = plotPayloadError(data);
+            if (unusable) throw new Error(unusable);
+            return { partials: data };
+        };
+        const cancel = readServer(ask, {
+            pageRef,
+            onAnswer: (answer) => show(answer.partials),
+            onFailure: (error) => {
+                setPartials(null);
+                setPartialsError(error.response?.data?.error || error.message);
+                setPartialsLoading(false);
+            }
+        });
+        return () => {
+            cancelled = true;
+            cancel();
+        };
     }, [localRun, directory, datasetKey, dataEpoch]);
 
     // PDFpartials.csv labels a pair in one order only, so try both.
@@ -932,7 +950,9 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
         ? 'Open a run folder first.'
         : partials
             ? <>No {end1}{'–'}{apex} partial in <code>PDFpartials.csv</code>.</>
-            : <>No <code>PDFpartials.csv</code> in this run.</>;
+            : partialsError
+                ? 'The partial g(r) could not be loaded.'
+                : <>No <code>PDFpartials.csv</code> in this run.</>;
 
     const runButtonProps = {
         run: true,
@@ -944,14 +964,17 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
 
     // The page's Problems section: a site table that failed, a Compute that
     // failed (the prompt card keeps its line and focuses the field it names),
-    // atoms the parser skipped.
+    // atoms the parser skipped. A server that fails usually fails every request
+    // of the page: the first of the three that did speaks for the others.
     useIssue('sites', sitesError, { source: 'Sites' });
+    useIssue('structure', sitesError ? null : structureError, { source: 'Structure' });
+    useIssue('partials', sitesError || structureError ? null : partialsError, { source: 'Partial g(r)' });
     useIssue('triplets', resultError, { source: 'Compute' });
     useIssue('sites-atoms-skipped', sitesError ? null : sites?.parseWarning, { severity: 'warning', source: 'Atoms skipped' });
     useIssue('result-atoms-skipped', result?.parseWarning, { severity: 'warning', source: 'Atoms skipped' });
 
     return (
-        <Page as="div" column>
+        <Page as="div" column ref={pageRef}>
             <PageIssues />
             {/* Model information first, as on the Dashboard; the Detected SG
                 card stays on the Dashboard/Atomic Density pages only. */}

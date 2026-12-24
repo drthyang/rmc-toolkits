@@ -97,7 +97,10 @@ describe('Bond Geometry on a server folder with two runs', () => {
         await open(['box_a_PDFpartials.csv'], ['box_b.rmc6f']);
         await act(async () => { state.answerStructure.reject(new Error('Network Error')); });
         expect(state.plots).toEqual([]);
-        expect(await grText()).toContain('No PDFpartials.csv in this run.');
+        // The folder has the file: only which model it belongs to is unknown.
+        const text = await grText();
+        expect(text).toContain('The partial g(r) could not be loaded.');
+        expect(text).not.toContain('No PDFpartials.csv');
     });
 
     it('asks for no other run\'s partials when the model has none', async () => {

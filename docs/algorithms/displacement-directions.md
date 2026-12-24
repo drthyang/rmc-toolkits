@@ -2145,7 +2145,8 @@ map     = smoothing > 0 ? requestPca('orientation', directionMapRequest(settings
 They land together (`Promise.all`), so the drawn map and its readouts always describe one site and
 one set of settings. A smoothing change asks for the map only: the last readout answered the same
 request (keyed on its parameters and on `requestPca`'s identity, so another run or a new Live Data
-configuration always asks again) and is reused. `OrientationView` draws `result` (the map) and
+configuration always asks again) and is reused. When either request to the local server fails, both are
+asked for again ([run-dashboard.md](run-dashboard.md) Step 9). `OrientationView` draws `result` (the map) and
 prints every readout from `readout`.
 
 The *display* options are exactly the mesh-rebuild effect's dependency list. Printing both side by

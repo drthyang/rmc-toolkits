@@ -721,7 +721,10 @@ Without one, a partials file under another stem is used only if it is the only s
 file listed in that folder is named by its stem, alone or followed by `_`, `-` or `.`, as when a model
 was renamed. Two runs whose stems differ only in case are unclear. Otherwise the page shows none ("No
 PDFpartials.csv in this run."), never another run's. In Flask mode the page asks for the partials once
-`/api/structure` has named the model, and shows none if that request fails. A folder without any
+`/api/structure` has named the model. If that request or the partials' own fails, the g(r) tab says "The
+partial g(r) could not be loaded." and the Problems section says why, one line for the page: the site
+table's failure, else the structure's, else the partials'. What failed is asked for again as
+[run-dashboard.md](run-dashboard.md) Step 9 says. A folder without any
 `.rmc6f` gives its only partials file, and none of several:
 
 - **Title**: the pair as element chips, B first — "(Ta)–(Se) partial g(r)" — or the whole

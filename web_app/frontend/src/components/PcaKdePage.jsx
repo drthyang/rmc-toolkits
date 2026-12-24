@@ -33,6 +33,7 @@ import AppFooter from './AppFooter';
 import useCopilotViewer from '../useCopilotViewer';
 import './PcaKdePage.css';
 import { isDisplayed } from './pageVisibility';
+import { readServer } from '../serverReads';
 import useSceneRenderer from './useSceneRenderer';
 import LostView from './LostView';
 
@@ -531,6 +532,7 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
     // or null (free / the default diagonal view). Drives the view-button highlight.
     const [snappedView, setSnappedView] = useState(null);
 
+    const pageRef = useRef(null);
     const mountRef = useRef(null);
     const sceneRef = useRef(null);
     const view = useSceneRenderer(sceneRef);
@@ -555,25 +557,22 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
         ready,
         unitCell,
         datasetKey
-    } = useSiteCloud({ directory, localRun, probability, clusterThreshold, dataEpoch });
+    } = useSiteCloud({ directory, localRun, probability, clusterThreshold, dataEpoch, pageRef });
 
     // --- Load the KDE volume for the selected site. ---------------------------
     useEffect(() => {
-        let cancelled = false;
-        const loadKde = async () => {
-            // Not ready (the static build with no run open): nothing to ask.
-            if (selectedRef == null || !ready) { setKde(null); setKdeError(null); return; }
-            if (localFile && !rmc6fText) return;
-            setLoadingKde(true);
-            setKdeError(null);
-            try {
-                const data = await requestPca(
-                    'kde',
-                    // cubicBox keeps all three axes on one scale, so the wall
-                    // projections come out the same size (Maksim's cubic layout).
-                    { referenceNumber: selectedRef, grid, bw, extent, probability, clusterThreshold, cubicBox: true, projections: true }
-                );
-                if (cancelled) return;
+        // Not ready (the static build with no run open): nothing to ask.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        if (selectedRef == null || !ready) { setKde(null); setKdeError(null); return undefined; }
+        if (localFile && !rmc6fText) return undefined;
+        setLoadingKde(true);
+        setKdeError(null);
+        // cubicBox keeps all three axes on one scale, so the wall
+        // projections come out the same size (Maksim's cubic layout).
+        const params = { referenceNumber: selectedRef, grid, bw, extent, probability, clusterThreshold, cubicBox: true, projections: true };
+        return readServer(() => requestPca('kde', params), {
+            pageRef,
+            onAnswer: (data) => {
                 // Silent view reset on a genuinely new run: null the framing marker
                 // right before storing THIS fresh volume, so the rebuild effect
                 // reframes to the default against it — never a stale one — even when
@@ -585,20 +584,20 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
                     framedRefRef.current = null;
                 }
                 setKde(data);
-            } catch (error) {
-                if (cancelled) return;
+                setKdeError(null);
+                setLoadingKde(false);
+            },
+            onFailure: (error) => {
+                setLoadingKde(false);
                 // Changing the cluster distance re-clusters and re-numbers the sites, so
                 // the KDE effect can momentarily request a reference number the new
                 // clustering dropped. That self-heals when the reloaded sites re-pick a
                 // valid site, so keep the current volume and don't surface the transient.
                 if (/Unknown reference number/i.test(error.message || '')) return;
-                setKde(null); setKdeError(error.message);
-            } finally {
-                if (!cancelled) setLoadingKde(false);
+                setKde(null);
+                setKdeError(error.message);
             }
-        };
-        loadKde();
-        return () => { cancelled = true; };
+        });
     }, [requestPca, ready, localFile, rmc6fText, selectedRef, grid, bw, extent, probability, clusterThreshold, datasetKey]);
 
     const elementColors = useMemo(
@@ -1045,6 +1044,7 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
             framedRefRef.current = kdeRef;
             forgetCamera();
             // A fresh diagonal framing supersedes any snapped axis view.
+            // eslint-disable-next-line react-hooks/set-state-in-effect
             setSnappedView(null);
         } else {
             // Same site: keep the pivot and clip planes synced to the current volume
@@ -1095,7 +1095,7 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
     useIssue('kde', kdeError, { source: '3D view' });
 
     return (
-        <Page as="div" column>
+        <Page as="div" column ref={pageRef}>
             <PageIssues />
             <ControlsBar>
                 {/* Site & KDE sampling */}

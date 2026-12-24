@@ -14,14 +14,16 @@
 // different sites or settings. A smoothing change asks only for the map: the
 // last readout answers the same request, so it is reused (nothing in it
 // depends on smoothing). A new `requestPca` (another run, or a new
-// configuration under Flask Live Data) always asks again.
+// configuration under Flask Live Data) always asks again. A request that failed
+// is asked for again, both parts together, as serverReads.js says.
 
 import { useEffect, useRef, useState } from 'react';
 import { directionMapRequest, directionReadoutRequest } from './directionSettings';
+import { readServer, usablePayload } from './serverReads';
 
 const EMPTY = Object.freeze({ readout: null, map: null, ref: null });
 
-export default function useDirectionHistogram({ requestPca, ready, selectedRef, clusterThreshold, settings }) {
+export default function useDirectionHistogram({ requestPca, ready, selectedRef, clusterThreshold, settings, pageRef = null }) {
     const { frequency, weight, frame, minQuantile, smoothing } = settings;
     const [loaded, setLoaded] = useState(EMPTY);
     const [loading, setLoading] = useState(false);
@@ -30,49 +32,51 @@ export default function useDirectionHistogram({ requestPca, ready, selectedRef, 
     const lastReadout = useRef({ key: null, requestPca: null, data: null });
 
     useEffect(() => {
-        let cancelled = false;
-        const load = async () => {
-            if (!ready || selectedRef == null) {
-                setLoaded(EMPTY);
-                setError(null);
-                setLoading(false);
-                return;
-            }
-            setLoading(true);
+        if (!ready || selectedRef == null) {
+            // eslint-disable-next-line react-hooks/set-state-in-effect -- nothing to ask: nothing to show
+            setLoaded(EMPTY);
             setError(null);
-            const site = { referenceNumber: selectedRef, frequency, weight, frame, minQuantile, smoothing };
-            // clusterThreshold rides along for the browser engine's site
-            // reconstruction; geometry: the readout is drawn when smoothing is 0.
-            const extra = { clusterThreshold, geometry: true };
-            const readoutParams = { ...directionReadoutRequest(site), ...extra };
-            const key = JSON.stringify(readoutParams);
+            setLoading(false);
+            return undefined;
+        }
+        setLoading(true);
+        setError(null);
+        const site = { referenceNumber: selectedRef, frequency, weight, frame, minQuantile, smoothing };
+        // clusterThreshold rides along for the browser engine's site
+        // reconstruction; geometry: the readout is drawn when smoothing is 0.
+        const extra = { clusterThreshold, geometry: true };
+        const readoutParams = { ...directionReadoutRequest(site), ...extra };
+        const key = JSON.stringify(readoutParams);
+        const ask = async () => {
             const last = lastReadout.current;
-            try {
-                const readoutPromise = last.key === key && last.requestPca === requestPca
-                    ? Promise.resolve(last.data)
-                    : requestPca('orientation', readoutParams);
-                const mapPromise = smoothing > 0
-                    ? requestPca('orientation', { ...directionMapRequest(site), ...extra })
-                    : readoutPromise;
-                const [readout, map] = await Promise.all([readoutPromise, mapPromise]);
-                if (cancelled) return;
+            const readoutPromise = last.key === key && last.requestPca === requestPca
+                ? Promise.resolve(last.data)
+                : requestPca('orientation', readoutParams);
+            const mapPromise = smoothing > 0
+                ? requestPca('orientation', { ...directionMapRequest(site), ...extra })
+                : readoutPromise;
+            const [readout, map] = (await Promise.all([readoutPromise, mapPromise])).map(usablePayload);
+            return { readout, map };
+        };
+        return readServer(ask, {
+            pageRef,
+            onAnswer: ({ readout, map }) => {
                 lastReadout.current = { key, requestPca, data: readout };
                 setLoaded({ readout, map, ref: selectedRef });
-            } catch (requestError) {
-                if (cancelled) return;
+                setError(null);
+                setLoading(false);
+            },
+            onFailure: (requestError) => {
+                setLoading(false);
                 // A cluster-distance change can transiently request a re-numbered
                 // site (the sites effect re-selects a valid one a moment later):
                 // keep the current sphere rather than surfacing it.
                 if (/Unknown reference number/i.test(requestError.message || '')) return;
                 setLoaded(EMPTY);
                 setError(requestError.message);
-            } finally {
-                if (!cancelled) setLoading(false);
             }
-        };
-        load();
-        return () => { cancelled = true; };
-    }, [requestPca, ready, selectedRef, frequency, weight, frame, smoothing, minQuantile, clusterThreshold]);
+        });
+    }, [requestPca, ready, selectedRef, frequency, weight, frame, smoothing, minQuantile, clusterThreshold, pageRef]);
 
     return { readout: loaded.readout, map: loaded.map, loadedRef: loaded.ref, loading, error };
 }
