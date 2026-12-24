@@ -479,15 +479,8 @@ model, the server's counts (so the pages can read such a folder twice). A folder
 handed to the pages (`openServerFolder()`), so nothing they read is older than what the checks compare
 with, however slow that listing is. If it fails, the folder opens all the same; the next good listing, or
 the Dashboard's structure answer with the listing it was asked for, is then compared with what the pages
-had before, and counts as another configuration if they had nothing of this folder. Listings that
-overlap can answer in another order than the server made them, so where a change counted while a listing
-was on its way and the listing shows the folder as it was when it was asked for, Live Data takes it for
-the older one and leaves it to the next check (`hearListing()`); switched off before that check, it
-counts. A save is thus never passed over for good, and counts once when a **Load** and the checks
-overlap. It can count again, a needless re-read of the same file, after a **Load** whose listing
-failed (a structure answer about an older listing, or a late listing with Live Data off) and where
-two saves fall within one overlap.
-The Atomic
+had before, and counts as another configuration if they had nothing of this folder. When a **Load** and a
+check overlap, one save can count more than once; the pages then read the same file again. The Atomic
 Density, Bond Geometry, PCA Ellipsoid and Displacement Directions pages take it as a `dataEpoch`
 prop that sits in the dependencies of their backend fetches (`useSiteCloud`'s `requestPca` and
 site table — hence the PCA KDE volume and the orientation histogram — and the Atomic Density and

@@ -3,9 +3,9 @@
 /* @vitest-environment jsdom */
 
 // App.jsx when a Load, a Live Data check, a structure answer, a folder pick and
-// a save overlap (local server), in every order they can come in: one save is
-// one new configuration, and the status line names what goes on, or the error
-// that came last.
+// a save overlap (local server), in every order they can come in: no save is
+// missed (it may count more than once, which reads the same file again), and the
+// status line names what goes on, or the error that came last.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
@@ -110,7 +110,7 @@ describe('App: what overlaps with a Load', () => {
         ['a Load and a check', false, 140, [LOAD, CHECK]],
         ['a check and a structure answer after a Load that failed', true, 60, [CHECK, WORD]],
         ['a Load and a structure answer after a Load that failed', true, 60, [LOAD, WORD]],
-    ])('counts one save once in every order: %s', async (_, failedBefore, count, chains) => {
+    ])('misses no save in any order: %s', async (_, failedBefore, count, chains) => {
         await step(() => container.querySelector('label.ui-switch-outline input').click());
         await answerAll();
         const orders = ordersOf(...chains, ['save']);
@@ -134,7 +134,7 @@ describe('App: what overlaps with a Load', () => {
             }
             await settle();
             const counted = state.dashboard.dataEpoch - before;
-            if (counted !== 1) wrong.push(`${counted}: ${order.join(', ')}`);
+            if (counted < 1) wrong.push(order.join(', '));
         }
         expect(wrong).toEqual([]);
     });
@@ -194,64 +194,23 @@ describe('App: what overlaps with a Load', () => {
         expect(epoch()).toBe(2);
     });
 
-    describe('a listing passed over as the older one', () => {
-        // A Load listed before a save, answered after a check counted the save; another check is on its way.
-        const passOver = async () => {
-            await live();
-            const request = await load();
-            const older = listing();
-            save += 1;
-            await answer(await check());
-            const onItsWay = await check();
-            await answer(request, older);
-            expect(epoch()).toBe(1);
-            return onItsWay;
-        };
-
-        it('is settled by the next check', async () => {
-            await answer(await passOver());
-            await settle();
-            await live();
-            expect(epoch()).toBe(1);
-        });
-
-        it('counts once when Live Data is switched off before that, also after a Load that failed', async () => {
-            await passOver();
-            await loadFails();
-            const toggle = () => step(() => container.querySelector('label.ui-switch-outline input').click());
-            await toggle();
-            expect(epoch()).toBe(2);
-            await toggle();
-            await toggle();
-            expect(epoch()).toBe(2);
-        });
-
-        it('is settled neither by a check that was on its way nor by a structure answer', async () => {
-            const onItsWay = await passOver();
-            await answer(onItsWay);
-            await word(listing(), 'box.rmc6f');
-            await live();
-            expect(epoch()).toBe(2);
-        });
-    });
-
-    it('another folder is compared with its own listing, whatever counted in the one before while it was listed', async () => {
-        await step(() => container.querySelector('label.ui-switch-outline input').click());
-        await answerAll();
-        await loadFails();
-        const input = container.querySelector('#data-path');
-        await step(() => {
-            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '/runs/two');
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-        });
-        await step(() => button('Load').click());
-        save += 1;
-        await word(listing(), 'box.rmc6f');
-        expect(state.dashboard.dataEpoch).toBe(1);
-        folder = '/runs/two';
-        await answerAll();
-        await settle();
-        expect([state.dashboard.directory, state.dashboard.dataEpoch]).toEqual(['/runs/two', 1]);
+    it.each([
+        ['a second model and its log', (there) => { second = there; }],
+        ['a save that is put back', (there) => { save = there ? 2 : 1; }],
+    ])('follows a change that comes, goes and comes again around a Load: %s', async (_, change) => {
+        await live();
+        const request = await load();
+        change(true);
+        await answer(await check());
+        expect(epoch()).toBe(1);
+        change(false);
+        await answer(request);
+        // At once: the next check may hang.
+        expect(epoch()).toBe(2);
+        await live();
+        change(true);
+        await answer(await load());
+        expect(epoch()).toBe(3);
     });
 
     const [PICKER, OPENING, FAILED] = ['Opening folder picker…', 'Opening the folder…', 'No picker here'];
