@@ -482,7 +482,7 @@ triplet, typed windows and bin width. Only Bond Geometry's computed angle distri
 dropped, never recomputed unasked — a result from the previous configuration must not sit next
 to the new model — and the page says so (press Compute again). The pages are never remounted, and
 every Three.js view releases its WebGL context on teardown (`renderer.forceContextLoss()` after
-`dispose()`), so repeated saves do not pile up contexts. The Dashboard takes the epoch as well and
+`dispose()`, in `useSceneRenderer.js`), so repeated saves do not pile up contexts. The Dashboard takes the epoch as well and
 re-reads its **structure** in place (`/api/structure`, keeping the previous complete read when the
 new one lands mid-write): the Model information card, the Detected SG card with its CIF, and the
 average-structure basis the Copilot's `detect_symmetry` / `measure_symmetry_lowering` compute on

@@ -53,6 +53,8 @@ import useCopilotViewer from '../useCopilotViewer';
 import './OrientationView.css';
 import { tooltipPlace } from './tooltipPlace';
 import { isDisplayed } from './pageVisibility';
+import useSceneRenderer from './useSceneRenderer';
+import LostView from './LostView';
 
 // A touch that moves further than this (CSS px) orbits the view, not a tap.
 const TAP_SLOP_PX = 8;
@@ -253,6 +255,12 @@ export default function OrientationView({
     // changes — the cameras never move, so there is no per-frame cost.
     const miniMountRef = useRef(null);
     const miniRef = useRef(null);
+    // Two canvases, so two contexts: either may be stopped, and "Draw again"
+    // in either card builds both anew (they share the scene).
+    const view = useSceneRenderer(sceneRef);
+    const miniView = useSceneRenderer(sceneRef);
+    const { build, open, close, restoreCamera, assertDrawn } = view;
+    const { build: miniBuild, open: openMini, close: closeMini, restoreCamera: restoreFromMini } = miniView;
     const resultRef = useRef(result);
     // The site whose map is on screen (the Copilot waits for a newly selected
     // site's map before it describes the view).
@@ -356,7 +364,8 @@ export default function OrientationView({
         const scene = new THREE.Scene();
         const camera = new THREE.PerspectiveCamera(45, width / height, 0.01, 100);
         camera.position.set(2.5, 1.85, 2.5);
-        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+        const renderer = open({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+        if (!renderer) return undefined;
         renderer.setPixelRatio(window.devicePixelRatio || 1);
         renderer.setSize(width, height);
         mount.appendChild(renderer.domElement);
@@ -461,10 +470,12 @@ export default function OrientationView({
         // GPU resources per renderer, so cross-renderer scene sharing is safe.
         const miniMount = miniMountRef.current;
         let miniResizeObserver = null;
-        if (miniMount) {
-            const miniRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+        // Drawn once, not in a loop: a context given back needs its drawing too.
+        const miniRenderer = miniMount
+            && openMini({ antialias: true, alpha: true, preserveDrawingBuffer: true }, { onRestored: renderMinis });
+        if (miniRenderer) {
             miniRenderer.setPixelRatio(window.devicePixelRatio || 1);
-            miniRenderer.domElement.className = 'orient-multiview-canvas';
+            miniRenderer.domElement.classList.add('orient-multiview-canvas');
             miniMount.appendChild(miniRenderer.domElement);
             miniRef.current = { renderer: miniRenderer, camera: new THREE.PerspectiveCamera(45, 1, 0.01, 100) };
             miniResizeObserver = new ResizeObserver(() => renderMinis());
@@ -491,20 +502,16 @@ export default function OrientationView({
                     group.remove(child);
                 }
             });
-            renderer.dispose();
-            renderer.forceContextLoss();
-            if (renderer.domElement.parentNode === mount) mount.removeChild(renderer.domElement);
+            close(renderer);
             sceneRef.current = null;
             miniResizeObserver?.disconnect();
             const mini = miniRef.current;
             if (mini) {
-                mini.renderer.dispose();
-                mini.renderer.forceContextLoss();
-                if (mini.renderer.domElement.parentNode === miniMount) miniMount.removeChild(mini.renderer.domElement);
+                closeMini(mini.renderer);
                 miniRef.current = null;
             }
         };
-    }, [renderMinis]);
+    }, [renderMinis, build, open, close, miniBuild, openMini, closeMini]);
 
     // --- Rebuild the sphere mesh when the histogram or display options change. -
     useEffect(() => {
@@ -571,7 +578,13 @@ export default function OrientationView({
 
         // The scene just changed; refresh the static fixed-angle mini views.
         renderMinis();
-    }, [result, colormap, contrast, relief, showOutline, showAxes, frame, unitCell, renderMinis]);
+    }, [result, colormap, contrast, relief, showOutline, showAxes, frame, unitCell, renderMinis, build, miniBuild]);
+
+    // "Draw again" after a lost context: the camera of before, last of all.
+    useEffect(() => {
+        restoreCamera();
+        restoreFromMini();
+    }, [build, restoreCamera, miniBuild, restoreFromMini]);
 
     const resetView = useCallback(() => {
         const handle = sceneRef.current;
@@ -619,6 +632,7 @@ export default function OrientationView({
     const saveView = useCallback(async (format) => {
         const handle = sceneRef.current;
         // A save that cannot happen says so (SaveMenu lists it), never passes as done.
+        assertDrawn();
         if (!handle) throw new Error('Nothing to save yet: the view has not been drawn');
         const { renderer, scene, camera } = handle;
         const name = selectedEllipsoid
@@ -636,12 +650,13 @@ export default function OrientationView({
             renderer.render(scene, camera);
             // A failed capture must say so (SaveMenu lists it), not do nothing.
             if (!blob) throw new Error('Could not capture the 3D view');
+            assertDrawn();
             downloadBlob(blob, `${sanitizeFilename(name)}.png`);
         } else {
             renderer.render(scene, camera);
             await saveCanvasAsPng(renderer.domElement, name);
         }
-    }, [selectedEllipsoid]);
+    }, [selectedEllipsoid, assertDrawn]);
 
     const gradient = useMemo(
         () => colorbarGradient(colormap, 24, contrast, result?.vmax ?? 1),
@@ -674,6 +689,8 @@ export default function OrientationView({
                             </span>
                         </button>
                     ))}
+                    {/* Without the sphere's context there is no scene to view along the axes. */}
+                    <LostView view={view.state === 'unavailable' ? view : miniView} />
                 </div>
             </Card>
 
@@ -733,6 +750,7 @@ export default function OrientationView({
                     )}
                 />
                 <div className="ui-stage ui-stage--glow ui-stage--orbit orient-canvas" ref={mountRef}>
+                    <LostView view={view} />
                     {loading && <div className="ui-overlay-badge">Computing…</div>}
                     {error && <div className="ui-overlay-badge is-error">{error}</div>}
                     {/* Nothing to draw and nothing pending: say so in the stage, where the

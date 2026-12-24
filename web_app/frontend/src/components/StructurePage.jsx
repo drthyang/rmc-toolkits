@@ -43,6 +43,8 @@ import {
 import useCopilotViewer from '../useCopilotViewer';
 import './StructurePage.css';
 import { isDisplayed } from './pageVisibility';
+import useSceneRenderer from './useSceneRenderer';
+import LostView from './LostView';
 
 const vectorLength = (vector) => Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0));
 const dot = (a, b) => a.reduce((sum, value, index) => sum + value * b[index], 0);
@@ -364,6 +366,9 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
     // three.js render context (renderer/scene/camera + size), used to re-render
     // the model at a higher resolution for export.
     const modelExportRef = useRef(null);
+    const modelRendererRef = useRef(null);
+    const modelView = useSceneRenderer(modelExportRef);
+    const { build: modelBuild, open: openModel, close: closeModel } = modelView;
     // The AI Copilot's handle on the folded-cell 3D view (viewer3d.js).
     useCopilotViewer('density-cell', {
         orbit: {
@@ -692,9 +697,11 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
     };
     const saveSlab = (format) => save2dPanel(slabCanvasRef.current, drawSlab, sliceFileName('Slab_In_Cell'), 220, 260, format);
     const saveModel = async (format) => {
+        modelView.assertDrawn();
         if (format === 'png3x') {
             const blob = await captureModelBlob(3);
             if (!blob) throw new Error('Could not capture the 3D view');
+            modelView.assertDrawn();
             downloadBlob(blob, `${sanitizeFilename('Folded_Unit_Cell')}.png`);
         } else {
             const canvas = mountRef.current?.querySelector('canvas');
@@ -1260,9 +1267,29 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
     // Re-attach once the slab canvas mounts (it only renders after a structure loads).
     }, [structure]);
 
+    // One renderer for as long as there is a model to draw. The scene below is
+    // built anew at every step of the slab's sliders; a new context for each
+    // step made Safari drop the oldest ones, the other pages' 3D views.
+    const hasModel = points.length > 0;
     useEffect(() => {
         const mount = mountRef.current;
-        if (!mount || points.length === 0) return undefined;
+        if (!mount || !hasModel) return undefined;
+        // preserveDrawingBuffer keeps the rendered frame readable so the figure
+        // can be captured for PNG export at any time.
+        const renderer = openModel({ antialias: true, preserveDrawingBuffer: true });
+        if (!renderer) return undefined;
+        mount.prepend(renderer.domElement);
+        modelRendererRef.current = renderer;
+        return () => {
+            modelRendererRef.current = null;
+            closeModel(renderer);
+        };
+    }, [hasModel, modelBuild, openModel, closeModel]);
+
+    useEffect(() => {
+        const mount = mountRef.current;
+        const renderer = modelRendererRef.current;
+        if (!mount || !renderer || points.length === 0) return undefined;
 
         const width = mount.clientWidth;
         const height = mount.clientHeight;
@@ -1270,12 +1297,8 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
         scene.background = new THREE.Color(themeVars.canvasBg);
         const camera = new THREE.PerspectiveCamera(45, width / height, 0.01, 20);
 
-        // preserveDrawingBuffer keeps the rendered frame readable so the figure
-        // can be captured for PNG export at any time.
-        const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         renderer.setSize(width, height);
-        mount.replaceChildren(renderer.domElement);
 
         const controls = new OrbitControls(camera, renderer.domElement);
         controls.enableDamping = true;
@@ -1422,11 +1445,6 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
             modelExportRef.current = null;
             cancelAnimationFrame(frameId);
             controls.dispose();
-            renderer.dispose();
-            // dispose() frees GPU resources but not the WebGL context itself;
-            // without this, scene rebuilds and remounts pile up contexts until the browser drops
-            // the oldest ('Too many active WebGL contexts').
-            renderer.forceContextLoss();
             slabGeometry.dispose();
             slabMaterial.dispose();
             cellEdgeGeometry.dispose();
@@ -1438,7 +1456,7 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
                 object.material?.dispose?.();
             });
         };
-    }, [points, unitCell, zCenter, thickness, themeVars, sliceConfig, elementColors]);
+    }, [points, unitCell, zCenter, thickness, themeVars, sliceConfig, elementColors, modelBuild]);
 
     // For the help: what u and v of the scale's unit are on a custom plane.
     const customAxes = sliceConfig.key === 'custom' ? [planeAxis(sliceConfig.u, 'u'), planeAxis(sliceConfig.v, 'v')] : null;
@@ -1655,7 +1673,9 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
                                 Folded Unit Cell
                                 <SaveMenu onSave={saveModel} options={PANEL_SAVE_OPTIONS} label="Save" name="Folded unit cell" align="right" />
                             </CardHeader>
-                            <div ref={mountRef} className="ui-stage ui-stage--orbit three-mount" />
+                            <div ref={mountRef} className="ui-stage ui-stage--orbit three-mount">
+                                <LostView view={modelView} />
+                            </div>
                             {Object.keys(elementColors).length > 0 && (
                                 <div className="ui-legend" aria-label="Atom colors by element">
                                     {Object.entries(elementColors).map(([element, color]) => (

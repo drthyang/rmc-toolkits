@@ -33,6 +33,8 @@ import AppFooter from './AppFooter';
 import useCopilotViewer from '../useCopilotViewer';
 import './PcaKdePage.css';
 import { isDisplayed } from './pageVisibility';
+import useSceneRenderer from './useSceneRenderer';
+import LostView from './LostView';
 
 // The main viewport exports as PNG at native or 3× resolution, matching the
 // KDE / 3D page's save options.
@@ -531,6 +533,8 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
 
     const mountRef = useRef(null);
     const sceneRef = useRef(null);
+    const view = useSceneRenderer(sceneRef);
+    const { build, open, close, restoreCamera, forgetCamera, assertDrawn } = view;
     const framedRefRef = useRef(null);
     const framedDatasetRef = useRef(null);
 
@@ -727,6 +731,7 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
     const saveMainView = useCallback(async (format) => {
         const handle = sceneRef.current;
         // A save that cannot happen says so (SaveMenu lists it), never passes as done.
+        assertDrawn();
         if (!handle) throw new Error('Nothing to save yet: the view has not been drawn');
         const { renderer, scene, camera } = handle;
         const name = selectedEllipsoid
@@ -744,12 +749,13 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
             renderer.render(scene, camera);
             // A failed capture must say so (SaveMenu lists it), not do nothing.
             if (!blob) throw new Error('Could not capture the 3D view');
+            assertDrawn();
             downloadBlob(blob, `${sanitizeFilename(name)}.png`);
         } else {
             renderer.render(scene, camera);
             await saveCanvasAsPng(renderer.domElement, name);
         }
-    }, [selectedEllipsoid]);
+    }, [selectedEllipsoid, assertDrawn]);
 
     // Publish the per-site ellipsoid table upward (App → AI Copilot), so the
     // assistant can reason about the thermal displacements once this page has
@@ -777,7 +783,8 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
         let camera = perspectiveCamera;
         // preserveDrawingBuffer keeps the rendered frame readable so the figure
         // can be captured for PNG export at any time.
-        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+        const renderer = open({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+        if (!renderer) return undefined;
         renderer.setPixelRatio(window.devicePixelRatio || 1);
         renderer.setSize(width, height);
         mount.appendChild(renderer.domElement);
@@ -879,15 +886,10 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
             window.removeEventListener('resize', handleResize);
             resizeObserver.disconnect();
             controls.dispose();
-            renderer.dispose();
-            // dispose() frees GPU resources but not the WebGL context itself;
-            // without this, scene rebuilds and remounts pile up contexts until the browser drops
-            // the oldest ('Too many active WebGL contexts').
-            renderer.forceContextLoss();
-            if (renderer.domElement.parentNode === mount) mount.removeChild(renderer.domElement);
+            close(renderer);
             sceneRef.current = null;
         };
-    }, []);
+    }, [build, open, close]);
 
     // --- Rebuild the isosurface, ellipsoid, and axis triad when data changes. --
     useEffect(() => {
@@ -1041,6 +1043,7 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
             const frameAxes = axisFrame === 'crystal' && crystalDisplay ? crystalDisplay.frame : kde.axes;
             frameMainCamera(camera, controls, kde, frameAxes, m && m.clientHeight ? m.clientWidth / m.clientHeight : 1);
             framedRefRef.current = kdeRef;
+            forgetCamera();
             // A fresh diagonal framing supersedes any snapped axis view.
             setSnappedView(null);
         } else {
@@ -1053,8 +1056,13 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
             camera.updateProjectionMatrix();
             controls.update();
         }
-    }, [kde, isoPercent, colormap, shellColormap, shellContrast, ellipsoidColor, showEllipsoid, showSurface, showProjections, showEllipsoidKde, axisFrame, crystalDisplay, unitCell, selectedEllipsoid, selectedRef]);
+    }, [kde, isoPercent, colormap, shellColormap, shellContrast, ellipsoidColor, showEllipsoid, showSurface, showProjections, showEllipsoidKde, axisFrame, crystalDisplay, unitCell, selectedEllipsoid, selectedRef, build, forgetCamera]);
 
+    // "Draw again" after a lost context: the camera of before, last of all. A
+    // new scene starts in perspective.
+    useEffect(() => {
+        restoreCamera((handle) => handle.setProjection(perspective));
+    }, [build, restoreCamera, perspective]);
 
     const isoMassLevel = kde?.massLevels?.[isoPercent]?.level;
     // For a reconstructed site, compare its member count against the one-per-cell
@@ -1403,6 +1411,7 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
                         )}
                     />
                     <div className="ui-stage ui-stage--glow ui-stage--orbit pca-canvas" ref={mountRef}>
+                        <LostView view={view} />
                         {(loadingKde || loadingSites) && <div className="ui-overlay-badge">Computing…</div>}
                         {kdeError && <div className="ui-overlay-badge is-error">{kdeError}</div>}
                         {kde && (

@@ -51,6 +51,7 @@
 }
 
 .three-mount {
+    position: relative;
     width: 100%;
     aspect-ratio: var(--panel-aspect);
     height: auto;

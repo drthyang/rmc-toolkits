@@ -83,7 +83,7 @@ specificity ties, so it waits for a visible-change pass.
 | Card notes | `ui-card__note` (`--emph`), `ui-card__caption`, `ui-card__section` | rows and dividers inside a card |
 | Legend | `ui-legend` (`--overlay`: a pill inside the canvas, bottom-left), `__item` (`.is-muted`), `__swatch`, `__note`, `__warning`, `__group`, `__subitem`, `__credit` | a color key under or inside a canvas |
 | Stage | `ui-stage` `--glow` `--glow-soft` `--glow-faint` `--divided` `--orbit` | canvas / WebGL backgrounds (`--orbit` gives the grab cursor) |
-| Overlays | `ui-overlay-badge` (`.is-error`), `ui-overlay-controls` `--left` `--right`, `ui-overlay-center` (a centered prompt), `ui-dim` (shown but not live; pair with `inert`), `ui-shimmer` (loading sweep) | status, controls and prompts over a canvas or plot |
+| Overlays | `ui-overlay-badge` (`.is-error`), `ui-overlay-controls` `--left` `--right`, `ui-overlay-center` (a centered prompt), `ui-stage-notice` (one line and a button in place of a drawing the browser stopped), `ui-dim` (shown but not live; pair with `inert`), `ui-shimmer` (loading sweep) | status, controls and prompts over a canvas or plot |
 | Table | `ui-table` `--labels` `--strong-heads` `--abbr`; `td.is-highlight`, `tr.is-dim`, `__center`, `__quiet`, `__note`, `__dot`; `ui-table-block`, `-title`, `-scroll` | dense numeric tables |
 | Tag | `ui-tag` (`.is-clean`, `.is-flagged`), `__count` | a status callout row |
 | Controls | `ui-controls` `--dense` `--stacked` `--sub` `--footer`; `ui-control-group`; `ui-cluster` `--grow` `--end`, `ui-cluster-label`; `ui-control`, `ui-control-label`, `ui-control-value` (`--wide`); `ui-color-dot`; `ui-role-bar` (`--role`: a bond-role bar before a label) | controls bars |
