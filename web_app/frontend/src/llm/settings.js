@@ -85,8 +85,8 @@ const listeners = new Set();
 
 // The fields of the key, the model and the watchdog's interval save at every
 // character, and after a new address the connection test may choose a model. So
-// a change of one of these is taken for whole only after all have stayed the
-// same for this long. What was there when the page opened is whole.
+// one of these is taken for whole only once none has been saved for this long.
+// What was there when the page opened is whole.
 const SETTLE_MS = 2000;
 const SETTLING = ['baseUrl', 'model', 'apiKey', 'watchdogIntervalMin'];
 let changedAt = -Infinity;
@@ -104,11 +104,11 @@ export const loadSettings = () => {
 
 /** Save a change. An `apiKey` in it is saved for the `baseUrl` in force after the change. */
 export const saveSettings = (patch) => {
-    const before = loadSettings();
-    const next = { ...before, ...patch };
+    const next = { ...loadSettings(), ...patch };
     if (patch.apiKey !== undefined) next.apiKeys = setKey(next.apiKeys, next.baseUrl, patch.apiKey);
     snapshot = resolve(next);
-    if (SETTLING.some((name) => snapshot[name] !== before[name])) changedAt = performance.now();
+    // Also when the value is the same: an empty interval and "1" are both saved as 1.
+    if (SETTLING.some((name) => name in patch)) changedAt = performance.now();
     writeStorage(snapshot);
     listeners.forEach((listener) => listener());
     return snapshot;

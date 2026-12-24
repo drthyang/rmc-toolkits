@@ -296,17 +296,17 @@ describe('a field that is being typed', () => {
         await act(async () => { root.render(<Fields file={file} />); });
         await wait(0);
     };
-    const setText = async (field, text) => {
+    const setText = async (field, text, ms) => {
         await act(async () => {
             Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, text);
             field.dispatchEvent(new Event('input', { bubbles: true }));
         });
-        await wait(150);
+        await wait(ms);
     };
-    const typeIn = async (selector, text) => {
+    const typeIn = async (selector, text, ms = 150) => {
         const field = container.querySelector(selector);
         await act(async () => { field.focus(); });
-        for (let end = 0; end <= text.length; end += 1) await setText(field, text.slice(0, end));
+        for (let end = 0; end <= text.length; end += 1) await setText(field, text.slice(0, end), ms);
         return field;
     };
     const models = () => sent.map(({ model }) => model);
@@ -335,6 +335,26 @@ describe('a field that is being typed', () => {
         await wait(12 * MINUTE);
         await showFields(logFile(RUN_A.path, falling(301)));
         expect(sent).toHaveLength(2);
+    });
+
+    // Slowly, but never two seconds without an edit. An empty interval and "1"
+    // are both saved as 1: the second edit counts although it changes nothing.
+    it.each([
+        ['interval', 'input[aria-label="Watchdog interval in minutes"]', '15', []],
+        ['model', '.llm-model-input', 'llama', [{ model: 'llama', key: null }]],
+        ['key', '#llm-api-key', 'secret', [{ model: 'm', key: 'Bearer secret' }]],
+        ['address', '#llm-base-url', OTHER, []]
+    ])('the %s, 1.5 s between the characters: nothing is sent for a part of it', async (name, selector, text, then) => {
+        // A new key makes a note due only while the first one is still awaited.
+        if (name === 'key') answer = pending;
+        await showFields(RUN_A);
+        await wait(4 * MINUTE);
+        await showFields(logFile(RUN_A.path, falling(300)));
+        await typeIn(selector, text, 1500);
+        expect(sent).toHaveLength(1);
+        await wait(10000);
+        expect(sent.slice(1)).toMatchObject(then);
+        expect(sent).toHaveLength(1 + then.length);
     });
 
     it('the address: one request, once the field is left', async () => {

@@ -266,8 +266,9 @@ validation's live arms are offered compute-only tools: no view or change tool re
    takes none (Claude: `provider/sampling.js`). Another run, address, model or key ends the request before it. The key,
    model and interval fields save at every character, and after a new address the connection test may
    choose a model: so a change of address, key, model or interval, made in whatever way, is used only
-   once all four have stayed the same for two seconds (`settings.js` `settingsSettleIn`), also when the
-   badge first appears in the middle of it. A new address is then asked with its own saved key. A part
+   once none of the four has been saved for two seconds (`settings.js` `settingsSettleIn`; a save of the
+   same value counts, as an empty interval and "1" are both saved as 1), also when the badge first
+   appears in the middle of it. A new address is then asked with its own saved key. A part
    of a key is sent only when the typing pauses for longer than that or the page is reloaded in the
    middle of it, and only to that key's own address. A new key alone does not make a note due: one
    refused for want of a key comes with the next new status or data.
