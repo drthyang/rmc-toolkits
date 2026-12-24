@@ -39,9 +39,15 @@ const isFloats = ({ metadata }) => (
     metadata.type === Module.H5T_class_t.H5T_FLOAT.value && (metadata.size === 8 || metadata.size === 4)
 );
 
+const SIGNED = { 1: Int8Array, 2: Int16Array, 4: Int32Array, 8: BigInt64Array };
+const UNSIGNED = { 1: Uint8Array, 2: Uint16Array, 4: Uint32Array, 8: BigUint64Array };
+
 const isIntegers = ({ metadata }) => (
-    metadata.type === Module.H5T_class_t.H5T_INTEGER.value && (metadata.size === 8 || metadata.size === 4)
+    metadata.type === Module.H5T_class_t.H5T_INTEGER.value && Object.hasOwn(SIGNED, metadata.size)
 );
+
+/** The whole numbers in the bytes of a dataset, by their size in bytes and sign. */
+export const integersOf = (bytes, { size, signed }) => new (signed ? SIGNED : UNSIGNED)[size](bytes);
 
 /**
  * The bytes of one block of a dataset. Not h5wasm's .value or slice():
@@ -65,9 +71,8 @@ const readBytes = (dataset, offset, count, label) => {
 
 const readBlock = (dataset, offset, count, label) => {
     const bytes = readBytes(dataset, offset, count, label);
-    const wide = dataset.metadata.size === 8;
-    if (isIntegers(dataset)) return wide ? new BigInt64Array(bytes) : new Int32Array(bytes);
-    return wide ? new Float64Array(bytes) : new Float32Array(bytes);
+    if (isIntegers(dataset)) return integersOf(bytes, dataset.metadata);
+    return dataset.metadata.size === 8 ? new Float64Array(bytes) : new Float32Array(bytes);
 };
 
 const find = (file, path) => {
@@ -134,7 +139,7 @@ const readGrid = (file, label) => {
     // one point is not used by RMCProfile, nor here.
     const vectors = numbers(file, `${DATA}/data_increment_vector`, 9, label);
     const axesPath = `${DATA}/data_axes`;
-    const follows = find(file, axesPath) && numbers(file, axesPath, 3, label, isIntegers);
+    const follows = file.get(axesPath) && numbers(file, axesPath, 3, label, isIntegers);
     const step = size.map((n, axis) => {
         if (n === 1) return 0;
         const along = vectors[3 * axis + axis];
@@ -222,8 +227,9 @@ const checkSignal = (calculated, size, { fitted, scale, offset }, blockValues) =
     let wrong = 0;
     eachStoredVoxel(calculated, size, blockValues, 'calculated', (voxel, value) => {
         const scaled = scale * value;
-        // Written so that a value that is not a number counts as wrong.
-        if (!(Math.abs(fitted[voxel] - (scaled + offset)) <= signalTolerance(scaled, offset))) wrong += 1;
+        const tolerance = signalTolerance(scaled, offset);
+        // Written so that a value that is not a number, or not finite, counts as wrong.
+        if (!(tolerance < Infinity && Math.abs(fitted[voxel] - (scaled + offset)) <= tolerance)) wrong += 1;
     });
     if (wrong) refuse('mismatch', `The calculated file contradicts itself: at ${wrong} of its voxels the fitted signal is not scale · calculated + offset.`);
 };

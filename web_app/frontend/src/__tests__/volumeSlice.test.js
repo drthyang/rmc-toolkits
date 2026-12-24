@@ -151,6 +151,9 @@ describe('isLogarithmicRun: what RMCProfile 6.9.0-rc.0 did with each control fil
         ...['LOGARITHMIC %% ::', 'COMMENT :: LOGARITHMIC ::', '> LOGARITHMIC ::', 'NOT LOGARITHMIC ::', 'NO_LOGARITHMIC ::',
             'LOGARITHMICS ::', 'LOGARITHMIC SCALE ::', '# LOGARITHMIC ::', 'LOGARITHMIC : :', 'LOG', 'LOGA ::', 'LOG10 ::',
             'LN ::'].map((line) => [line, false]),
+        // Blanks are spaces and tabs: a no-break space or a byte-order mark makes another word.
+        ...['\u00a0LOGARITHMIC ::', 'LOGARITHMIC\u00a0::', '\ufeffLOGARITHMIC ::'].map((line) => [line, false]),
+        ['\u00a0END ::\nLOGARITHMIC ::', true], ['LOGARITHMIC ::\n\ufeffLINEAR ::', true],
         ...['linear ::', 'LINEAR::', 'LINEAR :: 1'].map((line) => [`LOGARITHMIC ::\n${line}`, false]),
         ...['LINEAR', '> LINEAR ::', 'LINEARITY ::', '%% LINEAR ::', '! LINEAR ::', 'COMMENT :: LINEAR ::', 'LINEAR SCALE ::',
             'NOT LINEAR ::', 'LINEAR %% ::', 'LINEAR : :', 'LIN ::'].map((line) => [`LOGARITHMIC ::\n${line}`, true])

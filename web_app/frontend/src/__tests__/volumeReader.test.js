@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-    DiskBlob, INVENTED, fixtureBytes, hdf5Bytes, inventedPair, library, readBytes, readPair, readVolumePair
+    DiskBlob, INVENTED, fixtureBytes, hdf5Bytes, integersOf, inventedPair, library, readBytes, readPair, readVolumePair
 } from './volumeTestFiles.js';
 
 afterEach(() => vi.restoreAllMocks());
@@ -108,6 +108,26 @@ describe('every voxel of an invented pair', () => {
         }
     });
 
+    it.each([
+        ['<b', Int8Array], ['<B', Uint8Array], ['<h', Int16Array], ['<H', Uint16Array],
+        ['<i', Int32Array], ['<I', Uint32Array], ['<q', BigInt64Array], ['<Q', BigUint64Array]
+    ])('is the same when the whole numbers are stored as %s', async (dtype, Type) => {
+        expectKnown(await readPair({ integers: [Type, dtype] }));
+    });
+
+    it('keeps the value of a whole number too large for its signed kind', () => {
+        const read = (Type, value, signed) => Number(integersOf(Type.of(value).buffer, { size: Type.BYTES_PER_ELEMENT, signed })[0]);
+        expect(read(Uint32Array, 2147483648, false)).toBe(2147483648);
+        expect(read(BigUint64Array, 2n ** 63n, false)).toBe(2 ** 63);
+        expect(read(Uint8Array, 200, false)).toBe(200);
+        expect(read(Uint16Array, 40000, false)).toBe(40000);
+        expect(read(Int32Array, -3, true)).toBe(-3);
+    });
+
+    it('is the same without data_axes', async () => {
+        expectKnown(await readPair({ axes: null }));
+    });
+
     it('comes with the cell of the calculated file, which is the configuration\'s', async () => {
         const { data } = await inventedPair({ lengths: [4.01, 5, 7], angles: [75.2, 100, 110] });
         const { grid } = await readBytes(data, (await inventedPair()).calc);
@@ -204,6 +224,18 @@ describe('refusals, in words and never as a picture', () => {
         expect((await refusal(readPair({ storedOffset: 0.5000001 }))).code).toBe('mismatch');
     });
 
+    it('numbers so large that the check of the fitted signal would overflow', async () => {
+        const large = { scale: 1, offset: -1e308, calculated: () => 1e308, measured: () => 1 };
+        expect((await refusal(readPair({ ...large, spoil: (fitted) => { fitted.fill(5); }, objective: 72 * 16 }))).code).toBe('mismatch');
+    });
+
+    it('a misfit a little off the stored one', async () => {
+        await readPair({ objective: (known) => known * (1 + 1e-14) });
+        for (const off of [1e-9, 1e-3, -1e-3]) {
+            expect((await refusal(readPair({ objective: (known) => known * (1 + off) }))).code).toBe('mismatch');
+        }
+    });
+
     it('a fitted record in another order, where data without a pattern leave both sums the same', async () => {
         const flat = await refusal(readPair({ measured: () => 2, spoil: (fitted) => { fitted.reverse(); } }));
         expect(flat.code).toBe('mismatch');
@@ -253,6 +285,7 @@ describe('refusals, in words and never as a picture', () => {
         expect(await from((file) => file.create_dataset({ name: 'data', ...cube })))
             .toMatchObject({ code: 'layout', message: expect.stringContaining('another layout') });
         expect((await refusal(readPair({ dimension: [4, 3, 6] }))).code).toBe('layout');
+        expect((await refusal(readPair({ axes: 'group' }))).message).toContain('data_axes');
     });
 
     it('a result that belongs to other data, or a misfit the volumes do not give', async () => {

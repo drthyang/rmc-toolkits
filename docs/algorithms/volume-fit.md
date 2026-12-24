@@ -51,7 +51,7 @@ refused. A line or a plane is a grid with axes of one point, whose step means no
 $$R_w=\sqrt{\frac{\sum_i (I_i-F_i)^2}{\sum_i I_i^2}}=\sqrt{\frac{\texttt{objective}}{\texttt{sum\_ee}}},\qquad F_i=\text{scale}\cdot C_i+\text{offset},$$
 
 over the voxels with $I_i\ne0$. The block's weight is in neither sum (*measured* with weights 0.1 and 7.5).
-RMCProfile stores the two sums, not $R_w$; the reader returns their ratio. It refuses a pair that fails one
+RMCProfile stores the two sums, not $R_w$; the reader returns the square root of their ratio. It refuses a pair that fails one
 of three checks:
 
 1. **The data are the ones fitted**: the sum of their squares is `sum_ee`, to $(n+8)\,2^{-52}$ relative. Sums
@@ -63,7 +63,7 @@ of three checks:
 
 They show that the files are consistent, not that they must belong together: the sums alone do not see an
 exchange of voxels that leaves both the same, nor a change smaller than their tolerance, which one very large
-voxel can hide. On 37 runs, up to 872 000 voxels, with and without smoothing, linear and logarithmic, with
+voxel can hide. On 38 runs, up to 872 000 voxels, with and without smoothing, linear and logarithmic, with
 fitted and constant scale, single- and double-precision data, planes and a line, all three held to the last
 bit. Not tested: a file written by a GPU run.
 
@@ -71,8 +71,9 @@ bit. Not tested: a file written by a GPU run.
 
 Under `LOGARITHMIC ::` the data are natural logarithms, and so is the calculated signal before scale and
 offset. **No field of either file says so.** `isLogarithmicRun()` reads the control file by the rules
-RMCProfile follows (*measured* on 79 control files): `%%` starts a comment, and nothing else does; the
-keyword is all that stands before the first `::` of its line, in either case, so a `>` line of a block is
+RMCProfile follows (*measured* on 84 control files): `%%` starts a comment, and nothing else does; the
+keyword is all that stands before the first `::` of its line, in either case and without the spaces and
+tabs around it, so a `>` line of a block is
 not one; `END ::` ends the file, and what follows is not read; `LOG ::` is the same as `LOGARITHMIC ::`;
 `LINEAR ::` wins over both in either order; neither means linear. Without the control file the answer is
 `null`, not known. An intensity of 0 becomes
@@ -103,4 +104,8 @@ after the read (sampled every 40 ms, so a short peak can be higher).
 
 The reader refuses, in words, instead of drawing: a file that is not HDF5, one that is empty, cut short or
 damaged, a layout other than `/entry/data`, a result without the fitted record, two grids or cells that
-differ, a cell that cannot exist, a failed read, and a pair that fails a check above.
+differ, a cell that cannot exist, a failed read, and a pair that fails a check above. It also refuses some
+extreme inputs that it could in principle read: a fitted record stored in single precision, values whose
+squares a double cannot hold, a cell with an angle near 0.001°, and, from about 10⁻¹⁰ r.l.u. down, steps
+that RMCProfile writes back with a rounding that looks like another direction (*measured*: one run with
+10⁻¹⁰ was read, one with 10⁻¹¹ refused).

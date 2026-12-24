@@ -33,12 +33,12 @@ globalThis.FileReaderSync ??= class {
     readAsArrayBuffer(blob) { return blob.readNow(); }
 };
 
-const { readVolumePair } = await import('../workers/volumeReader.js');
+const { integersOf, readVolumePair } = await import('../workers/volumeReader.js');
 const { File, ready } = await import('h5wasm');
 export const library = await ready;
 const { FS } = library;
 
-export { readVolumePair };
+export { integersOf, readVolumePair };
 
 export const fixtureBytes = (name) => new Uint8Array(
     readFileSync(new URL(`./fixtures/rmcprofile_volume/${name}`, import.meta.url))
@@ -81,8 +81,9 @@ const diagonal = ([a, b, c]) => [a, 0, 0, 0, b, 0, 0, 0, c];
 
 /**
  * The bytes of the pair. `changes`: any key of INVENTED; `vectors`, `axes`
- * (data_axes), `dimension`; `fit` (false leaves the fitted record out),
- * `stage`, `objective`, `sumEe`; `spoil(fitted)`, which changes the fitted record after the
+ * (data_axes; 'group' makes it one, null leaves it out), `dimension`; `fit` (false leaves the fitted record out),
+ * `stage`, `sumEe`; `objective`, a value or a function of the true one; `integers`, the
+ * [array type, HDF5 type] of data_dimension and data_axes; `spoil(fitted)`, which changes the fitted record after the
  * sums were taken, and `storedScale`, `storedOffset`, which only the file then holds; `datasets(name)` → h5wasm options for data_values.
  */
 export const inventedPair = async (changes = {}) => {
@@ -111,10 +112,16 @@ export const inventedPair = async (changes = {}) => {
         file.create_group('entry');
         file.create_group('entry/data');
         file.create_dataset({ name: 'entry/data/data_values', data: values, shape: size, dtype: '<d', ...options });
-        put('data_dimension', new Int32Array(spec.dimension ?? size), [3], '<i');
+        const integers = (name, values) => {
+            const [Type, dtype] = spec.integers ?? [Int32Array, '<i'];
+            const wide = Type === BigInt64Array || Type === BigUint64Array;
+            put(name, Type.from(values, wide ? BigInt : Number), [3], dtype);
+        };
+        integers('data_dimension', spec.dimension ?? size);
         put('data_corner', spec.corner, [3]);
         put('data_increment_vector', spec.vectors ?? diagonal(spec.step), [3, 3]);
-        put('data_axes', new Int32Array(spec.axes), [3], '<i');
+        if (spec.axes === 'group') file.create_group('entry/data/data_axes');
+        else if (spec.axes) integers('data_axes', spec.axes);
         put('unit_cell_lengths', spec.lengths, [3]);
         put('unit_cell_angles', spec.angles, [3]);
         return put;
@@ -133,7 +140,7 @@ export const inventedPair = async (changes = {}) => {
         });
         record('scale', spec.storedScale ?? spec.scale);
         record('offset', spec.storedOffset ?? spec.offset);
-        record('objective', spec.objective ?? objective);
+        record('objective', typeof spec.objective === 'function' ? spec.objective(objective) : spec.objective ?? objective);
         record('sum_ee', spec.sumEe ?? sumEe);
     });
     return { data, calc };
