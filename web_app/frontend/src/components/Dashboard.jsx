@@ -20,6 +20,7 @@ import {
     WATCH_INTERVAL_MS
 } from '../browserData';
 import { saveSvgFiguresAsZip } from '../figureExport';
+import { dashboardFigureNames } from '../figureNames';
 import { attachFtUncertainty } from '../ftUncertaintyRun';
 import { WatchdogBadge } from '../llm';
 import { ribbonIssues, ribbonProp, ribbonSources } from '../grRibbon';
@@ -63,7 +64,7 @@ const renderRwpChip = (meta) => {
     const value = meta?.metrics?.rwp;
     if (value === undefined) return null;
     return (
-        <Chip tone="success" strong>
+        <Chip strong>
             Rwp {Number.isFinite(value) ? Number(value).toPrecision(4) : '—'}
         </Chip>
     );
@@ -73,6 +74,8 @@ const renderRwpChip = (meta) => {
 // marks on a plot card while it points at it (highlight_cards).
 const NO_MARKS = {};
 
+// A successful listing can itself be empty.
+const NO_LISTING = Object.freeze([]);
 const NO_TARGETS = Object.freeze([]);
 const NO_SERVER_PLOTS = Object.freeze({});
 const NO_CHOICES = Object.freeze({});
@@ -94,7 +97,7 @@ const Dashboard = ({
     directory, localRun, watchFiles = false, wantAssistantData = false, onRunChange, cardMarks = NO_MARKS, dataEpoch = 0,
     loadRequest = 0, onServerRead
 }) => {
-    const [files, setFiles] = useState([]);
+    const [files, setFiles] = useState(NO_LISTING);
     const [metadata, setMetadata] = useState({});
     const [readStructure, setStructure] = useState(null);
     // A picked folder's model can become another run's under Live Data. The
@@ -238,7 +241,7 @@ const Dashboard = ({
             signatureRef.current = null;
             failedRef.current = NOTHING_FAILED;
             setServerPlots(NO_SERVER_PLOTS);
-            setFiles([]);
+            setFiles(NO_LISTING);
             setHiddenPlotPaths(new Set());
             setStructure(null);
             setStructureError(null);
@@ -404,7 +407,7 @@ const Dashboard = ({
         // No run loaded in static mode (e.g. the demo was toggled off): clear everything.
         currentRunIdRef.current = null;
         signatureRef.current = null;
-        setFiles([]);
+        setFiles(NO_LISTING);
         setMetadata({});
         setStructure(null);
         setStructureStale(false);
@@ -486,6 +489,7 @@ const Dashboard = ({
     // Every plot file in the Dashboard's order, hidden ones included (browserData:
     // the Copilot's run module reads the same list).
     const allPlotFiles = useMemo(() => dashboardPlotFiles(files), [files]);
+    const figureNames = useMemo(() => dashboardFigureNames(allPlotFiles, metadata), [allPlotFiles, metadata]);
 
     const plotFiles = useMemo(() => {
         return allPlotFiles.filter((file) => !hiddenPlotPaths.has(file.path));
@@ -506,11 +510,13 @@ const Dashboard = ({
     // log of the charted run (related_r_value_logs, hidden logs included), so
     // its version is all of theirs: a later log a running job appends to
     // changes it, not only the first log's time and size.
-    const rValueVersion = useMemo(() => {
+    const serverHistory = useMemo(() => {
         if (!rValueFile || localRun || isStaticMode()) return null;
         const run = rValueGroupKey(rValueFile.path);
-        return fileSignature(allPlotFiles.filter((file) => file.plotKind === 'r_value' && rValueGroupKey(file.path) === run));
+        const logs = allPlotFiles.filter((file) => file.plotKind === 'r_value' && rValueGroupKey(file.path) === run);
+        return { version: fileSignature(logs), names: logs.map((file) => file.name) };
     }, [rValueFile, allPlotFiles, localRun]);
+    const rValueVersion = serverHistory?.version ?? null;
 
     // Flask mode, once the Copilot is open: what the published run fetches,
     // so the run module gets the plot data a picked folder's parsed files
@@ -735,6 +741,7 @@ const Dashboard = ({
         return (
             <InteractivePlot
                 file={file}
+                figureName={figureNames.get(file.path)}
                 plotData={file.plotData}
                 refreshKey={refreshKey}
                 attempt={plotAttempt}
@@ -782,7 +789,7 @@ const Dashboard = ({
         if (!rValueFile) return null;
         const meta = metadata[rValueFile.path];
         const title = meta?.title || rValueFile.name;
-        const sourceNames = rValueFile.sourceNames?.length ? rValueFile.sourceNames : [rValueFile.name];
+        const sourceNames = serverHistory?.names ?? (rValueFile.sourceNames?.length ? rValueFile.sourceNames : [rValueFile.name]);
         const sourceLabel = sourceNames.join(', ');
         const otherRuns = rValueFile.otherRuns || [];
         // Several failed logs: one counted line, the per-log list behind "?".
@@ -918,7 +925,8 @@ const Dashboard = ({
     };
 
     const hasFigures = gridFiles.length > 0 || (rValueFile && showRValue);
-    const hasRun = Boolean(localRun) || files.length > 0;
+    const emptyMessage = localRun || files.length ? 'No plot files in this folder.'
+        : files === NO_LISTING ? 'Open a run folder.' : 'No supported RMCProfile files found in this folder.';
 
     return (
         <Page wide ref={pageRef}>
@@ -937,7 +945,7 @@ const Dashboard = ({
             {loading && allPlotFiles.length === 0 && <EmptyState>Loading…</EmptyState>}
 
             {!loading && allPlotFiles.length === 0 && (
-                <EmptyState>{hasRun ? 'No plot files in this folder.' : 'Open a run folder.'}</EmptyState>
+                <EmptyState>{emptyMessage}</EmptyState>
             )}
 
             <AppFooter />

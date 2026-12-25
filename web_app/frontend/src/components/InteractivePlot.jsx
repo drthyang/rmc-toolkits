@@ -3,8 +3,9 @@
 
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { isExperimental } from '../browserData';
 import { saveSvgFigure } from '../figureExport';
-import { figureRun } from '../figureNames';
+import { chartFilename, figureRun } from '../figureNames';
 import { markWindow, nearestFiniteIndex, niceDomain } from '../plotDomain';
 import { fetchPlotData } from '../plotDataCache';
 import { GUIDE_STROKE, PLOT_PALETTE } from '../plotPalette';
@@ -19,9 +20,6 @@ const CHART_SAVE_OPTIONS = [
     { id: 'png', label: 'PNG image', hint: '.png' },
     { id: 'svg', label: 'SVG vector', hint: '.svg' },
 ];
-
-// Series whose label mentions "exp" hold measured data (Experiment, F(Q)_Expt, X_ray_exp_renorm, ...).
-const isExperimental = (label) => /exp/i.test(label);
 
 // Theory/reference lines (series with role: 'guide') are drawn dashed and
 // muted, and are excluded from the palette rotation and from hover snapping. A
@@ -214,7 +212,7 @@ const ribbonPath = (series, sigma, xDomain, sx, sy) => {
 };
 
 const InteractivePlot = ({ file, variant, plotData, refreshKey, attempt = 0, legend = true, actionsTarget, marks = null, ribbon = null, onHoverX = null,
-    range = null, onRangeChange = null, rangeStep = null }) => {
+    range = null, onRangeChange = null, rangeStep = null, figureName = null }) => {
     const wide = variant === 'wide';
     // 'fit' takes its viewBox from the rendered box instead of a fixed aspect,
     // so the drawing fills the card rather than letterboxing inside it. Opt-in:
@@ -909,7 +907,11 @@ const InteractivePlot = ({ file, variant, plotData, refreshKey, attempt = 0, leg
     const actionsElsewhere = actionsTarget !== undefined;
 
     return (
-        <div className={`interactive-plot${wide ? ' interactive-plot--wide' : ''}${fit ? ' interactive-plot--fit' : ''}`} data-figure-run={figureRun(file) || undefined}>
+        <div
+            className={`interactive-plot${wide ? ' interactive-plot--wide' : ''}${fit ? ' interactive-plot--fit' : ''}`}
+            data-figure-run={figureRun(file) || undefined}
+            data-figure-name={figureName ?? (file.name?.endsWith('.csv') ? chartFilename(file, effectivePlot.title) : undefined)}
+        >
             {actionsElsewhere && actionsTarget && createPortal(actions, actionsTarget)}
             {(legend || !actionsElsewhere) && (
                 <div className="plot-toolbar">

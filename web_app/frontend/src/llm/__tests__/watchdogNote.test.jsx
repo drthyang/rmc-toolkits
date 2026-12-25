@@ -12,7 +12,7 @@ import { createRoot } from 'react-dom/client';
 import AssistantConnectionBar from '../components/AssistantConnectionBar';
 import ConnectionSettings from '../components/ConnectionSettings';
 import { forgetServers } from '../provider/contextGuard';
-import { DEFAULT_SETTINGS, saveSettings, useLlmSettings } from '../settings';
+import { DEFAULT_SETTINGS, loadSettings, saveSettings, useLlmSettings } from '../settings';
 import { useWatchdog } from '../watchdog/useWatchdog';
 
 const BOX = 'http://box.test/v1';
@@ -325,11 +325,85 @@ describe('a field that is being typed', () => {
         expect(models()).toEqual(['m', 'llama', 'llama-2']);
     });
 
+    const interval = 'input[aria-label="Watchdog interval in minutes"]';
+
+    it.each(['blur', 'close'])('saves a retyped interval on %s', async (end) => {
+        await showFields(RUN_A);
+        const field = await typeIn(interval, '');
+        expect(field.value).toBe('');
+        for (const digit of '15') await setText(field, field.value + digit, 0);
+        expect(field.value).toBe('15');
+        if (end === 'blur') await act(async () => { field.blur(); });
+        else await show(RUN_A); // Remove the settings panel without a blur.
+        expect(loadSettings().watchdogIntervalMin).toBe(15);
+    });
+
+    it('saves the retyped interval on Enter', async () => {
+        await save({ watchdogIntervalMin: 15 });
+        await showFields(RUN_A);
+        const field = await typeIn(interval, '30');
+        expect(document.activeElement).toBe(field);
+        expect(loadSettings().watchdogIntervalMin).toBe(15);
+        await act(async () => {
+            field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        });
+        expect(loadSettings().watchdogIntervalMin).toBe(30);
+    });
+
+    const eraseInterval = async () => {
+        await save({ watchdogIntervalMin: 15 });
+        await wait(MINUTE);
+        await showFields(RUN_A);
+        const field = container.querySelector(interval);
+        await act(async () => { field.focus(); });
+        expect(field.value).toBe('15');
+        for (let i = 0; i < 2; i += 1) await setText(field, field.value.slice(0, -1), 100);
+        expect(field.value).toBe('');
+        return field;
+    };
+
+    it('restores 15 after two backspaces and blur', async () => {
+        const field = await eraseInterval();
+        await act(async () => { field.blur(); });
+        expect([field.value, loadSettings().watchdogIntervalMin]).toEqual(['15', 15]);
+    });
+
+    it('keeps the running interval through two backspaces and a pause', async () => {
+        await eraseInterval();
+        await wait(10000);
+        expect.soft(loadSettings().watchdogIntervalMin).toBe(15);
+        await wait(4 * MINUTE);
+        await showFields(logFile(RUN_A.path, falling(300)));
+        expect(sent).toHaveLength(1);
+        await wait(11 * MINUTE);
+        await showFields(logFile(RUN_A.path, falling(301)));
+        expect(sent).toHaveLength(2);
+    });
+
+    it.each([['0', 15], ['-1', 15], ['2.5', 15], ['240', 240], ['1', 1]])('finishes typing %s minutes', async (value, expected) => {
+        await save({ watchdogIntervalMin: 15 });
+        await showFields(RUN_A);
+        const field = await typeIn(interval, value);
+        await act(async () => { field.blur(); });
+        expect([field.value, loadSettings().watchdogIntervalMin]).toEqual([String(expected), expected]);
+    });
+
+    it('does not use a prefix while the field still has focus', async () => {
+        await showFields(RUN_A);
+        const field = await typeIn(interval, '1');
+        await wait(10000);
+        expect(loadSettings().watchdogIntervalMin).toBe(DEFAULT_SETTINGS.watchdogIntervalMin);
+        await setText(field, '15', 0);
+        await act(async () => { field.blur(); });
+        expect(loadSettings().watchdogIntervalMin).toBe(15);
+    });
+
     it('the interval: a part of the number does not make a note due', async () => {
         await showFields(RUN_A);
         await wait(4 * MINUTE);
         await showFields(logFile(RUN_A.path, falling(300)));
-        await typeIn('input[aria-label="Watchdog interval in minutes"]', '15');
+        const field = await typeIn(interval, '15');
+        await act(async () => { field.blur(); });
         await wait(MINUTE);
         expect(sent).toHaveLength(1);
         await wait(12 * MINUTE);
@@ -337,10 +411,9 @@ describe('a field that is being typed', () => {
         expect(sent).toHaveLength(2);
     });
 
-    // Slowly, but never two seconds without an edit. An empty interval and "1"
-    // are both saved as 1: the second edit counts although it changes nothing.
+    // Slowly, but never two seconds without an edit.
     it.each([
-        ['interval', 'input[aria-label="Watchdog interval in minutes"]', '15', []],
+        ['interval', interval, '15', []],
         ['model', '.llm-model-input', 'llama', [{ model: 'llama', key: null }]],
         ['key', '#llm-api-key', 'secret', [{ model: 'm', key: 'Bearer secret' }]],
         ['address', '#llm-base-url', OTHER, []]
