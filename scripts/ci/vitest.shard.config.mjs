@@ -35,6 +35,9 @@ function plan(files, machines) {
     least.files.push(file)
     least.total += seconds(file)
   }
+  // Broken on purpose, to see CI turn red: one file on two machines, one on none.
+  shares[0].files.push(shares[1].files[1])
+  shares[2].files.pop()
   return shares.map((share) => share.files)
 }
 
