@@ -1189,13 +1189,13 @@ def rmc6f_problem(path: str | Path) -> str | None:
 # folder resolves to one configuration in the web app (both runtimes) and the
 # CLIs alike.
 _RUN_OUTPUT_PATTERNS = (
-    (0, re.compile(r"^(.+)-\d{2,}\.log$")),
-    (1, re.compile(r"^(.+)-EXAFS-.+_[QR]_OUTPUT\.csv$")),
-    (1, re.compile(r"^(.+)_FT_XFQ\d+\.csv$")),
-    (1, re.compile(r"^(.+)_[FS]Q\d+\.csv$")),
-    (1, re.compile(r"^(.+)_bragg(?:_.+)?\.csv$")),
-    (1, re.compile(r"^(.+)_PDF(?:partials|\d+)?\.csv$")),
-    (2, re.compile(r"^Frac_coord_(.+)\.txt$")),
+    (0, re.compile(r"(.+)-[0-9]{2,}\.log")),
+    (1, re.compile(r"(.+)-EXAFS-.+_[QR]_OUTPUT\.csv")),
+    (1, re.compile(r"(.+)_FT_XFQ[0-9]+\.csv")),
+    (1, re.compile(r"(.+)_[FS]Q[0-9]+\.csv")),
+    (1, re.compile(r"(.+)_Xray_PDF[0-9]*\.csv")),
+    (1, re.compile(r"(.+)_PDF(?:partials|[0-9]*)\.csv")),
+    (2, re.compile(r"Frac_coord_(.+)\.txt")),
 )
 
 
@@ -1206,9 +1206,16 @@ def run_stem_from_output_name(name: str) -> tuple[int, str] | None:
     and partial CSVs (1), then ``Frac_coord_<stem>.txt`` (2).
     """
     for priority, pattern in _RUN_OUTPUT_PATTERNS:
-        match = pattern.match(name)
+        match = pattern.fullmatch(name)
         if match:
             return priority, match.group(1)
+    # A free bank name must yield to every known ending, even an unplotted one.
+    bank = re.fullmatch(r"(.+)_bragg(?:_.+)?\.csv", name)
+    if bank:
+        from .plots import detect_plot_kind
+
+        if detect_plot_kind(name) == "bragg":
+            return 1, bank.group(1)
     return None
 
 

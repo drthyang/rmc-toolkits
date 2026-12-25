@@ -3,6 +3,8 @@
 
 // The file names of saved figures: the run's name first, then the figure's.
 
+import { detectPlotKind, runStemFromOutputName } from './browserData.js';
+
 // Turn a filename-ish string into something safe across file systems.
 export const sanitizeFilename = (name) => {
     const cleaned = (name || 'figure')
@@ -12,22 +14,13 @@ export const sanitizeFilename = (name) => {
     return cleaned || 'figure';
 };
 
-// The run a plot file belongs to: the patterns of browserData.js
-// runStemFromOutputName, tried in its order (figureNames.test.js holds the two
-// together), then a PDF output of any other ending, which the Dashboard draws
-// although it does not pick the run's model. Null for any other name.
-const RUN_FILE_PATTERNS = [
-    /^(.+)-\d{2,}\.log$/,
-    /^(.+)-EXAFS-.+_[QR]_OUTPUT\.csv$/,
-    /^(.+)_FT_XFQ\d+\.csv$/,
-    /^(.+)_[FS]Q\d+\.csv$/,
-    /^(.+)_bragg(?:_.+)?\.csv$/,
-    /^(.+)_PDF(?:partials|\d+)?\.csv$/,
-    /^(.+)_PDF.*\.csv$/,
-];
+// The model chooser's run, then the other PDFs the Dashboard draws.
 export const figureRun = (file) => {
     const name = file?.sourceNames?.[0] ?? file?.name ?? '';
-    return RUN_FILE_PATTERNS.map((pattern) => pattern.exec(name)?.[1]).find(Boolean) ?? null;
+    const output = runStemFromOutputName(name);
+    if (output) return output.priority < 2 ? output.stem : null;
+    if (!['npdf', 'pdf_partials'].includes(detectPlotKind(name))) return null;
+    return /^(.+)_Xray_PDF_Dummy\d*\.csv$/.exec(name)?.[1] ?? /^(.+)_PDF.*\.csv$/.exec(name)?.[1] ?? null;
 };
 
 // Each part of a file name is cut here: file systems stop at 255 characters.

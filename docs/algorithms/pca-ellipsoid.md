@@ -246,12 +246,10 @@ viewport heading — with a `mixed · Ga 48 · In 16` tag in the Summary column.
 a `_FileCache(8)` keyed on the file signature `(st_mtime_ns, st_ctime_ns, st_size, st_ino)`, and a
 parse of a file that changed during the read is never cached. The library helper
 `cached_site_displacements()`, an `lru_cache(8)` keyed on the caller's `(path, st_mtime)`, is no
-longer used by the API. JS: `pcaKdeWorker.js` → `parseCached()` keys on a **cheap content signature** —
-FNV-1a over every 64th character plus the total length, concatenated with the cluster threshold. That
-is a heuristic, not a hash of the full text; two different files of identical length whose every-64th
-characters agree would collide and reuse the wrong parse. The key is deliberately content-based
-rather than path-based so two runs sharing a filename do not alias. The worker holds **one** cache
-slot (`cache = { key, parsed }`), so alternating between two files re-parses on every switch.
+longer used by the API. In the browser, `pcaKdeWorker.js` → `parseCached()` compares the entire
+`.rmc6f` text and the clustering threshold. The worker keeps one text with its parsed clouds
+and, when requested, its average structure. A change to one coordinate invalidates both.
+Switching between files with different contents causes a fresh parse each time.
 
 The worker itself is now **one instance for the whole app**: `useSiteCloud.js` keeps it in a
 module-level `sharedWorker` created lazily by `getWorker()` and **never terminated**, with requests
@@ -1293,10 +1291,8 @@ Derived quantities and their units: `covariance`, `eigenvalues`, `uIso`, `bIso` 
 12. **Marching-cubes normals are recomputed by the renderer**, discarding the field-gradient normals
     the module produces; the 4-crossing (saddle) case in the 2D contour code is emitted without
     disambiguation. Both affect appearance only, not the reported numbers.
-13. **The browser parse cache key is a sampled signature** (FNV-1a over every 64th character plus the
-    length), not a full hash — a theoretical collision would reuse the wrong parsed configuration.
-    The cache holds one slot and lives in a worker that is never torn down, so it is shared with the
-    Displacement Directions page for the lifetime of the tab.
+13. **The browser worker keeps the last model text in memory** with its parse. The PCA Ellipsoid
+    and Displacement Directions pages share this cache for the lifetime of the tab.
 14. **The Site-ellipsoids markers are magnified by a per-configuration constant**, not drawn at a
     probability level. Shapes and orientations are exact; absolute sizes are not, and changing the
     site set rescales every marker at once (Step 14).

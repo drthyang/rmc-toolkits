@@ -1600,8 +1600,8 @@ route caches only the *parse* (`_SITES_CACHE` in `app.py`, keyed on the file sig
 and the *tiling* (`goldberg_tiling`, `maxsize=8`) — the histogram itself is recomputed every
 request. The browser side caches the *tiling* per worker (an unbounded `Map`) and the *parse* in
 the single **app-lifetime** worker `useSiteCloud.js` creates and never terminates — one cache slot,
-keyed on a cheap content signature plus the cluster threshold, shared with the PCA Ellipsoid page;
-see *PCA Ellipsoid page* → Step 1, "Caching". The practical consequence for this page is that
+keyed on the full `.rmc6f` text and the clustering threshold. The PCA Ellipsoid page shares this slot.
+See *PCA Ellipsoid page* → Step 1, "Caching". The practical consequence for this page is that
 navigating away and back does not re-parse the configuration, and that alternating between two
 runs re-parses on every switch.
 
@@ -2015,7 +2015,7 @@ it takes its default `0.5`.
 **One worker for the whole app.** `getWorker()` lazily creates a single module-level
 `sharedWorker` (`workers/pcaKdeWorker.js`) and *never* tears it down, so this page and the PCA
 Ellipsoid page share one parsed model and one single-slot, content-keyed parse cache; the cache
-key, its collision risk and the behavioural change from the older per-mount worker are in *PCA
+key and the behavioural change from the older per-mount worker are in *PCA
 Ellipsoid page* → Step 1, "Caching". What follows from it here: switching tabs re-uses the cached
 clouds instead of re-parsing a multi-megabyte configuration, and the parse survives navigating away
 from the page entirely.
