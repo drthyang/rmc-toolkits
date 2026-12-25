@@ -839,7 +839,16 @@ cd web_app/frontend && npm test
 CI (`.github/workflows/tests.yml`) runs the Python suite on a matrix — Python 3.10 with the
 dependency floors pinned exactly (numpy 1.22.4, SciPy 1.8.1, matplotlib 3.6.3, contourpy 1.0.7),
 3.11 and 3.13 with the latest releases — plus the frontend lint, vitest and build, on every push/PR
-to `main`. `.github/workflows/pages.yml` deploys the static dashboard, and only after that Tests run
+to `main`. The test files are spread: Vitest over three machines (`scripts/ci/vitest.shard.config.mjs`),
+each Python environment over its machine's processors (`scripts/ci/python_tests.py`), by the times in
+`scripts/ci/test-times.json`, which place a file and never decide whether it runs. The last job
+(`scripts/ci/check_run.py`) is green only when every other job succeeded and the machines' reports show
+each test file on the disk exactly once. A new test file needs no entry anywhere; a Python one goes
+directly in `tests/` and writes only to temporary folders or to a folder of its own under `results/`,
+since the files run side by side. Reports and logs are public: file names, counts and times, never
+another Vitest report as an artifact. When the machines' times drift apart, refresh the times (the
+command is at the top of `check_run.py`). A newer push to a PR cancels its older run; runs on `main`
+are never cancelled. `.github/workflows/pages.yml` deploys the static dashboard, and only after that Tests run
 has passed for the same commit (it starts from the finished Tests run; a manual run is refused
 without one). The `rmc_toolkits` package is
 pip-installable (`pip install -e .`, see `pyproject.toml`; floors numpy ≥ 1.22, scipy ≥ 1.8,
