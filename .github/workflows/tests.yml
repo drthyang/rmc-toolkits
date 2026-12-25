@@ -6,6 +6,16 @@ on:
   pull_request:
     branches: [main]
 
+# A newer push to a pull request cancels its older run. A run on main is never
+# cancelled: it has a group of its own, because in a shared group a waiting run
+# is dropped when a newer one arrives, even with cancel-in-progress false.
+concurrency:
+  group: tests-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Seven machines at once, then a short last job ("Every job passed, every test
+# file ran"). The test files are spread by measured time; the scripts and how to
+# refresh the times are in scripts/ci/ (check_run.py).
 jobs:
   python:
     name: Python ${{ matrix.python-version }} (${{ matrix.deps }} deps)
@@ -16,11 +26,14 @@ jobs:
         include:
           # Oldest supported interpreter with the declared dependency floors
           # (pyproject.toml) pinned exactly, so the floors stay honest.
-          - python-version: "3.10"
+          - machine: 1
+            python-version: "3.10"
             deps: oldest
-          - python-version: "3.11"
+          - machine: 2
+            python-version: "3.11"
             deps: latest
-          - python-version: "3.13"
+          - machine: 3
+            python-version: "3.13"
             deps: latest
     steps:
       - name: Checkout
@@ -47,10 +60,66 @@ jobs:
       - name: Show resolved versions
         run: python -c "import sys, numpy, scipy, matplotlib; print(sys.version, numpy.__version__, scipy.__version__, matplotlib.__version__)"
 
+      # Every test file, spread over the machine's processors. Matplotlib's font
+      # list is made first, so that the processes do not each make it.
       - name: Run tests
         env:
           MPLCONFIGDIR: ${{ runner.temp }}/mpl
-        run: python -m unittest discover -s tests -v
+        run: |
+          python -c "import matplotlib.font_manager"
+          python scripts/ci/python_tests.py --report "$RUNNER_TEMP/report.json" --machine ${{ matrix.machine }} --machines ${{ strategy.job-total }}
+
+      - name: Upload the report (file names, counts and times)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report-python-${{ matrix.machine }}
+          path: ${{ runner.temp }}/report.json
+          if-no-files-found: error
+          overwrite: true
+
+  vitest:
+    name: Frontend tests (${{ matrix.machine }}/${{ strategy.job-total }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The number of machines is the length of this list.
+        machine: [1, 2, 3]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web_app/frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: web_app/frontend
+
+      - name: Test
+        run: npm test -- --config ../../scripts/ci/vitest.shard.config.mjs --shard=${{ matrix.machine }}/${{ strategy.job-total }}
+        working-directory: web_app/frontend
+        # Opens the sealed held-out test set (validation/holdoutLoader.js) for
+        # the tests that need it; they are skipped without it (locally).
+        env:
+          RMC_VALIDATION_HOLDOUT: '1'
+          CI_TEST_REPORT: ${{ runner.temp }}/report.json
+
+      # Never another report here: the artifacts are public, and Vitest's own
+      # reports hold test titles and messages.
+      - name: Upload the report (file names, counts and times)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report-vitest-${{ matrix.machine }}
+          path: ${{ runner.temp }}/report.json
+          if-no-files-found: error
+          overwrite: true
 
   frontend:
     name: Frontend lint & build
@@ -74,14 +143,34 @@ jobs:
         run: npx eslint src
         working-directory: web_app/frontend
 
-      - name: Test
-        run: npm test
-        working-directory: web_app/frontend
-        # Opens the sealed held-out test set (validation/holdoutLoader.js) for
-        # the tests that need it; they are skipped without it (locally).
-        env:
-          RMC_VALIDATION_HOLDOUT: '1'
-
       - name: Build
         run: npm run build
         working-directory: web_app/frontend
+
+  # Green only when every other job ended in success and their reports show that
+  # each test file ran exactly once. always(): it also runs, and turns red, when
+  # one of them failed, was cancelled or was skipped.
+  complete:
+    name: Every job passed, every test file ran
+    needs: [python, vitest, frontend]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Test the check itself
+        run: python3 -m unittest discover -s scripts/ci -v
+
+      - name: Download the reports
+        if: always()
+        uses: actions/download-artifact@v4
+        with:
+          pattern: test-report-*
+          path: ${{ runner.temp }}/reports
+
+      - name: Check the jobs and the reports
+        if: always()
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 scripts/ci/check_run.py check "$RUNNER_TEMP/reports"

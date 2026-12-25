@@ -505,9 +505,10 @@ cd web_app/frontend && npx eslint src
 Tests that need the gitignored `data/` runs (GaNb₄Se₈, the `stog_tests` family) skip when they are
 absent; the committed demo run (`web_app/frontend/public/demo`) and the synthetic fixtures run
 everywhere, so CI exercises the parsers, the KDE golden and the plot parity on real RMCProfile
-output. CI (`.github/workflows/tests.yml`) runs the Python suite on 3.9 with the dependency floors
+output. CI (`.github/workflows/tests.yml`) runs the Python suite on 3.10 with the dependency floors
 pinned (numpy 1.22, SciPy 1.8, matplotlib 3.6, contourpy 1.0.7) and on 3.11 and 3.13 with the latest
-releases, plus the frontend lint, vitest and build.
+releases, plus the frontend lint, vitest and build. The test files are spread over machines and
+processors, and the last job checks that each one ran exactly once (`scripts/ci/`).
 
 ---
 

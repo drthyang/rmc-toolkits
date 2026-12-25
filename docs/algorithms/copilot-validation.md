@@ -234,8 +234,8 @@ threshold and scoring work on the validation.
   only, whatever the environment), or when the environment sets `RMC_VALIDATION_HOLDOUT=1`. Any
   other call throws `HoldoutSealedError` before importing. `casesFor(split)` is the async split
   helper; `cases.js` `casesOf('test')` throws.
-- **CI opens it, locally it stays shut.** The frontend job's test step sets
-  `RMC_VALIDATION_HOLDOUT=1`, so the tests that need the definitions run there: the test-set hash,
+- **CI opens it, locally it stays shut.** The test step of the frontend test
+  jobs sets `RMC_VALIDATION_HOLDOUT=1`, so the tests that need the definitions run there: the test-set hash,
   the pairing with the dev set, the holdout scan's tokens, arm D on every case and the first
   requests of `caseBlind.test.js`. Without the flag they are skipped (`it.skipIf`), and the holdout
   scan looks for the public ids only.
