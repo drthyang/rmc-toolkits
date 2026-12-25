@@ -14,74 +14,84 @@ const EMPTY = { partials: null };
 
 // A save can replace both files. Wait for the server to name the model before
 // choosing its partials, then follow that choice through every folder check.
-const followPartials = (directory, serverModelRef, pageRef, show) => {
+const followPartials = (directory, readStructure, pageRef, show) => {
     let files;
+    let model;
     let configuration;
-    let current = null;
+    let selected;
+    let current;
     let stopPlot;
     const options = { pageRef, waitForPage: true };
     const failed = (error) => show({ error: error.response?.data?.error || error.message });
-    const select = (deferRead = false) => {
-        const [file] = modelPartials(files, configuration.path);
-        if (file === current || isSameSave(file, current)) return;
-        if (file && deferRead) {
-            // Keep the curve and any read in progress. Check the file afresh next time.
+    const select = () => {
+        if (!files || !model) return;
+        if (model.error && hasModelFile(files)) {
+            stopPlot?.();
             current = null;
+            failed(model.error);
             return;
         }
+
+        // A listing can see a save before App does. Give App this check to
+        // open it, keeping the model the page actually has in the meantime.
+        const seen = serverConfiguration(configuration ?? {}, directory, files);
+        const changed = configuration && (seen.saves !== configuration.saves || seen.path !== model.path);
+        configuration = { ...seen, path: model.path };
+        selected = modelPartials(files, model.path)[0];
+        if (isSameSave(selected, current?.file)) return;
+        if (selected && changed) {
+            // Forget the old save without cancelling a queued read or retry.
+            if (current) current.file = null;
+            return;
+        }
+
         stopPlot?.();
-        current = file;
-        if (!file) {
+        if (!selected) {
+            current = null;
             show(EMPTY);
             return;
         }
-        // A file that was gone can return with its old time and size. Ask
-        // afresh even if the Dashboard still has that version cached.
+        const plot = { file: selected };
+        current = plot;
         const start = () => {
-            if (current !== file) return;
-            stopPlot = readServer(() => requestPlotData(file.path), {
-                ...options, onAnswer: (partials) => show({ partials }), onFailure: failed
-            });
+            if (current !== plot) return;
+            stopPlot = readServer(() => {
+                // Each attempt reads the save listed when it starts.
+                plot.file = selected;
+                return requestPlotData(selected.path);
+            }, { ...options, onAnswer: (partials) => show({ partials }), onFailure: failed });
         };
         show({ loading: true, start });
     };
-    const unwatch = watchServerFiles((next) => {
-        files = next;
-        if (!configuration) return;
-        // The Dashboard can see a save that App missed. Give App this check
-        // to open the new model, then follow the page's own model as usual.
-        const seen = serverConfiguration(configuration, directory, files);
-        const changed = seen.saves !== configuration.saves || seen.path !== configuration.path;
-        configuration = { ...seen, path: configuration.path };
-        select(changed);
+
+    const stopModel = readStructure((outcome) => {
+        model = outcome;
+        // A new model answer settles the choice for the latest listing.
+        configuration = undefined;
+        select();
     });
-    const ask = async () => {
-        if (!files) {
-            const response = await axios.get(`${API_BASE_URL}/api/files`, { params: { dir: directory || '.' } });
-            // A folder check may already have brought a newer listing.
-            files ??= usable('files')(response.data).files;
-        }
-        return serverModelRef.current.catch((error) => {
-            if (hasModelFile(files)) throw error;
-            return null;
-        });
+    const listed = (listing) => {
+        files = listing;
+        select();
     };
-    const cancel = readServer(ask, {
-        ...options,
-        onAnswer: (source) => {
-            configuration = { ...serverConfiguration({}, directory, files), path: source };
-            select();
-        },
-        onFailure: failed
+    const stopListing = readServer(async () => {
+        const response = await axios.get(`${API_BASE_URL}/api/files`, { params: { dir: directory || '.' } });
+        return usable('files')(response.data).files;
+    }, { ...options, onAnswer: listed, onFailure: failed });
+    const unwatch = watchServerFiles((next) => {
+        // A folder check supersedes even a first listing still on its way.
+        stopListing();
+        listed(next);
     });
     return () => {
         unwatch();
-        cancel();
+        stopModel();
+        stopListing();
         stopPlot?.();
     };
 };
 
-export default function useModelPartials({ directory, datasetKey, dataEpoch, localRun, serverModelRef, pageRef }) {
+export default function useModelPartials({ directory, datasetKey, dataEpoch, localRun, readStructure, pageRef }) {
     const local = Boolean(localRun);
     const model = localRun?.structureFile ?? null;
     // withReadModel keeps the picked model while a log grows. A different
@@ -100,7 +110,7 @@ export default function useModelPartials({ directory, datasetKey, dataEpoch, loc
         const show = (outcome) => setAnswer({ picked, ...outcome });
         if (!local) {
             if (isStaticMode()) return undefined;
-            return followPartials(directory, serverModelRef, pageRef, show);
+            return followPartials(directory, readStructure, pageRef, show);
         }
         if (!picked.file) return undefined;
         let cancelled = false;
@@ -116,7 +126,7 @@ export default function useModelPartials({ directory, datasetKey, dataEpoch, loc
             cancelled = true;
             waiting?.();
         };
-    }, [picked, local, directory, serverModelRef, pageRef]);
+    }, [picked, local, directory, readStructure, pageRef]);
 
     // App may have caught up on the same check. Start only the read that
     // still belongs to the model on screen after that render.

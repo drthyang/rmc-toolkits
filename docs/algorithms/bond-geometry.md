@@ -766,10 +766,12 @@ saved. The next check reads it without waiting for another model save. A missing
 curve. A file that returns is read even if its size and time are the same. A hidden page waits
 until it shows, and an answer for a previous file, model or folder is discarded.
 
-A model save can fall between App's folder check and the Dashboard's. If the Dashboard sees
+The model card and the partials use the same structure answer, including on a retry. A model
+save can fall between App's folder check and the Dashboard's. If the Dashboard sees
 the save first, Bond Geometry keeps the curve or the read in progress for the model still open.
 It leaves a new read to App's model change for that check only. If the model stays open, the
-next listing checks its partials again.
+next listing checks its partials again. A queued read or retry takes the file version listed
+when it starts.
 
 The panel is display-only: the page never computes a $g(r)$. A run without `PDFpartials.csv` (or
 without the pair in it) gets a slim card — the header row with a one-line note — and the folded

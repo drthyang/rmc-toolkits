@@ -524,8 +524,6 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
     const [structure, setStructure] = useState(null);
     // Flask mode: why the server gave no structure.
     const [structureError, setStructureError] = useState(null);
-    // Flask mode: the path of the model the server opened, once it answers.
-    const serverModelRef = useRef(null);
     const isLocalRun = Boolean(localRun);
     const localStructure = localRun?.structure ?? null;
     // The same object while the model file is unchanged, whatever else of a
@@ -556,41 +554,39 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
     }, [isLocalRun, localStructure, localModel]);
     // Another folder's model goes at once; the same folder's stays until its new
     // save is read.
-    useEffect(() => { if (!isLocalRun) setStructure(null); }, [isLocalRun, directory]);
     useEffect(() => {
-        if (isLocalRun) return undefined;
-        setStructureError(null);
-        if (isStaticMode()) {
+        if (!isLocalRun) {
             setStructure(null);
-            return undefined;
+            setStructureError(null);
         }
-        const ask = () => {
-            const answer = axios
-                .get(`${API_BASE_URL}/api/structure`, { params: { dir: directory || '.', maxPoints: STRUCTURE_MAX_POINTS } })
-                .then((response) => usable('structure')(response.data));
-            serverModelRef.current = answer.then((model) => model.source);
-            serverModelRef.current.catch(() => {}); // told below
-            return answer;
-        };
+    }, [isLocalRun, directory]);
+    // Each attempt tells the model card and the partials the same outcome.
+    const readStructure = useCallback((onModel) => {
+        setStructureError(null);
+        const ask = () => axios
+            .get(`${API_BASE_URL}/api/structure`, { params: { dir: directory || '.', maxPoints: STRUCTURE_MAX_POINTS } })
+            .then((response) => usable('structure')(response.data));
         return readServer(ask, {
             pageRef,
             onAnswer: (model) => {
                 setStructure(model);
                 setStructureError(null);
+                onModel({ path: model.source });
             },
             onFailure: (error) => {
                 setStructure(null);
                 setStructureError(error.response?.data?.error || 'No usable answer from the server about the model structure');
+                onModel({ path: null, error });
             }
         });
-    }, [isLocalRun, directory, datasetKey, dataEpoch]);
+    }, [directory]);
 
     // --- Partial g(r) for the window helper. ---------------------------------
     // The run's PDFpartials.csv (when present) shows where the first
     // coordination shell ends, which is how the bond windows are chosen. It is
     // the open model's own (modelPartials), never another run's.
     const { partials, loading: partialsLoading, error: partialsError } = useModelPartials({
-        directory, datasetKey, dataEpoch, localRun, serverModelRef, pageRef
+        directory, datasetKey, dataEpoch, localRun, readStructure, pageRef
     });
 
     // PDFpartials.csv labels a pair in one order only, so try both.

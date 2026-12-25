@@ -320,9 +320,13 @@ describe('App: an analysis request that failed on a server folder', () => {
         const before = [...folder('data'), ...other.slice(0, 2)];
         server.files.data = before;
         await load();
-        server.fail = (kind, params) => (kind === 'plot/data' ? { shape: { series: [curveOf(params.path)] } } : null);
+        server.fail = (kind, { path }) => {
+            if (kind !== 'plot/data') return null;
+            const file = server.files.data.find((entry) => entry.path === path);
+            return { shape: { series: [curveOf(`${path} ${file.modified}`)] } };
+        };
         await openPage('Bond Geometry');
-        expect(gr()).toEqual(['data/box_PDFpartials.csv']);
+        expect(gr()).toEqual(['data/box_PDFpartials.csv 1']);
 
         server.files.data = [...before, other[2]];
         const answer = server.answer;
@@ -334,9 +338,21 @@ describe('App: an analysis request that failed on a server folder', () => {
         for (let i = 0; i < 3; i += 1) {
             await askedBy(load);
             expect(drawn('structure')).toEqual(['data1']);
-            expect(gr()).toEqual(['data/box_PDFpartials.csv']);
+            expect(gr()).toEqual(['data/box_PDFpartials.csv 1']);
             expect(asked('plot/data')).toBe(0);
         }
+
+        server.files.data = server.files.data.map((file) => (
+            file.name === 'box_PDFpartials.csv' ? { ...file, modified: 2 } : file
+        ));
+        let reads = 0;
+        for (let i = 0; i < 2; i += 1) {
+            await askedBy(load);
+            expect(drawn('structure')).toEqual(['data1']);
+            reads += asked('plot/data');
+        }
+        expect.soft(reads).toBe(1);
+        expect(gr()).toEqual(['data/box_PDFpartials.csv 2']);
     });
 
     it('asks once for a changed file after a failure and stops following it on switching folders', async () => {
@@ -361,6 +377,27 @@ describe('App: an analysis request that failed on a server folder', () => {
             expect(paths).toEqual(['b/box_PDFpartials.csv']);
             expect(gr()).toEqual(['b1']);
         }
+    });
+
+    it.each([200, 500])('drops the old folder listing when it answers %i after a switch', async (status) => {
+        const old = Promise.withResolvers();
+        let listings = 0;
+        server.hold = (kind, { dir }) => {
+            if (kind !== 'files' || dir !== 'data') return null;
+            listings += 1;
+            return old.promise;
+        };
+        await openPage('Bond Geometry');
+        expect(listings).toBe(1);
+        await loadFolder('b');
+        expect(gr()).toEqual(['b1']);
+        server.fail = (kind, { dir }) => (kind === 'files' && dir === 'data' && status === 500 ? 500 : null);
+        await act(async () => { old.resolve(); });
+        expect.soft(gr()).toEqual(['b1']);
+        server.fail = null;
+        await load();
+        expect.soft(listings).toBe(1);
+        expect(gr()).toEqual(['b1']);
     });
 
     it('uses the newer listing when partials appear without a model during a slow first listing', async () => {
@@ -400,6 +437,31 @@ describe('App: an analysis request that failed on a server folder', () => {
         expect(gr()).toEqual(['data1']);
     });
 
+    it.each(['Load', 'Live Data'])('uses the recovered structure after a hidden failure on %s', async (mode) => {
+        const live = mode === 'Live Data';
+        if (live) await liveData();
+        await openPage('Bond Geometry');
+        expect(gr()).toEqual(['data1']);
+        await open('Dashboard');
+        failing('structure');
+        server.asked = [];
+        if (live) {
+            server.files.data = folder('data', 2);
+            await check();
+        } else {
+            await loadFolder('b');
+        }
+        server.fail = null;
+        await (live ? check() : load());
+        expect(asked('plot/data')).toBe(0);
+        await openPage('Bond Geometry');
+        const expected = live ? 'data2' : 'b1';
+        expect(drawn('structure')).toEqual([expected]);
+        expect.soft(asked('plot/data')).toBe(1);
+        expect.soft(gr()).toEqual([expected]);
+        expect(problems().map((line) => line.textContent)).toEqual([]);
+    });
+
     // App lists first on Load. On a Live Data tick the Dashboard lists first.
     const saveBetweenListings = (live, both) => {
         const before = server.files.data;
@@ -411,6 +473,73 @@ describe('App: an analysis request that failed on a server folder', () => {
             return answer(kind, dir);
         };
     };
+
+    it('uses a recovered structure when only the Dashboard has seen the first save', async () => {
+        server.files.data = [folder('data')[2]];
+        await load();
+        failing('structure');
+        await openPage('Bond Geometry');
+        expect(asked('plot/data')).toBe(0);
+        server.fail = null;
+        saveBetweenListings(false, true);
+        await askedBy(load);
+        expect(drawn('structure')).toEqual(['data2']);
+        expect(asked('plot/data')).toBe(1);
+        expect(gr()).toEqual(['data2']);
+    });
+
+    it('starts the plot when a new listing arrives between the model answer and render', async () => {
+        const model = Promise.withResolvers();
+        const listing = Promise.withResolvers();
+        const answer = server.answer;
+        server.answer = (kind, dir) => (kind === 'structure' ? model.promise : answer(kind, dir));
+        await openPage('Bond Geometry');
+        const before = server.files.data;
+        server.files.data = folder('data', 2);
+        partials({ modified: 2 });
+        server.answer = (kind, dir) => {
+            if (kind === 'files') return asked('files') === 1 ? { files: before } : listing.promise;
+            return answer(kind, dir);
+        };
+        await askedBy(load);
+        expect(asked('files')).toBe(2);
+        expect(asked('plot/data')).toBe(0);
+        await act(async () => {
+            model.resolve({ ...ANSWERS.structure, source: 'data/box.rmc6f', of: 'data1' });
+            await vi.advanceTimersByTimeAsync(0);
+            listing.resolve({ files: server.files.data });
+            await vi.advanceTimersByTimeAsync(0);
+        });
+        expect(drawn('structure')).toEqual(['data1']);
+        expect.soft(asked('plot/data')).toBe(1);
+        expect.soft(gr()).toEqual(['data2']);
+        expect(inView().querySelector('#geom-panel-gr').textContent).not.toContain('Looking for a partials file');
+    });
+
+    it('counts a successful retry against the save seen by the Dashboard on two Loads', async () => {
+        failing('plot/data');
+        await openPage('Bond Geometry');
+        expect(problems()).toHaveLength(1);
+        server.fail = null;
+        saveBetweenListings(false, true);
+        await askedBy(load);
+        expect(asked('plot/data')).toBe(1);
+        expect(gr()).toEqual(['data2']);
+        await askedBy(load);
+        expect(asked('plot/data')).toBe(0);
+        expect(gr()).toEqual(['data2']);
+    });
+
+    it('remembers a deferred change even if the previous file time returns', async () => {
+        await openPage('Bond Geometry');
+        saveBetweenListings(false, true);
+        await askedBy(load);
+        expect(gr()).toEqual(['data1']);
+        partials({ modified: 1 });
+        await askedBy(load);
+        expect(asked('plot/data')).toBe(1);
+        expect(gr()).toEqual(['data2']);
+    });
 
     it.each([false, true])('keeps the curve across a save between Load listings (partials saved too %s)', async (both) => {
         await openPage('Bond Geometry');
@@ -554,6 +683,21 @@ describe('App: an analysis request that failed on a server folder', () => {
         expect(gr()).toEqual(['3']);
         await act(async () => { held[0](); });
         expect(gr()).toEqual(['3']);
+    });
+
+    it.each([1, 2])('waits to list a new save while hidden (checks %i)', async (checks) => {
+        await watchGr();
+        await open('Dashboard');
+        server.files.data = folder('data', 2);
+        for (let i = 0; i < checks; i += 1) {
+            await askedBy(check);
+            expect(asked('files')).toBe(2); // App and the Dashboard
+            expect(asked('plot/data')).toBe(0);
+        }
+        await askedBy(() => openPage('Bond Geometry'));
+        expect(asked('files')).toBe(checks === 1 ? 1 : 0);
+        expect(asked('plot/data')).toBe(1);
+        expect(gr()).toEqual(['data2']);
     });
 
     it('reads only the last change on showing a hidden page', async () => {
