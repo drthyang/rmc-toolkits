@@ -304,6 +304,10 @@ validation's live arms are offered compute-only tools: no view or change tool re
       caveat) shows whole, and a streaming one always does. Nothing is dropped: every analysis's
       numbers stay on its step card, and the rest one click away (the user's report of
       2026-11-01: answers "overwhelmingly long … dumping numbers").
+      If formatting fails, the answer or Outcome note appears as plain text. It still shows
+      known numbers, marks missing ones and holds back unfinished references while streaming.
+      The thinking panel stays. A change to the text retries formatting.
+      A failure elsewhere in the panel unmounts it. **Try again** starts a new conversation.
 11. **`focus/focus.js` + `focus/cardRefs.js` + `copilot/viewTools.js`** — pointing at the page.
     - `createFocusController()` sets `data-copilot-focus` (primary | secondary | running |
       preview) on the host's `[data-copilot-card]` elements; `Copilot.css` draws the breathing edge.
@@ -1446,7 +1450,7 @@ This module is designed to be lifted into its own repository:
   `data-copilot-card`. Nothing in `src/llm/` imports
   `browserData.js`, `symmetryModel.js`, `useSiteCloud.js`, or any host component. Cell math is
   deliberately duplicated from `ModelSummary.jsx`.
-- The host imports only `src/llm/index.js`.
+- The host and transcript share the React error boundary in `src/llm/ui/ErrorBoundary.jsx`.
 - Styling: the module's own CSS lives in `components/Copilot.css` (the conversation, settings,
   watchdog badge, the breathing `[data-copilot-focus]` edge and the card chips) and
   `components/CopilotChat.css` (the dock, rail, sheet and resize handle). A kit token it reads

@@ -49,13 +49,15 @@ const kindOf = (segment) => {
  * The text as the dock shows it (see the header): `store` the turn's
  * reference store (createReferenceStore, put with each step's data), or
  * null; `streaming` whether the text is still being written.
+ * In plain text, missing numbers use the screen reader's words.
  */
-export const displayReferences = (text, { store = null, streaming = false } = {}) => {
+export const displayReferences = (text, { store = null, streaming = false, plain = false } = {}) => {
     if (typeof text !== 'string' || !text.includes('{{')) return text;
     let source = text;
     if (streaming) source = source.replace(OPEN_REFERENCE, '');
     const filled = fillForDock(source, store);
     if (!filled.includes('{{')) return filled;
+    if (plain) return plainReferences(filled);
     return filled.split(SEGMENTS).map((segment, index) => {
         const kind = index % 2 === 1 ? kindOf(segment) : 'prose';
         return segment.replace(BRACED, (whole, inner) => (isReferenceName(inner) ? marker(inner.trim(), kind) : whole));

@@ -432,6 +432,45 @@ describe('App: an analysis request that failed on a server folder', () => {
         expect(problems()).toHaveLength(1);
     });
 
+    it('a bad lattice row stops only the PCA page until the next save', async () => {
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+        await liveData();
+        failing('pca/sites', { shape: { ...ANSWERS['pca/sites'], latticeVectors: [null, UNIT[1], UNIT[2]] } });
+        await open('PCA Ellipsoid');
+        expect(logged).toHaveBeenCalled();
+        expect(inView().textContent).toContain('Try again');
+        expect(asked('pca/sites')).toBe(1);
+        await open('Dashboard');
+        await check();
+        await open('PCA Ellipsoid');
+        expect(asked('pca/sites')).toBe(1);
+        server.fail = null;
+        server.files.data = folder('data', 2);
+        await check();
+        await settle();
+        expect(drawn('pca/sites')).toEqual(['data2']);
+        expect(asked('pca/sites')).toBe(2);
+    });
+
+    it.each(['Bond Geometry', 'PCA Ellipsoid', 'Displacement Directions'])(
+        '%s keeps sites for a save and clears them for another folder', async (page) => {
+            await liveData();
+            await open(page);
+            expect(drawn('pca/sites')).toEqual(['data1']);
+            let release;
+            server.hold = (kind) => (kind === 'pca/sites' ? new Promise((resolve) => { release = resolve; }) : null);
+            server.files.data = folder('data', 2);
+            await check();
+            expect(drawn('pca/sites')).toEqual(['data1']);
+            await act(async () => { release(); });
+            expect(drawn('pca/sites')).toEqual(['data2']);
+            await loadFolder('b');
+            expect(drawn('pca/sites')).toEqual([]);
+            await act(async () => { release(); });
+            expect(drawn('pca/sites')).toEqual(['b1']);
+        }
+    );
+
     it('Bond Geometry: another folder clears the model card at once, a save of the same one keeps it', async () => {
         await liveData();
         await openPage('Bond Geometry');

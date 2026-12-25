@@ -3,7 +3,10 @@
 
 import React, { useContext, useEffect, useReducer, useRef, useState } from 'react';
 import cx from './cx';
-import { IconButton } from './Buttons';
+import ErrorBoundary from '../llm/ui/ErrorBoundary';
+import Page from './Page';
+import { Banner } from './Feedback';
+import { IconButton, Pill } from './Buttons';
 import {
     IssueDispatchContext,
     IssuePageContext,
@@ -28,9 +31,24 @@ export const IssueStoreProvider = ({ children }) => {
     );
 };
 
+export const RetryBoundary = ({ panel, children, ...props }) => {
+    const fallback = (retry) => {
+        const banner = (
+            <Banner tone="danger" role="alert" {...(panel && { className: 'app-copilot', 'data-mode': 'sheet' })}>
+                {panel ? 'The Copilot could not be displayed.' : 'This page could not be displayed.'}{' '}
+                <Pill onClick={retry}>Try again</Pill>
+            </Banner>
+        );
+        return panel ? banner : <Page>{banner}</Page>;
+    };
+    return <ErrorBoundary {...props} fallback={fallback}>{children}</ErrorBoundary>;
+};
+
 /** Everything inside reports to page `page`'s Problems section. */
-export const IssueScope = ({ page, children }) => (
-    <IssuePageContext.Provider value={page}>{children}</IssuePageContext.Provider>
+export const IssueScope = ({ page, resetKey, onFailure, children }) => (
+    <RetryBoundary resetKey={resetKey} onFailure={onFailure}>
+        <IssuePageContext.Provider value={page}>{children}</IssuePageContext.Provider>
+    </RetryBoundary>
 );
 
 /**

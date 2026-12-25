@@ -2045,21 +2045,15 @@ asks nothing and is not `ready`, so no request (and no false 404) happens. It is
 error string this page owns; every other message is passed through verbatim from an engine or from
 axios.
 
-**Site table.** The sites effect requests `kind: 'sites'` with `{ probability, clusterThreshold }`
-and stores the result. Its dependency array is
-`[requestPca, localFile, rmc6fText, probability, clusterThreshold]`, and `requestPca` is itself a
-`useCallback` on `[rmc6fText, directory]`, so the table is refetched on **five** triggers:
+**Site table.** The hook requests `kind: 'sites'` with `{ probability, clusterThreshold }`
+when a run opens, when its model changes (`dataEpoch` on the server, a new file read in
+the browser), or when either setting changes. It waits for a local file's text before asking.
 
-1. mount;
-2. a new local `File` being picked;
-3. that file's text resolving (`rmc6fText` flipping from `null` to the contents);
-4. a `directory` change (the Flask path — via `requestPca`'s identity);
-5. a `probability` or `clusterThreshold` change.
-
-Before requesting, the effect early-returns with `setSites(null)` when `localFile && !rmc6fText`
-([`useSiteCloud.js:97`](../../web_app/frontend/src/useSiteCloud.js)). A dataset switch therefore blanks
-the site table — and with it the picker, the site `<select>` and the sphere panel's header title —
-for at least one render while the new text loads.
+The table and the pick belong to one opening of a run (`datasetKey`). Even on a return to
+a folder, the first render has no old table, error, selection or lattice. The previous pick
+can carry over once the new table confirms it. A server save or a change of settings
+keeps the current table visible while the next one loads. In a picked folder, the page and
+the Copilot have no table while the browser reads a newly saved file.
 
 Selection is sticky, and the "prefer a clean reconstructed site" default that decides the *first*
 selection lives in the hook rather than in either page — see *PCA Ellipsoid page* → Step 14,
@@ -2168,7 +2162,7 @@ side:
 reads `Auto · ν=n (10n²+2)` with the engine's $\nu$ for the site on screen (`autoResolutionLabel` of
 its readout's `recommendedFrequency`; plain `Auto` before the first readout). Like every option on
 the page it is page state: a pick stays when the site changes, when the tab is left and the page
-returns, and when another run opens (the page is never remounted, Step 1), until the user picks
+returns, and when another run opens (a healthy page stays mounted, Step 1), until the user picks
 again (Auto included) or a Copilot step's Show in sets it.
 
 Note `frame` appears in **both** lists: flipping Crystal | PCA refetches *and* swaps the rod triad.

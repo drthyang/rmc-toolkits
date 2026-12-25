@@ -491,7 +491,7 @@ camera; the PCA Ellipsoid site (when the new configuration still has it), settin
 the Displacement Directions site, histogram options and sphere camera; and the Bond Geometry
 triplet, typed windows and bin width. Only Bond Geometry's computed angle distribution is
 dropped, never recomputed unasked — a result from the previous configuration must not sit next
-to the new model — and the page says so (press Compute again). The pages are never remounted, and
+to the new model — and the page says so (press Compute again). Healthy pages stay mounted, and
 every Three.js view releases its WebGL context on teardown (`renderer.forceContextLoss()` after
 `dispose()`, in `useSceneRenderer.js`), so repeated saves do not pile up contexts. The Dashboard takes the epoch as well and
 re-reads its **structure** in place (`/api/structure`, keeping the previous complete read when the
