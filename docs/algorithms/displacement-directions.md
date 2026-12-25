@@ -2142,10 +2142,11 @@ readout = requestPca('orientation', directionReadoutRequest(settings))   // ever
 map     = smoothing > 0 ? requestPca('orientation', directionMapRequest(settings)) : readout   // what is drawn
 ```
 
-They land together (`Promise.all`), so the drawn map and its readouts always describe one site and
-one set of settings. A smoothing change asks for the map only: the last readout answered the same
-request (keyed on its parameters and on `requestPca`'s identity, so another run or a new Live Data
-configuration always asks again) and is reused. When either request to the local server fails, both are
+The page waits for both requests to finish (`Promise.allSettled`), even if one fails, and shows
+the map and readouts together only when both answers are usable. A smoothing change asks for
+the map only and reuses the last readout. Its key includes the request parameters and
+`requestPca`'s identity, so another run or a new Live Data configuration always asks again.
+When either request to the local server fails, both are
 asked for again ([run-dashboard.md](run-dashboard.md) Step 9), unless the server refused one of them. `OrientationView` draws `result` (the map) and
 prints every readout from `readout`.
 

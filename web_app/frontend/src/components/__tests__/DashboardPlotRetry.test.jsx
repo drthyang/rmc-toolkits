@@ -35,7 +35,7 @@ vi.mock('../../llm', async (importOriginal) => ({ ...(await importOriginal()), W
 const { default: Dashboard } = await import('../Dashboard');
 const { IssueScope, IssueStoreProvider } = await import('../../ui');
 const { WATCH_INTERVAL_MS } = await import('../../browserData');
-const { clearPlotDataCache, hasRetryablePlot } = await import('../../plotDataCache');
+const { clearPlotDataCache, fetchPlotData, hasRetryablePlot } = await import('../../plotDataCache');
 
 const FIT = 'a/box_FQ1.csv';
 const PDF = 'a/box_FT_XFQ1.csv';
@@ -128,6 +128,13 @@ describe('Dashboard: a plot request that failed', () => {
         await polls['a poll']();
         expect(container.textContent).toContain('whole fit');
         expect(problems()).toEqual([]);
+    });
+
+    it('keeps the message and invalidPayload flag for a plot without series', async () => {
+        state.data[FIT] = { title: 'incomplete' };
+        await expect(fetchPlotData(FIT, '1:9')).rejects.toMatchObject({
+            message: 'The plot payload has no series', invalidPayload: true,
+        });
     });
 
     it('asks once while an answer is on its way, and keeps to the intervals', async () => {

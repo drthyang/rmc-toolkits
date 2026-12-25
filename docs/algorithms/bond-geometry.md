@@ -759,6 +759,18 @@ table's failure, else the structure's, else the partials'. What failed is asked 
 - **Crop**: the x-range is cut at $\max(6\,\text{Å},\ 2\times$ the furthest active
   $r_\mathrm{max})$ — beyond the first-shell region nothing informs a bond window.
 
+With Live Data, `useModelPartials.js` checks the choice again on each listing. A new log line in
+a picked folder leaves an unchanged model and partials file alone, so a slow read can finish and
+the chart keeps its zoom. On the local server the file can appear or change after the model was
+saved. The next check reads it without waiting for another model save. A missing file clears the
+curve. A file that returns is read even if its size and time are the same. A hidden page waits
+until it shows, and an answer for a previous file, model or folder is discarded.
+
+A model save can fall between App's folder check and the Dashboard's. If the Dashboard sees
+the save first, Bond Geometry keeps the curve or the read in progress for the model still open.
+It leaves a new read to App's model change for that check only. If the model stays open, the
+next listing checks its partials again.
+
 The panel is display-only: the page never computes a $g(r)$. A run without `PDFpartials.csv` (or
 without the pair in it) gets a slim card — the header row with a one-line note — and the folded
 cell takes the freed height; everything else still works.
