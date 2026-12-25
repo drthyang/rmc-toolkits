@@ -679,7 +679,13 @@ Monte-Carlo step.
 run's ln χ² series via `src/llm/watchdog/heuristics.js`, but `useWatchdog()` returns
 `{status: 'off', …}` unless **both** `settings.watchdogEnabled` is true (an AI-assistant setting)
 **and** the combined series has ≥ 2 points, and `WatchdogBadge` renders `null` on `status === 'off'`.
-By default nothing is drawn.
+By default nothing is drawn. For a server folder, `ServerWatchdog` asks for the charted log
+through `fetchPlotData` only while enabled. The badge, chart and Copilot share one request at
+`rValueVersion`, even if the badge asks first with the chart closed. With several runs and
+a model file, the badge waits for the model to select the run. If the read fails, it uses
+the run shown on the chart. A save keeps the last verdict until the new history arrives.
+A folder or run change clears it and drops late answers.
+The badge retries with the other plots (`plotAttempt`). A 400 waits for the logs to change.
 
 When it does run, it judges **every χ² term of the run's logs and their total** (`plotData.chiTerms`,
 Step 4d; the user's rule of 2026-10-24, the one the AI Copilot reads): a run is `converged` only when

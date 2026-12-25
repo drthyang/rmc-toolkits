@@ -35,6 +35,7 @@ const runOf = (path = '') => /^(?:r-value:)?(.+?)-\d{2,}\.log(?:\||$)/.exec(path
 const RUN_SETTLE_MS = 100;
 
 const NOT_ASKED = { target: null, status: null, stats: null, at: 0 };
+const INITIAL_STATE = { status: 'unknown', source: 'heuristic', note: null, lastCheckedAt: null };
 
 // Whether the server always marks the end of a reply: Ollama and LM Studio do.
 // One that does not say in time what it is counts as any other.
@@ -58,12 +59,7 @@ export const useWatchdog = ({ rValueFile, settings }) => {
     const nSteps = history?.length || 0;
     const lastValue = nSteps ? history[nSteps - 1] : null;
 
-    const [state, setState] = useState({
-        status: 'unknown',
-        source: 'heuristic',
-        note: null,
-        lastCheckedAt: null
-    });
+    const [state, setState] = useState(INITIAL_STATE);
     // Latest plot data by ref (updated every render, before the analysis
     // effect below runs) so the effect can depend on cheap primitives instead
     // of the array identity, which Live Data churns every poll.
@@ -87,6 +83,8 @@ export const useWatchdog = ({ rValueFile, settings }) => {
     // A run being opened comes first with its log not read yet; a Live Data
     // save never does. So a folder of the same name is told apart too.
     const opening = Boolean(rValueFile && !plotData && !rValueFile.parseError);
+    // The first render with data precedes the new run's classification.
+    if (opening && state !== INITIAL_STATE) setState(INITIAL_STATE);
     // Counts the waits for a change to settle, to look again after each.
     const [waits, setWaits] = useState(0);
 

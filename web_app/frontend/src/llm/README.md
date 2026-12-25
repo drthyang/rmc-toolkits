@@ -86,6 +86,10 @@ summary. The old Assistant behaved the same way.
 
 The **convergence watchdog** badge on the Dashboard's χ² chart is part of the same module. Since
 2026-10-24 it judges every χ² term of the .log and their total, as `assess_convergence` does.
+For a server folder the Dashboard reads `useWatchdogEnabled()` and gives the enabled badge
+the chart's joined history through `rValueFile`. The badge can request it with the chart
+and Copilot closed. All three share one request per version. A save keeps the previous
+history while the new one loads, so it does not count as opening a run.
 
 ## Privacy
 
@@ -96,8 +100,9 @@ server the user runs.
 **Cloud** providers receive the run context and the **results of the analyses the Copilot runs**.
 Both are summaries of the same kind: site statistics, angle modes, significances, never the
 configuration file. Cloud use is opt-in, and the settings drawer warns that data leaves the device.
-The *Let the Copilot run analyses* switch turns the tools off. Nothing is sent until the user asks a
-question. API keys are stored in `localStorage` only, one per server address, and each is sent only to
+The *Let the Copilot run analyses* switch turns the tools off. The Copilot sends run data when
+the user asks a question. The optional watchdog can also send a χ² summary for a note automatically.
+API keys are stored in `localStorage` only, one per server address, and each is sent only to
 the address it was saved for (`settings.js`; `__tests__/connectionKey.test.jsx`).
 
 **The analyses only compute; the view tools only change what is on screen; one change tool sets

@@ -225,10 +225,9 @@ through `useCopilotRun.js` in the app and `openRunFolder.js` in the validation h
 **The visibility toggle is asymmetric.** The Dashboard and the run module share the plot list
 (`dashboardPlotFiles`: every file passing `isDashboardPlotFile`, in `compareDashboardPlotFiles`
 order) and the χ² history (`chartedRValueFile`: the r_value logs not in `hiddenPlotPaths`). The
-Copilot is handed the *unfiltered* list as `plotFiles` but the history of the visible logs as
-`rValueFile`. Consequence: **hiding a plot on the Dashboard does not remove it from `datasets` or
-`pair_correlations`, but hiding an R-value log silently removes it from `convergence` (its terms and
-total in `last_10pct` too) and from the watchdog.**
+Copilot gets the *unfiltered* list as `plotFiles`, so hiding a plot leaves `datasets` and
+`pair_correlations` intact. The visible logs select the run for `rValueFile`, `convergence` and
+the watchdog. In a picked folder or the Demo, hiding a log also removes its rows from the history.
 
 **Flask mode: the plot data comes from `/api/plot/data`.** A picked folder's files are parsed up front
 (`parseDashboardPlotFile`), so they carry `plotData`. A server folder's charts fetch their own data,
@@ -1303,19 +1302,20 @@ overrides them — `useWatchdog` calls `significantChange(prev, next)` with no t
 
 [`llm/watchdog/useWatchdog.js`](../../web_app/frontend/src/llm/watchdog/useWatchdog.js) runs only when
 `settings.watchdogEnabled` is true (default **false** — the badge renders nothing otherwise) and the
-history has ≥2 points.
+history has ≥2 points. For a server folder the enabled badge shares the chart's
+`/api/plot/data` request (Step 1), even with the chart collapsed and the Copilot closed.
+A picked folder and the Demo supply the parsed history directly.
 
 - **`'off'` is a distinct status from `'unknown'`.** When the watchdog is disabled or the history has
   fewer than 2 points the hook returns the literal `{status: 'off', source: 'heuristic', note: null,
   lastCheckedAt: null}` — that is what the badge renders against. `'unknown'` is what
   `classifyRun()` returns for a history too short to judge and is only ever seen as the hook's *initial*
   state.
-- **No timers of its own.** It observes the `rValueFile` prop, which the existing 3-second Live Data poll
-  already refreshes. The effect is keyed off *content* — its dependency array is
-  `[enabled, nSteps, lastValue, baseUrl, model, apiKey, watchdogIntervalMin, column]` — not object identity,
-  because Live Data produces a fresh object on every poll. **Blind spot:** a history whose *length and
-  final value* are unchanged but whose interior changed does not re-classify. During Live Data this is a
-  real (if brief) staleness window.
+- **Opening a run.** A log with neither `plotData` nor `parseError` clears the old verdict, note and
+  record of the last request. A save keeps the same run's history until its next read succeeds.
+  Live Data checks the folder every 3 seconds. The hook watches the run, settings, column, step
+  count and last value. **Blind spot** — changing only the interior of the history leaves
+  the verdict unchanged.
 - **The badge says what it judged.** With the logs' χ² terms (2026-10-24) it judges every term and
   their total (`classifyRun`, Step 14) and reads `Improving`, its tooltip "every χ² term of the .log and
   their total: converged only when none still falls beyond its noise over the last tenth"; for a log that
@@ -1332,9 +1332,9 @@ history has ≥2 points.
   when `watchdogIntervalMin` (default **5** minutes) has elapsed *and* `significantChange()` is true. A
   single in-flight guard prevents overlap, and the attempt timestamp is recorded even on failure so a
   dead server is retried on the throttle schedule rather than every poll.
-- **Failures are silent by design** — an unreachable server leaves the heuristic badge in place. The
-  in-flight request is aborted **only on unmount** (`useEffect(() => () => abortRef.current?.abort(), [])`);
-  nothing cancels it when the settings change mid-request.
+- **A failed note request** leaves the heuristic badge in place. Opening a run, changing the run,
+  address, model or key, or unmounting the badge cancels the pending request. The hook waits
+  two seconds after the last edit of the address, model, key or interval before asking.
 
 ---
 
@@ -2658,9 +2658,8 @@ cuts the shell measures part-polyhedra, which is why it is refused unless the us
 
 ### Runtime-mode differences (static vs Flask) — read this before quoting the assistant
 
-The context is far richer in **static mode** (the browser parses the run itself) than in **Flask mode**,
-because the Flask endpoints return figures and metadata rather than parsed series; the average-structure
-basis is the exception since plan item 4.5 (`/api/structure`'s `basis`). What survives in each mode:
+The browser parses picked folders and the Demo. For a server folder, Flask supplies the series
+through `/api/plot/data` and the average structure through `/api/structure` (Step 1).
 
 | Context block | Static mode (browser parsing) | Flask mode (backend) |
 |---|---|---|
@@ -2670,14 +2669,14 @@ basis is the exception since plan item 4.5 (`/api/structure`'s `basis`). What su
 | `run_settings` | yes | **no** — the `.dat` is read only from a locally picked folder |
 | `symmetry` (+ per-site displacements, `frac`) | yes | yes — `/api/structure` returns the `basis` (`structure_basis.py`, the browser's rows to round-off; through 0.7.0 it had none and the block was absent); none for a coords-only file. Above the finder's 2000-site cap only `basisOmitted: {sites, cap}`: the same "not analysed" block as the browser's, without `noise_floor_A` (the browser's is null too when every site has one copy) |
 | `detect_symmetry`, `measure_symmetry_lowering` | yes (needs reference-site columns) | yes — on `/api/structure`'s `basis`, computed in the browser as for a picked folder; above the cap offered and answering "Not analysed", as the browser's are (the lowering's default tolerance assumes the 0.02 Å floor of one-copy sites) |
-| `pair_correlations` | yes (needs parsed partials) | **no** — plot files carry no `plotData.series` |
-| `datasets` | `kind` + `title` + `rwp` (never `stog`) | `kind` only (never `stog`) |
-| `convergence` + watchdog badge | yes | **no** — no parsed R-value series, so the badge stays hidden |
+| `pair_correlations` | yes (needs parsed partials) | yes (needs parsed partials) |
+| `datasets` | `kind` + `title` + `rwp` (never `stog`) | same |
+| `convergence` + watchdog badge | yes | yes, from the charted run's joined logs |
 | `pca_displacements` | after opening the PCA Ellipsoid page | after opening the PCA Ellipsoid page (`/api/pca/sites`) |
 | `partial_weights` | yes (element counts + the `.dat` blocks or plot kinds) | from the plot kinds only (no `.dat`) |
 | `analyze_clusters`, `analyze_modulations` | yes (worker; needs site/cell columns) | yes (`/api/clusters`, `/api/modulations`) |
 | `polyhedral_distortion` | yes (worker; a coords-only file has no average structure) | yes (`/api/distortion`) |
-| `compare_fit`, `find_gr_peaks` | yes | **no** — no parsed series |
+| `compare_fit`, `find_gr_peaks` | yes | yes |
 
 Two cross-cutting notes: STOG datasets (`.gr`, `.sq`, `.fq`) are filtered out by `isDashboardPlotFile`
 before the assistant sees anything, in **both** modes; and the Dashboard visibility toggle affects
