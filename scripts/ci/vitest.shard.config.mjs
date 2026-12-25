@@ -15,6 +15,11 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { relative, sep } from 'node:path'
 import appConfig from '../../web_app/frontend/vite.config.js'
 
+// Spreading a function or a promise gives nothing: the limits and the setup file would be lost in silence.
+if (Object.getPrototypeOf(appConfig) !== Object.prototype) {
+  throw new Error('vite.config.js no longer exports a plain object: adapt vitest.shard.config.mjs to it')
+}
+
 // Relative to web_app/frontend, where CI starts Vitest (Vite bundles this file, so
 // import.meta.url is not a path to count on).
 const times = JSON.parse(readFileSync('../../scripts/ci/test-times.json', 'utf8')).vitest

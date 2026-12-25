@@ -110,19 +110,19 @@ def report_problems(reports, disk):
         for where, group in groups:
             entries = [entry for report in group for entry in report["files"]]
             problems += file_problems(where, [entry["file"] for entry in entries], set(expected))
-            for what, n in (("failed", sum(e["failed"] > 0 for e in entries)), ("ran no test", sum(e["tests"] == 0 for e in entries))):
+            for what, n in (("failed", sum(e["failed"] > 0 for e in entries)), ("ran no test", sum(not e["tests"] and not e["skipped"] for e in entries))):
                 if n:
                     problems.append(f"{where}: {n} file(s) {what}")
     return problems
 
 
-def check(folder, needs, root=ROOT):
+def check(folder, needs, root):
     disk = files_on_disk(root)
     reports, problems = read_reports(folder)
     for report in sorted(reports, key=lambda r: (r["suite"], r["machine"])):
         tests, skipped, failed, seconds = (sum(e[key] for e in report["files"]) for key in ("tests", "skipped", "failed", "seconds"))
         print(f"{report['suite']} {report['machine']} of {report['machines']}: {len(report['files'])} files, "
-              f"{tests - skipped - failed} passed, {skipped} skipped, {failed} failed, {seconds:.0f} s of work")
+              f"{tests} tests, {skipped} skipped, {failed} failed, {seconds:.0f} s of work")
     print("on the disk: " + ", ".join(f"{len(files)} {suite} files" for suite, files in disk.items()))
     problems = job_problems(needs) + problems + report_problems(reports, disk)
     for problem in problems:
@@ -143,9 +143,13 @@ def median_times(runs):
 
 def main(argv):
     if len(argv) == 2 and argv[0] == "check":
-        return 0 if check(Path(argv[1]), json.loads(os.environ.get("NEEDS") or "{}")) else 1
+        return 0 if check(Path(argv[1]), json.loads(os.environ.get("NEEDS") or "{}"), ROOT) else 1
     if len(argv) >= 2 and argv[0] == "times":
-        times = median_times([read_reports(Path(folder))[0] for folder in argv[1:]])
+        runs = [read_reports(Path(folder))[0] for folder in argv[1:]]
+        times = median_times(runs)
+        if not all(runs) or not all(times.values()):
+            print("No report in one of the folders, or none of one suite: the times stay as they are.", file=sys.stderr)
+            return 1
         TIMES.write_text(json.dumps(times, indent=1) + "\n", encoding="utf-8")
         return 0
     print(__doc__, file=sys.stderr)
