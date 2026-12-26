@@ -10,6 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import InteractivePlot from '../components/InteractivePlot';
+import Dashboard from '../components/Dashboard';
+import { dashboardPlotFiles, detectPlotKind, rwpColumns } from '../browserData';
 import { saveSvgFigure, saveSvgFiguresAsZip, svgToPngBlob, svgToSvgString } from '../figureExport';
 
 const x = [1, 2, 3, 4];
@@ -79,6 +81,20 @@ const zipNames = async (blob) => {
 };
 
 describe('the legend of a saved chart', () => {
+    it.each([
+        ['I_calc', 'I_obs'], ['Calculated', 'Experiment'], ['X_ray-calc', 'X_ray_exp_renorm'],
+        ['F(Q)_RMC', 'F(Q)_Expt'], ['G(r)_RMC', 'G(r)_Expt'], ['S(Q)_RMC', 'S(Q)_Expt'],
+        ['I_calc', 'I_OBS'], ['Icalc', 'Iobs'], ['I_calc', 'lobster'],
+    ])('draws %s over the measured markers for %s', (model, measured) => {
+        // Even an incidental "obs" follows the same substring rule as Rwp.
+        expect(rwpColumns(['x', measured, model])).toEqual([2, 1]);
+        const [svg] = render([{ name: 'box_bragg.csv', plotData: plot('BRAGG', [series(model), series(measured)]) }]);
+        expect([...svg.querySelectorAll('.series-markers, .series-path')].map((path) => path.getAttribute('class')))
+            .toEqual(['series-markers', 'series-path']);
+        expect(legendOf(parse(svgToSvgString(svg))).map(({ text, hollow }) => [text, hollow]))
+            .toEqual([[measured, true], [model, false]]);
+    });
+
     it('has the names, colours and order on screen', () => {
         const [svg] = render([{
             name: 'box_a_FQ1.csv',
@@ -244,6 +260,11 @@ describe('the file name of a saved chart', () => {
             .toBe('box_a_history_R1.svg');
     });
 
+    it('keeps the bank in a single Bragg save', async () => {
+        expect(await saveOne('MIX_bragg_2.csv', 'BRAGG')).toBe('MIX_BRAGG_2.svg');
+        expect(await saveOne('MIX_bragg_far_bank.csv', 'BRAGG')).toBe('MIX_BRAGG_far_bank.svg');
+    });
+
     it('is the figure name alone for a chart of no run file', async () => {
         expect(await saveOne('partial-gr', 'Partial g(r)')).toBe('Partial_g_r.svg');
     });
@@ -258,19 +279,52 @@ describe('the file name of a saved chart', () => {
 });
 
 describe('"Save all figures"', () => {
+    it.each([
+        ['xPDF', ['FT_XFQ2', 'FT_XFQ3']],
+        ['EXAFS Q-space', ['EXAFS-A_Q_OUTPUT', 'EXAFS-B_Q_OUTPUT']],
+        ['EXAFS R-space', ['EXAFS-A_R_OUTPUT', 'EXAFS-B_R_OUTPUT']],
+        ['F(Q)', ['FQ1', 'FQ2', 'SQ1']],
+        ['F(Q)', ['FQ1', 'FQ2'], ['F_Q', 'F_Q_2']],
+        ['BRAGG', ['bragg', 'bragg_2'], ['BRAGG', 'BRAGG_2']],
+        ['BRAGG', ['bragg_top', 'bragg_TOP', 'bragg_top_2'], ['BRAGG_top', 'BRAGG_TOP_3', 'BRAGG_top_2']],
+    ])('identifies each %s source in single saves and the ZIP (%j)', async (title, endings, saved = endings) => {
+        const files = endings.map((ending) => {
+            const name = `MIX${ending.startsWith('EXAFS') ? '-' : '_'}${ending}.csv`;
+            const sourceFile = { text: async () => 'Q,F(Q)_RMC,F(Q)_Expt\n1,2,3\n2,4,5\n' };
+            return { name, path: `picked/${name}`, sourceFile, plotKind: detectPlotKind(name) };
+        });
+        await act(async () => { root.render(<Dashboard localRun={{ files, runId: 'picked' }} />); });
+        const cards = [...container.querySelectorAll('.plot-grid article')];
+        const order = dashboardPlotFiles(files).map((file) => files.indexOf(file));
+        expect(cards.map((card) => card.querySelector('.ui-card__source').textContent)).toEqual(order.map((i) => files[i].name));
+        expect(cards.map((card) => card.querySelector('.ui-card__title').textContent))
+            .toEqual(order.map((i) => endings[i] === 'FQ2' ? 'F(Q) #2' : title));
+        const save = async (card) => {
+            act(() => card.querySelector('.ui-save__trigger').click());
+            await act(async () => { card.querySelectorAll('[role="menuitem"]')[1].click(); });
+        };
+        for (const card of cards) await save(card);
+        const singles = downloads.map(({ name }) => name);
+        await save(container.querySelector('.loaded-files-card'));
+        expect(downloads.at(-1).name).toBe('MIX_figures-svg.zip');
+        const archive = await zipNames(downloads.at(-1).blob);
+        const expected = order.map((i) => `MIX_${saved[i]}.svg`);
+        expect({ singles, archive }).toEqual({ singles: expected, archive: expected });
+    });
+
     const saveAll = async (charts) => {
-        const svgs = render(charts.map(([name]) => ({ name, plotData: PAIR })));
+        const svgs = render(charts.map(([name, title]) => ({ name, plotData: { ...PAIR, title } })));
         await saveSvgFiguresAsZip(svgs.map((svgElement, index) => ({ svgElement, name: charts[index][1] })), 'svg', 'figures-svg.zip');
         const { blob, name } = downloads.at(-1);
         return { zip: name, names: await zipNames(blob) };
     };
 
-    it('keeps every figure when a numbered repeat meets a title with that number', async () => {
+    it('reserves explicit numbers even for charts outside the Dashboard', async () => {
         const { zip, names } = await saveAll([
-            ['box_a_FQ1.csv', 'F(Q)'], ['box_a_SQ1.csv', 'F(Q)'], ['box_a_SQ2.csv', 'F(Q) #2'],
+            ['one', 'F(Q)'], ['two', 'F(Q)'], ['three', 'F(Q) #2'],
         ]);
-        expect(names).toEqual(['box_a_F_Q.svg', 'box_a_F_Q_3.svg', 'box_a_F_Q_2.svg']);
-        expect(zip).toBe('box_a_figures-svg.zip');
+        expect(names).toEqual(['F_Q.svg', 'F_Q_3.svg', 'F_Q_2.svg']);
+        expect(zip).toBe('figures-svg.zip');
     });
 
     it('counts names that differ in case only as one (macOS, Windows)', async () => {

@@ -133,6 +133,10 @@ resolved `Path`**, so a file matched by several patterns (e.g. `scale_ft.sq` mat
 by `(item['type'] != 'directory', item['name'].lower())` — **directories first, then
 case-insensitive name**.
 
+An empty listing gives “No supported RMCProfile files found in this folder.”
+Before a folder opens, the Dashboard keeps “Open a run folder.”
+A model without plots still gives “No plot files in this folder.”
+
 `_file_payload()` swallows `OSError` from `stat()` and returns `modified = size = None`. Those
 nulls become empty strings in the change signature (Step 9), so **a file whose `stat()` fails is
 invisible to change detection** — it will never trigger a Live Data refresh.
@@ -528,6 +532,10 @@ during a Live Data re-parse the strip transiently shows only the first log's cur
 only**: in Flask mode `related_r_value_logs()` always reads every same-stem log on disk regardless
 of what the user hid.
 
+The χ² card lists the joined logs in sequence. For a picked folder it uses the parsed
+`sourceNames`. For a server folder it uses the same group as the chart's file signature,
+including hidden logs. This needs no extra request.
+
 ---
 
 ### Step 5 — Compute the numbers
@@ -622,7 +630,7 @@ in `browserData.test.js`.
 
 Displayed as a chip, `Number(metrics.rwp).toPrecision(4)` — **4 significant digits** — or `—` when
 the metric is the null sentinel (`Dashboard.jsx` → `renderRwpChip()`, shared by the plot card and
-the R-value panel).
+the R-value panel). The chip is neutral at every value.
 
 #### 5b. `pdf_index`
 
@@ -819,9 +827,9 @@ The SVG renderer does apply presentation-only adjustments. These are documented 
 **Plot rendering, interaction, and figure export** section; the ones that change what a dashboard
 user sees or reads off a chart are:
 
-* **`/exp/i` markers are conditional.** Series whose label matches `/exp/i` are treated as measured
+* **Measured markers are conditional.** Series whose label matches `/exp|obs/i` are treated as measured
   data and drawn first as hollow markers (radius 2.8) with the calculated curve on top **only when
-  the chart contains both at least one `/exp/i` series and at least one non-`/exp/i` series**
+  the chart contains both a matching and a non-matching series**
   (`paired = experimental.length > 0 && calculated.length > 0`). Otherwise file order is kept and
   every series draws as a plain polyline.
 * **Autoscale in y follows the x window.** The y domain is computed only from `y` values whose
@@ -1445,9 +1453,8 @@ units and performs **no unit conversion whatsoever**.
    Guides therefore draw at **2 units, non-scaling**, dashed `7 5`, at opacity 0.9. This propagates
    into every export, because `figureExport.js::inlineComputedStyles` freezes `getComputedStyle`
    values — the exported SVG/PNG carries `stroke-width:2` on guides too.
-2. **Classify measured vs. calculated.** `isExperimental(label)` is the regular expression
-   `/exp/i` applied to the series label. It matches `Experiment`, `F(Q)_Expt`,
-   `X_ray_exp_renorm`, … and would also match any other label containing the letters "exp".
+2. **Classify measured vs. calculated.** `isExperimental(label)` uses the same `/exp|obs/i`
+   test as `rwpColumns` (Step 5a). It matches `Experiment`, `F(Q)_Expt`, `X_ray_exp_renorm` and `I_obs`.
 3. **Reorder.** If *both* an experimental and a non-experimental series exist (`paired`), the
    experimental ones are moved first so they are drawn underneath; otherwise the original order is
    kept.
@@ -1461,7 +1468,7 @@ The memo's only dependency is `effectivePlot`, so the assignment is stable while
 the legend but is recomputed whenever the series list itself changes — see the colour caveat at the
 end of this section.
 
-**Code:** `InteractivePlot.jsx` → `orderedSeries`, `isExperimental`, `palette`, `GUIDE_STROKE`;
+**Code:** `browserData.js` → `isExperimental`, `InteractivePlot.jsx` → `orderedSeries`, `palette`, `GUIDE_STROKE`,
 `InteractivePlot.css` → `.series-path`, `.series-path--guide`.
 
 ---
@@ -2048,14 +2055,25 @@ canvas-based KDE/3D panels — Step 15.)
 **13d — Filenames.** `sanitizeFilename(name)` strips `^{…}` braces down to the exponent text,
 replaces every run of characters outside `[A-Za-z0-9_.-]` with `_`, trims leading/trailing
 underscores, and falls back to `figure`. Because JS `\w` is ASCII-only, `Å`, `χ` and `µ` are
-replaced by `_`, so filenames are always ASCII-safe. The name passed in is
-`effectivePlot.title || file.name`. For a chart, `runFilename`
+replaced by `_`, so filenames are always ASCII-safe. For a chart, `runFilename`
 ([`figureNames.js`](../../web_app/frontend/src/figureNames.js)) puts the run's name first
 (`GTS_250K_F_Q.png`): the stem of the RMCProfile output file the chart draws (`figureRun`, the patterns
 of Step 3 in their order, then any other `_PDF….csv`; for the χ² history, its first log), which `InteractivePlot` states as `data-figure-run`.
 Each part is cut at 90 characters, a leading dot is dropped, and a Windows device name (`con`, …)
 gets a leading `_`. A chart of no run file (Bond Geometry, Auto StoG) and the canvas panels have no
 run prefix.
+
+`dashboardFigureNames` assigns each CSV one name for both save buttons, including hidden charts
+in the comparison. `InteractivePlot` puts it on the chart as `data-figure-name`.
+
+- A unique name keeps the chart title. Bragg figures always keep the bank, as in `MIX_BRAGG`
+  and `MIX_BRAGG_2`.
+- If names coincide without regard to case, the charts with that title and its numbered variants
+  use the file ending after the run name, without `.csv`. For example, two xPDFs give
+  `MIX_FT_XFQ2` and `MIX_FT_XFQ3`. Two EXAFS Q charts give `MIX_EXAFS-A_Q_OUTPUT` and
+  `MIX_EXAFS-B_Q_OUTPUT`. A shared F(Q) title gives `MIX_FQ1`, `MIX_FQ2` and `MIX_SQ1`.
+  A CSV with no title also uses its file ending.
+- `distinctNames` numbers any remaining repeats as in Step 14. The χ² history keeps its title.
 
 **13e — Download.** `downloadBlob` creates an object URL, clicks a synthetic `<a download>`, removes
 it, and revokes the URL on the next tick.
@@ -2072,7 +2090,7 @@ it, and revokes the URL on the next tick.
 prefix when the figures belong to several runs, or one of them names no run).
 
 `Dashboard.jsx` → `handleSaveAllFigures(format)` queries the page root for every `[data-figure-card]`, takes
-its `.interactive-plot svg` node and its `.ui-card__title` text as the name, and hands the list
+its `.interactive-plot svg` node and its `.ui-card__title` text as a fallback name, and hands the list
 to `saveSvgFiguresAsZip`. A `savingAll` flag guards re-entry. A rejection (for example
 `Could not rasterize the figure` from one PNG entry) is listed in the page's Problems section as
 *Save · All figures* ("Could not save the figures" when it carries no message) until the same save
@@ -2488,7 +2506,7 @@ rounding matter as much as the formula:
 
 1. **The chart title and $R_\mathrm{wp}$ chip are not in the exported figure; the legend is redrawn.**
    All three are HTML siblings of the `<svg>`. The export draws the legend's visible entries in a
-   strip above the figure (Step 13a); the title survives only in the filename.
+   strip above the figure (Step 13a). The filename uses the title or the source file (Step 13d).
 2. **The hover readout is never exported.** The tooltip is HTML. The crosshair line and hover dots
    are inside the SVG, in a group marked `data-export="omit"`, which `figureExport.js` removes from
    the clone it saves. A mouse's leave clears them before Save anyway; a tap's readout stays up on
@@ -2556,14 +2574,14 @@ rounding matter as much as the formula:
   rectangle disagree with the preview (Step 10).
 - **A y-zoom survives a file switch in Flask mode.** The fetch-path reset omits `yDomain` and
   `fullExtent`; the static/`plotData` path resets both (Step 12).
-- **`isExperimental` is a substring test.** Marker styling and the experimental/calculated ordering
-  are driven by the regex `/exp/i` on the series label, not by any file metadata. The Bragg
+- **`isExperimental` is a substring test.** Even an incidental “exp” or “obs” in a label
+  matches the rule for markers and series order, just as it does for Rwp. The Bragg
   ToF-vs-Q axis label is likewise a substring guess (`/tof|flight|time/i`) on the column header,
   with no unit conversion behind it.
 - **Series colours are positional, and stable only against legend toggles.** They come from an
   8-colour palette indexed by position in the reordered list. Hiding a series does **not** recolour
   the others, because `orderedSeries` depends only on `plotData`. But a *changed series list* re-runs
-  the memo and can recolour everything: the reordering step moves all `/exp/i` series to the front
+  the memo and can recolour everything: the reordering step moves all `/exp|obs/i` series to the front
   only when `paired` is true, so adding the first experimental series flips `paired`, reorders the
   list, shifts every palette index, *and* switches the measured series to hollow markers. Two
   different files can also use the same colour for different quantities. Colours are not
@@ -3002,7 +3020,7 @@ a coords-only file, whose basis is empty).
 `structure.latticeVectors` or `structure.supercell` is missing (`if (!summary) return null`). The
 card header shows the file *basename* (`structure.source.split('/').pop()`, fallback
 `'Structure file'`) with the full path only as the hover `title`; `structure.source` is the parsed
-file's `path`.
+file's `path`. On a phone the title spans the card and rounds both top corners.
 
 #### Step 1. Read the lattice and supercell from the `.rmc6f` header
 

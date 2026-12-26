@@ -83,8 +83,8 @@ const readStorage = () => {
 let snapshot = null;
 const listeners = new Set();
 
-// The fields of the key, the model and the watchdog's interval save at every
-// character, and after a new address the connection test may choose a model. So
+// The key and model save while typing. The interval saves at the end of an edit.
+// After a new address the connection test may choose a model. So
 // one of these is taken for whole only once none has been saved for this long.
 // What was there when the page opened is whole.
 const SETTLE_MS = 2000;
@@ -107,7 +107,7 @@ export const saveSettings = (patch) => {
     const next = { ...loadSettings(), ...patch };
     if (patch.apiKey !== undefined) next.apiKeys = setKey(next.apiKeys, next.baseUrl, patch.apiKey);
     snapshot = resolve(next);
-    // Also when the value is the same: an empty interval and "1" are both saved as 1.
+    // Retyping the same value also starts the wait.
     if (SETTLING.some((name) => name in patch)) changedAt = performance.now();
     writeStorage(snapshot);
     listeners.forEach((listener) => listener());

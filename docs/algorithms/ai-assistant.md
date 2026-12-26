@@ -2711,7 +2711,7 @@ Flask analyses read ([run-dashboard.md](run-dashboard.md), Step 9).
 | `MIN_TOTAL_DROP` | 0.1 | $\ln\chi$ (≈10.5 % in $\chi$) | `heuristics.js` | Converged-vs-stalled threshold on the total drop |
 | `significantChange.relativeDelta` | 0.02 | fraction of $\chi$ | `heuristics.js` | Re-ask threshold, compared as $\ln(1+0.02)$; a call-site **option**, never overridden |
 | `significantChange.stepDelta` | 200 | log lines | `heuristics.js` | Re-ask threshold on new points; also a call-site option |
-| `watchdogIntervalMin` | 5 (editable 1–120, step 1) | minutes | `settings.js`, `ConnectionSettings.jsx` | Minimum spacing between watchdog LLM calls; clamped to ≥1 on save |
+| `watchdogIntervalMin` | 5 | minutes | `settings.js`, `ConnectionSettings.jsx` | Minimum spacing between watchdog LLM calls. The saved value stays in use during editing. Leaving the field, pressing Enter or closing settings saves whole minutes ≥ 1. The arrows stop at 120, but typed values can be higher. An empty or invalid entry restores the saved value. |
 | `watchdogEnabled` | `false` | — | `settings.js` | Badge is off until enabled |
 | `rMax` | 6 | Å | `pairCorrelations.js` | Upper $r$ limit for peak finding |
 | `maxPeaks` | 2 | peaks | `pairCorrelations.js` | Peaks kept per pair (first two by $r$) |

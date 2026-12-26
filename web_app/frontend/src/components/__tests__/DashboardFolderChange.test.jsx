@@ -36,7 +36,7 @@ vi.mock('axios', () => ({
                 const status = state.titleFails === params.path ? 500 : state.metadataFails.shift();
                 if (state.hold?.('metadata', dir)) await new Promise((resolve) => { state.held.push(resolve); });
                 if (status) throw Object.assign(new Error('failed'), { response: { status, data: {} } });
-                return { data: { title: `title of ${params.path}` } };
+                return { data: { title: state.folders[dir]?.title ?? `title of ${params.path}`, metrics: state.folders[dir]?.metrics } };
             }
             state.asked.push(`${kind} ${params.dir}`);
             const folder = state.folders[params.dir];
@@ -60,14 +60,14 @@ vi.mock('../../browserData', async (importOriginal) => ({
     ...(await importOriginal()),
     isStaticMode: () => false,
 }));
-vi.mock('../InteractivePlot', () => ({ default: ({ file }) => <div className="interactive-plot">{file.path}</div> }));
+vi.mock('../InteractivePlot', () => ({ default: ({ file, figureName }) => <div className="interactive-plot" data-figure-name={figureName}>{file.path}</div> }));
 vi.mock('../ModelSummary', () => ({
     default: ({ structure, stale }) => {
         state.card = structure ? `${structure.source}${stale ? ' (previous read)' : ''}` : null;
         return null;
     },
 }));
-vi.mock('../../llm', () => ({ WatchdogBadge: () => null }));
+vi.mock('../../llm', () => ({ WatchdogBadge: () => null, useWatchdogEnabled: () => false }));
 
 const { default: Dashboard } = await import('../Dashboard');
 const { IssueScope, IssueStoreProvider } = await import('../../ui');
@@ -136,6 +136,55 @@ describe('Dashboard: a server folder that changes', () => {
     const button = (label) => [...container.querySelectorAll('button')]
         .find((element) => element.getAttribute('aria-label') === label || element.textContent.trim() === label);
     const problems = () => [...container.querySelectorAll('.ui-issue__text')].map((row) => row.textContent);
+
+    it('keeps the server figure name when a chart with the same title is hidden', async () => {
+        state.folders.a = { ...folder('a', [{ ...file('a', 'box_SQ1.csv'), plotKind: 'neutron_sq' }]), title: 'F(Q)' };
+        const names = () => [...container.querySelectorAll('.interactive-plot')].map((plot) => plot.dataset.figureName);
+        await show();
+        expect(names()).toEqual(['box_FQ1', 'box_SQ1']);
+        act(() => button('Show').click());
+        act(() => button('Hide box_FQ1.csv chart').click());
+        expect(names()).toEqual(['box_SQ1']);
+        expect(state.asked).toEqual(['files a', 'metadata a', 'metadata a', 'structure a']);
+    });
+
+    it('names every log the server joins, including a hidden log, in sequence', async () => {
+        const logs = ['box-100.log', 'box-01.log', 'other-00.log', 'box-00.log', 'box-11.log']
+            .map((name) => ({ ...file('a', name), plotKind: 'r_value' }));
+        state.folders.a = folder('a', logs);
+        await show();
+        const names = () => container.querySelector('.r-value-card .ui-card__source').textContent;
+        const joined = 'box-00.log, box-01.log, box-11.log, box-100.log';
+        expect(names()).toBe(joined);
+        act(() => button('Show').click());
+        act(() => button('Hide box-00.log chart').click());
+        expect(names()).toBe(joined);
+        expect(state.asked).toHaveLength(2 + state.folders.a.files.filter((entry) => entry.plotKind).length);
+
+        const sourceFile = { text: async () => 'Time chi\nweights\n1 2\n' };
+        await show({ localRun: { runId: 'picked', files: logs.map((log) => ({ ...log, sourceFile })) } });
+        expect(names()).toBe(joined);
+        act(() => button('Show').click());
+        act(() => button('Hide box-00.log chart').click());
+        expect(names()).toBe('box-01.log, box-11.log, box-100.log');
+    });
+
+    it('distinguishes an empty listing from a folder that never opened', async () => {
+        const line = () => container.querySelector('.ui-empty').textContent;
+        await show({ directory: 'missing' });
+        expect(line()).toBe('Open a run folder.');
+        state.folders.empty = { files: [], structure: failed(404, 'No .rmc6f file found') };
+        await load('empty');
+        expect(line()).toBe('No supported RMCProfile files found in this folder.');
+    });
+
+    it('shows Rwp in the plot header without a verdict', async () => {
+        state.folders.a.metrics = { rwp: 1.586 };
+        await show();
+        const chip = container.querySelector('.plot-grid .ui-card__header-flush .ui-chip');
+        expect(chip.textContent).toBe('Rwp 1.586');
+        expect(chip.className).toBe('ui-chip ui-chip--strong');
+    });
 
     it('shows no plot of the run before when the folder is not there', async () => {
         await show();
