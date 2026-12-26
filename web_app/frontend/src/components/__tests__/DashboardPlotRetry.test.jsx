@@ -84,6 +84,19 @@ describe('Dashboard: a plot request that failed', () => {
     const problems = () => [...container.querySelectorAll('.ui-issue__text')].map((row) => row.textContent);
     const handed = (path) => published.files.find((file) => file.path === path);
 
+    it('retries the first failure when more plots open together than the cache holds', async () => {
+        const paths = Array.from({ length: 70 }, (_, i) => `a/box_${String(i).padStart(2, '0')}_FQ1.csv`);
+        const first = paths[0];
+        state.data = Object.fromEntries(paths.map((path) => [path, plot('fit')]));
+        state.data[first] = 500;
+        const answers = await Promise.allSettled(paths.map((path) => fetchPlotData(path, 1)));
+        expect(answers[0].reason.message).toBe('busy');
+        expect(hasRetryablePlot([{ path: first }])).toBe(true);
+        state.data[first] = plot('saved fit');
+        expect((await fetchPlotData(first, 1)).title).toBe('saved fit');
+        expect(hasRetryablePlot([{ path: first }])).toBe(false);
+    });
+
     it.each(Object.keys(polls))('is asked for again at %s', async (name) => {
         await show(name === 'a poll');
         expect(container.textContent).toContain('first fit');

@@ -68,6 +68,10 @@ FZ_REL_SE_MAX = 0.2
 #: Relative rounding slack of the <b^2> >= <b>^2 (Cauchy-Schwarz) check: a
 #: single-element sample has <b^2> = <b>^2 exactly, i.e. S(0) = 0.
 B_SQ_RTOL = 1.0e-9
+#: :func:`scale_pull_estimate` from which the CLI warns about the scale.
+SCALE_PULL_WARN = 0.02
+#: Relative difference of the robust and the plain scale from which the CLI warns.
+PLAIN_FIT_TOLERANCE = 0.05
 
 
 def validate_enforcement(cutoff: float, peak_rmin: float, peak_rmax: float, *, rmax: float) -> None:
@@ -652,6 +656,12 @@ def _huber_weights(residuals: np.ndarray) -> np.ndarray:
     return np.minimum(1.0, _HUBER_C / np.maximum(z, 1e-14))
 
 
+def _tail_weights(sigma: np.ndarray, tail: np.ndarray) -> np.ndarray:
+    """1/sigma weights of the C1 rows, normalised to mean 1."""
+    weights = 1.0 / np.clip(sigma[tail], 1e-12, None)
+    return weights / weights.mean()
+
+
 def _solve_affine(
     q: np.ndarray,
     sq: np.ndarray,
@@ -702,8 +712,7 @@ def _solve_affine(
     q_tail = q[tail]
     col_m_c1 = q_tail - q_tail.mean()  # slope-nuisance basis (C1 rows only)
     if sigma is not None:
-        w_sig = 1.0 / np.clip(sigma[tail], 1e-12, None)
-        w_sig = w_sig / w_sig.mean()
+        w_sig = _tail_weights(sigma, tail)
         col_a_c1 = col_a_c1 * w_sig
         col_b_c1 = col_b_c1 * w_sig
         col_m_c1 = col_m_c1 * w_sig
@@ -1482,6 +1491,101 @@ def _autoscale_pass(
     if sweep is not None:
         result.provenance["level_sweep"] = _sweep_provenance(sweep)
     return result
+
+
+def scale_pull_estimate(
+    result: ScalingResult, config: ScalingConfig, sigma: np.ndarray | None = None
+) -> float | None:
+    """Rough fraction by which noise and cut-off ripples pull the fitted scale down.
+
+    The density-limit fit solves ``a C = R`` for one amplitude, with ``C`` built
+    from the measured S(Q). Whatever in ``C`` is not the ideal signal adds its
+    square to ``sum C^2`` and, on average, little to ``sum C R``, so it lowers
+    ``a`` (regression dilution). The rows' own residuals measure it::
+
+        E = [sum_tail h w^2 (S_filtered - 1)^2 + sum_window h g_filtered^2] / sum_window h
+
+    ``h`` are the Huber weights of these residuals (1 without ``robust``), so a
+    row the robust fit sets aside is set aside here too; ``w`` are the fit's
+    1/sigma weights (1 without ``sigma``, which must be the column
+    :func:`crop_sq` returns, on ``result.q``). The low-r rows fit
+    ``g - 1 = -1``, hence the divisor. It is an expected pull, not a correction:
+    one data set also scatters either way, and a wrong density or structure
+    missing below Qmin leaves no trace in it.
+
+    None where it does not apply or was not tested: a fit that did not converge,
+    a fixed (a, b), the Faber-Ziman amplitude, a fixed offset without a level
+    (the high-Q rows then fit 1, not 0), a window reaching into the Fourier
+    filter's range (the filter removes the residuals there), ``despike`` (the
+    removed points move the scale by themselves), and the C2 weight, binning and
+    slope options.
+    """
+    if (
+        result.provenance.get("mode") != "auto"
+        or not result.converged
+        or config.amplitude_criterion != "density"
+        or (result.provenance["c1_mode_effective"] == "joint" and not config.fit_offset)
+        or rows_below_filter_cutoff(result)[0] > 0
+        or config.c2_weight != 1.0
+        or config.c2_bins > 0
+        or config.c1_slope_nuisance
+        or config.despike
+    ):
+        return None
+    tail = result.q >= result.provenance["q_tail_window"][0]
+    lo, hi = result.provenance["r_fit_window"]
+    low_r = result.g_filtered[(result.r >= lo) & (result.r <= hi)]
+    high_q = result.sq_filtered[tail] - 1.0
+    if sigma is not None:
+        high_q = high_q * _tail_weights(sigma, tail)
+    h_tail, h_low_r = np.ones_like(high_q), np.ones_like(low_r)
+    if config.robust:
+        h_tail = _huber_weights(high_q)
+        if low_r.size >= 4:  # as in _solve_affine
+            h_low_r = _huber_weights(low_r)
+    squares = np.sum(h_tail * high_q**2) + np.sum(h_low_r * low_r**2)
+    estimate = float(squares / np.sum(h_low_r))
+    return estimate if np.isfinite(estimate) else None
+
+
+def rows_below_filter_cutoff(result: ScalingResult) -> tuple[int, np.ndarray]:
+    """How many low-r rows of the fit lie below the Fourier filter's cutoff, and all rows' r.
+
+    There the filter takes out what the fit should judge, whatever the scale, so
+    the loop can settle far from it. Only a window set by hand has such rows.
+    Counted on the r grid, which can end before the window does. The filter
+    includes a row exactly at the cutoff, but it does not count as below: in tests
+    no scale that was far off was traced to that row itself. (A narrow window can
+    be far off without a warning, there as elsewhere.)
+    """
+    lo, hi = result.provenance["r_fit_window"]
+    rows = result.r[(result.r >= lo) & (result.r <= hi)]
+    cutoff = result.provenance["config"]["r_cutoff"]
+    return int(np.sum(rows < cutoff - 1e-9)), rows
+
+
+def plain_fit_scale(
+    q: np.ndarray,
+    sq: np.ndarray,
+    config: ScalingConfig,
+    sigma: np.ndarray | None = None,
+) -> float | None:
+    """Scale of a second fit without the robust weights, for comparison only.
+
+    With the Lorch window the low-r residuals can be a nearly constant offset.
+    The Huber scale is their spread about the median, so it is then tiny, every
+    low-r row counts as an outlier, and the high-Q rows alone pull ``a`` towards
+    0. The plain fit has no such weights. None unless ``config`` has both
+    ``lorch`` and ``robust`` and fits the density limit, or when the second fit
+    is refused, does not converge or gives no positive scale.
+    """
+    if not (config.lorch and config.robust and config.amplitude_criterion == "density"):
+        return None
+    try:
+        plain = autoscale(q, sq, replace(config, robust=False), sigma)
+    except ValueError:
+        return None
+    return float(plain.a) if plain.converged and plain.a > 0 else None
 
 
 def estimate_rho0(

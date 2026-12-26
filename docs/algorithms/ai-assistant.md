@@ -226,18 +226,17 @@ through `useCopilotRun.js` in the app and `openRunFolder.js` in the validation h
 **The visibility toggle is asymmetric.** The Dashboard and the run module share the plot list
 (`dashboardPlotFiles`: every file passing `isDashboardPlotFile`, in `compareDashboardPlotFiles`
 order) and the χ² history (`chartedRValueFile`: the r_value logs not in `hiddenPlotPaths`). The
-Copilot is handed the *unfiltered* list as `plotFiles` but the history of the visible logs as
-`rValueFile`. Consequence: **hiding a plot on the Dashboard does not remove it from `datasets` or
-`pair_correlations`, but hiding an R-value log silently removes it from `convergence` (its terms and
-total in `last_10pct` too) and from the watchdog.**
+Copilot gets the *unfiltered* list as `plotFiles`, so hiding a plot leaves `datasets` and
+`pair_correlations` intact. The visible logs select the run for `rValueFile`, `convergence` and
+the watchdog. In a picked folder or the Demo, hiding a log also removes its rows from the history.
 
 **Flask mode: the plot data comes from `/api/plot/data`.** A picked folder's files are parsed up front
 (`parseDashboardPlotFile`), so they carry `plotData`. A server folder's charts fetch their own data,
 so once the Copilot is open the Dashboard fetches every plot file's payload too, hidden ones included,
-and attaches `plotData` (or `parseError`) to the files it publishes. Both go through
-[`plotDataCache.js`](../../web_app/frontend/src/plotDataCache.js): one request per file and version,
-whoever asks first, with masked points (JSON `null`) back to `NaN`. The χ² history is fetched once,
-for the charted log: the server concatenates every log of its run (`related_r_value_logs`), so only
+and attaches `plotData` (or `parseError`) to the files it publishes. The charts, Copilot and
+watchdog share each read through [`plotDataCache.js`](../../web_app/frontend/src/plotDataCache.js).
+Masked points (JSON `null`) become `NaN` again. Only the charted log is requested for χ².
+For that log, the server concatenates every log of its run (`related_r_value_logs`), so only
 that log carries `plotData` and `chartedRValueFile` takes the one history as it is. Hidden logs are
 therefore still in a server folder's `convergence`, as they are in its chart. For the same files the
 run module then gives the browser path's tools and run context, and `flaskCopilotRun.test.jsx` checks
@@ -1302,40 +1301,48 @@ overrides them — `useWatchdog` calls `significantChange(prev, next)` with no t
 
 ### Step 15 — Watchdog scheduling and badge semantics
 
-[`llm/watchdog/useWatchdog.js`](../../web_app/frontend/src/llm/watchdog/useWatchdog.js) runs only when
-`settings.watchdogEnabled` is true (default **false** — the badge renders nothing otherwise) and the
-history has ≥2 points.
+[`llm/watchdog/useWatchdog.js`](../../web_app/frontend/src/llm/watchdog/useWatchdog.js) judges the
+history when `settings.watchdogEnabled` is true (default **false**) and the history has ≥2 points.
+For a server folder the enabled badge shares the chart's
+`/api/plot/data` request (Step 1), even with the chart collapsed and the Copilot closed.
+A picked folder and the Demo supply the parsed history directly.
 
-- **`'off'` is a distinct status from `'unknown'`.** When the watchdog is disabled or the history has
-  fewer than 2 points the hook returns the literal `{status: 'off', source: 'heuristic', note: null,
-  lastCheckedAt: null}` — that is what the badge renders against. `'unknown'` is what
-  `classifyRun()` returns for a history too short to judge and is only ever seen as the hook's *initial*
-  state.
-- **No timers of its own.** It observes the `rValueFile` prop, which the existing 3-second Live Data poll
-  already refreshes. The effect is keyed off *content* — its dependency array is
-  `[enabled, nSteps, lastValue, baseUrl, model, apiKey, watchdogIntervalMin, column]` — not object identity,
-  because Live Data produces a fresh object on every poll. **Blind spot:** a history whose *length and
-  final value* are unchanged but whose interior changed does not re-classify. During Live Data this is a
-  real (if brief) staleness window.
+- **`'off'` hides the badge.** This applies while disabled or without two points.
+  `'unknown'` displays Watching when the history cannot be judged.
+- **Opening a run.** A log with neither `plotData` nor `parseError` clears the note and
+  record of the last request. A picked folder's files must match its `runId`.
+  With only one visible server run, the badge and note stay through a failed model re-read.
+  With several visible runs and a model file, the badge waits for the model to select one.
+  A failed first read uses the charted run. A failed re-read of a known model hides the
+  badge while the choice still depends on that file.
+- **Live Data.** While enabled, the badge keeps the same run's verdict during a log save.
+  After a save while disabled, it waits for the current history. The previous request
+  still counts towards the interval. If any reader recovers a failed history, the other
+  readers take that answer for the same path and version.
+- **Rewrites.** The badge judges each history it receives, even if only inner rows changed.
+  A change of verdict makes a note due. With the same verdict, the interval must have
+  elapsed and the summary must pass `significantChange()` against the last attempt.
+  Live Data can miss a rewrite that preserves the file's size and modification time.
 - **The badge says what it judged.** With the logs' χ² terms (2026-10-24) it judges every term and
   their total (`classifyRun`, Step 14) and reads `Improving`, its tooltip "every χ² term of the .log and
   their total: converged only when none still falls beyond its noise over the last tenth"; for a log that
   names no columns it judges the last column alone and names it, `X_ray_(R)1: Improving`, its tooltip
   "χ² of X_ray_(R)1 only, not the total" (`WatchdogBadge.jsx`, `useWatchdog`'s `allTerms` and `column`).
-- **The badge status is always the heuristic.** `classifyRun()` runs on every change and sets the
-  badge for free. The LLM's parsed `status` is discarded; only `parsed.note` (or, if the format was
+- **The badge status is always the heuristic.** `classifyRun()` sets the verdict. The hook discards
+  the LLM's parsed `status`. Only `parsed.note` (or, if the format was
   ignored, the first 200 characters of the raw reply) becomes the tooltip, with `source` flipping to
-  `'llm'`. When the heuristic status *flips*, the existing LLM note is cleared to `null` and `source`
-  reverts to `'heuristic'` until the next model reply lands.
+  `'llm'`. A verdict change discards the previous note. A pending reply is used only for
+  its verdict. When the request settles, the hook checks the current verdict again.
 - **The LLM branch needs a configured endpoint.** Beyond `watchdogEnabled`, it requires both `baseUrl`
   **and** `model` to be non-empty, plus no request already in flight.
-- **Throttle.** A model call is made only when the heuristic status *changed* since the last call, **or**
-  when `watchdogIntervalMin` (default **5** minutes) has elapsed *and* `significantChange()` is true. A
-  single in-flight guard prevents overlap, and the attempt timestamp is recorded even on failure so a
-  dead server is retried on the throttle schedule rather than every poll.
-- **Failures are silent by design** — an unreachable server leaves the heuristic badge in place. The
-  in-flight request is aborted **only on unmount** (`useEffect(() => () => abortRef.current?.abort(), [])`);
-  nothing cancels it when the settings change mid-request.
+- **Throttle.** A new run, address or model gets a first call. The first run counts at once.
+  Another run must stay charted for 100 ms. A later call is due when the verdict changes,
+  or when `watchdogIntervalMin` (default **5** minutes) has elapsed *and*
+  `significantChange()` is true. Even a failed attempt counts towards the interval.
+- **A failed note request** leaves the verdict and any note for it in place.
+  Opening a run, changing the run, address, model or key, or unmounting the badge
+  cancels the pending request. The hook waits
+  two seconds after the last edit of the address, model, key or interval before asking.
 
 ---
 
@@ -2667,9 +2674,8 @@ cuts the shell measures part-polyhedra, which is why it is refused unless the us
 
 ### Runtime-mode differences (static vs Flask) — read this before quoting the assistant
 
-The context is far richer in **static mode** (the browser parses the run itself) than in **Flask mode**,
-because the Flask endpoints return figures and metadata rather than parsed series; the average-structure
-basis is the exception since plan item 4.5 (`/api/structure`'s `basis`). What survives in each mode:
+The browser parses picked folders and the Demo. For a server folder, Flask supplies the series
+through `/api/plot/data` and the average structure through `/api/structure` (Step 1).
 
 | Context block | Static mode (browser parsing) | Flask mode (backend) |
 |---|---|---|
@@ -2679,14 +2685,14 @@ basis is the exception since plan item 4.5 (`/api/structure`'s `basis`). What su
 | `run_settings` | yes | **no** — the `.dat` is read only from a locally picked folder |
 | `symmetry` (+ per-site displacements, `frac`) | yes | yes — `/api/structure` returns the `basis` (`structure_basis.py`, the browser's rows to round-off; through 0.7.0 it had none and the block was absent); none for a coords-only file. Above the finder's 2000-site cap only `basisOmitted: {sites, cap}`: the same "not analysed" block as the browser's, without `noise_floor_A` (the browser's is null too when every site has one copy) |
 | `detect_symmetry`, `measure_symmetry_lowering` | yes (needs reference-site columns) | yes — on `/api/structure`'s `basis`, computed in the browser as for a picked folder; above the cap offered and answering "Not analysed", as the browser's are (the lowering's default tolerance assumes the 0.02 Å floor of one-copy sites) |
-| `pair_correlations` | yes (needs parsed partials) | **no** — plot files carry no `plotData.series` |
-| `datasets` | `kind` + `title` + `rwp` (never `stog`) | `kind` only (never `stog`) |
-| `convergence` + watchdog badge | yes | **no** — no parsed R-value series, so the badge stays hidden |
+| `pair_correlations` | yes (needs parsed partials) | yes (needs parsed partials) |
+| `datasets` | `kind` + `title` + `rwp` (never `stog`) | same |
+| `convergence` + watchdog badge | yes | yes, from the charted run's joined logs |
 | `pca_displacements` | after opening the PCA Ellipsoid page | after opening the PCA Ellipsoid page (`/api/pca/sites`) |
 | `partial_weights` | yes (element counts + the `.dat` blocks or plot kinds) | from the plot kinds only (no `.dat`) |
 | `analyze_clusters`, `analyze_modulations` | yes (worker; needs site/cell columns) | yes (`/api/clusters`, `/api/modulations`) |
 | `polyhedral_distortion` | yes (worker; a coords-only file has no average structure) | yes (`/api/distortion`) |
-| `compare_fit`, `find_gr_peaks` | yes | **no** — no parsed series |
+| `compare_fit`, `find_gr_peaks` | yes | yes |
 
 Two cross-cutting notes: STOG datasets (`.gr`, `.sq`, `.fq`) are filtered out by `isDashboardPlotFile`
 before the assistant sees anything, in **both** modes; and the Dashboard visibility toggle affects
@@ -2882,8 +2888,8 @@ Flask analyses read ([run-dashboard.md](run-dashboard.md), Step 9).
 - **The watchdog thresholds are heuristics, not statistics.** There is no noise model, no significance
   test, and no dependence on the number of datasets or the acceptance rate. `stalled` vs `converged` is
   decided by a single 0.1-in-$\ln\chi$ total-drop rule that a run resumed from an already-good
-  configuration will fail by construction (it never dropped 10 % *in this log*). The watchdog also
-  re-classifies only when the history length or its last value changes.
+  configuration will fail by construction (it never dropped 10 % *in this log*). Step 15 explains
+  when a new judgement calls for a note.
 - **The LLM never overrides the badge.** If the model is wrong, the status chip is still the heuristic;
   only the tooltip sentence comes from the model, and a malformed reply falls back to the first 200
   characters of whatever it said.
