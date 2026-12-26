@@ -87,6 +87,18 @@ it('gives few atoms on many sites their exact chance', () => {
     expect(p([oxygen(63), oxygen(0), oxygen(0)], 125).p).toBeLessThan(1e-9);
 });
 
+it.each([
+    // Computed apart, adding only positive terms. The chi-square tail gives 0.0024 and splits these sites.
+    ['101 atoms on 192 sites', 192, [[6, 1], [2, 27], [1, 41]], 0.00488260744824],
+    // The most atoms and the fewest sites for them (chi-square: 0.0034).
+    ['300 atoms on 180 sites', 180, [[6, 11], [3, 30], [2, 40], [1, 64]], 0.0043633657712322],
+])('sums %s exactly', (_, m, atoms, p) => {
+    const missing = atoms.flatMap(([n, sites]) => Array(sites).fill(n));
+    const found = fillingsEqual(Array.from({ length: m }, (__, i) => site({ Cu: 1000 - (missing[i] ?? 0) })), 1000);
+    expect(found.p / p).toBeCloseTo(1, 7);
+    expect(found.equal).toBe(true);
+});
+
 it('divides the limit by the orbits that can fail, not by single sites', () => {
     // p = 0.0021 for the pair: below 3σ, above 3σ/2.
     const basis = [ni(100), ni(77), ni(60)];

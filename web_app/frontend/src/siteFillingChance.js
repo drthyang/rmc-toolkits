@@ -4,8 +4,11 @@
 import { logGamma, regularizedGamma } from './gamma.js';
 
 // The chi-square tail is wrong when a kind has only a few atoms. Such a kind is
-// summed exactly up to this many atoms.
+// summed exactly up to this many atoms, or up to SPARSE_ATOMS on many sites, where the
+// power series below is quick: m sites >= SERIES * M atoms.
 export const EXACT_ATOMS = 100;
+export const SPARSE_ATOMS = 300;
+const SERIES = 0.6;
 const EXPECTED = 5;            // Pearson's usual bound on the expected count
 const DILUTE = 0.1;            // two rare kinds hardly compete for the same copies
 const NEGLIGIBLE = 1e-10;      // far below any limit used here
@@ -64,9 +67,10 @@ function squareSums(m, N, M, limit) {
   const most = Math.min(N, M, Math.ceil(Math.sqrt(limit)) - 1);
   const weight = siteWeights(m, N, M, most);
   let now = new Float64Array((M + 1) * limit);
-  if (m >= 0.6 * M) {
+  if (m >= SERIES * M) {
     // The m-th power of one site's series F, from F·G' = m·F'·G for G = F^m. m does not enter
-    // the cost. With fewer sites the terms of both signs cancel (error 1e-14 here, 1e-8 at 0.4).
+    // the cost. With fewer sites the terms of both signs cancel (100 atoms: error 1e-14 here,
+    // 1e-8 at 0.4; 300 atoms: 5e-10 here).
     now[0] = weight[0] ** m;
     for (let b = 1; b <= M; b++) for (let k = 1; k <= Math.min(b, most); k++) {
       const f = ((m + 1) * k - b) * weight[k] / (b * weight[0]);
@@ -226,7 +230,7 @@ const tails = new Map();
  * Homogeneity of `rows` (one { kind: atoms } per site, N copies each):
  *   { p, dof, x2 }, x2 = Pearson's statistic over all sites and kinds.
  * p is the chi-square tail unless a kind is rare. Two kinds: exact for the fixed totals if the
- * rarer one has at most EXACT_ATOMS atoms. More kinds: each kind below 5 expected atoms per
+ * rarer one has few atoms (above). More kinds: each kind below 5 expected atoms per
  * site is summed exactly on its own, and the others keep the chi-square tail.
  */
 export function homogeneity(rows, N) {
@@ -240,7 +244,8 @@ export function homogeneity(rows, N) {
   const main = kinds.at(-1);
   // A site with more atoms than cells has no fixed number of copies to place them on.
   const full = rows.every(row => kinds.reduce((s, k) => s + (row[k] || 0), 0) === N);
-  const rareKinds = kinds.filter(k => full && k !== main && sum[k] <= EXACT_ATOMS
+  const few = M => M <= EXACT_ATOMS || (M <= SPARSE_ATOMS && m >= SERIES * M);
+  const rareKinds = kinds.filter(k => full && k !== main && few(sum[k])
     && (kinds.length === 2 || (sum[k] / m < EXPECTED && sum[k] / m <= DILUTE * N)));
   const p = () => {
     if (!rareKinds.length) return regularizedGamma(dof / 2, x2 / 2).upper;

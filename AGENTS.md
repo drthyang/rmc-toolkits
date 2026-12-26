@@ -83,7 +83,7 @@ web_app/frontend/src/
   spaceGroupSymbol.js / spaceGroupTable.js   H-M symbol, standard-setting search, centring from the full translation lattice, 230-group table
   wyckoff.js / wyckoffTable.js   Wyckoff letters (1731 ITA positions) read in the naming cell
   siteFillings.js                real-element partners (Va-only sites pair together), orbitIndices, fillingsEqual (homogeneity test combining Va and missing copies, 3σ shared across testable orbits), pairRules (which sites a search may pair), namedDifference (whether the note is shown, and the kind and two shares it names), fillingSubgroup (closed extensions on the position walk's product table). symmetry.js fillingWalk applies it once per distinct group for both ladder and headline, with a second search without clearly unequal pairs from the first failing group on
-  siteFillingChance.js           p of that test: exact sums when a kind has few atoms, chi-square otherwise
+  siteFillingChance.js           p of that test: exact sums when a kind has few atoms (up to 100, or 300 on many sites), chi-square otherwise
   gamma.js                       logGamma and regularizedGamma, shared by siteFillingChance.js and workers/orientation.js
   siteFillingText.js             all filling notes and templates for the card, help, CIF and Copilot, including the detect_symmetry description and method anchor
   symmetryModel.js               structure → finder glue, unit-cell count, pooled orbit fillings and optional position-only group, 2000-site cap (`MAX_SYMMETRY_SITES`; a server folder's `basisOmitted` count gives the same 'not analysed' description) and 384-operation budget, orbitLabel(); analyseSymmetry() exposes the operations, orbits and naming cell

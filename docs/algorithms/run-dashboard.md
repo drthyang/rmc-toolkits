@@ -3886,11 +3886,12 @@ on one of 32 sites of 1000 cells have a chance of $999/31999=3.1$ %, where $Q$ g
 `siteFillingChance.js` then sums the chance exactly, for the fixed total $M_k$ of the kind placed at
 random on the $mN$ copies:
 
-- Two kinds: exact when the rarer one has at most `EXACT_ATOMS` = 100 atoms. $X^2$ then depends on
+- Two kinds: exact when the rarer one has at most `EXACT_ATOMS` = 100 atoms, or at most
+  `SPARSE_ATOMS` = 300 and $m\ge0.6\,M_k$ (1.7 atoms per site or fewer). $X^2$ then depends on
   $\sum_s n_s^2$ only, whose distribution is built site by site, or by the power series of $m$ equal sites when
   $m\ge0.6\,M_k$ (two sites: the hypergeometric tail).
-- More kinds: each kind but the most abundant with fewer than 5 expected atoms per site, at most
-  100 atoms and at most 10 % of the copies is summed exactly on its own. The other kinds keep the
+- More kinds: each kind but the most abundant with as few atoms as that, fewer than 5 expected
+  per site and at most 10 % of the copies is summed exactly on its own. The other kinds keep the
   $\chi^2$ tail over the copies they share, and the parts are convolved as independent. The small
   cross term between rare kinds is left out of both the observed value and its distribution. `x2`
   is still the full $X^2$, used only for ranking.
@@ -3901,9 +3902,11 @@ random on the $mN$ copies:
   a grid of 20,000 steps up to the observed value.
 - A site with more atoms than cells has no fixed number of copies, and keeps the $\chi^2$ tail.
 
-How often equal sites fail was measured with 20,000 random draws in each of 199 cases (27, 216 and
-1000 cells, 2 to 192 sites). The nominal rate is 0.27 %. The mean was 0.24 % and the highest 0.40 %,
-for a kind just above 100 atoms with one or two expected per site. The test assumes that cells are
+How often equal sites fail was measured with 20,000 random draws in each of 229 cases (27, 216 and
+1000 cells, 2 to 384 sites). The nominal rate is 0.27 %. The mean was 0.24 % and the highest 0.39 %.
+The rate is highest just above the atom limits, where the $\chi^2$ tail begins on many sites. A scan
+there (60,000 draws, 216 and 1000 cells) gave at most 0.43 % for up to 384 sites and 0.51 % for 672
+sites with 303 atoms. The test assumes that cells are
 independent. Correlations between cells can change the rate.
 
 **The search with fillings (`fillingWalk`).** The first search pairs sites by position and a shared
@@ -4480,6 +4483,7 @@ Problems row, including the refusal of a file that would lose atoms.
 | `MAX_SYMMETRY_OPS` | `symmetryModel.js` | `384` | operations | lattice rotations × pure translations (`operationEstimate`, at $\max(\tau,1.0)$ Å) above which a structure is not analysed (`skipped: true`) and the ladder is empty; with mixed sites, only if all three pairing rules of Step 11 are above it |
 | `ALPHA` | `siteFillings.js` | `0.0026997960632602` | probability | divided among multi-site orbits with two or more kinds; in the second search, among all pairs of sites |
 | `EXACT_ATOMS` | `siteFillingChance.js` | `100` | atoms | a kind with at most this many atoms can be summed exactly (Step 11) |
+| `SPARSE_ATOMS` | `siteFillingChance.js` | `300` | atoms | the same on many sites, at least 0.6 per atom (Step 11) |
 | `EXPECTED`, `DILUTE` | `siteFillingChance.js` | `5`, `0.1` | atoms per site; share of the copies | with three or more kinds, a kind is summed exactly only below both |
 | `ELIMINATION_MAX_OPS` | `symmetry.js` | `256` | operations | the quadratic elimination of Step 11 runs only up to this many candidate operations |
 | $\tau_\mathrm{CIF}$ | `symmetryCif.js` `brickTolerance()` | brick `from` $+10^{-6}$ | Å | tolerance of a brick's CIF: orbits, site symmetries and the stabilizer projection (Part C) |
@@ -4559,7 +4563,7 @@ Problems row, including the refusal of a file that would lose atoms.
   collapsed one-site basis and a spurious high-symmetry answer (Steps 1 and 5).
 - **Small differences in filling can go undetected.** A passing orbit means the counts are
   compatible at the box's sampling resolution (Step 11). The rate of false splits is approximate,
-  0.24 % on average and up to 0.40 % where 0.27 % is meant. A site with no atoms at all has
+  0.24 % on average where 0.27 % is meant, up to 0.43 % for 384 sites or fewer and 0.51 % for 672. A site with no atoms at all has
   no reference row, so the test cannot reconstruct a completely missing site.
 - **Orbits and site symmetries are evaluated at a looser radius than the group.** `siteOrbits` is
   called with the raw $\tau$, not with the `maxResidual` at which the group was accepted (Step 14).
