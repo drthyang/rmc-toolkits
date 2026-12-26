@@ -99,6 +99,29 @@ it.each([
     expect(found.equal).toBe(true);
 });
 
+// The true chances come from 1.8 million random placements of the same atoms.
+it('leaves a kind to the chi-square tail from 5 atoms per site or 10 % of the copies on', () => {
+    const rows = (N, kinds, counts) => counts.map(c => site({ ...Object.fromEntries(kinds.map((k, i) => [k, c[i]])), Cu: N - c.reduce((a, b) => a + b, 0) }));
+    // 9 atoms per site. Summed one kind at a time they would pass (p = 0.0095).
+    const many = fillingsEqual(rows(125, ['Ni', 'Zn', 'Ga'], [[20, 15, 15], [7, 8, 8], [7, 8, 8], [7, 8, 8]]), 125);
+    expect(many.equal).toBe(false);
+    expect(Math.abs(many.p / 0.00212 - 1)).toBeLessThan(0.15);
+    // 3 atoms per site of 12 copies: one site full of Ni leaves no room for the others (else p = 0.094).
+    const crowded = [[12, 0, 0], [4, 5, 1], [3, 2, 3], [3, 2, 3], [3, 2, 3], [3, 2, 2], [4, 3, 2], [2, 3, 3], [2, 6, 4], [1, 5, 3], [3, 2, 6], [0, 4, 2]];
+    expect(fillingsEqual(rows(12, ['Ni', 'Zn', 'Ga'], crowded), 12).equal).toBe(false);
+});
+
+it('keeps a fine grid when the list of sums is too long', () => {
+    // Five rare kinds, 40 atoms of three and 31 of two, on 24 sites. The chance was summed apart, without a grid.
+    const spread = (atoms, first) => Array.from({ length: 24 }, (_, i) => (i ? Math.floor((atoms - first) / 23) + (i <= (atoms - first) % 23 ? 1 : 0) : first));
+    const kinds = { Ni: spread(40, 10), Zn: spread(40, 10), Ga: spread(40, 10), Mn: spread(31, 5), Fe: spread(31, 5) };
+    const sites = Array.from({ length: 24 }, (_, i) => {
+        const rare = Object.fromEntries(Object.entries(kinds).map(([k, n]) => [k, n[i]]));
+        return site({ ...rare, Cu: 1000 - Object.values(rare).reduce((a, b) => a + b, 0) });
+    });
+    expect(Math.abs(fillingsEqual(sites, 1000).p / 0.00167257866077 - 1)).toBeLessThan(1e-4);
+});
+
 it('divides the limit by the orbits that can fail, not by single sites', () => {
     // p = 0.0021 for the pair: below 3σ, above 3σ/2.
     const basis = [ni(100), ni(77), ni(60)];
@@ -156,9 +179,12 @@ it('knows when a rule leaves out no pair, so that a second search would repeat t
 it('names two sites that the reported group separates', () => {
     const basis = [120, 40, 100].map(n => ({ ...cu(n), el: 'Cu' }));
     expect(namedDifference([[0, 1, 2]], [[0, 1], [2]], basis, 125)).toEqual({ element: 'Cu', high: 0.8, low: 0.32 });
-    // One count in both orbits can be named on either side.
-    const shared = [120, 40, 120].map(n => ({ ...cu(n), el: 'Cu' }));
-    expect(namedDifference([[0, 1, 2]], [[0, 1], [2]], shared, 125)).toEqual({ element: 'Cu', high: 0.96, low: 0.32 });
+    // Each count in both orbits: 120 of one differs from 40 of the other.
+    const shared = [120, 40, 120, 40].map(n => ({ ...cu(n), el: 'Cu' }));
+    expect(namedDifference([[0, 1, 2, 3]], [[0, 1], [2, 3]], shared, 125)).toEqual({ element: 'Cu', high: 0.96, low: 0.32 });
+    // The two Cu sites were kept together, so no site of one name was separated.
+    const other = [basis[0], basis[1], { ...ni(120), el: 'Ni' }];
+    expect(namedDifference([[0, 1, 2]], [[0, 1], [2]], other, 125)).toBeUndefined();
 });
 
 it('names no pair of equal sites when a site of another name made the group fail', () => {
