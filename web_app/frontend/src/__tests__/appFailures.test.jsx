@@ -9,6 +9,7 @@ import axios from 'axios';
 import App from '../App';
 import { WATCH_INTERVAL_MS } from '../browserData';
 import RealDock from '../llm/components/CopilotChat';
+import { DOCK_STORAGE_KEY } from '../llm/components/dockLayout';
 import { saveSettings } from '../llm/settings';
 
 const state = vi.hoisted(() => ({ model: 1, log: 1, requests: vi.fn(), draws: vi.fn() }));
@@ -24,7 +25,11 @@ vi.mock('../browserData', async (original) => ({ ...await original(), isStaticMo
     }) }));
 vi.mock('../useRunVolumes', () => ({ default: () => ({ key: 'a', volumes: {} }) }));
 vi.mock('../components/FirstScreen', () => ({ default: () => <Page name="Start" /> }));
-vi.mock('../components/Dashboard', () => ({ default: ({ onRunChange }) => <Page name="Dashboard" publish={onRunChange} /> }));
+vi.mock('../components/Dashboard', () => ({ default: ({ onRunChange, cardMarks }) => {
+    state.marks = cardMarks;
+    return <Page name="Dashboard" publish={onRunChange} />;
+} }));
+vi.mock('../llm/components/ConnectionSettings', () => ({ default: () => { throw new Error('settings'); } }));
 vi.mock('../components/StructurePage', () => ({ default: () => <Page name="Atomic Density" /> }));
 vi.mock('../components/BondGeometryPage', () => ({ default: ({ request }) => <Page name="Bond Geometry" request={request} /> }));
 vi.mock('../components/PcaKdePage', () => ({ default: ({ onSitesChange }) => <Page name="PCA Ellipsoid" publish={onSitesChange} /> }));
@@ -284,21 +289,49 @@ it('keeps a Show in request made while its page has failed, even if the other pa
     expect(state.applied).toEqual([params]);
 });
 
-it('keeps the real dock conversation while the Dashboard cannot draw a save', async () => {
+const askDock = async (highlight = null) => {
     state.realDock = true;
     state.author = 'Dashboard';
-    state.data = { structure: { atomCount: 4 }, files: [] };
+    const files = highlight ? [{ name: 'box.csv', path: 'box.csv', plotKind: 'neutron_sq' }] : [];
+    state.data = { structure: { atomCount: 4 }, files };
+    localStorage.removeItem(DOCK_STORAGE_KEY);
     saveSettings({ baseUrl: 'http://localhost:11434/v1', model: 'box', apiKey: '' });
+    const replies = [];
+    if (highlight) replies.push({ tool_calls: [{ index: 0, id: 'mark', type: 'function',
+        function: { name: 'highlight_cards', arguments: JSON.stringify(highlight) } }] });
+    replies.push({ content: 'Box checked.\n\nOutcome: achieved — done.' });
     vi.stubGlobal('fetch', async (url) => {
         if (url.endsWith('/v1/models')) return Response.json({ data: [{ id: 'box' }] });
         if (!url.endsWith('/chat/completions')) return new Response(null, { status: 404 });
-        const delta = { content: 'Box checked.\n\nOutcome: achieved — done.' };
-        return new Response(`data: ${JSON.stringify({ choices: [{ delta, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`);
+        const delta = replies.shift();
+        const choice = { delta, finish_reason: delta.tool_calls ? 'tool_calls' : 'stop' };
+        return new Response(`data: ${JSON.stringify({ choices: [choice] })}\n\ndata: [DONE]\n\n`);
     });
     await start();
+    if (highlight) page('Dashboard').setAttribute('data-copilot-card', highlight.cards[0]);
     await click(host.querySelector('.llm-chat-launcher'));
     await click(host.querySelector('.llm-suggestion'));
     await click(host.querySelector('.llm-send'));
+};
+
+it('removes plot marks when the panel fails and keeps them off after retry', async () => {
+    const marks = [{ x: 1.5, label: 'Peak' }];
+    await askDock({ cards: ['plot:box.csv'], marks });
+    expect(state.marks).toEqual({ 'plot:box.csv': marks });
+    logged.mockClear();
+    await click(host.querySelector('[aria-label="Connection settings"]'));
+    expect(logged).toHaveBeenCalled();
+    expect(host.textContent).toContain('The Copilot could not be displayed.');
+    expect.soft(state.marks).toEqual({});
+    await click(button('Try again'));
+    expect(host.querySelector('.llm-dock')).toBeTruthy();
+    expect.soft(state.marks).toEqual({});
+    await click(page('Dashboard'));
+    expect(state.marks).toEqual({});
+});
+
+it('keeps the real dock conversation while the Dashboard cannot draw a save', async () => {
+    await askDock();
     const log = host.querySelector('.llm-chat-log');
     expect(log.textContent).toContain('Box checked.');
     await click(host.querySelector('[type=checkbox]'));

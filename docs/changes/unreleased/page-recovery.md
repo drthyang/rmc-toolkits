@@ -2,6 +2,7 @@
 
 - A page that cannot be displayed offers **Try again**. It also retries on **Load** or when its data change.
   On the Dashboard, **Try again** lists the server folder again just as **Load** does.
+  Once the app sees a new save, the Copilot holds back earlier answers from the model.
   A **Show in** request applies once, only in the run where you made it.
   If the Dashboard or PCA Ellipsoid fails, the Copilot drops the data from that page.
   Once you have asked a question in this run, the conversation and draft stay on screen if

@@ -310,6 +310,7 @@ validation's live arms are offered compute-only tools: no view or change tool re
       Once you have asked a question in this run, the conversation and draft stay on screen
       if the Dashboard fails. A running answer stops, and new questions wait for the run's data.
       On the Dashboard, **Try again** lists the server folder again just as **Load** does.
+      Once the app sees a new save, the Copilot holds back earlier answers from the model.
       A failure elsewhere in the panel unmounts it. **Try again** starts a new conversation.
 11. **`focus/focus.js` + `focus/cardRefs.js` + `copilot/viewTools.js`** — pointing at the page.
     - `createFocusController()` sets `data-copilot-focus` (primary | secondary | running |
