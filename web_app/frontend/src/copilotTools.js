@@ -16,6 +16,7 @@
 // say each finding through a sentence table keyed by (finding, because).
 // The summarizers are pure and exported for tests.
 
+import { detectDescription, detectMethod, fillingNotes, loweringNote } from './siteFillingText';
 import { describeSymmetry, orbitLabel } from './symmetryModel';
 import { siteLabel } from './siteLabel';
 import { crystalOrientationRows, invert3, matVec3, transpose3, unitCellVectors } from './pcaCrystalFrame';
@@ -1846,7 +1847,8 @@ const SYMMETRY_SHAPE = {
     'point_group_facts?': 'string',
     'n_ops?': 'number|string',
     'max_residual_A?': 'number|null',
-    'orbits?': [{ element: 'string', wyckoff: 'string', site_symmetry: 'string', frac: oneOf(XYZ, 'null') }]
+    'position_only_group?': 'string',
+    'orbits?': [{ 'filling?': { '*': 'number' }, element: 'string', wyckoff: 'string', site_symmetry: 'string', frac: oneOf(XYZ, 'null') }]
 };
 
 export const summarizeSymmetry = (described, tolerance) => {
@@ -1860,6 +1862,7 @@ export const summarizeSymmetry = (described, tolerance) => {
     const data = {
         tolerance_A: tolerance,
         space_group: described.spaceGroup,
+        ...(described.positionOnlyGroup && { position_only_group: described.positionOnlyGroup }),
         number: described.spaceGroupNumber ?? null,
         point_group: described.pointGroup,
         ...(facts ? { point_group_facts: describePointGroup(described.pointGroup) } : {}),
@@ -1867,6 +1870,7 @@ export const summarizeSymmetry = (described, tolerance) => {
         max_residual_A: round(described.maxResidual, 2),
         orbits: (described.orbits || []).map((orbit) => ({
             element: orbit.element,
+            ...(orbit.filling && { filling: orbit.filling }),
             wyckoff: orbitLabel(orbit),
             site_symmetry: orbit.site,
             frac: Array.isArray(orbit.rep) ? orbit.rep.map((value) => roundFixed(value, 4)) : null
@@ -1882,6 +1886,7 @@ export const summarizeSymmetry = (described, tolerance) => {
     } else {
         checks.push({ level: 'ok', text: `${described.spaceGroup}${described.spaceGroupNumber ? ` (No. ${described.spaceGroupNumber})` : ''} holds at ${tolerance} Å.` });
     }
+    for (const text of fillingNotes(described)) checks.push({ level: 'note', text });
     // Where to read inversion, chirality and polarity from is method (llm
     // copilot/method.js): arm C's method 'off' sends the point group's facts alone.
     if (facts) {
@@ -1970,6 +1975,8 @@ export const summarizeSymmetryLowering = (shifts, lower, { tolerance, noiseFloor
     };
     if (lowerFacts) data.lower.point_group_facts = describePointGroup(lower.pointGroup);
     const checks = [];
+    const limited = loweringNote(shifts.parent);
+    if (limited) checks.push({ level: 'note', text: limited });
     if (!shifts.sites.length) {
         checks.push({ level: 'fail', text: `No operation of a parent group fits at ${shifts.parent.tolerance} Å.` });
         return { data, checks };
@@ -2345,10 +2352,8 @@ export const buildCopilotTools = ({ request, structure, elements = [], plotFiles
     if (structure?.basis?.length || structure?.basisOmitted) {
         tools.push({
             name: 'detect_symmetry',
-            description: 'Run the space-group finder on the average structure (the folded reference sites) at a '
-                + 'position tolerance in Å, as the Detected SG card does: group, number (only when it is certain), '
-                + 'operations, and the Wyckoff orbits. Does not change the card.',
-            method: [{ after: 'and the Wyckoff orbits.', text: ' Compare tolerances to see which symmetry the local distortion breaks.' }],
+            description: detectDescription,
+            method: detectMethod,
             parameters: {
                 type: 'object',
                 properties: {

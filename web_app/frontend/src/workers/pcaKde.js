@@ -26,6 +26,7 @@
 // makes a 48^3 volume interactive in a browser worker; the contraction itself
 // is the same estimator scipy.stats.gaussian_kde defines, to round-off.
 
+import { siteSpecies as majoritySpecies } from '../siteLabel.js';
 import { parseRmc6fAtoms, readRmc6fCellVectors, rmc6fParseWarning } from '../rmc6f.js';
 
 // --- Linear algebra on 3x3 symmetric matrices --------------------------------
@@ -624,7 +625,7 @@ const siteComposition = (atomElements) => {
     atomElements.forEach((element) => tally.set(element, (tally.get(element) || 0) + 1));
     const names = [...tally.keys()].sort(byCodePoint);
     const elementCounts = Object.fromEntries(names.map((name) => [name, tally.get(name)]));
-    const element = names.reduce((best, name) => (best === null || tally.get(name) > tally.get(best) ? name : best), null) ?? '';
+    const element = names.length ? majoritySpecies(elementCounts) : '';
     return { element, elementCounts, mixed: names.length > 1 };
 };
 

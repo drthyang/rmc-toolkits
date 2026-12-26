@@ -3321,27 +3321,21 @@ export (Part C) reads: `mean` $=\bar w + \langle \mathbf d\rangle$, the **arithm
 copies unwrapped about the circular-mean centre (the circular mean leans towards the mode of a
 skewed or split site), and `covFrac` $=\langle \mathbf d\mathbf d^{\mathsf T}\rangle - \langle\mathbf d\rangle\langle\mathbf d\rangle^{\mathsf T}$,
 the population covariance (÷ $n$, so a one-copy site has a zero covariance, not `NaN`). `count` is
-the number of copies of every species and `elementCounts` the count per species — unlike `el`, these
-see every copy's own element token.
+the number of copies across all species and `elementCounts` the count per species.
 
 Sites are keyed by reference number and emitted **sorted by reference number**, as
 `{ el, referenceNumber, frac, dispA, count, elementCounts, mean, covFrac }`. Per the early return
 above, an oldest-format file yields an empty basis, hence the Model information card and no
 Detected SG card.
 
-**A site's species is fixed by the first atom that carries its reference number.** The accumulator is
-created as `if (!acc) { acc = { element, n: 0, sc, ss }; }` and `acc.element` is never revisited, so
-every later copy of that reference number is accumulated under whatever species happened to appear
-first in the file, regardless of its own element token. Combined with `atomIndices` being keyed by the
-atom's own element (Step 2), a configuration in which one reference number carries more than one
-species — e.g. after RMCProfile swap moves, which change an atom's species while leaving the
-reference-number column alone — has two visible consequences:
+**Site labels and fillings.** The most abundant real element names a site (`el`). A tie goes
+to the first symbol in code-point order. A site containing only `Va` keeps that label.
+Only the basis asks `siteSpecies` in `siteLabel.js` and `site_species` in `structure_basis.py`
+to ignore `Va`. Distortion and PCA still count it as a species.
 
-1. $\sum_e |\texttt{atomIndices}[e]|$, the card's "sites" sub-label, **counts that reference number
-   once per species** and can therefore exceed `basis.length`, the number of sites the symmetry
-   finder actually uses.
-2. The finder is handed a **fictitious ordered decoration**: a chemically mixed site is presented as
-   a single pure species, and the element-equality matching of Step 9 (property 2) treats it as such.
+All copies, listed `Va` atoms included, enter `frac`, `mean`, `dispA`, `covFrac` and the raw
+counts. A basis row missing either count field represents a full site of its label. The per-element `atomIndices` of Step 2 still counts a shared reference number once per
+species, so the sum of the card's site counts can exceed the number of basis rows.
 
 **Code**: `browserData.js` → `structureFromRmc6f()`, the `rnAcc` accumulator and the `basis` map.
 
@@ -3352,12 +3346,12 @@ browser's floating-point steps in the browser's order — the same fold
 $((x_i N_i) \bmod 1 + 1) \bmod 1$ with C's `fmod`, the per-site sums in file order (`np.bincount`),
 `Math.round`'s rule for the wrap ($\operatorname{round}$ sends a tie towards $+\infty$:
 `_round_half_up`, since `np.round` sends it to the even neighbour), the same products and sums for
-$\Delta\mathbf r$, `mean` and `covFrac`, and the first atom's species for `el` — so the two runtimes
+$\Delta\mathbf r$, `mean` and `covFrac`, and the majority rule for `el` — so the two runtimes
 differ only where their `cos`/`sin`/`atan2` do: on the demo run by at most $2.3\times10^{-16}$ in
 `frac`, $8\times10^{-17}$ Å in `dispA` and $1.3\times10^{-19}$ in `covFrac`. The golden
 `structure_basis_fixture.json` (`tests/generate_structure_basis_fixture.py`: the demo run, a synthetic
-oblique-cell configuration with an edge-straddling, a mixed, a split, a correlated, a still and a
-one-copy site plus coords-only atoms, and a coords-only file) holds `structureFromRmc6f` to it at
+oblique-cell configuration with an edge-straddling, a minority-first mixed, a split, a correlated,
+a tied still, a Cu/Va and a one-copy site plus coords-only atoms, and a coords-only file) holds `structureFromRmc6f` to it at
 $10^{-12}$ (`structureBasisParity.test.js`), and the server's demo basis gives the browser's ladder,
 orbits and CIF byte for byte; `tests/test_structure_basis_fixture.py` keeps the golden current. A
 basis holding NaN or Infinity (a coordinate so large that $x_i N_i$ overflows) is a computed result,
@@ -3394,17 +3388,20 @@ The scaling engines ([`rmc_toolkits/scaling.py`](../../rmc_toolkits/scaling.py),
 
 ### Part B — The Detected SG symmetry finder
 
-Part B is pure JavaScript (no React, no I/O) in six modules under `web_app/frontend/src/`:
+Part B is pure JavaScript (no React, no I/O) in the following modules under `web_app/frontend/src/`:
 
 | Module | Role |
 | --- | --- |
-| [`symmetry.js`](../../web_app/frontend/src/symmetry.js) | lattice rotations, operation search and refinement, closure walk, ladder, point group, orbits (Steps 7–13), the operation estimate |
+| [`symmetry.js`](../../web_app/frontend/src/symmetry.js) | lattice rotations, operation search and refinement, closure walk, ladder, point group, orbits (Steps 7–14), the operation estimate |
+| [`siteFillings.js`](../../web_app/frontend/src/siteFillings.js) | element overlap, filling tests and closed subgroup selection (Steps 8, 9, 11, 14) |
+| [`gamma.js`](../../web_app/frontend/src/gamma.js) | regularised incomplete gamma function shared with the orientation engine |
+| [`siteFillingText.js`](../../web_app/frontend/src/siteFillingText.js) | card, help, Copilot and CIF wording |
 | [`spaceGroupSymbol.js`](../../web_app/frontend/src/spaceGroupSymbol.js) | screw/glide analysis, centering, the standard-setting search, the H–M symbol, the lower-bound check (Step 10) |
 | [`spaceGroupTable.js`](../../web_app/frontend/src/spaceGroupTable.js) | the 230 groups: number, standard short symbol, crystal class, pre-2002 `e`-glide spellings |
 | [`wyckoff.js`](../../web_app/frontend/src/wyckoff.js) + [`wyckoffTable.js`](../../web_app/frontend/src/wyckoffTable.js) | Wyckoff positions of the 230 groups and the letter assignment (Step 14) |
 | [`symmetryModel.js`](../../web_app/frontend/src/symmetryModel.js) | structure → finder glue: the cell, the basis-size cap and operation budget, orbits and letters in the naming cell |
 
-Tests: `web_app/frontend/src/__tests__/symmetry*.test.js` and `wyckoff.test.js` (the 230-group
+Tests: `web_app/frontend/src/__tests__/symmetry*.test.js`, `siteFill*.test.js` and `wyckoff.test.js` (the 230-group
 fixtures in `__tests__/fixtures/spaceGroups.js`, well-known structures in
 `__tests__/fixtures/symmetryStructures.js`).
 
@@ -3512,17 +3509,17 @@ finder passes $\tau_L = \min(\texttt{latticeTol}, \tau)$ with `latticeTol` defau
 
 #### Step 8. Candidate translations
 
-**Input**: the point-operation list, the basis $\{(e_s, \mathbf x_s)\}$ (element + fractional
-position), the Cartesian tolerance $\tau$ Å.
+The inputs are the point operations, the basis with its element counts and fractional positions,
+and the Cartesian tolerance $\tau$ Å.
 
-The basis is bucketed by element (`byEl`). A reference atom $a_0$ is chosen from the **rarest
-element** (fewest sites in the cell) — a speed choice, since it minimises the number of candidate
-partners — and both choices are made from the sites themselves, not from their order:
-
-```
-refEl   = the element with fewest sites; ties → the smaller element name
-refAtom = the refEl site with the lexicographically smallest (x, y, z), each wrapped to [0, 1)
-```
+Two sites are potential partners if they share **at least one real element with positive
+count** (`sharesElement`). A `Va` row cannot provide a match. A site with only `Va` can pair
+only with itself and other such sites. This applies even in a single-cell box. A mixed
+site can pair with sites of either species, so the relation need not be transitive.
+`partnerIndex` builds one list per distinct set of species. The reference site $a_0$ has the
+fewest partners including itself, breaking ties by `el` in code-point order and then by
+`lexFrac`, the smallest wrapped $(x,y,z)$. For pure sites this selects the rarest element as
+before. Every partner of $a_0$ seeds a translation.
 
 The reference atom fixes the *seed* translations, and a seed is refined by least squares (Step 9)
 to the nearest local optimum: at a tight pairing radius every seed of one operation reaches the
@@ -3533,13 +3530,13 @@ by first appearance), and a shuffled basis could move the ladder's bricks: a noi
 another. With the order-free choice the operations, residuals and bricks are the same for any order
 of the basis (up to floating-point summation order in the mean offset).
 
-For each rotation $R$ and each same-element candidate partner $\mathbf x_b \in$ `byEl[refEl]`:
+For each rotation $R$ and each partner $\mathbf x_b$ of $a_0$:
 
 $$\mathbf t = \operatorname{frac}\!\big(\mathbf x_b - R\,\mathbf x_{a_0}\big),\qquad
 \operatorname{frac}(u)=u-\lfloor u\rfloor \in [0,1)$$
 
 This is exhaustive over the possible images of $a_0$: any genuine operation $\{R|\mathbf t\}$ must
-send $a_0$ to *some* same-element site, so its translation part is one of these candidates (up to
+send $a_0$ to *some* compatible site, so its translation part is one of these candidates (up to
 the mapping error at that site). The candidate is only a **seed**: it carries the displacement noise
 of $a_0$ and of its partner, so Step 9 refines it by least squares over every site before the
 operation is accepted or its residual recorded. Seeds of the same operation from nearby
@@ -3564,7 +3561,7 @@ For a candidate $\{R|\mathbf t\}$, every basis site $s$ is mapped,
 
 $$\mathbf y_s = R\,\mathbf x_s + \mathbf t ,$$
 
-and paired with its **nearest same-element** site $o(s)$ under a minimum-image Cartesian distance:
+and paired with the **nearest compatible site** (Step 8) $o(s)$ under a minimum-image Cartesian distance:
 
 $$\boldsymbol\delta_s = (\mathbf x_{o} - \mathbf y_s) - \operatorname{round}(\mathbf x_{o} - \mathbf y_s),\qquad
 d_s = \big\| A^{\mathsf T}\boldsymbol\delta_s \big\|_2$$
@@ -3594,7 +3591,9 @@ Three properties matter for interpretation:
 
 1. The test is a **one-way covering test**, not a bijection test: two distinct sites may map onto the
    same partner and the operation is still accepted. No permutation/injectivity check is performed.
-2. Occupancy/element matching is by **exact string equality** of the element token.
+2. Each partner must pass `sharesElement` (Step 8). Distance selects the nearest compatible image
+   even when another candidate has more similar fillings. Counts are compared on entire
+   orbits after the position walk (Step 11).
 3. The minimum image uses component-wise rounding of the fractional difference. For orthogonal cells
    this is the true minimum image; for oblique cells it can return a *larger* distance than the true
    minimum, so residuals are, if anything, over-estimated and symmetry under-detected there.
@@ -3838,7 +3837,7 @@ operations' residuals. At tight tolerances that is a group; at loose ones it nee
 matched to the detected operation $k$ with the same rotation and the nearest translation, accepted
 when the Cartesian translation mismatch is at most $\varrho_a+\varrho_b+\varrho_k+10^{-5}$ Å
 (`productTable()`, evaluated lazily and memoised). The bound follows from the residuals: each
-operation maps every site to within its residual of a same-element site, so the product maps every
+operation maps every site to within its residual of a compatible site, so the product maps every
 site to within $\varrho_a+\varrho_b$, and two same-rotation operations sending a site to the same
 partner differ by at most the sum of all three. Translations of one rotation are at least $\tau$
 apart (Step 8 dedup), so the nearest one is the only candidate.
@@ -3861,6 +3860,35 @@ $H$ (which starts as the identity):
 A group closed at a tighter threshold is still a closed subset at a looser one, so the reported
 group never shrinks as the tolerance loosens. Both procedures are greedy: the result is closed
 within the product match, and maximal in practice, but maximality is not proven.
+
+**Equal fillings within an orbit.** After `groupsByThreshold`, `fillingWalk` examines each distinct
+position group once. `symmetryModel.js` supplies $N=N_x N_y N_z$, the unit cells in the box.
+For an orbit of $m$ sites, the counts $n_{sk}$ include each real element and
+$n_{s,\mathrm{empty}}=n_{s,\mathrm{Va}}+\max(0,N-\texttt{count}_s)$.
+The total count includes listed vacancies, which have no separate column.
+Discard columns absent everywhere. Let $K$
+be the remaining number of kinds. Singletons and one-kind orbits pass automatically. The
+other orbits in this candidate group share the chance limit equally. With $g$ such orbits,
+`fillingsEqual` computes
+
+$$e_k=\frac{1}{m}\sum_s n_{sk},\qquad
+X^2=\sum_{s,k}\frac{(n_{sk}-e_k)^2}{e_k},\qquad
+d=(m-1)(K-1),\qquad p=Q(d/2,X^2/2).$$
+
+Reject equality only for $p<0.0026997960632602/g$ (Bonferroni, two-sided 3σ).
+`gamma.js` supplies the regularised upper incomplete gamma function, using a series for the
+lower tail and a continued fraction for the upper tail. This is a Pearson approximation.
+Small expected counts and correlations between cells can affect its calibration.
+
+**Closed subgroup selection.** If all orbits pass, `fillingSubgroup` keeps the original operations
+in order. Otherwise start with the identity. Offer operations that fix every site first, then
+the rest in increasing order of the mean two-site $X^2$ over moved sites and their images,
+breaking ties by `opKey`. For each offer, add all products in both orders until closed under
+the same `productTable`. Accept only if the closure stays inside the position group and all
+its orbits pass, recounting $g$ for that trial. Offers known to generate the same rejected
+closure can be skipped until the accepted group changes. If the resulting group is smaller
+than the previous rung's, retain the previous group. This greedy rule preserves a nondecreasing
+operation count without requiring consecutive groups to be nested.
 
 **What closed means here.** The match allows $\varrho_a+\varrho_b+\varrho_k$, which can approach
 3 Å on the last rungs of the 1 Å ladder. In a small cell almost any translation is that close to a
@@ -3894,13 +3922,15 @@ well-known structures in eight cells found none. The card shows it as such, with
 
 #### Step 12. The reported space group at the selected tolerance
 
-`spaceGroupAtTolerance(A, basis, τ, passTol)` produces the headline of the Detected SG card:
+`spaceGroupAtTolerance(A, basis, τ, passTol, N)` produces the headline of the Detected SG card:
 
 1. Run one detection pass (Steps 7–9) at $\tau' = \max(\text{passTol}, \tau, 10^{-3})$ Å — its
    lattice strain bound, pairing radius $2\tau'$ and near-duplicate radius $\tau'$.
    `describeSymmetry` passes `passTol = max(τ, 1 Å)`, the ladder's own pass (Step 13); the default
    `passTol = τ` is a cheaper pass at τ alone.
-2. Walk its residual thresholds $\le\tau$ (Step 11) and take the group holding at the last one.
+2. Walk its residual thresholds $\le\tau$ and apply the orbit filling test (Step 11).
+   Take the group holding at the last one. Only when fillings lowered the group, also return
+   `positionOnlyGroup` and the largest element difference in the rejected orbits.
 3. Classify it (Step 10) with `tolFrac = max(τ, 10⁻⁶)/meanEdge(A)`.
 
 `maxResidual` is the **worst residual of the operations returned** (0 only when that group is the
@@ -3927,10 +3957,10 @@ tens of milliseconds for the 52-site GaNb₄Se₈ and GaTa₄Se₈ bases.
 
 #### Step 13. The tolerance ladder
 
-`symmetryLadder(A, basis, tolMax, latticeTol)` builds the coloured brick strip from **one** detection
+`symmetryLadder(A, basis, tolMax, latticeTol, N)` builds the coloured brick strip from **one** detection
 pass at the loosest tolerance (`tolMax`; the app passes **1.0 Å**):
 
-1. Walk every distinct residual threshold $r_i$ (Step 11). The group at $r_i$ holds over
+1. Walk every distinct residual threshold $r_i$ with the same filling test (Step 11). The group at $r_i$ holds over
    $[r_i, r_{i+1})$; the last one extends to `tolMax`.
 2. Classify each distinct group once (`tolFrac = tolMax/meanEdge`).
 3. Consecutive thresholds with the same symbol are **merged**; the merged brick keeps its first
@@ -3948,11 +3978,11 @@ one operation at every tolerance.
 
 #### Step 14. Site orbits (Wyckoff structure) and site symmetry
 
-`siteOrbits(A, basis, ops, τ)` partitions the basis into symmetry orbits with a union–find
+`siteOrbits(A, basis, ops, τ)` uses the retained operations to partition the basis into orbits with a union–find
 (disjoint-set with path halving):
 
 - For every operation of the reported group and every site $i$: map $\mathbf x_i \to \mathbf y$, find the
-  **nearest same-element** site $j$ with $d(\mathbf y,\mathbf x_j) < \tau$, and `union(i, j)`.
+  **nearest compatible site** (Step 8) $j$ with $d(\mathbf y,\mathbf x_j) < \tau$, and `union(i, j)`.
 - Group members by root. The orbit's `size` is its multiplicity **in the given cell**; the
   representative is its **first member in basis order** (i.e. lowest reference number).
 - The **site symmetry** is the stabiliser of the representative: the distinct rotation parts $R$ of
@@ -3998,7 +4028,14 @@ Letters that multiplicity and site symmetry fix alone do not depend on the origi
 shifted origin usually fits no form and gets no letter (diamond described with its atoms at 0 and
 ¼ — origin choice 1 — gets no letter for its 8-fold site, because the table uses origin choice 2).
 
-Orbits are not rendered on the Run Dashboard card itself; they flow into the AI-assistant context
+For a mixed orbit or one with any vacancies, `orbitFilling` pools each kind's count over its members
+and divides by $mN$. Both `detect_symmetry` and the run context give these fractions as `filling`,
+including `empty` for both missing copies and `Va`. An all-vacancy site gives `{empty: 1}`.
+Full pure real-element orbits omit the field. The optional
+`position_only_group` records the group before a filling-driven lowering.
+`measure_symmetry_lowering` uses the retained parent and notes any such restriction.
+
+The Wyckoff labels flow into the AI-assistant context
 (`runContext.js` → `symmetryContext()` → `symmetry.sites`, ranked by mean displacement, capped at 12
 sites), where `multiplicity` is the orbit's size in the given cell and `wyckoff` is the
 naming-cell pair `` `${orbit.wyckoffMultiplicity ?? orbit.size}${orbit.wyckoff}` `` — the rule of
@@ -4018,11 +4055,12 @@ its primitive cell (`4a`/`4b`). Pinned by `llm/__tests__/runContextWyckoff.test.
 - **Space group**: `symmetry.spaceGroup`, with `No. <n> · <pointGroup>` beneath, and a tooltip
   `Point group <pg> · fits to <maxResidual.toFixed(3)> Å`. The `No.` part is omitted whenever
   `spaceGroupNumber` is `null` — a crystal class, a `≥` lower bound, `undetermined` or
-  `not analysed`. For the last two `maxResidual` is `NaN` and the tooltip currently prints
-  `fits to NaN Å`, and the `reason` of a skipped structure is not shown anywhere on the card;
-  the card's info badge also still says the symbol is reported in the given cell "up to an axis
-  permutation", which Step 10f superseded. Those are `ModelSummary.jsx` wording issues, not
-  finder results.
+  `not analysed`. A skipped analysis shows its reason.
+- **Fillings.** If fillings lower the group, the card gives the position-only symbol and the
+  largest range of an element in a rejected orbit. Ties favour the higher maximum and then
+  code-point order. Percentages use integers except within one percentage point of 0 or 100,
+  where the smaller share has two significant digits. The card lists up to three mixed or
+  partly empty orbits and counts the remainder. A site of nothing but `Va` is not listed. The help explains the 3σ rule.
 - **Operations**: `symmetry.nSpace`.
 - **Space group vs. tolerance**: the ladder bricks. Brick **fill** is
   `color-mix(in srgb, var(--accent) P%, var(--panel-raised))` with
@@ -4085,7 +4123,7 @@ Flask mode the equivalent work happens server-side in Python: the parsers and
 inside `useMemo`, unlike the KDE and PCA-KDE paths, which use Web Workers.
 
 **Cost and the basis cap.** The $3^9$ lattice scan (Step 7) is repeated on every pass. The
-partner search of Steps 9 and 14 uses a **cell list** (`partnerIndex()`): same-element sites are
+partner search of Steps 9 and 14 uses a **cell list** (`partnerIndex()`): compatible sites are
 binned on a fractional grid whose bins are at least $r\,|\mathbf b_i|$ wide ($r$ = the matching
 radius, $\mathbf b_i$ = reciprocal vectors), so an image only visits its own and the neighbouring
 bins; each seed costs about $N$ times a few neighbours instead of $N\cdot\bar N_e$. Measured on a
@@ -4284,8 +4322,13 @@ letter is kept only when its multiplicity still matches.
 $$U_{ij} = \frac{V_{ij}}{a^*_i a^*_j},\quad a^*_i=\sqrt{(G^{-1})_{ii}};\qquad
 U_\mathrm{eq} = \tfrac13\operatorname{tr}(VG).$$
 
+The CIF takes the operations and orbits from `analyseSymmetry` at the brick tolerance.
+Only the members retained together by Step 11 contribute to a site's average.
 Occupancy per element is $\sum_{s}\texttt{elementCounts}_s[e] / (\text{members}\times\prod_i N_i)$: a
-mixed site is several rows at one position, and a site with missing copies is below 1. $Z$ is the gcd
+mixed site is several rows at one position, and a site with missing copies is below 1.
+Listed `Va` atoms retain their own rows, occupancy and contribution to $U$. A site described
+in a filling comment as 60 % empty can therefore have a `Va` row of occupancy 0.6000.
+The card's element list and totals also include those atoms. $Z$ is the gcd
 of the cell's atom counts when they are integers, else the gcd of the multiplicities.
 
 **Atoms per cell, file against box (`atomCountErrors`).** The occupancy divides by the orbit's
@@ -4317,7 +4360,8 @@ RMC configuration" (the header's first line and `_audit_creation_method`; never 
 the local-symmetry interview, 2026-10-24). A header comment records the source, the group,
 its ladder range, $\tau_\mathrm{CIF}$, the operation count and worst residual, the cell
 transformation, $\boldsymbol\delta$, the largest and rms symmetrization shift, and the definitions of
-$U$ and the occupancy. Then come `_cell_*`, `_space_group_crystal_system`,
+$U$ and the occupancy. `writeCif` includes the card's filling notes as ASCII comments
+under the same conditions (`3 sigma`). Then come `_cell_*`, `_space_group_crystal_system`,
 `_space_group_name_H-M_alt` and `_symmetry_space_group_name_H-M` (CIF spelling: `P 21/c`,
 `F d -3 m :2` for origin choice 2, `R 3 m :H`), `_space_group_IT_number` /
 `_symmetry_Int_Tables_number`, the
@@ -4384,6 +4428,7 @@ Problems row, including the refusal of a file that would lose atoms.
 | search space | `latticePointOps()` | $3^9=19\,683$ | — | 6960 have $\lvert\det R\rvert=1$ |
 | `MAX_SYMMETRY_SITES` | `symmetryModel.js` | `2000` | sites | larger bases are not analysed (`skipped: true`), and the ladder is empty |
 | `MAX_SYMMETRY_OPS` | `symmetryModel.js` | `384` | operations | lattice rotations × pure translations (`operationEstimate`, at $\max(\tau,1.0)$ Å) above which a structure is not analysed (`skipped: true`) and the ladder is empty |
+| `ALPHA` | `siteFillings.js` | `0.0026997960632602` | probability | divided among multi-site orbits with two or more kinds |
 | `ELIMINATION_MAX_OPS` | `symmetry.js` | `256` | operations | the quadratic elimination of Step 11 runs only up to this many candidate operations |
 | $\tau_\mathrm{CIF}$ | `symmetryCif.js` `brickTolerance()` | brick `from` $+10^{-6}$ | Å | tolerance of a brick's CIF: orbits, site symmetries and the stabilizer projection (Part C) |
 | closure defect limit | `averageStructure.js` `exactGroup()` | `0.25` | cell fractions | a detected set whose products miss by this much is not exported |
@@ -4460,10 +4505,9 @@ Problems row, including the refusal of a file that would lose atoms.
   edges (Step 12). A zero or non-integer
   supercell entry is guarded in the *cell* division but not in the *fold into one cell*, giving a
   collapsed one-site basis and a spurious high-symmetry answer (Steps 1 and 5).
-- **A reference site's species is whatever appeared first.** `acc.element` is set once and never
-  re-checked, while `atomIndices` is keyed per (element, reference number). A chemically mixed or
-  swapped site is presented to the finder as a single pure species, and the card's "sites"
-  sub-labels can exceed the number of basis sites actually analysed (Step 5).
+- **Small differences in filling can go undetected.** A passing orbit means the counts are
+  compatible at the box's sampling resolution (Step 11). A site with no atoms at all has
+  no reference row, so the test cannot reconstruct a completely missing site.
 - **Orbits and site symmetries are evaluated at a looser radius than the group.** `siteOrbits` is
   called with the raw $\tau$, not with the `maxResidual` at which the group was accepted (Step 14).
 - **No cell volume, no number density** is reported by this page (see the note after Step 5).

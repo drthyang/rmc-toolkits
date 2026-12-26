@@ -172,6 +172,7 @@ const symmetryContext = (structure, symmetry) => {
         space_group: `${symmetry.spaceGroup}`
             + `${symmetry.spaceGroupNumber ? ` (No. ${symmetry.spaceGroupNumber})` : ''}`
     };
+    if (symmetry.positionOnlyGroup) block.position_only_group = symmetry.positionOnlyGroup;
     if (symmetry.pointGroup) block.point_group = symmetry.pointGroup;
     if (Number.isFinite(symmetry.nSpace)) block.n_ops = symmetry.nSpace;
     if (Number.isFinite(symmetry.toleranceA)) block.tolerance_A = roundSig(symmetry.toleranceA, 2);
@@ -209,6 +210,7 @@ const symmetryContext = (structure, symmetry) => {
             // not 4a. The same rule as symmetryModel's orbitLabel(), which this
             // module may not import.
             if (orbit.wyckoff) site.wyckoff = `${orbit.wyckoffMultiplicity ?? orbit.size}${orbit.wyckoff}`;
+            if (orbit.filling) site.filling = orbit.filling;
             if (orbit.site) site.site_sym = orbit.site;
             if (Array.isArray(orbit.rep)) site.frac = orbit.rep.map((value) => roundSig(value, 3));
             const disps = (orbit.members || [])

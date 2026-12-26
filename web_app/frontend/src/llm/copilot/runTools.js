@@ -72,6 +72,7 @@ const SECTION_SHAPES = {
     },
     symmetry: {
         space_group: 'string',
+        'position_only_group?': 'string',
         'point_group?': 'string',
         'n_ops?': 'number',
         'tolerance_A?': 'number',
@@ -86,6 +87,7 @@ const SECTION_SHAPES = {
             multiplicity: 'number',
             'wyckoff?': 'string',
             'site_sym?': 'string',
+            'filling?': { '*': 'number' },
             'frac?': XYZ,
             'mean_disp_A?': 'number',
             'max_disp_A?': 'number'

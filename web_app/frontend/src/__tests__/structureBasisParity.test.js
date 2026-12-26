@@ -15,7 +15,7 @@
 // relative. The two runtimes take the same floating-point steps in the same
 // order and differ only where their cos/sin/atan2 do (measured on the demo:
 // 2.3e-16 in frac, 8e-17 in dispA, 1.3e-19 in covFrac). A changed convention
-// (÷ (n − 1), a majority species, a fold about zero) moves values far more.
+// (÷ (n − 1), a first-atom species, a fold about zero) moves values far more.
 
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -55,8 +55,15 @@ describe('average-structure basis parity (structure_basis_fixture.json)', () => 
         expect(demo).toHaveLength(52);
         expect(coordsOnly).toEqual([]);
         const mixed = synthetic.find((site) => site.referenceNumber === 1);
-        expect(mixed.el).toBe('Ta');
+        expect(mixed.el).toBe('Nb');
         expect(mixed.elementCounts).toEqual({ Ta: 12, Nb: 20 });
+        expect(Object.keys(mixed.elementCounts)[0]).toBe('Ta');
+        const tie = synthetic.find(site => site.referenceNumber === 12);
+        expect(tie).toMatchObject({ el: 'Ga', elementCounts: { In: 16, Ga: 16 } });
+        expect(Object.keys(tie.elementCounts)[0]).toBe('In');
+        expect(synthetic.find(site => site.referenceNumber === 15)).toMatchObject({
+            el: 'Cu', count: 32, elementCounts: { Cu: 12, Va: 20 }
+        });
         expect(synthetic.some((site) => site.count === 1)).toBe(true);
         expect(synthetic.some((site) => site.frac[0] < 0.01 && site.frac[2] > 0.99)).toBe(true);
     });

@@ -48,6 +48,7 @@
 // Fractional coordinates are COLUMN vectors, as in symmetry.js: x' = R·x + t; cell rows
 // A = [a, b, c] (Å). Covariances are fractional (cell fractions²) until the CIF's U_ij.
 
+import { byAbundance } from './siteLabel.js';
 import { analyseSymmetry } from './symmetryModel.js';
 import { applySetting, POINT_GROUP_SYSTEM } from './spaceGroupSymbol.js';
 import { inv3, isClosedSet } from './symmetry.js';
@@ -471,10 +472,10 @@ export function symmetryAveragedStructure(structure, tol) {
   const analysis = analyseSymmetry(structure, tol);
   if (!analysis) throw new Error('This structure has no average-structure basis to export.');
   if (analysis.skipped) throw new Error(analysis.reason);
-  const { A, sg, found, positions } = analysis;
+  const { A, sg, basis, N: nCells, found, positions } = analysis;
   if (!sg.ops.length || !found.length) throw new Error('No symmetry operation fits at this tolerance.');
   // Atoms without a reference number are on no average site, so the file would lack them.
-  const unplaced = (structure.totalAtoms ?? 0) - structure.basis.reduce((n, b) => n + (b.count ?? 1), 0);
+  const unplaced = (structure.totalAtoms ?? 0) - basis.reduce((n, b) => n + b.count, 0);
   if (unplaced > 0) {
     throw new Error(`The CIF was not written, atoms without a reference number: ${unplaced}. They are on no average site, so the file would lack them.`);
   }
@@ -523,7 +524,6 @@ export function symmetryAveragedStructure(structure, tol) {
   const Gstar = inv3(G);
   const aStar = [0, 1, 2].map((i) => Math.sqrt(Gstar[i][i]));
 
-  const nCells = (structure.supercell || [1, 1, 1]).reduce((p, v) => p * Math.max(v, 1), 1);
   let maxShift = 0;
   let shiftSq = 0;
   let shiftWeight = 0;
@@ -531,12 +531,12 @@ export function symmetryAveragedStructure(structure, tol) {
   const written = [];
   const sites = found.map((orbit, i) => {
     const members = orbit.index.map((k) => {
-      const b = structure.basis[k];
+      const b = basis[k];
       return {
         pos: add(b.mean ?? b.frac, delta),
         cov: b.covFrac ?? ZERO3(),
-        weight: b.count ?? 1,
-        elementCounts: b.elementCounts ?? { [b.el]: b.count ?? 1 },
+        weight: b.count,
+        elementCounts: b.elementCounts,
       };
     });
     const avg = averageOrbit(ops, members, A, tol);
@@ -563,7 +563,7 @@ export function symmetryAveragedStructure(structure, tol) {
     for (const m of members) for (const [el, c] of Object.entries(m.elementCounts)) counts[el] = (counts[el] || 0) + c;
     const elements = Object.entries(counts)
       .filter(([, c]) => c > 0)
-      .sort(([p, cp], [q, cq]) => cq - cp || (p < q ? -1 : 1))
+      .sort(byAbundance)
       .map(([element, c]) => ({ element, occupancy: c / (members.length * nCells) }));
     const boxAtoms = Object.fromEntries(Object.entries(counts).map(([el, c]) => [el, (c / nCells) * setting.ratio]));
     written.push({ elements, multiplicity: images.length, boxAtoms });
@@ -618,6 +618,7 @@ export function symmetryAveragedStructure(structure, tol) {
     sites,
     formula: { counts: Object.fromEntries(Object.entries(cellCounts).map(([el, v]) => [el, v / Z])), Z },
     provenance: {
+      ...analysis.fillings,
       tol,
       maxResidual: sg.maxResidual,
       nSpace: sg.nSpace,

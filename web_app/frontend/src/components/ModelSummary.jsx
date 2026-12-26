@@ -3,11 +3,12 @@
 
 import React, { useContext, useMemo, useState } from 'react';
 import { describeSymmetry, toleranceLadder } from '../symmetryModel';
+import { fillingNotes, fillingHelp } from '../siteFillingText';
 import { brickCif } from '../symmetryCif';
 import { downloadBlob } from '../figureExport';
 import { moveRatios } from '../moveStats';
 import { SymTolContext } from '../symTolContext';
-import { Chip, Stat, StatRail, useIssue, useReportIssue, useResolveIssue } from '../ui';
+import { CardNote, Chip, Stat, StatRail, useIssue, useReportIssue, useResolveIssue } from '../ui';
 import InfoBadge from '../ui/InfoBadge';
 import './ModelSummary.css';
 
@@ -273,7 +274,7 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
                                     are tested for the symmetry operations {'{R | t}'} that map them onto
                                     themselves within a position tolerance (Å). Each matching operation is
                                     split into a rotation and a translation part, so screw axes and glide
-                                    planes are named as such, giving the Hermann–Mauguin symbol and number.
+                                    planes are named as such, giving the Hermann–Mauguin symbol and number.{' '}{fillingHelp}
                                 </p>
                                 <p>
                                     It runs entirely in your browser — no fitting or external service.
@@ -370,6 +371,7 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
                                     );
                                 })}
                             </div>
+                            {fillingNotes(symmetry).map(note => <CardNote key={note}>{note}</CardNote>)}
                         </Stat>
                     )}
                 </StatRail>
