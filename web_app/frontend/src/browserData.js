@@ -90,13 +90,13 @@ const isSupportedFile = (name) => (
 const basename = (path) => path.split('/').pop() || path;
 const dirname = (path) => path.includes('/') ? path.split('/').slice(0, -1).join('/') : '';
 
-const runStemFromOutputName = (name) => {
+export const runStemFromOutputName = (name) => {
     const patterns = [
         [0, /^(.+)-\d{2,}\.log$/],
         [1, /^(.+)-EXAFS-.+_[QR]_OUTPUT\.csv$/],
         [1, /^(.+)_FT_XFQ\d+\.csv$/],
         [1, /^(.+)_[FS]Q\d+\.csv$/],
-        [1, /^(.+)_bragg(?:_.+)?\.csv$/],
+        [3, /^(.+)_Xray_PDF\d*\.csv$/],
         [1, /^(.+)_PDF(?:partials|\d+)?\.csv$/],
         [2, /^Frac_coord_(.+)\.txt$/]
     ];
@@ -104,7 +104,9 @@ const runStemFromOutputName = (name) => {
         const match = name.match(pattern);
         if (match) return { priority, stem: match[1] };
     }
-    return null;
+    // A free bank name must yield to every known ending, even an unplotted one.
+    const bank = /^(.+)_bragg(?:_.+)?\.csv$/.exec(name);
+    return bank && detectPlotKind(name) === 'bragg' ? { priority: 1, stem: bank[1] } : null;
 };
 
 // Why a `.rmc6f` cannot be the run's configuration, or null when it can: a
@@ -129,29 +131,35 @@ export const structureFileProblem = async (file) => {
 // differently from the backend and the CLI.
 const byCodePoint = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
+const depth = (path) => path.split('/').length - 1;
+
 // The run's configuration among `candidates` (the usable .rmc6f files of
 // `files`), by the rule of parsers.find_run_configuration(): the one whose stem
-// matches the highest-priority run output (ties by lower-cased output name),
-// else the first by path. Undefined with no candidate.
+// matches an output beside it, else the first by path. In both cases prefer
+// the shallowest folder, then use the usual order within that depth.
 export const pickStructureFile = (files, candidates) => {
-    const rmc6fFiles = [...candidates].sort((a, b) => byCodePoint(a.path, b.path));
+    const rmc6fFiles = [...candidates].sort((a, b) => depth(a.path) - depth(b.path) || byCodePoint(a.path, b.path));
     const rmc6fByLocationAndStem = new Map(
         rmc6fFiles.map((file) => [`${dirname(file.path)}/${file.name.replace(/\.rmc6f$/, '')}`, file])
     );
     const outputStems = files
-        .map((file) => {
+        .flatMap((file) => {
             const stemMatch = runStemFromOutputName(file.name);
-            if (!stemMatch) return null;
-            return {
+            if (!stemMatch) return [];
+            const output = {
                 ...stemMatch,
+                depth: depth(file.path),
                 directory: dirname(file.path),
                 sortName: file.name.toLowerCase()
             };
+            // box_Xray_PDF1.csv can also be the neutron PDF of box_Xray.
+            if (output.priority !== 3) return [output];
+            return [output, { ...output, priority: 4, stem: output.stem + '_Xray' }];
         })
-        .filter(Boolean)
-        .sort((a, b) => a.priority - b.priority
+        .sort((a, b) => a.depth - b.depth || a.priority - b.priority
             || byCodePoint(a.sortName, b.sortName)
-            || byCodePoint(a.stem, b.stem));
+            || byCodePoint(a.stem, b.stem)
+            || byCodePoint(a.directory, b.directory));
 
     for (const output of outputStems) {
         const match = rmc6fByLocationAndStem.get(`${output.directory}/${output.stem}`);
@@ -481,13 +489,15 @@ const rwp = (x, observed, fitted) => {
 const EXPERIMENTAL_LABEL = /exp|obs/i;
 const CALCULATED_LABEL = /calc|rmc|fit/i;
 
+export const isExperimental = (label) => EXPERIMENTAL_LABEL.test(label);
+
 export const rwpColumns = (labels, nColumns = labels.length) => {
     if (nColumns < 3) return null;
     const names = labels.slice(1, nColumns).map((label) => String(label ?? ''));
     const experimental = [];
     const calculated = [];
     names.forEach((name, offset) => {
-        if (EXPERIMENTAL_LABEL.test(name)) experimental.push(offset + 1);
+        if (isExperimental(name)) experimental.push(offset + 1);
         else if (CALCULATED_LABEL.test(name)) calculated.push(offset + 1);
     });
     if (experimental.length && calculated.length) return [calculated[0], experimental[0]];

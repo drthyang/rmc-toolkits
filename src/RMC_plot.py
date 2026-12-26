@@ -15,6 +15,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 from rmc_toolkits.parsers import read_chi as _package_read_chi, rwp as _package_rwp, rwp_columns  # noqa: E402
+from rmc_toolkits.plots import detect_plot_kind  # noqa: E402
 
 plt.rcParams['font.family'] = 'Dejavu Sans'
 plt.rcParams['mathtext.fontset'] = 'dejavusans'
@@ -123,6 +124,8 @@ def main():
     # Real space G(r) - Neutron (PDF*.csv)
     pdf_files = sorted(glob.glob(os.path.join(input_dir, '*PDF*.csv')), key=_pdf_idx)
     for fpath in pdf_files:
+        if detect_plot_kind(fpath) not in ("npdf", "pdf_partials"):
+            continue
         x = _pdf_idx(fpath)
         plot_title_suffix = fpath.split('.csv')[0].split('_')[-1]
         

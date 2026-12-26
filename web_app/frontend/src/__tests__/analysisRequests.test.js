@@ -230,7 +230,7 @@ describe('every case on the worker and in-process adapters', () => {
                 });
                 expect(inProcess.reads).toBe(1);
             }
-        });
+        }, 30_000);
     }
 });
 

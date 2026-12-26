@@ -130,17 +130,16 @@ Both runtimes implement the same rule, and it is not "the only one there":
   `.rmc6f`, use it") and by the `rmc-triplets` CLI. The directory is globbed for `*.rmc6f` (sorted
   by name); a 0-byte or marker-less candidate (`rmc6f_problem()`, e.g. left by a killed run) never
   hides a usable one. Every file in the directory is tested against `run_stem_from_output_name()`,
-  a table of output-file patterns with an explicit priority: **0** = `<stem>-NN.log`; **1** =
-  `<stem>-EXAFS-*_[QR]_OUTPUT.csv`, `<stem>_FT_XFQ*.csv`, `<stem>_[FS]Q*.csv`, `<stem>_bragg*.csv`,
-  `<stem>_PDF*.csv`; **2** = `Frac_coord_<stem>.txt`. Matches are sorted by `(priority, lowercased
-  filename)` and the first `.rmc6f` whose stem matches wins. If nothing matches, **the first usable
-  `.rmc6f` by name is used**.
+  which ranks logs first, then unambiguous fits, partial PDFs and Bragg files, then
+  fractional-coordinate exports. Only then does the chooser try the two readings of
+  `box_Xray_PDF1.csv`, first `box` and finally `box_Xray`.
+  [Run Dashboard Step 3](run-dashboard.md#step-3--pick-the-structure-file-and-the-run-control-dat)
+  lists the exact endings. Ties go by lower-cased output name, then stem. If nothing matches,
+  **the first usable `.rmc6f` by name is used**.
 * `web_app/frontend/src/browserData.js` → `chooseStructureFile()` (its rule is `pickStructureFile()`) is the parallel implementation,
-  keyed on `directory + '/' + stem` so the match is per-subfolder, with the same priority table and
-  the same tie-breaking: candidates sorted by path and outputs by (priority, lower-cased name,
-  stem), all in code-point order as Python's `sorted()` compares strings (since 0.6.0; before it the
-  browser fell back to directory-walk order and ranked outputs with `localeCompare`, so a
-  multi-model folder could resolve to different files on the two paths).
+  matching each output only to a model in its own folder. Among matches it prefers the shallowest
+  folder, then priority, lower-cased output name, stem and folder path. With no match it takes
+  the shallowest usable model, then the first by path.
 
 **Consequence.** In a multi-configuration folder the page analyses the configuration the run's
 outputs name, which may not be the one the user has in mind. The chosen path is reported (`source`
@@ -1806,23 +1805,10 @@ A run folder can hold several models, and the choice decides what all three pane
 `app.py` → `_find_rmc6f()`: if the resolved target is itself a `.rmc6f` file, use it. Otherwise
 `parsers.find_run_configuration()` (the rule the `rmc-triplets` CLI uses too) globs `*.rmc6f` (error
 if none), keeps the usable candidates (not 0-byte, an Atoms marker in the first 64 KiB), then walks
-the directory's other files in case-insensitive name order and classifies each by
-`run_stem_from_output_name()`, which extracts a run stem at one of three priorities:
-
-| priority | pattern |
-| --- | --- |
-| 0 | `<stem>-NN.log` (2+ digits) |
-| 1 | `<stem>-EXAFS-*_Q_OUTPUT.csv` / `_R_OUTPUT.csv`, `<stem>_FT_XFQ<n>.csv`, `<stem>_FQ<n>.csv`, `<stem>_SQ<n>.csv`, `<stem>_bragg*.csv`, `<stem>_PDF*.csv` |
-| 2 | `Frac_coord_<stem>.txt` |
-
-The `(priority, filename)` list is sorted and the first usable `.rmc6f` whose stem matches wins; with
-no match, the **alphabetically first** usable `.rmc6f` is used.
-
-`browserData.js` → `chooseStructureFile()` uses the same priority ladder and the same tie-breaking
-(candidates by path, outputs by (priority, lower-cased name, stem), code-point order) but matches on
-`dirname + '/' + stem`, so an output file only claims an `.rmc6f` sitting in the *same* subfolder.
-Before 0.6.0 its fallback was the first `.rmc6f` in directory-walk order, so a folder holding several
-models could resolve to a different model on the two paths.
+the directory's other files in case-insensitive name order. The output endings and priorities
+are in [Run Dashboard Step 3](run-dashboard.md#step-3--pick-the-structure-file-and-the-run-control-dat).
+The first match in priority order wins, otherwise the first usable model by name. For a picked
+folder the browser also considers depth as described above.
 
 #### 1b. Metadata
 

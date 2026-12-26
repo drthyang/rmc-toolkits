@@ -721,7 +721,7 @@ actual first shell. The file is the open model's own (`modelPartials` in `browse
 Without one, a partials file under another stem is used only if it is the only such file and no other
 file listed in that folder is named by its stem, alone or followed by `_`, `-` or `.`, as when a model
 was renamed. Two runs whose stems differ only in case are unclear. Otherwise the page shows none ("No
-PDFpartials.csv in this run."), never another run's. In Flask mode the page asks for the partials once
+PDFpartials.csv in this run."), never another run's. For a server folder the page asks for the partials once
 `/api/structure` has named the model. If that request or the partials' own fails, the g(r) tab says "The
 partial g(r) could not be loaded." and the Problems section says why, one line for the page: the site
 table's failure, else the structure's, else the partials'. What failed is asked for again as
@@ -758,6 +758,24 @@ table's failure, else the structure's, else the partials'. What failed is asked 
   bond types, the switch only the guides — pinned by `BondGeometryPage.test.jsx`.
 - **Crop**: the x-range is cut at $\max(6\,\text{Å},\ 2\times$ the furthest active
   $r_\mathrm{max})$ — beyond the first-shell region nothing informs a bond window.
+
+App mounts Bond Geometry on the first visit. Until then the page reads nothing. From then on,
+`useModelPartials.js` reads picked partials at once, even while the page is hidden.
+A rewrite can make the picked `File` unreadable, and the plain folder input gives
+no replacement. With Live Data, a new log line leaves an unchanged model and partials file
+alone, so a slow read can finish and the chart keeps its zoom.
+
+In a server folder the file can appear or change after the model was saved. The next check
+finds it without waiting for another model save. If the page is hidden, the read waits until
+it shows. In both kinds of folder a missing file clears the curve. A file that returns is read
+even if its size and time are the same. An answer for a previous file, model or folder is discarded.
+
+The model card and the partials use the same structure answer, including on a retry. A model
+save can fall between App's folder check and the Dashboard's. If the Dashboard sees
+the save first, Bond Geometry keeps the curve or the read in progress for the model still open.
+It leaves a new read to App's model change for that check only. If the model stays open, the
+next listing checks its partials again. A queued read or retry takes the file version listed
+when it starts.
 
 The panel is display-only: the page never computes a $g(r)$. A run without `PDFpartials.csv` (or
 without the pair in it) gets a slim card — the header row with a one-line note — and the folded

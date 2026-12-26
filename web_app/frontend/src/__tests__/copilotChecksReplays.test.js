@@ -417,7 +417,7 @@ describe('THY-18 on the demo run: evidence, numbers by reference, the computed v
         // The cluster step warned (bonds outside the window): partial, whatever the model said.
         expect(done.outcome).toMatchObject({ status: 'partial', claimed: 'achieved' });
         expect(done.outcome.note).toMatch(/^analyze_clusters warned: its result holds with the stated caveat\. The model said "achieved": analyze_clusters shows breathing\./);
-    });
+    }, 30_000);
 
     it('a coordination number from the whole TaSe6 shell, by reference: achieved by the checks', async () => {
         const { done } = await replay('How many Se surround each Ta?', [

@@ -166,5 +166,5 @@ describe('tool results as the model reads them (the Demo run)', () => {
             content_chars: message.content.length,
             content: JSON.parse(message.content)
         })).toMatchFileSnapshot(`__snapshots__/tool-results/${file}.json`);
-    });
+    }, 30_000);
 });

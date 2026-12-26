@@ -29,8 +29,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import API_BASE_URL from '../api';
-import { plotPayloadError } from '../plotDomain';
-import { hasModelFile, isStaticMode, modelPartials, readAndParseLocalPlotFile } from '../browserData';
+import { isStaticMode } from '../browserData';
+import useModelPartials from '../useModelPartials';
 import { buildElementColors, speciesCounts } from '../atomColors';
 import { BOND_COLORS, PLOT_PALETTE } from '../plotPalette';
 import {
@@ -522,11 +522,8 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
     // (showSymmetry={false}): the Detected SG card stays on the Dashboard and
     // Atomic Density pages.
     const [structure, setStructure] = useState(null);
-    // Flask mode: why the server gave no structure, or no partials.
+    // Flask mode: why the server gave no structure.
     const [structureError, setStructureError] = useState(null);
-    const [partialsError, setPartialsError] = useState(null);
-    // Flask mode: the path of the model the server opened, once it answers.
-    const serverModelRef = useRef(null);
     const isLocalRun = Boolean(localRun);
     const localStructure = localRun?.structure ?? null;
     // The same object while the model file is unchanged, whatever else of a
@@ -557,94 +554,40 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
     }, [isLocalRun, localStructure, localModel]);
     // Another folder's model goes at once; the same folder's stays until its new
     // save is read.
-    useEffect(() => { if (!isLocalRun) setStructure(null); }, [isLocalRun, directory]);
     useEffect(() => {
-        if (isLocalRun) return undefined;
-        setStructureError(null);
-        if (isStaticMode()) {
+        if (!isLocalRun) {
             setStructure(null);
-            return undefined;
+            setStructureError(null);
         }
-        const ask = () => {
-            const answer = axios
-                .get(`${API_BASE_URL}/api/structure`, { params: { dir: directory || '.', maxPoints: STRUCTURE_MAX_POINTS } })
-                .then((response) => usable('structure')(response.data));
-            serverModelRef.current = answer.then((model) => model.source);
-            serverModelRef.current.catch(() => {}); // told below
-            return answer;
-        };
+    }, [isLocalRun, directory]);
+    // Each attempt tells the model card and the partials the same outcome.
+    const readStructure = useCallback((onModel) => {
+        setStructureError(null);
+        const ask = () => axios
+            .get(`${API_BASE_URL}/api/structure`, { params: { dir: directory || '.', maxPoints: STRUCTURE_MAX_POINTS } })
+            .then((response) => usable('structure')(response.data));
         return readServer(ask, {
             pageRef,
             onAnswer: (model) => {
                 setStructure(model);
                 setStructureError(null);
+                onModel({ path: model.source });
             },
             onFailure: (error) => {
                 setStructure(null);
                 setStructureError(error.response?.data?.error || 'No usable answer from the server about the model structure');
+                onModel({ path: null, error });
             }
         });
-    }, [isLocalRun, directory, datasetKey, dataEpoch]);
+    }, [directory]);
 
     // --- Partial g(r) for the window helper. ---------------------------------
     // The run's PDFpartials.csv (when present) shows where the first
     // coordination shell ends, which is how the bond windows are chosen. It is
     // the open model's own (modelPartials), never another run's.
-    const [partials, setPartials] = useState(null);
-    const [partialsLoading, setPartialsLoading] = useState(false);
-    useEffect(() => {
-        let cancelled = false;
-        setPartials(null);
-        setPartialsError(null);
-        // Static mode with no run loaded: there is no backend to ask.
-        if (!localRun && isStaticMode()) {
-            setPartialsLoading(false);
-            return undefined;
-        }
-        setPartialsLoading(true);
-        const show = (parsed) => {
-            if (cancelled) return;
-            setPartials(parsed);
-            setPartialsError(null);
-            setPartialsLoading(false);
-        };
-        if (localRun) {
-            const file = modelPartials(localRun.files, localRun.structureFile?.path)[0];
-            const parsed = file && !file.plotData ? readAndParseLocalPlotFile(file) : file?.plotData;
-            Promise.resolve(parsed ?? null).then(show, () => show(null));
-            return () => { cancelled = true; };
-        }
-        // { partials }, null when the model has none; a failure when the server
-        // did not say which model it opened, or did not send its partials. They
-        // can be refused because the run is still writing them.
-        const ask = async () => {
-            const { files } = usable('files')((await axios.get(`${API_BASE_URL}/api/files`, { params: { dir: directory || '.' } })).data);
-            const model = await serverModelRef.current.catch((error) => {
-                if (hasModelFile(files)) throw error;
-                return null;
-            });
-            const [file] = modelPartials(files, model);
-            if (!file || cancelled) return { partials: null };
-            const { data } = await axios.get(`${API_BASE_URL}/api/plot/data`, { params: { path: file.path } })
-                .catch((error) => { throw Object.assign(error, { file }); });
-            const unusable = plotPayloadError(data);
-            if (unusable) throw new Error(unusable);
-            return { partials: data };
-        };
-        const cancel = readServer(ask, {
-            pageRef,
-            onAnswer: (answer) => show(answer.partials),
-            onFailure: (error) => {
-                setPartials(null);
-                setPartialsError(error.response?.data?.error || error.message);
-                setPartialsLoading(false);
-            }
-        });
-        return () => {
-            cancelled = true;
-            cancel();
-        };
-    }, [localRun, directory, datasetKey, dataEpoch]);
+    const { partials, loading: partialsLoading, error: partialsError } = useModelPartials({
+        directory, datasetKey, dataEpoch, localRun, readStructure, pageRef
+    });
 
     // PDFpartials.csv labels a pair in one order only, so try both.
     const findPartial = useCallback((a, b) => {

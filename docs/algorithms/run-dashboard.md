@@ -133,6 +133,10 @@ resolved `Path`**, so a file matched by several patterns (e.g. `scale_ft.sq` mat
 by `(item['type'] != 'directory', item['name'].lower())` — **directories first, then
 case-insensitive name**.
 
+An empty listing gives “No supported RMCProfile files found in this folder.”
+Before a folder opens, the Dashboard keeps “Open a run folder.”
+A model without plots still gives “No plot files in this folder.”
+
 `_file_payload()` swallows `OSError` from `stat()` and returns `modified = size = None`. Those
 nulls become empty strings in the change signature (Step 9), so **a file whose `stat()` fails is
 invisible to change detection** — it will never trigger a Live Data refresh.
@@ -218,7 +222,7 @@ the unplotted outputs were drawn as Bragg profiles. The list is `_OUTPUT_ENDINGS
 from the RMCProfile manual, the file names in the program and the outputs of real runs. A renamed copy
 such as `box_PDF1_old.csv` has no known ending and is still drawn by the word in it.
 
-**One name has two readings:** a Bragg bank whose own name is one of the listed endings.
+A Bragg bank whose own name is one of the listed endings has two readings.
 `box_bragg_XFQ1.csv` is read as the X-ray F(Q) of a run `box_bragg`, not as the bank `XFQ1` of `box`,
 so it is not plotted; `box_bragg_fit.csv` likewise.
 
@@ -228,11 +232,10 @@ Both engines are tested on one table of run names × endings
 **Known consequences of pattern-only classification** (all reproducible against the bundled demo
 folder, [web_app/frontend/public/demo/](../../web_app/frontend/public/demo/)):
 
-* `GTS_250K_XFQ1.csv` (the x-ray F(Q)) matches **nothing** — `_FQ\d+` requires an underscore
-  immediately before `FQ`, and `XFQ1.csv` supplies an `X`. That file is indexed but never charted
-  (in the demo run it duplicates `GTS_250K_FQ1.csv` at higher precision).
-* `GTS_250K_FQ1partials.csv` matches nothing (it does not end in `_FQ<n>.csv`), so partial F(Q) files
-  are silently skipped. Partial *PDF* files have a kind of their own (`PDFpartials.csv`).
+* `GTS_250K_XFQ1.csv` matches the unplotted `_XFQ<n>.csv` ending. In the demo it duplicates
+  `GTS_250K_FQ1.csv` at higher precision.
+* `GTS_250K_FQ1partials.csv` matches the unplotted `_FQ<n>partials.csv` ending.
+  Partial PDFs (`PDFpartials.csv`) have their own plot kind.
 * `_FQ<n>` and `_SQ<n>` accept **any dataset number**, like `_FT_XFQ<n>` and the stem chooser;
   until 2026-09 they
   matched only the literal `_FQ1.csv` / `_SQ1.csv`, so a second reciprocal-space dataset was never
@@ -264,18 +267,29 @@ neither charted nor listed on this page.
 
 A run folder usually holds several `.rmc6f` files (e.g. the working configuration and an
 `…AVERAGE.rmc6f`). The chosen one is the `.rmc6f` whose **stem matches an output file's stem**,
-searched in this priority order. The stem is always **capture group 1** of the matching pattern; the
-last column names the kind of output file the pattern matches, not the value extracted:
+searched in this priority order. Here `<n>` means one or more digits 0–9.
 
-| Priority | Output-name pattern | Matches (stem = group 1) |
+| Priority | Name around `<stem>` | Output |
 |---|---|---|
-| 0 | `^(.+)-\d{2,}\.log$` | run log (`GTS_250K-01.log` → `GTS_250K`) |
-| 1 | `^(.+)-EXAFS-.+_[QR]_OUTPUT\.csv$` | EXAFS |
-| 1 | `^(.+)_FT_XFQ\d+\.csv$` | xPDF |
-| 1 | `^(.+)_[FS]Q\d+\.csv$` | S(Q) |
-| 1 | `^(.+)_bragg(?:_.+)?\.csv$` | Bragg |
-| 1 | `^(.+)_PDF(?:partials\|\d+)?\.csv$` | PDF |
-| 2 | `^Frac_coord_(.+)\.txt$` | fractional-coordinate export |
+| 0 | `<stem>-<NN>.log` (at least two digits) | run log |
+| 1 | `<stem>-EXAFS-<…>_Q_OUTPUT.csv` or `_R_OUTPUT.csv` | EXAFS |
+| 1 | `<stem>_FT_XFQ<n>.csv` | xPDF |
+| 1 | `<stem>_FQ<n>.csv` or `<stem>_SQ<n>.csv` | F(Q) or S(Q) |
+| 1 | `<stem>_PDF<n>.csv`, also without the number, unless the stem ends in `_Xray` | neutron G(r) |
+| 1 | `<stem>_PDFpartials.csv` | partial PDFs |
+| 1 | `<stem>_bragg.csv` or `<stem>_bragg_<bank>.csv` classified as Bragg in Step 2 | Bragg |
+| 2 | `Frac_coord_<stem>.txt` | fractional-coordinate export |
+| 3 | `<stem>_Xray_PDF<n>.csv`, also without the number | X-ray G(r) of `<stem>` |
+| 4 | Same file | neutron G(r) of `<stem>_Xray` |
+
+`box_Xray_PDF1.csv` has two readings. A file such as `box_Xray_PDFpartials.csv` or
+`Frac_coord_box_Xray.txt` names `box_Xray` unambiguously and takes precedence in the same
+folder. With only `box_a.rmc6f`, `box_a_Xray.rmc6f` and `box_a_Xray_PDF1.csv`, the names
+cannot tell which run wrote the PDF. The chooser prefers `box_a` by convention.
+
+`box_bragg_b_PDF1.csv` names `box_bragg_b`. A repeated `_bragg` or `-EXAFS-` splits at the last one that fits.
+Calculated-only PDFs and unplotted CSVs do not choose a model. Both runtimes use the
+[run name tests](../../web_app/frontend/src/__tests__/fixtures/run_names.json).
 
 **Only usable candidates take part.** A `.rmc6f` that is empty (0 bytes) or shows no Atoms marker
 (`/^\s*atoms\b/i`) in its first 64 KiB — typically left by a killed run — is skipped
@@ -288,14 +302,11 @@ why (`No usable .rmc6f file: new_x.rmc6f (empty (0 bytes))`). In the browser thi
 usable file is found `structureError` is `null` — each page parses the file on demand and shows its
 own loading cue (the Dashboard's is "Loading structure…").
 
-Candidates are sorted by (priority, lowercase filename) and the first whose stem has a matching
-usable `.rmc6f` wins; otherwise the **first** usable `.rmc6f` by name is used. Both runtimes break
-ties in code-point order, as Python's `sorted()` compares strings: candidates by path, outputs by
-(priority, lower-cased name, stem). Before 0.6.0 the browser fell back to the enumeration order of the
-directory pick and ranked outputs with `localeCompare`, so the two could disagree. The browser
-additionally keys the stem map by `dirname/stem`, so matching is per-subfolder; the Python only
-ever looks at one directory. In Python the rule is one function, `parsers.find_run_configuration()`,
-shared by the backend (`_find_rmc6f()`) and the `rmc-triplets` CLI.
+An output names a usable `.rmc6f` only in its own folder. Among matches the shallowest folder
+wins, then priority, lower-cased output name, stem and folder path, in code-point order.
+With no match, take the shallowest usable `.rmc6f`, then the first by path. Reordering the
+same files on a Live Data check leaves the choice unchanged. Python lists just one folder.
+The backend (`_find_rmc6f()`) and `rmc-triplets` share `parsers.find_run_configuration()`.
 
 The package function `read_structure(directory)` (a `Frac_coord_*.txt` reader, not used by the
 page) applies the same principle to its **pair** of files: `Frac_coord_<stem>.txt` is paired with
@@ -528,6 +539,10 @@ during a Live Data re-parse the strip transiently shows only the first log's cur
 only**: in Flask mode `related_r_value_logs()` always reads every same-stem log on disk regardless
 of what the user hid.
 
+The χ² card lists the joined logs in sequence. For a picked folder it uses the parsed
+`sourceNames`. For a server folder it uses the same group as the chart's file signature,
+including hidden logs. This needs no extra request.
+
 ---
 
 ### Step 5 — Compute the numbers
@@ -622,7 +637,7 @@ in `browserData.test.js`.
 
 Displayed as a chip, `Number(metrics.rwp).toPrecision(4)` — **4 significant digits** — or `—` when
 the metric is the null sentinel (`Dashboard.jsx` → `renderRwpChip()`, shared by the plot card and
-the R-value panel).
+the R-value panel). The chip is neutral at every value.
 
 #### 5b. `pdf_index`
 
@@ -810,9 +825,9 @@ The SVG renderer does apply presentation-only adjustments. These are documented 
 **Plot rendering, interaction, and figure export** section; the ones that change what a dashboard
 user sees or reads off a chart are:
 
-* **`/exp/i` markers are conditional.** Series whose label matches `/exp/i` are treated as measured
+* **Measured markers are conditional.** Series whose label matches `/exp|obs/i` are treated as measured
   data and drawn first as hollow markers (radius 2.8) with the calculated curve on top **only when
-  the chart contains both at least one `/exp/i` series and at least one non-`/exp/i` series**
+  the chart contains both a matching and a non-matching series**
   (`paired = experimental.length > 0 && calculated.length > 0`). Otherwise file order is kept and
   every series draws as a plain polyline.
 * **Autoscale in y follows the x window.** The y domain is computed only from `y` values whose
@@ -960,7 +975,7 @@ the folder are also named beside the card title.
 
 The **"Loaded N plot files"** panel lists every *chartable* plot file — i.e. those with a non-null
 `plotKind` other than `stog` — with its kind badge, and lets the user hide individual charts.
-Unrecognized files (e.g. `GTS_250K_XFQ1.csv`, `GTS_250K_FQ1partials.csv`) and detected `stog` files
+Files without a plot kind (e.g. `GTS_250K_XFQ1.csv`, `GTS_250K_FQ1partials.csv`) and detected `stog` files
 appear **neither in the list nor in the count N**; there is no "unrecognized files" report anywhere
 on the page. Hidden paths are removed from `plotFiles`, which — in static mode only (4d) — also
 removes them from the combined R-value curve.
@@ -1018,15 +1033,18 @@ next good check clears.
 and Displacement Directions pages send theirs through `readServer()`: structure, KDE slice, site table, 3D
 volume, direction histogram, partials. After each listing the Dashboard's check calls `retryFailedReads()`,
 which asks again for what failed on the page in view, by the same rules: the same pace (each request counts
-its own), at once on a **Load**, not after a 400, and not in a folder without a model, where a new one is a
-new configuration. A **Load** made while a request is out counts too: if that request fails, it is asked once
-more. A 400 about the partials' file, which the run may still be writing, holds until that file's size or
-time in the listing changes, or the file was gone and is back. Partials that the server answered with, or
-that the folder did not have yet, are not followed: the next save of the model asks for them. An answer
-without the fields the page draws (`usable()`: a cut-off body, another reply) is a failure like any other;
-what is inside those fields is not checked. The page's message stays until the next outcome. A hidden page
-asks nothing; what fell due meanwhile, by a check or a **Load**, is asked when the page is opened. Bond
-Geometry's **Compute** is not among them: it runs when pressed, and is never repeated unasked.
+its own), at once on a **Load**, and only in a folder with a model. A **Load** made while a request is
+out counts once if that request fails and can be retried. A 400 ends the read.
+
+Each check also passes the listing to Bond Geometry (`watchServerFiles`), even after a successful read
+or when there were no partials. The page starts a new read when the open model's partials appear,
+change or return ([bond-geometry.md](bond-geometry.md) Step 5).
+
+`usable()` treats an answer missing the fields the page draws as a failure. It does not check the
+values inside those fields. The page's message stays until the next outcome. In a server folder,
+retries due on a check or a **Load** wait until the page is visible. So do Bond Geometry's own
+listing and partials requests. Once opened, Bond Geometry reads picked partials immediately,
+even while hidden. **Compute** is never repeated unasked.
 
 **Static mode** (`App.jsx`, the `fsAccess && watchFiles` effect): every 3 s,
 `buildLocalRunFromHandle(dirHandleRef.current)` re-walks the picked directory handle recursively.
@@ -1436,9 +1454,8 @@ units and performs **no unit conversion whatsoever**.
    Guides therefore draw at **2 units, non-scaling**, dashed `7 5`, at opacity 0.9. This propagates
    into every export, because `figureExport.js::inlineComputedStyles` freezes `getComputedStyle`
    values — the exported SVG/PNG carries `stroke-width:2` on guides too.
-2. **Classify measured vs. calculated.** `isExperimental(label)` is the regular expression
-   `/exp/i` applied to the series label. It matches `Experiment`, `F(Q)_Expt`,
-   `X_ray_exp_renorm`, … and would also match any other label containing the letters "exp".
+2. **Classify measured vs. calculated.** `isExperimental(label)` uses the same `/exp|obs/i`
+   test as `rwpColumns` (Step 5a). It matches `Experiment`, `F(Q)_Expt`, `X_ray_exp_renorm` and `I_obs`.
 3. **Reorder.** If *both* an experimental and a non-experimental series exist (`paired`), the
    experimental ones are moved first so they are drawn underneath; otherwise the original order is
    kept.
@@ -1452,7 +1469,7 @@ The memo's only dependency is `effectivePlot`, so the assignment is stable while
 the legend but is recomputed whenever the series list itself changes — see the colour caveat at the
 end of this section.
 
-**Code:** `InteractivePlot.jsx` → `orderedSeries`, `isExperimental`, `palette`, `GUIDE_STROKE`;
+**Code:** `browserData.js` → `isExperimental`, `InteractivePlot.jsx` → `orderedSeries`, `palette`, `GUIDE_STROKE`,
 `InteractivePlot.css` → `.series-path`, `.series-path--guide`.
 
 ---
@@ -2039,14 +2056,28 @@ canvas-based KDE/3D panels — Step 15.)
 **13d — Filenames.** `sanitizeFilename(name)` strips `^{…}` braces down to the exponent text,
 replaces every run of characters outside `[A-Za-z0-9_.-]` with `_`, trims leading/trailing
 underscores, and falls back to `figure`. Because JS `\w` is ASCII-only, `Å`, `χ` and `µ` are
-replaced by `_`, so filenames are always ASCII-safe. The name passed in is
-`effectivePlot.title || file.name`. For a chart, `runFilename`
+replaced by `_`, so filenames are always ASCII-safe. For a chart, `runFilename`
 ([`figureNames.js`](../../web_app/frontend/src/figureNames.js)) puts the run's name first
-(`GTS_250K_F_Q.png`): the stem of the RMCProfile output file the chart draws (`figureRun`, the patterns
-of Step 3 in their order, then any other `_PDF….csv`; for the χ² history, its first log), which `InteractivePlot` states as `data-figure-run`.
+(`GTS_250K_F_Q.png`): the stem of the RMCProfile output file the chart draws (`figureRun`, the same
+reader as Step 3 for logs and CSVs, then `_Xray_PDF_Dummy<n>.csv` and other charted `_PDF….csv`
+files, with the first log for the χ² history), which `InteractivePlot` states as `data-figure-run`.
 Each part is cut at 90 characters, a leading dot is dropped, and a Windows device name (`con`, …)
 gets a leading `_`. A chart of no run file (Bond Geometry, Auto StoG) and the canvas panels have no
 run prefix.
+
+`dashboardFigureNames` assigns each CSV one name for both save buttons, including hidden charts
+in the comparison. `InteractivePlot` puts it on the chart as `data-figure-name`.
+
+- X-ray PDFs keep `Xray_` before the chart title, even when saved alone. For example,
+  `box_Xray_PDF1.csv` gives `box_Xray_PDF1` and `box_Xray_PDF_Dummy1.csv` gives `box_Xray_Dummy1`.
+- Other unique names keep the chart title. Bragg figures always keep the bank, as in `MIX_BRAGG`
+  and `MIX_BRAGG_2`.
+- If names coincide without regard to case, the charts with that title and its numbered variants
+  use the file ending after the run name, without `.csv`. For example, two xPDFs give
+  `MIX_FT_XFQ2` and `MIX_FT_XFQ3`. Two EXAFS Q charts give `MIX_EXAFS-A_Q_OUTPUT` and
+  `MIX_EXAFS-B_Q_OUTPUT`. A shared F(Q) title gives `MIX_FQ1`, `MIX_FQ2` and `MIX_SQ1`.
+  A CSV with no title also uses its file ending.
+- `distinctNames` numbers any remaining repeats as in Step 14. The χ² history keeps its title.
 
 **13e — Download.** `downloadBlob` creates an object URL, clicks a synthetic `<a download>`, removes
 it, and revokes the URL on the next tick.
@@ -2063,7 +2094,7 @@ it, and revokes the URL on the next tick.
 prefix when the figures belong to several runs, or one of them names no run).
 
 `Dashboard.jsx` → `handleSaveAllFigures(format)` queries the page root for every `[data-figure-card]`, takes
-its `.interactive-plot svg` node and its `.ui-card__title` text as the name, and hands the list
+its `.interactive-plot svg` node and its `.ui-card__title` text as a fallback name, and hands the list
 to `saveSvgFiguresAsZip`. A `savingAll` flag guards re-entry. A rejection (for example
 `Could not rasterize the figure` from one PNG entry) is listed in the page's Problems section as
 *Save · All figures* ("Could not save the figures" when it carries no message) until the same save
@@ -2479,7 +2510,7 @@ rounding matter as much as the formula:
 
 1. **The chart title and $R_\mathrm{wp}$ chip are not in the exported figure; the legend is redrawn.**
    All three are HTML siblings of the `<svg>`. The export draws the legend's visible entries in a
-   strip above the figure (Step 13a); the title survives only in the filename.
+   strip above the figure (Step 13a). The filename uses the title or the source file (Step 13d).
 2. **The hover readout is never exported.** The tooltip is HTML. The crosshair line and hover dots
    are inside the SVG, in a group marked `data-export="omit"`, which `figureExport.js` removes from
    the clone it saves. A mouse's leave clears them before Save anyway; a tap's readout stays up on
@@ -2547,14 +2578,14 @@ rounding matter as much as the formula:
   rectangle disagree with the preview (Step 10).
 - **A y-zoom survives a file switch in Flask mode.** The fetch-path reset omits `yDomain` and
   `fullExtent`; the static/`plotData` path resets both (Step 12).
-- **`isExperimental` is a substring test.** Marker styling and the experimental/calculated ordering
-  are driven by the regex `/exp/i` on the series label, not by any file metadata. The Bragg
+- **`isExperimental` is a substring test.** Even an incidental “exp” or “obs” in a label
+  matches the rule for markers and series order, just as it does for Rwp. The Bragg
   ToF-vs-Q axis label is likewise a substring guess (`/tof|flight|time/i`) on the column header,
   with no unit conversion behind it.
 - **Series colours are positional, and stable only against legend toggles.** They come from an
   8-colour palette indexed by position in the reordered list. Hiding a series does **not** recolour
   the others, because `orderedSeries` depends only on `plotData`. But a *changed series list* re-runs
-  the memo and can recolour everything: the reordering step moves all `/exp/i` series to the front
+  the memo and can recolour everything: the reordering step moves all `/exp|obs/i` series to the front
   only when `paired` is true, so adding the first experimental series flips `paired`, reorders the
   list, shifts every palette index, *and* switches the measured series to hollow markers. Two
   different files can also use the same colour for different quantities. Colours are not
@@ -2993,26 +3024,17 @@ a coords-only file, whose basis is empty).
 `structure.latticeVectors` or `structure.supercell` is missing (`if (!summary) return null`). The
 card header shows the file *basename* (`structure.source.split('/').pop()`, fallback
 `'Structure file'`) with the full path only as the hover `title`; `structure.source` is the parsed
-file's `path`.
+file's `path`. On a phone the title spans the card and rounds both top corners.
 
 #### Step 1. Read the lattice and supercell from the `.rmc6f` header
 
 **Input**: the raw text of the selected `.rmc6f` file. The choice of *which* `.rmc6f` the whole page
 analyses is made by `chooseStructureFile()` in
 [`browserData.js`](../../web_app/frontend/src/browserData.js), which stem-matches the model against the
-run's output files:
+run's output files.
 
-1. `runStemFromOutputName(name)` maps each file name to a `{priority, stem}` via the first matching
-   pattern: priority 0 — `^(.+)-\d{2,}\.log$`; priority 1 — `^(.+)-EXAFS-.+_[QR]_OUTPUT\.csv$`,
-   `^(.+)_FT_XFQ\d+\.csv$`, `^(.+)_[FS]Q\d+\.csv$`, `^(.+)_bragg(?:_.+)?\.csv$`,
-   `^(.+)_PDF(?:partials|\d+)?\.csv$`; priority 2 — `^Frac_coord_(.+)\.txt$`.
-2. Those candidates are sorted by `(priority, lowercase file name)`.
-3. Each is looked up in a map keyed `` `${dirname(path)}/${rmc6f stem}` `` — the match is
-   **directory-scoped**, so a stem only matches an `.rmc6f` sitting in the same folder. The first hit
-   wins. Only usable candidates are in the map: empty or marker-less files are skipped
-   (`structureFileProblem()`, Run Dashboard Step 3).
-4. If nothing matches, the fallback is the first usable `.rmc6f` in the **unsorted** input
-   file list, i.e. directory-enumeration order, not alphabetical order.
+`pickStructureFile()` applies the order in Run Dashboard Step 3. A match beside the model
+wins over a model with no matching output. In either case the shallowest folder wins first.
 
 `readRmc6fCellVectors()` scans every line and takes:
 

@@ -263,12 +263,13 @@ validation's live arms are offered compute-only tools: no view or change tool re
    model it was written for; a run is told by the folder and stem of its first log, and by being opened
    anew, and one that is charted for less than a tenth of a second on the way to another (while a folder
    is opened) is not asked about. Its request runs at temperature 0, or with none for a model that
-   takes none (Claude: `provider/sampling.js`). Another run, address, model or key ends the request before it. The key,
-   model and interval fields save at every character, and after a new address the connection test may
-   choose a model: so a change of address, key, model or interval, made in whatever way, is used only
-   once none of the four has been saved for two seconds (`settings.js` `settingsSettleIn`; a save of the
-   same value counts, as an empty interval and "1" are both saved as 1), also when the badge first
-   appears in the middle of it. A new address is then asked with its own saved key. A part
+   takes none (Claude: `provider/sampling.js`). Another run, address, model or key ends the request before it.
+   The key and model save while typing. The interval stays in use until the field loses focus,
+   Enter is pressed or settings close. Only a whole number of minutes ≥ 1 replaces it.
+   A connection test can pick a model after a change of address. The watchdog waits two seconds
+   after the last save of the address, key, model or interval (`settings.js` `settingsSettleIn`),
+   even for the same value or when the badge first appears during an edit.
+   A new address is then asked with its own saved key. A part
    of a key is sent only when the typing pauses for longer than that or the page is reloaded in the
    middle of it, and only to that key's own address. A new key alone does not make a note due: one
    refused for want of a key comes with the next new status or data.
@@ -295,7 +296,9 @@ validation's live arms are offered compute-only tools: no view or change tool re
       owns the card-focus controller.
     - `CopilotView` renders the transcript (`ToolStep` cards, `QuestionCard`, `ChangeCard` for a
       change step, `MarkdownMessage` with its card chips, the Outcome chip), the composer, and a
-      polite live region that announces step, change and verdict changes. A long finished answer
+      polite live region that announces step, change and verdict changes. Holding Enter to accept a word
+      does not send a message, answer a question, approve a change or test an address.
+      A long finished answer
       shows its lead — the conclusion, which the dock's prompt asks for first (`ANSWER_RULES`) —
       with the rest behind *Show details* (`components/answerParts.js`; a button with
       `aria-expanded`, the rest rendered only when open): the rest folds when it holds a table, a
@@ -1024,7 +1027,10 @@ the guard's (`provider/contextMeter.js`), never a second count:
   first `request` event) and the last answer's largest request. After a ContextLimitError, the
   refused request (`needed` / `available`). The window is read with the guard's probes before the
   first question (`probeLimits`, local servers only) and after each answer, and from each request's
-  plan.
+  plan. Changing the model or server address clears the window, peak, running request and
+  refusal. The meter previews the next question with the new window, or shows tokens alone
+  until it knows the window. An answer still running cannot restore its peak or refusal even
+  after a switch back. Its cost still counts.
 - **Accuracy.** The estimate errs high on purpose (2.5 characters a token, 1.4 for tool results and
   arguments): about 32 % above gemma4's real count on the Demo's first request. The meter reads
   high, never low. Cost (Claude models only) is the same count at the published price, the reply
@@ -1333,7 +1339,7 @@ terminates. A server folder goes to Flask with the request cancelled on abort.
 
 In the app: click the **AI Copilot** rail at the right edge (a bar at the bottom on portrait tablets and phones), open the settings (gear),
 pick a provider, press **Test**, then choose a model. A typed server URL is saved and probed on leaving
-its field, on Enter or on **Test** (or with any other setting changed first, in the
+its field, on plain Enter or on **Test** (or with any other setting changed first, in the
 same patch, so a key is always saved for the address on screen: `components/useTypedUrl.js`). Settings
 persist in `localStorage` (`rmc-llm-settings-v1`; the analyses switch is `copilotTools`).
 

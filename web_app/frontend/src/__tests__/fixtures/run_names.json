@@ -1,0 +1,50 @@
+{
+  "ordinary": ["box", "box_a", "box-5", "Box.2", "box 3", "box-01a", "box_α"],
+  "embedded": [
+    "box_PDF", "box_PDF1", "box_PDFpartials", "box_Xray_PDF1", "box_FQ1", "box_SQ2",
+    "box_FT_XFQ1", "box_bragg", "box_bragg_b", "box_bragg_PDF_b", "box-EXAFS-Xx_PDF1"
+  ],
+  "logs": ["-01.log", "-123.log"],
+  "fits": [
+    "-EXAFS-Xx_1_Q_OUTPUT.csv", "-EXAFS-Xx_1_R_OUTPUT.csv",
+    "_FT_XFQ1.csv", "_FT_XFQ12.csv", "_FQ1.csv", "_FQ12.csv", "_SQ1.csv", "_SQ12.csv",
+    "_PDF.csv", "_PDF1.csv", "_PDF12.csv", "_PDFpartials.csv",
+    "_bragg.csv", "_bragg_b1.csv", "_bragg_bank_1.csv"
+  ],
+  "xray": ["_Xray_PDF.csv", "_Xray_PDF1.csv", "_Xray_PDF12.csv"],
+  "figuresOnly": ["_PDF1_Dummy.csv", "_PDF_Dummy2.csv", "_PDF_x.csv", "_Xray_PDF_Dummy1.csv"],
+  "ignored": [
+    "_NPDF1.csv", "-PDF1.csv", "-PDFpartials.csv",
+    "_XFQ1.csv", "_FQ1partials.csv", "_SQpartials.csv", "_XSQ1partials.csv", "_Magnetic_SQ1partials.csv",
+    "_FQ1_Dummy.csv", "_SQ1_Dummy.csv", "_FT_XFQ_dummy1.csv", "_FT_SQ1_1.csv", "_SQ_CONV1.csv",
+    "_Magnetic_SQ1_normalized.csv", "_anglehist_1.csv", ".singlecrystal_1.csv",
+    "_metadata.csv", "_fit.csv", "_source_reflections.csv", "_nuclear_structure_factors.csv",
+    "_magnetic_structure_factors.csv", "-1.log", ".log", ".dat", ".rmc6f"
+  ],
+  "folders": [
+    [["box.rmc6f", "box_Xray.rmc6f", "box_Xray_PDF1.csv", "box_Xray_PDFpartials.csv"], "box_Xray.rmc6f"],
+    [["box.rmc6f", "box_Xray.rmc6f", "box_Xray_PDF1.csv", "box_Xray_PDFpartials.csv", "box_Xray_SQ1.csv"], "box_Xray.rmc6f"],
+    [["box.rmc6f", "box_Xray.rmc6f", "box_Xray_PDF1.csv", "Frac_coord_box_Xray.txt"], "box_Xray.rmc6f"],
+    [["avg.rmc6f", "box_Xray.rmc6f", "box_Xray_PDF1.csv"], "box_Xray.rmc6f"],
+    [["avg.rmc6f", "box_Xray.rmc6f", "box_Xray_PDF.csv"], "box_Xray.rmc6f"],
+    [["box_a.rmc6f", "box_a_Xray.rmc6f", "box_a_Xray_PDF1.csv"], "box_a.rmc6f"],
+    [["box_a_Xray.rmc6f", "box_a_Xray_PDF1.csv", "box_b.rmc6f", "box_b_Xray_PDF1.csv"], "box_b.rmc6f"],
+    [["box.rmc6f", "box_Xray.rmc6f", "box_Xray_PDF1.csv", "box_Xray_SQ1.csv", "box-01.log"], "box.rmc6f"]
+  ],
+  "names": {
+    "box-EXAFS-Xx_PDF1_Q_OUTPUT.csv": "box",
+    "box_bragg_b_Q_OUTPUT.csv": null,
+    "box_bragg_b_R_OUTPUT.csv": null,
+    "box_bragg_b_NPDF1.csv": null,
+    "box_bragg_b-PDFpartials.csv": null,
+    "box_bragg_bragg.csv": "box_bragg",
+    "box_bragg_b_bragg_c.csv": "box_bragg_b",
+    "box_Xray_PDFpartials.csv": "box_Xray",
+    "box_Xray_Xray_PDF1.csv": "box_Xray",
+    "box-EXAFS-Xx-EXAFS-Yy_R_OUTPUT.csv": "box-EXAFS-Xx",
+    "box_FQ１.csv": null,
+    "box-０１.log": null,
+    "box_PDF１.csv": null,
+    "box_FQ1.csv\n": null
+  }
+}

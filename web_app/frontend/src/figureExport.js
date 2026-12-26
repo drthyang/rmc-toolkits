@@ -198,7 +198,10 @@ const loadImage = (src) => new Promise((resolve, reject) => {
 
 // The run a chart on screen draws (InteractivePlot states it on its root).
 const runOfFigure = (svgElement) => svgElement.closest('.interactive-plot')?.dataset.figureRun || null;
-const figureFilename = (svgElement, name) => runFilename(runOfFigure(svgElement), name);
+const figureFilename = (svgElement, name) => {
+    const plot = svgElement.closest('.interactive-plot');
+    return plot?.dataset.figureName || runFilename(plot?.dataset.figureRun, name);
+};
 
 // Prompt the browser to download a Blob under `filename`.
 export const downloadBlob = (blob, filename) => {

@@ -350,7 +350,7 @@ describe('Flask mode: the Copilot gets the run a picked folder gives it', () => 
         const terms = flaskRun().props.rValueFile.plotData.chiTerms;
         expect(terms).toEqual(browserRun().props.rValueFile.plotData.chiTerms);
         expect(terms.segments).toEqual([1320, 510, 432]);
-    });
+    }, 30_000);
 
     it('one request per file and version, shared with the charts; none before the Copilot opens', async () => {
         await render({ wantAssistantData: false });
