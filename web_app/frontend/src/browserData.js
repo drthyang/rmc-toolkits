@@ -3,6 +3,7 @@
 
 import { fileSigmaColumn, FT_FILE_RE } from './ftUncertainty.js';
 import { isAtomsMarker, LINE_BREAK, parseFortranNumber, parseRmc6fAtoms, readRmc6fCellVectors, rmc6fParseWarning } from './rmc6f.js';
+import { labelWarnings } from './siteLabels.js';
 
 const SUPPORTED_NAMES = new Set(['scale_ft.gr', 'scale_ft.sq', 'scale_ft_rmc.fq', 'stog_input.dat']);
 
@@ -892,7 +893,8 @@ export const structureFromRmc6f = (file, maxPoints = 100) => {
             firstInvalidLine: report.firstInvalidLine,
             firstNonFiniteLine: report.firstNonFiniteLine
         },
-        parseWarning
+        parseWarning,
+        labelWarnings: labelWarnings(atoms, latticeVectors, supercell)
     };
 };
 

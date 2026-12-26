@@ -27,6 +27,7 @@ import {
     buildCrystalAxes
 } from './sceneAxes';
 import useSiteCloud from '../useSiteCloud';
+import useLabelIssues from '../useLabelIssues';
 import { crystalOrientationRows, projectVolumeOntoFrame } from '../pcaCrystalFrame';
 import { siteLabel } from '../siteLabel';
 import AppFooter from './AppFooter';
@@ -1092,6 +1093,7 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
     // card keeps the badge too).
     useIssue('sites', sitesError, { source: 'Sites' });
     useIssue('sites-atoms-skipped', sitesError ? null : sites?.parseWarning, { severity: 'warning', source: 'Atoms skipped' });
+    useLabelIssues('sites-labels', sitesError ? null : sites?.labelWarnings);
     useIssue('kde', kdeError, { source: '3D view' });
 
     return (

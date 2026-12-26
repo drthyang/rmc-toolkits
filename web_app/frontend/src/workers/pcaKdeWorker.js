@@ -85,7 +85,9 @@ const summarizeSites = (parsed, probability) => {
         // Atom lines the shared .rmc6f grammar skipped (non-finite coordinates,
         // unparsed lines, a header count mismatch), or null -- the same text as
         // /api/pca/sites' parseWarning.
-        parseWarning: parsed.parseWarning ?? null
+        parseWarning: parsed.parseWarning ?? null,
+        // Site and cell labels that do not fit the positions (siteLabels.js): [] or sentences.
+        labelWarnings: parsed.labelWarnings
     };
 };
 
@@ -188,7 +190,9 @@ export const handlePcaMessage = async (data, getText) => {
         });
         // As /api/pca/orientation: the parse warning rides along, and a
         // result holding NaN/Infinity is an error (_strict_result_response).
-        return assertFiniteResult({ ...histogram, parseWarning: parsed.parseWarning ?? null });
+        return assertFiniteResult({
+            ...histogram, parseWarning: parsed.parseWarning ?? null, labelWarnings: parsed.labelWarnings
+        });
     }
 
     // ''/'all' mean "every site pooled" -> null, as /api/pca/kde normalises

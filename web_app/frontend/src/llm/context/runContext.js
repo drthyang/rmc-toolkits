@@ -462,6 +462,9 @@ export const buildRunContext = ({
     if (symmetryInfo) context.symmetry = symmetryInfo;
     const pcaInfo = pcaContext(pcaSites);
     if (pcaInfo) context.pca_displacements = pcaInfo;
+    // Atom labels that do not fit the positions, where a block above rests on them.
+    const labelWarnings = symmetryInfo && !symmetry.skipped ? structure?.labelWarnings : pcaInfo && pcaSites.labelWarnings;
+    if (labelWarnings?.length) context.label_warnings = labelWarnings;
     const pairs = pairCorrelationsContext(structure, plotFiles, { runSettings });
     if (pairs) context.pair_correlations = pairs;
     const datasets = datasetContext(plotFiles);

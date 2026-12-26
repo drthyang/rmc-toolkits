@@ -47,6 +47,21 @@ export const SIGNIFICANCE_SIGMA = 3;
 const parseWarningCheck = (payload) => (
     payload?.parseWarning ? [{ level: 'warn', text: `Structure file: ${payload.parseWarning}` }] : []
 );
+// Atom labels that do not fit the positions (siteLabels.js), in the page's own words.
+const labelWarningChecks = (payload) => (payload?.labelWarnings ?? []).map((text) => ({ level: 'warn', text }));
+// The tools whose numbers rest on the labels but whose payload does not carry the warnings:
+// the loaded structure does. (Bond angles, g(r) peaks and ripples use no label.)
+const LABEL_TOOLS = [
+    'polyhedral_distortion', 'analyze_clusters', 'analyze_modulations', 'detect_symmetry', 'measure_symmetry_lowering'
+];
+const withLabelWarnings = (tool, warnings) => ({
+    ...tool,
+    run: async (...args) => {
+        const result = await tool.run(...args);
+        if (result.checks.some(({ text }) => text.startsWith('Not analysed: '))) return result;
+        return { ...result, checks: [...warnings, ...result.checks] };
+    }
+});
 
 // --- split sites (list_sites) ----------------------------------------------------
 
@@ -201,7 +216,7 @@ export const summarizeSites = (payload, { element = null, unitCell = undefined }
         most_anisotropic_refs: ranked('anisotropy'),
         sites
     };
-    const checks = [...parseWarningCheck(payload)];
+    const checks = [...parseWarningCheck(payload), ...labelWarningChecks(payload)];
     if (!sites.length) {
         checks.push({
             level: 'fail',
@@ -463,7 +478,7 @@ export const summarizeOrientation = (payload, unitCell, { pooledSites = 0, neigh
         orientation_tensor: tensor,
         recommended_frequency: payload.recommendedFrequency
     };
-    const checks = [...parseWarningCheck(payload)];
+    const checks = [...parseWarningCheck(payload), ...labelWarningChecks(payload)];
     if (payload.usedPoints < MIN_ORIENTATION_POINTS) {
         checks.push({ level: 'warn', text: `Only ${payload.usedPoints} displacement vectors: the map is noisy.` });
     }
@@ -2410,5 +2425,8 @@ export const buildCopilotTools = ({ request, structure, elements = [], plotFiles
     // through the run's ripple source (the adapter's; none, no tool).
     const rippleTool = buildRippleTool({ plotFiles, ripples });
     if (rippleTool) tools.push(rippleTool);
-    return tools;
+    const warnings = labelWarningChecks(structure);
+    return warnings.length
+        ? tools.map((tool) => (LABEL_TOOLS.includes(tool.name) ? withLabelWarnings(tool, warnings) : tool))
+        : tools;
 };

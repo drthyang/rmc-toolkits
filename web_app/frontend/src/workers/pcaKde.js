@@ -27,6 +27,7 @@
 // is the same estimator scipy.stats.gaussian_kde defines, to round-off.
 
 import { parseRmc6fAtoms, readRmc6fCellVectors, rmc6fParseWarning } from '../rmc6f.js';
+import { labelWarnings } from '../siteLabels.js';
 
 // --- Linear algebra on 3x3 symmetric matrices --------------------------------
 
@@ -930,7 +931,9 @@ export const siteDisplacementsFromRmc6f = (text, {
         reconstructed: !useReferenceNumbers,
         atomList,
         parseReport: report,
-        parseWarning
+        parseWarning,
+        // Clustered sites use no label of the file, so there is nothing to warn about.
+        labelWarnings: useReferenceNumbers ? labelWarnings(tagged, latticeVectors, supercell) : []
     };
 };
 
