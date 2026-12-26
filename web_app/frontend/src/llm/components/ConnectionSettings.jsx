@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Tsung-Han Yang
 
 import React, { useEffect, useRef, useState } from 'react';
+import { compositionEnter } from './composition';
 import { PROVIDER_PRESETS, isLocalUrl, providerForUrl, serverAddress } from '../provider/presets';
 import { takesNoTemperature } from '../provider/sampling';
 import { keyFor } from '../settings';
@@ -165,7 +166,7 @@ const ConnectionSettings = ({ settings, connection, onSave, onTest, autoApprove 
                         onChange={(event) => url.type(event.target.value)}
                         onBlur={url.leave}
                         onKeyDown={(event) => {
-                            if (event.key === 'Enter' && !event.nativeEvent.isComposing && !testing) handleTest();
+                            if (!compositionEnter(event) && event.key === 'Enter' && !testing) handleTest();
                         }}
                     />
                     <button
