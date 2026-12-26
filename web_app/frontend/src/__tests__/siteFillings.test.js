@@ -187,6 +187,14 @@ it('knows when a rule leaves out no pair, so that a second search would repeat t
     expect(forbids(site({ Na: 125 }), site({ Cl: 125 }), site({ Cl: 124 }))).toBe(false);
 });
 
+it('shares the limit for one kind among the sets of sites tested', () => {
+    // Ni alone (54 and 30 of 125) has p = 0.0020: enough as the only set, not as one of two.
+    const two = [{ Cu: 68, Ni: 54, Zn: 3 }, { Cu: 80, Ni: 30, Zn: 15 }], equal = { Cu: 100, Ni: 25 };
+    const basis = [...two, equal, equal].map(c => ({ ...site(c), el: 'Cu' }));
+    expect(namedDifference([[0, 1]], [[0], [1]], basis.slice(0, 2), 125)).toEqual({ element: 'Ni', high: 0.432, low: 0.24 });
+    expect(namedDifference([[0, 1], [2, 3]], [[0], [1], [2, 3]], basis, 125)).toEqual({});
+});
+
 // The first version named two sites that its group held equal.
 it('names two sites that the reported group separates', () => {
     const basis = [120, 40, 100].map(n => ({ ...cu(n), el: 'Cu' }));
