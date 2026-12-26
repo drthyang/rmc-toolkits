@@ -1525,7 +1525,7 @@ def scale_pull_estimate(
         or not result.converged
         or config.amplitude_criterion != "density"
         or (result.provenance["c1_mode_effective"] == "joint" and not config.fit_offset)
-        or filtered_window_share(result) > 0
+        or rows_below_filter_cutoff(result)[0] > 0
         or config.c2_weight != 1.0
         or config.c2_bins > 0
         or config.c1_slope_nuisance
@@ -1548,15 +1548,19 @@ def scale_pull_estimate(
     return estimate if np.isfinite(estimate) else None
 
 
-def filtered_window_share(result: ScalingResult) -> float:
-    """Share of the low-r fit window below the Fourier filter's cutoff (0 by default).
+def rows_below_filter_cutoff(result: ScalingResult) -> tuple[int, int]:
+    """Low-r rows of the fit below the Fourier filter's cutoff, and all of them.
 
     There the filter takes out what the fit should judge, whatever the scale, so
-    the loop can settle far from it; only a window set by hand reaches there.
+    the loop can settle far from it. Only a window set by hand has such rows.
+    Counted on the r grid, which can end before the window does. A row exactly
+    at the cutoff is not below it: the filter's integral ends there, and a window
+    starting there fits like one starting just above.
     """
     lo, hi = result.provenance["r_fit_window"]
-    below = (result.provenance["config"]["r_cutoff"] - lo) / (hi - lo)
-    return float(min(max(below, 0.0), 1.0))
+    rows = result.r[(result.r >= lo) & (result.r <= hi)]
+    cutoff = result.provenance["config"]["r_cutoff"]
+    return int(np.sum(rows < cutoff - 1e-9)), int(rows.size)
 
 
 def plain_fit_scale(

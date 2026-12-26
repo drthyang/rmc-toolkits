@@ -73,8 +73,8 @@ from .scaling import (
     detect_first_peak_onset,
     diagnostics_summary,
     estimate_rho0,
-    filtered_window_share,
     plain_fit_scale,
+    rows_below_filter_cutoff,
     scale_pipeline,
     scale_pull_estimate,
     validate_enforcement,
@@ -822,15 +822,17 @@ def _scale_warnings(
 
 
 def _window_warning(result: ScalingResult) -> "list[str]":
-    """A hand-set low-r window lying mostly where the Fourier filter acts."""
-    if filtered_window_share(result) <= 0.5:
+    """A hand-set low-r window with fitted rows where the Fourier filter acts."""
+    below, rows = rows_below_filter_cutoff(result)
+    if below == 0:
         return []
+    part = "all of" if below == rows else "part of"
     lo, hi = result.provenance["r_fit_window"]
     cutoff = result.provenance["config"]["r_cutoff"]
     return [
-        f"the low-r fit window [{lo:g}, {hi:g}] A lies mostly below r_cutoff = "
+        f"{part} the low-r fit window [{lo:g}, {hi:g}] A lies below r_cutoff = "
         f"{cutoff:g} A, where the Fourier filter hides the misfit: the scale can be "
-        "far off. Move the window above r_cutoff"
+        "far off. Start the window above r_cutoff"
     ]
 
 

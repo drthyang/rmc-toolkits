@@ -3475,6 +3475,10 @@ $Q_\mathrm{max}$ (1 or 3 in $S$):
 | scales 10 % or more low without this warning | 5 of 475 (1 %) | 1 of 429 |
 | scales within 1 % of the planted one, with it | 20 of 632 (3 %) | 11 of 156 (7 %) |
 
+These rates depend on the shape of $S(Q)$. Other invented shapes gave up to 12 % missed at 2 % low,
+1–2 % missed at 5 % low, and 6–7 % of the good scales warned. Expect about 10 % missed at 2 % low and
+3 to 7 % of good scales warned.
+
 `--lorch` is the only advice given: it brought the scale of a warned fit closer in 147 of 161 cases
 with noise and in 24 of 33 without.
 
@@ -3483,6 +3487,12 @@ with noise and in 24 of 33 without.
 - *The scatter of one noisy data set.* $E$ is the average pull; one measurement also lands above or
   below it. It is largest with a narrow low-$r$ window: with the window pinned to 1.2–1.35 Å
   (`--r0 1.6`) and noise 0.02, 3 of 24 scales were 10 % or more low without a warning.
+- *A low-$r$ window of a few points.* The fit can then meet the density limit at those points with a
+  wrong scale, and little is left in the rows. In one case with the window set to 1.2–1.31 Å (three
+  points) the scale was 30 % low with $E$ = 1.7 %, so without a warning. A finer $r$ grid did not
+  help: the scale stayed and $E$ fell to 0.3 %. Nor did `--no-robust`. A wider window did: up to
+  1.5 Å the scale was 20 % low and warned, and with the automatic window 5 to 6 % low and warned.
+  Leave the window to the tool, or make it wider.
 - *A wrong density.* $\rho_0$ 5 % off gives a scale about 5 % off, with nothing left in the rows.
 - *Structure missing below $Q_\mathrm{min}$.* It can move the scale far, in **either** direction. For
   $Q_\mathrm{min}$ 1.2–3 Å⁻¹ noise-free scales came out between 90 % low and almost four times too
@@ -3495,14 +3505,15 @@ with noise and in 24 of 33 without.
 - `--no-fit-offset` in joint mode, also when a sweep finds no level and falls back to it: the
   high-$Q$ rows then fit 1, not 0;
 - `--despike` and `--estimate-rho0`, which move the scale by themselves, either way;
-- a low-$r$ window that reaches below `r_cutoff` (next paragraph).
+- a low-$r$ window with a fitted row below `r_cutoff` (next paragraph).
 
 **A window inside the filter's range.** Below `r_cutoff` the Fourier filter takes out the misfit the
-fit should judge, whatever the scale. The automatic window starts 0.2 Å above it, but
-`--r-fit-min` / `--r-fit-max` can put it there. With up to half of a 0.6–1 Å wide window below
-`r_cutoff` no planted scale was missed by more than 10 %; with all of it nearly every scale was
-wrong, down to a few percent of the planted one, and some of those fits still converged. The CLI warns when more than half
-of the window lies below `r_cutoff`, and then prints neither of the other two warnings.
+fit should judge, whatever the scale, so the scale can be far off, and the fit can still converge.
+The automatic window starts 0.2 Å above it, but `--r-fit-min` / `--r-fit-max` can put it there. The
+CLI warns as soon as one fitted row lies below `r_cutoff` ("part of", or "all of" when no fitted row
+lies above), and then prints neither of the other two warnings. The rows decide, not the window as
+typed: a grid that ends early (`--rmax`) can leave only the rows below. A row exactly at `r_cutoff`
+does not count as below, because the filter's integral ends there.
 
 **Lorch with the robust weights.** With the Lorch window the low-$r$ residuals can be a nearly
 constant offset. The Huber scale $s$ (Step 6) is their spread about the *median*, so it is then tiny,
@@ -3524,7 +3535,7 @@ plain fit uses the density already found, so it is not what a `--no-robust` run 
 says "plain fit at the same density". The second fit takes as long as the first (about 0.8 s more on
 the default grid).
 
-**Code:** `scaling.py` → `scale_pull_estimate()`, `filtered_window_share()`, `plain_fit_scale()`;
+**Code:** `scaling.py` → `scale_pull_estimate()`, `rows_below_filter_cutoff()`, `plain_fit_scale()`;
 `scaling_cli.py` → `_scale_warnings()`, `_window_warning()`. Pinned by
 `tests/test_scale_warnings.py`.
 

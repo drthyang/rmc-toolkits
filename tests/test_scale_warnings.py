@@ -188,18 +188,42 @@ class ScaleWarningTests(unittest.TestCase):
                 self.assert_no_estimate(
                     self.run_case(self.crystal, 0.5, 35, *options, noise=0.03, seed=2))
 
-    def test_window_inside_the_filter_range(self):
-        for window, warned in ((("0.2", "0.4"), True), (("0.2", "0.8"), True),
-                               (("0.6", "1.3"), True), (("0.7", "1.5"), False)):
-            with self.subTest(window=window):
-                case = self.run_case(self.liquid, 0.5, 30, "--lorch", "--r-fit-min", window[0],
-                                     "--r-fit-max", window[1], noise=0.02, seed=1)
+    def test_window_reaching_below_the_filter_cutoff(self):
+        # The rows that are fitted decide: --rmax 0.85 leaves none of [0.6, 1.5] above 1 A.
+        for window, options, part in (
+            ((0.2, 0.4), (), "all of"),
+            ((0.6, 1.5), ("--rmax", "0.85", "--nr", "85"), "all of"),
+            ((0.6, 1.6), (), "part of"),
+            ((0.85, 1.15), (), "part of"),
+            ((0.96, 1.5), (), "part of"),
+        ):
+            with self.subTest(window=window, options=options):
+                report, _ = case = self.run_case(
+                    self.liquid, 0.5, 30, "--lorch", "--r-fit-min", str(window[0]),
+                    "--r-fit-max", str(window[1]), *options, noise=0.02, seed=1)
                 self.assert_no_estimate(case)
-                texts = [t for t in case[0]["scale_warnings"] if "r_cutoff = 1 A" in t]
-                self.assertEqual(len(texts), int(warned))
-                if warned:
-                    self.assertIn(f"window [{window[0]}, {window[1]}] A", texts[0])
-                    self.assertEqual(case[0]["scale_warnings"], texts)
+                self.assertEqual(report["scale_warnings"], [
+                    f"{part} the low-r fit window [{window[0]}, {window[1]}] A lies below "
+                    "r_cutoff = 1 A, where the Fourier filter hides the misfit: the scale can "
+                    "be far off. Start the window above r_cutoff"
+                ])
+
+    def test_no_window_warning_from_the_cutoff_up(self):
+        # A row exactly at r_cutoff is not below it; the automatic window starts 0.2 A above.
+        for options in (("--r-fit-min", "1.0", "--r-fit-max", "1.6"), ()):
+            for cutoff in ("1.0", "0.7"):
+                with self.subTest(options=options, cutoff=cutoff):
+                    report, _ = self.run_case(self.liquid, 0.5, 30, "--r-cutoff", cutoff, *options,
+                                              noise=0.02, seed=1)
+                    self.assertIn("scale_pull_estimate", report["diagnostics"])
+                    self.assertFalse(any("r_cutoff" in t for t in report["scale_warnings"]))
+
+    def test_the_window_warning_stays_alone(self):
+        with mock.patch.object(scaling_cli, "plain_fit_scale", return_value=1.0):
+            report, _ = self.run_case(self.liquid, 0.5, 30, "--lorch", "--r-fit-min", "0.6",
+                                      "--r-fit-max", "1.6")
+        self.assertEqual(len(report["scale_warnings"]), 1)
+        self.assertIn("part of the low-r fit window", report["scale_warnings"][0])
 
     def test_lorch_and_robust_collapse(self):
         report, ratio = self.run_case(self.diamond, 0.8, 20, "--lorch")
@@ -272,6 +296,11 @@ class ScaleWarningTests(unittest.TestCase):
         result = self._result([0.0, 0.0], [0.1, -0.1, 0.1, -0.1, 0.0, 0.0, 5.0])
         h = 1.345 * 0.14826 / 5
         self.assertAlmostEqual(estimate(result, robust), (0.04 + h * 25) / (6 + h), places=12)
+        # Three low-r rows are too few for Huber weights, as in the fit; four are enough.
+        result = self._result([0.0, 0.0], [0.1, -0.1, 5.0])
+        self.assertAlmostEqual(estimate(result, robust), 25.02 / 3, places=12)
+        result = self._result([0.0, 0.0], [0.1, -0.1, 0.1, 5.0])
+        self.assertLess(estimate(result, robust), 1.0)
         self.assertIsNone(estimate(self._result([0.1], [0.3, 0.1], converged=False), config))
 
     def test_no_estimate_with_untested_fit_options(self):
