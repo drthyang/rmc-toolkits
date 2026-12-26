@@ -177,7 +177,7 @@ web_app/frontend/src/
     clusters.js                  static-mode cluster-distortion engine (port of clusters.py, its verdict and the split rule `isSplitSite` included; parity-tested against Python goldens in clusters_fixture.json — regenerate with `PYTHONPATH=. python tests/generate_clusters_fixture.py`, which refuses a case where a decided statistic sits within 1e-6 of its threshold)
     modulations.js               static-mode displacement-modulation engine (port of modulations.py, a separable DFT for fftn, its verdict and σ (`zoneBoundarySigma`, `generalModeSigma`, `isLongWave`; the independent-cell null `independentCellNull` with its own n × n Jacobi eigenvalues and `nullTail`), diffuse order (`diffuseOrder`) and polarisations (`modePolarisation`, `elementSpectrum`; pcaKde.js's Jacobi eigensolver) included; parity-tested in modulations_fixture.json — regenerate with `PYTHONPATH=. python tests/generate_modulations_fixture.py`)
     distortion.js                static-mode polyhedral-distortion engine (port of distortion.py over triplets.js's exported `neighborBonds`; parity-tested in distortion_fixture.json, refusals' messages included — regenerate with `PYTHONPATH=. python tests/generate_distortion_fixture.py`, which refuses a bond within 1e-7 Å of a window bound or an octahedron whose trans matchings tie within 1e-6°; `tests/test_distortion_fixture.py` fails when it is stale)
-    pcaKdeWorker.js              static-mode PCA-KDE worker (parses clouds once — each site keeps its atoms' cell indices — and answers 'sites'/'kde'/'orientation'/'triplets'/'clusters'/'modulations'/'distortion' requests off-thread; 'distortion' reads the average-structure basis of the same text through structureFromRmc6f, cached per text); `inProcessEngine(source)`: the same handler in-thread behind requestAnalysis's interface (openRunFolder and the tests' engines)
+    pcaKdeWorker.js              static-mode PCA-KDE worker (parses clouds once — each site keeps its atoms' cell indices — and answers 'sites'/'kde'/'orientation'/'triplets'/'clusters'/'modulations'/'distortion' requests off-thread; 'distortion' reads the average-structure basis of the same text through structureFromRmc6f, cached with the clouds by full text and clustering threshold); `inProcessEngine(source)`: the same handler in-thread behind requestAnalysis's interface (openRunFolder and the tests' engines)
     marchingCubes.js             isosurface extraction over a scalar field (Lorensen-Cline tables) for the Three.js KDE surface; `sampleFieldTrilinear` (NaN outside the grid — never clamp)
 ```
 
@@ -585,6 +585,7 @@ web_app/frontend/src/
   the browser: the configuration a run output names (by priority, then lower-cased name), else the
   first by name; 0-byte / marker-less candidates never hide a usable one; ties break in code-point
   order in both runtimes.
+  In a picked folder, the browser prefers the shallowest folder in both cases.
 - **One average-structure basis in both runtimes** (structure_basis.py ⟷ browserData.js
   `structureFromRmc6f`): one row per reference number, sorted by it,
   `{el, referenceNumber, frac, dispA, count, elementCounts, mean, covFrac}` — `frac` the per-axis

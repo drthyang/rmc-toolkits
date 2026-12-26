@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Tsung-Han Yang
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { compactAnswer } from './copilot/robustness';
 import { MEMORY_ANSWER_CHARS, describeTurn, historyWindow, requestPreview, runTurn } from './copilot/turn';
 import { stoppedByFailure } from './copilot/turnPolicy';
@@ -315,6 +315,16 @@ export const useCopilot = ({
     // What the last question's history window held, for the chat's memory note.
     const memoryRef = useRef({ answered: 0, dropped: 0 });
 
+    // A turn keeps the meter it started with, even if the user switches back.
+    const meterSource = useRef(null);
+    useLayoutEffect(() => {
+        meterSource.current = {};
+        setLimitsPlan(null);
+        setLiveRequest(null);
+        setPeak(null);
+        setRefused(null);
+    }, [settings.baseUrl, settings.model]);
+
     // The window of a local server's model, before any request (the same
     // probes and caches as the guard; a cloud model needs none). Asked again
     // after each answer: LM Studio's model may have been reloaded.
@@ -323,7 +333,7 @@ export const useCopilot = ({
         const controller = new AbortController();
         const model = settings.model;
         probeLimits({ baseUrl: settings.baseUrl, model }, { signal: controller.signal })
-            .then((plan) => setLimitsPlan({ plan, model }))
+            .then((plan) => { if (!controller.signal.aborted) setLimitsPlan(plan); })
             // An unreachable server: the window stays unknown (the meter says so).
             .catch(() => {});
         return () => controller.abort();
@@ -355,6 +365,7 @@ export const useCopilot = ({
         const controller = new AbortController();
         abortRef.current = controller;
         const generation = generationRef.current;
+        const source = meterSource.current;
         setError(null);
         setRefused(null);
 
@@ -404,7 +415,7 @@ export const useCopilot = ({
                     // harness records it.
                     turn = closeTurn(turn, event.stoppedBy);
                     if (event.type === 'failed') setError(event.hint ? `${event.message} ${event.hint}` : event.message);
-                    if (event.error?.name === 'ContextLimitError') {
+                    if (event.error?.name === 'ContextLimitError' && source === meterSource.current) {
                         setRefused({ needed: event.error.needed, available: event.error.available });
                     }
                 } else {
@@ -417,8 +428,10 @@ export const useCopilot = ({
                     if (event.type === 'request') {
                         const request = { estimate: requestEstimate(event.sent) };
                         turnPeak = larger(turnPeak, request);
-                        setLiveRequest(request);
-                        if (event.sent?.plan) setLimitsPlan({ plan: event.sent.plan, model });
+                        if (source === meterSource.current) {
+                            setLiveRequest(request);
+                            if (event.sent?.plan) setLimitsPlan(event.sent.plan);
+                        }
                         spent += requestCost({ model, inputTokens: request.estimate }) ?? 0;
                     }
                     if (event.type === 'text' || event.type === 'reasoning') replyChars += event.delta?.length || 0;
@@ -445,7 +458,7 @@ export const useCopilot = ({
             setLive(null);
             if (generation === generationRef.current) {
                 setLiveRequest(null);
-                setPeak(turnPeak);
+                if (source === meterSource.current) setPeak(turnPeak);
                 spent += requestCost({ model, inputTokens: 0, outputTokens: replyTokens(replyChars) }) ?? 0;
                 if (spent) setCost((current) => current + spent);
                 setProbeTick((tick) => tick + 1);
@@ -491,8 +504,7 @@ export const useCopilot = ({
     const breaks = useMemo(() => configurationBreaks(turns, configKey), [turns, configKey]);
 
     const meter = useMemo(() => {
-        const plan = limitsPlan?.model === settings.model ? limitsPlan.plan : null;
-        const limits = meterLimits(plan, { model: settings.model });
+        const limits = meterLimits(limitsPlan, { model: settings.model });
         const usage = (request) => (request && Number.isFinite(request.estimate) ? contextUsage({ estimate: request.estimate, limits }) : null);
         const next = usage(nextTokens == null ? null : { estimate: nextTokens });
         const last = usage(peak);

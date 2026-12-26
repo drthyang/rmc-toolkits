@@ -108,9 +108,10 @@ calls `useAssistant({… enabled: true})`, and
 `useAssistant.js` runs `probe(false)` from an effect guarded only by `probedUrlRef` (one probe per
 change of `baseUrl`). Merely opening the Copilot therefore issues a `GET /models` to whatever
 endpoint is configured — **including a cloud endpoint, with the API key saved for it attached**, before
-you have typed anything. Switching the selected model does not re-probe; changing the base URL does. A
-typed base URL is saved, and so probed, on leaving its field, on Enter or on **Test**, never while it is
-typed. On success,
+you have typed anything. Changing the base URL requests the list again. Switching models leaves the
+list alone but checks the new model's context window (Step 17). A typed base URL is saved and probed
+on leaving its field, on plain Enter or on **Test**. Enter that accepts a word being composed does
+none of these. On success,
 if the currently configured model is not in the returned list, the app silently writes `models[0]` into
 `localStorage` as your selected model (`saveSettings({ model: result.models[0] })`).
 
@@ -1876,6 +1877,9 @@ default and say you assumed it"). A second call in the same round, or a third in
 answered with an error, and its card reads *Not asked*. The turn's abort signal rejects the wait (Stop, a run
 change, an unmount). `ASK_RULES` join the prompt when the tool is offered (`copilotSystemPrompt`).
 
+In the composer, address field and both cards, Enter that accepts a word leaves the action pending.
+Its repeats are ignored even if focus moves. A card suppresses at most one click or submit in the same task.
+
 **The context window** (`provider/contextGuard.js`, `provider/ollama.js`). The model port's
 `prepare` asks the guard for its plan before each Copilot request (`planCopilotChat()`): the
 server kind and, below, the context it sizes or the refusal (`ContextLimitError`, before anything
@@ -1883,6 +1887,11 @@ is sent). The request as sent carries that plan (`sent.plan`), and `streamCopilo
 it under it. A server is probed only when it is local or on port 11434: `GET /api/version`
 answering a version is Ollama; `GET /api/v0/models` listing load states is LM Studio; anything
 else is sent unchanged (`client.js`).
+
+The dock's meter (`useCopilot.js`) checks the window on connection, on a change of model or
+address and after each answer. A switch shows the next request, in tokens alone until the window
+is known. The old window, refusal, running request and peak go away, even if the old server
+answers later or the user switches back. The cost so far carries over.
 
 - **The estimate** (`estimatePromptTokens`): the characters of every message's content, tool
   names and the tool schemas' JSON divided by `CHARS_PER_TOKEN` = 2.5, those of tool results and
