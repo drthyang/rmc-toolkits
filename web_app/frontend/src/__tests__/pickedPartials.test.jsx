@@ -45,8 +45,8 @@ afterEach(() => {
 });
 
 // As in App, each walk has new File objects, even for the same save.
-const walk = async ({ peak = 1, log = 1, runId = 1, model = 'box', wait, modified = peak } = {}) => {
-    const entry = (name, time) => ({ name, path: `picked/${name}`, type: 'file', modified: time, size: 90, sourceFile: {} });
+const walk = async ({ peak = 1, log = 1, folder = 'picked', runId = folder, model = 'box', wait, modified = peak } = {}) => {
+    const entry = (name, time) => ({ name, path: `${folder}/${name}`, type: 'file', modified: time, size: 90, sourceFile: {} });
     const structureFile = entry(`${model}.rmc6f`, 1);
     const files = [structureFile, entry(`${model}-00.log`, log)];
     if (peak) {
@@ -115,14 +115,35 @@ it.each([{ runId: 2 }, { model: 'renamed' }])('never renders the previous curve 
     expect(chart().textContent).toBe('2');
 });
 
-it('reads only the latest file when the page shows', async () => {
+it('keeps the curve picked while hidden when a rewrite makes the File unreadable', async () => {
+    await walk({ folder: 'one' });
+    expect(chart().textContent).toBe('1');
+    page.className = 'workspace-page is-hidden';
+    await walk({ folder: 'two', peak: 2 });
+    expect.soft(reads).toEqual([1, 2]);
+
+    // The plain folder input gives no new File after a rewrite.
+    const file = run.files.find((entry) => entry.plotKind === 'pdf_partials').sourceFile;
+    file.text = vi.fn().mockRejectedValue(new Error('replaced'));
+    await act(async () => { page.classList.remove('is-hidden'); });
+    expect.soft(file.text).not.toHaveBeenCalled();
+    expect.soft(page.textContent).not.toContain('No PDFpartials.csv in this run.');
+    expect(chart()?.textContent).toBe('2');
+});
+
+it('reads each save at once while hidden and skips a growing log', async () => {
     await walk();
     page.className = 'workspace-page is-hidden';
-    await walk({ peak: 2 });
-    await walk({ peak: 3 });
-    expect(reads).toEqual([1]);
+    const slow = Promise.withResolvers();
+    await walk({ peak: 2, wait: slow.promise });
+    expect(reads).toEqual([1, 2]);
+    await walk({ peak: 2, log: 2 });
+    expect(reads).toEqual([1, 2]);
+    await walk({ peak: 3, log: 2 });
+    expect(reads).toEqual([1, 2, 3]);
+    await act(async () => { slow.resolve(); });
     await act(async () => { page.classList.remove('is-hidden'); });
-    expect(reads).toEqual([1, 3]);
+    expect(reads).toEqual([1, 2, 3]);
     expect(chart().textContent).toBe('3');
 });
 

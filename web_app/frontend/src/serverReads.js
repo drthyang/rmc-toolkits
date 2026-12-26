@@ -55,8 +55,8 @@ export const watchServerFiles = (onFiles) => {
     return () => watchers.delete(onFiles);
 };
 
-/** Start when the page shows, unless the read has been cancelled by then. */
-export const whenDisplayed = (pageRef, start) => {
+/** Start the server request when the page shows, unless cancelled by then. */
+const whenDisplayed = (pageRef, start) => {
     if (isDisplayed(pageRef?.current)) {
         start();
         return undefined;

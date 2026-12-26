@@ -7,7 +7,7 @@ import API_BASE_URL from './api';
 import { hasModelFile, isStaticMode, modelPartials, readAndParseLocalPlotFile } from './browserData';
 import { isSameSave, serverConfiguration } from './modelFile';
 import { requestPlotData } from './plotDataCache';
-import { readServer, usable, watchServerFiles, whenDisplayed } from './serverReads';
+import { readServer, usable, watchServerFiles } from './serverReads';
 
 const LOADING = { loading: true };
 const EMPTY = { partials: null };
@@ -113,19 +113,18 @@ export default function useModelPartials({ directory, datasetKey, dataEpoch, loc
             return followPartials(directory, readStructure, pageRef, show);
         }
         if (!picked.file) return undefined;
+        // From the first visit on, read even while hidden. A rewrite can make the picked File unreadable.
         let cancelled = false;
-        const waiting = whenDisplayed(pageRef, async () => {
+        const read = async () => {
             try {
                 const partials = picked.file.plotData ?? await readAndParseLocalPlotFile(picked.file);
                 if (!cancelled) show({ partials });
             } catch {
                 if (!cancelled) show({ unread: true });
             }
-        });
-        return () => {
-            cancelled = true;
-            waiting?.();
         };
+        read();
+        return () => { cancelled = true; };
     }, [picked, local, directory, readStructure, pageRef]);
 
     // App may have caught up on the same check. Start only the read that

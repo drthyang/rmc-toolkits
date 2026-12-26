@@ -1026,9 +1026,10 @@ or when there were no partials. The page starts a new read when the open model's
 change or return ([bond-geometry.md](bond-geometry.md) Step 5).
 
 `usable()` treats an answer missing the fields the page draws as a failure. It does not check the
-values inside those fields. The page's message stays until the next outcome. A hidden page
-asks nothing; what fell due meanwhile, by a check or a **Load**, is asked when the page is opened. Bond
-Geometry's **Compute** is not among them: it runs when pressed, and is never repeated unasked.
+values inside those fields. The page's message stays until the next outcome. In a server folder,
+retries due on a check or a **Load** wait until the page is visible. So do Bond Geometry's own
+listing and partials requests. Once opened, Bond Geometry reads picked partials immediately,
+even while hidden. **Compute** is never repeated unasked.
 
 **Static mode** (`App.jsx`, the `fsAccess && watchFiles` effect): every 3 s,
 `buildLocalRunFromHandle(dirHandleRef.current)` re-walks the picked directory handle recursively.
