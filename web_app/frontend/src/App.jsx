@@ -30,7 +30,7 @@ import {
   WATCH_INTERVAL_MS,
 } from './browserData';
 import { serverConfiguration, withReadModel } from './modelFile';
-import { retryFailedReads } from './serverReads';
+import { retryFailedReads, usable } from './serverReads';
 import { SymTolContext, useRunTolerance } from './symTolContext';
 import {
   Hint, IconButton, IssueScope, IssueStoreProvider, IssueWatcher, PageIssues, Segmented, SegmentedButton
@@ -130,10 +130,6 @@ function App() {
   // the Dashboard's word on which model the server read for which listing.
   const configurationRef = useRef({ directory: null });
   const serverReadRef = useRef(null);
-  const watchFilesRef = useRef(watchFiles);
-  watchFilesRef.current = watchFiles;
-  // While the Dashboard has failed, no check of its own reaches the other pages.
-  const dashboardFailedRef = useRef(false);
   // Counts the server folders and Demos opened: an answer from before the last
   // one (a folder's listing, a Demo still loading) is dropped.
   const opensRef = useRef(0);
@@ -184,10 +180,16 @@ function App() {
     [localRun?.structureFile, localRun?.structureError]
   );
   const configKey = localRun ? `local|${localConfiguration}` : `epoch|${configEpoch}`;
-  // App still checks the listing when a failed Dashboard cannot poll for plots.
+  // The server folder's files as App last listed them, or null after a listing
+  // that failed. The Dashboard opens and Loads with them, and App still checks
+  // them when a failed Dashboard cannot.
   const [listing, setListing] = useState(null);
   const modelKey = useMemo(() => ({ runKey, configKey, loadRequest }), [runKey, configKey, loadRequest]);
   const pageKey = useMemo(() => ({ modelKey, localRun, listing }), [modelKey, localRun, listing]);
+  // The Dashboard tries again on each new pageKey: it is down while the last one it failed on is this one.
+  const pageKeyRef = useRef(pageKey);
+  pageKeyRef.current = pageKey;
+  const failedKeyRef = useRef(null);
   // Shared "Detected SG" tolerance, so the ladder selection persists across
   // pages and Live Data saves; it starts at the card's default (copilotRun.js
   // DEFAULT_VIEW) and returns to it when another run opens (runKey).
@@ -376,31 +378,28 @@ function App() {
   // Detected SG card, and the basis the Copilot's symmetry tools read); its plots
   // follow its own check of the listing. A browser-loaded run (Demo, picked
   // folder) is a snapshot and is not watched here.
-  const tellPages = useCallback((next) => {
+  // A failed Dashboard passes no listing on to the pages' reads: App does with its
+  // own (`isLoad` or not; null for the Dashboard's word), unless the pages ask for
+  // everything anyway.
+  const tellPages = useCallback((next, files, isLoad = null) => {
     const known = configurationRef.current;
     configurationRef.current = next;
-    if (known.listing !== next.listing) setListing(next.listing);
-    if (known.directory === next.directory && (known.saves !== next.saves || known.path !== next.path)) {
-      setConfigEpoch((epoch) => epoch + 1);
-    }
+    if (known.listing !== next.listing) setListing(files);
+    if (known.directory !== next.directory) return;
+    if (known.saves !== next.saves || known.path !== next.path) setConfigEpoch((epoch) => epoch + 1);
+    else if (isLoad !== null && failedKeyRef.current === pageKeyRef.current) retryFailedReads(files, isLoad);
   }, []);
 
-  // The Dashboard's word on a listing it got, at once and without a path, then on
-  // which model the server read for it. With Live Data off no later check would
-  // see that listing: it counts as App's own. With Live Data on the next check
-  // does. The model settles the last check's if that saw the same listing, else
-  // the next one's. After an opening without a listing it counts at once.
+  // The Dashboard's word on which model the server read, and for which listing:
+  // it settles the last check's if that saw the same listing, else the next one's.
+  // After a listing that App did not get it is all there is, and counts at once, as
+  // does a listing the Dashboard asked for itself (no path).
   const handleServerRead = useCallback((directory, files, path) => {
     const listing = fileSignature(files);
     if (path) serverReadRef.current = { listing, path };
-    else {
-      dashboardFailedRef.current = false;
-      if (watchFilesRef.current) return;
-    }
     const known = configurationRef.current;
-    if (known.directory !== directory || (path && known.listing && known.listing !== listing)) return;
-    const next = serverConfiguration(known, directory, files, serverReadRef.current);
-    tellPages(path ? { ...next, listing: known.listing } : next);
+    if (known.directory !== directory || (known.listing && (!path || known.listing !== listing))) return;
+    tellPages({ ...serverConfiguration(known, directory, files, serverReadRef.current), listing: known.listing }, files);
   }, [tellPages]);
 
   // Open a server folder (the one shown already, too); it replaces the Demo. It
@@ -422,7 +421,7 @@ function App() {
     let files = null;
     let failure = null;
     try {
-      files = (await axios.get(`${API_BASE_URL}/api/files`, { params: { dir: directory } })).data.files || [];
+      files = usable('files')((await axios.get(`${API_BASE_URL}/api/files`, { params: { dir: directory } })).data).files;
     } catch (error) {
       failure = error?.response?.data?.error;
     }
@@ -430,11 +429,13 @@ function App() {
     if (open !== opensRef.current) return;
     setProgress((lines) => lines.filter((line) => line.key !== 'opening'));
     const known = configurationRef.current;
-    if (files && dashboardFailedRef.current && known.directory === directory) retryFailedReads(files, true);
-    if (files) tellPages(serverConfiguration(known, directory, files, serverReadRef.current));
+    if (files) tellPages(serverConfiguration(known, directory, files, serverReadRef.current), files, true);
     // No listing says what the pages will read: what comes next is compared with
     // what they had (another folder's files have other paths).
-    else configurationRef.current = { ...known, directory, listing: null };
+    else {
+      configurationRef.current = { ...known, directory, listing: null };
+      setListing(null);
+    }
     if (!chosen) {
       // Only the server's own words for a folder that is not there (list_files
       // in app.py), not any 404 (a missing route, a proxy).
@@ -450,7 +451,7 @@ function App() {
 
   // A server retry must check for a new save before the Dashboard publishes.
   const opening = progress.some(({ key }) => key === 'opening' || key === 'demo');
-  const dashboardFailed = () => { dashboardFailedRef.current = true; clearDashboard(); };
+  const dashboardFailed = () => { failedKeyRef.current = pageKey; clearDashboard(); };
   const retryDashboard = opening ? () => {} : localRun ? undefined
     : () => openServerFolder(currentDirectory, { chosen: folderChosen });
 
@@ -467,12 +468,11 @@ function App() {
       inFlight = true;
       const open = opensRef.current;
       try {
-        const { files } = (await axios.get(`${API_BASE_URL}/api/files`, { params: { dir: currentDirectory } })).data;
+        const { files } = usable('files')((await axios.get(`${API_BASE_URL}/api/files`, { params: { dir: currentDirectory } })).data);
         // Not once another folder is on screen or listed, nor from before a Load
         // of this one, whose listing is newer.
         if (cancelled || configurationRef.current.directory !== currentDirectory || open !== opensRef.current) return;
-        if (dashboardFailedRef.current) retryFailedReads(files || []);
-        tellPages(serverConfiguration(configurationRef.current, currentDirectory, files || [], serverReadRef.current));
+        tellPages(serverConfiguration(configurationRef.current, currentDirectory, files, serverReadRef.current), files, false);
         if (!folderChosen) setStartFolder('present');
       } catch {
         // The Dashboard's own check lists the failure.
@@ -918,6 +918,7 @@ function App() {
                   wantAssistantData={copilotOpened}
                   onRunChange={setDashboardRun}
                   loadRequest={loadRequest}
+                  listing={listing}
                   onServerRead={handleServerRead}
                 />
               </IssueScope>

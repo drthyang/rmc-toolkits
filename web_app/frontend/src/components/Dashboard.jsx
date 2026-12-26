@@ -26,7 +26,7 @@ import { WatchdogBadge } from '../llm';
 import { ribbonIssues, ribbonProp, ribbonSources } from '../grRibbon';
 import { isSameSave, markUnread } from '../modelFile';
 import { fetchPlotData, hasRetryablePlot, mayRecover } from '../plotDataCache';
-import { FIRST_RETRY, retryFailedReads, takeCheck } from '../serverReads';
+import { FIRST_RETRY, retryFailedReads, takeCheck, usable } from '../serverReads';
 import { RibbonNote, RibbonToggle } from './GrRibbon';
 import { isIncompleteStructure } from '../structureReport';
 import InteractivePlot from './InteractivePlot';
@@ -91,11 +91,13 @@ const plotVersion = (file) => `${file.modified ?? ''}:${file.size ?? ''}`;
 // folder's files are parsed. `dataEpoch` is App's Flask-mode configuration
 // epoch: the structure follows it (below). `loadRequest` counts App's Loads:
 // one of the folder already shown looks for changes, as a Live Data poll does.
-// `onServerRead(directory, files, path)` tells App each listing at once, without
-// a path, then which model the server read for it.
+// `listing` is App's of the server folder, which a Load and an opening use; the
+// page asks for its own where App has none, and for its polls.
+// `onServerRead(directory, files, path)` tells App each listing it asked for,
+// without a path, and which model the server read for a listing.
 const Dashboard = ({
     directory, localRun, watchFiles = false, wantAssistantData = false, onRunChange, cardMarks = NO_MARKS, dataEpoch = 0,
-    loadRequest = 0, onServerRead
+    loadRequest = 0, listing = null, onServerRead
 }) => {
     const [files, setFiles] = useState(NO_LISTING);
     const [metadata, setMetadata] = useState({});
@@ -144,8 +146,8 @@ const Dashboard = ({
     // The loads of a server folder are numbered in the same way: an answer that
     // arrives after a newer load began, or after another run was opened, is dropped.
     const dashboardLoadRef = useRef(0);
-    const loadRequestRef = useRef(loadRequest);
-    loadRequestRef.current = loadRequest;
+    const listingRef = useRef(listing);
+    listingRef.current = listing;
     // What failed and may not the next time, and when a check asks for it again.
     const failedRef = useRef(NOTHING_FAILED);
     const retryRef = useRef(FIRST_RETRY);
@@ -251,16 +253,16 @@ const Dashboard = ({
         }
         setError(null);
         try {
-            let loadedFiles = knownFiles;
+            let loadedFiles = knownFiles ?? listingRef.current;
             if (!loadedFiles) {
-                const asked = loadRequestRef.current;
                 const response = await axios.get(`${API_BASE_URL}/api/files`, {
                     params: { dir: directory || '.' }
                 });
                 if (!isLatest()) return;
-                loadedFiles = response.data.files || [];
-                // Not from before a Load of this folder: that one's check reports a newer listing.
-                if (asked === loadRequestRef.current) onServerRead?.(directory, loadedFiles);
+                loadedFiles = usable('files')(response.data).files;
+                onServerRead?.(directory, loadedFiles);
+                // A page that is back after a failure: its Load reaches the other pages' reads too.
+                retryFailedReads(loadedFiles, true);
             }
 
             signatureRef.current = fileSignature(loadedFiles);
@@ -450,12 +452,15 @@ const Dashboard = ({
             if (inFlight) return;
             inFlight = true;
             try {
-                const response = await axios.get(`${API_BASE_URL}/api/files`, {
-                    params: { dir: directory || '.' }
-                });
-                if (cancelled) return;
-                const loadedFiles = response.data.files || [];
-                onServerRead?.(directory, loadedFiles);
+                let loadedFiles = isLoad ? listingRef.current : null;
+                if (!loadedFiles) {
+                    const response = await axios.get(`${API_BASE_URL}/api/files`, {
+                        params: { dir: directory || '.' }
+                    });
+                    if (cancelled) return;
+                    loadedFiles = usable('files')(response.data).files;
+                    onServerRead?.(directory, loadedFiles);
+                }
                 // What failed is asked for again though no file changed, and only that:
                 // the analysis pages' requests, then this page's own.
                 retryFailedReads(loadedFiles, isLoad);

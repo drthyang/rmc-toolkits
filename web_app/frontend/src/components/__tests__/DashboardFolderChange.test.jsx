@@ -44,6 +44,7 @@ vi.mock('axios', () => ({
             const send = () => {
                 if (!answer) throw Object.assign(new Error('404'), { response: { status: 404, data: { error: 'Directory not found' } } });
                 if (answer instanceof Error) throw answer;
+                if (answer === 'cut off') return { data: '{"files": [' };
                 return { data: kind === 'files' ? { files: answer } : answer };
             };
             if (state.hold?.(kind, params.dir)) {
@@ -257,6 +258,15 @@ describe('Dashboard: a server folder that changes', () => {
         expect(line()).toBe('Loading…');
         await release(2);
         expect(line()).toBe('Open a run folder.');
+    });
+
+    it('says that a folder could not be listed when the answer is no listing', async () => {
+        state.folders.a = { files: 'cut off' };
+        await show();
+        expect(problems()).toEqual(['Could not list the run folder']);
+        expect(listings).toEqual([]);
+        await load('a');
+        expect(listings).toEqual([]);
     });
 
     it('drops the failure of a listing after another folder was opened', async () => {
@@ -520,17 +530,22 @@ describe('Dashboard: a server folder that changes', () => {
         expect(models).toEqual([]);
     });
 
-    it('tells the app no listing from before a Load of the same folder, or of a folder left', async () => {
+    it('takes the listing of the app on an opening and on a Load, and asks for none', async () => {
+        await show({ listing: state.folders.a.files });
+        expect(state.asked).toEqual(['metadata a', 'structure a']);
+        state.asked = [];
+        state.folders.a = folder('a', [file('a', 'box_FQ2.csv')]);
+        await show({ listing: state.folders.a.files, loadRequest: 1 });
+        expect(plots()).toEqual(['a/box_FQ1.csv', 'a/box_FQ2.csv']);
+        expect(state.asked.filter((what) => what.startsWith('files'))).toEqual([]);
+        expect(listings).toEqual([]);
+    });
+
+    it('tells the app no listing of a folder left', async () => {
         state.hold = (kind) => kind === 'files';
         await show();
-        state.folders.a = folder('a', [file('a', 'box_FQ2.csv')]);
         await load('a');
-        // The first opening's listing comes after the one App got on the Load.
-        await release(0);
-        expect(listings).toEqual([]);
-        await release(1);
-        expect(listings).toEqual([['a', fileSignature(state.folders.a.files), expect.anything()]]);
-        expect(plots()).toEqual(['a/box_FQ1.csv', 'a/box_FQ2.csv']);
+        for (const index of [0, 1]) await release(index);
         // Checks and an opening of folder a, answered once b is open.
         await load('a');
         await load('b');

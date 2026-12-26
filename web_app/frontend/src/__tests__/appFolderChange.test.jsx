@@ -541,30 +541,21 @@ describe('App: the run after a folder change', () => {
         // The Dashboard's word on a listing it got, before any structure answer.
         const tellListing = (files, directory = 'data') => act(async () => { state.dashboard.onServerRead(directory, files); });
 
-        it('counts a save that only the Dashboard listed at once with Live Data off, once', async () => {
+        it('counts a listing of the Dashboard only while App has none, once', async () => {
             state.files = listing(['box.rmc6f']);
             await start(false);
             await click(button('Atomic Density'));
-            const first = state.files;
-            await tellListing(first);
+            const saved = listing(['box.rmc6f', 2]);
+            await tellListing(saved);
             expect(state.epoch).toBe(0);
-            state.files = listing(['box.rmc6f', 2]);
-            await tellListing(state.files);
-            expect(state.epoch).toBe(1);
+            state.files = new Error('busy');
+            await load('data');
+            await tellListing(saved);
+            await tellListing(saved);
+            state.files = saved;
             await read('box.rmc6f');
-            await tellListing(state.files);
+            await load('data');
             expect(state.epoch).toBe(1);
-            // A structure answer that was asked for with the listing before.
-            state.files = first;
-            await read('box.rmc6f');
-            expect(state.epoch).toBe(1);
-            // The model the server read for the new listing still settles it, and the next Load counts nothing again.
-            state.files = listing(['box.rmc6f', 2], ['other.rmc6f']);
-            await tellListing(state.files);
-            await read('other.rmc6f');
-            const { epoch } = state;
-            await click(button('Load'));
-            expect(state.epoch).toBe(epoch);
         });
 
         it('takes no listing of another folder than the one that is open', async () => {
