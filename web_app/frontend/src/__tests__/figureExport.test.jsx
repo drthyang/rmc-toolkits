@@ -265,6 +265,11 @@ describe('the file name of a saved chart', () => {
         expect(await saveOne('MIX_bragg_far_bank.csv', 'BRAGG')).toBe('MIX_BRAGG_far_bank.svg');
     });
 
+    it('keeps Xray before the title of a single PDF save', async () => {
+        expect.soft(await saveOne('box_Xray_PDF1.csv', 'PDF1')).toBe('box_Xray_PDF1.svg');
+        expect.soft(await saveOne('box_Xray_PDF_Dummy1.csv', 'Dummy1')).toBe('box_Xray_Dummy1.svg');
+    });
+
     it('is the figure name alone for a chart of no run file', async () => {
         expect(await saveOne('partial-gr', 'Partial g(r)')).toBe('Partial_g_r.svg');
     });
@@ -280,6 +285,9 @@ describe('the file name of a saved chart', () => {
 
 describe('"Save all figures"', () => {
     it.each([
+        ['PDF1', ['Xray_PDF1']],
+        ['PDF1', ['PDF1', 'Xray_PDF1']],
+        ['Dummy1', ['Xray_PDF_Dummy1'], ['Xray_Dummy1']],
         ['xPDF', ['FT_XFQ2', 'FT_XFQ3']],
         ['EXAFS Q-space', ['EXAFS-A_Q_OUTPUT', 'EXAFS-B_Q_OUTPUT']],
         ['EXAFS R-space', ['EXAFS-A_R_OUTPUT', 'EXAFS-B_R_OUTPUT']],

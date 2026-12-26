@@ -38,44 +38,17 @@ import { APP_MAX_BONDS, polyhedralDistortion } from './distortion.js';
 import { analysisRoute, ANALYSIS_ROUTES, assertFiniteResult, requestNumber, requestObject } from './requestGuards.js';
 import { structureFromRmc6f } from '../browserData.js';
 
-// Parsing the whole configuration into clouds is the expensive part, so cache it
-// and re-parse only when the .rmc6f text itself changes. The key MUST come from
-// the text content, not a file path: two runs can share a filename, and a
-// path-based key would hand back the previous model's clouds for a new dataset.
-let cache = { key: null, parsed: null };
+// Compare the full text. A single moved atom can leave the length unchanged.
+// Keep one text for both the displacement clouds and the average structure.
+let cache = null;
 
-// Cheap content signature (FNV-1a over a stride sample + full length). Distinct
-// structure files differ in length and/or sampled bytes, so this re-parses on a
-// real dataset change while staying a cache hit for the same text.
-const textSignature = (text) => {
-    let hash = 0x811c9dc5;
-    for (let i = 0; i < text.length; i += 64) {
-        hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
-    }
-    return `${text.length}:${(hash >>> 0).toString(36)}`;
-};
-
-// The clustering threshold changes the reconstructed sites of an old (coords-only)
-// file, so it is part of the cache key; for files with real site columns it is inert
-// and every threshold hits the same cached parse.
 const parseCached = (text, clusterThreshold, name) => {
-    const key = `${textSignature(text)}@${clusterThreshold}`;
-    if (cache.key !== key || !cache.parsed) {
-        cache = { key, parsed: siteDisplacementsFromRmc6f(text, { clusterThreshold, name }) };
+    // Without site columns, the threshold changes which atoms cluster into each site.
+    if (!cache || cache.text !== text || cache.clusterThreshold !== clusterThreshold) {
+        const parsed = siteDisplacementsFromRmc6f(text, { clusterThreshold, name });
+        cache = { text, clusterThreshold, parsed };
     }
     return cache.parsed;
-};
-
-// The average-structure basis of the same text (browserData.structureFromRmc6f,
-// the rows /api/structure's `basis` holds for a server folder), read once per
-// text: the 'distortion' request measures its polyhedra too.
-let basisCache = { key: null, basis: null };
-const basisCached = (text, name) => {
-    const key = textSignature(text);
-    if (basisCache.key !== key || !basisCache.basis) {
-        basisCache = { key, basis: structureFromRmc6f({ text, path: name }, 1).basis };
-    }
-    return basisCache.basis;
 };
 
 // As app.MAX_ORIENTATION_SMOOTHING (the UI offers 0-12); both copies are
@@ -175,12 +148,13 @@ export const handlePcaMessage = async (data, getText) => {
         if (missing.length) throw new Error(`${missing.join(', ')} required`);
         const rMax = requestNumber(data.rMax, 'rMax', { gt: 0, le: MAX_DISTORTION_WINDOW });
         const rMin = requestNumber(data.rMin, 'rMin', { ge: 0 });
+        cache.basis ??= structureFromRmc6f({ text, path: name }, 1).basis;
         const config = {
             fractional: parsed.atomList.fractional,
             elements: parsed.atomList.elements,
             latticeVectors: parsed.latticeVectors,
             supercell: parsed.supercell,
-            basis: basisCached(text, name)
+            basis: cache.basis
         };
         const result = polyhedralDistortion(config, {
             centre: String(data.centre), ligand: String(data.ligand), rMin, rMax, maxBonds: APP_MAX_BONDS

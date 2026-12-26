@@ -398,6 +398,9 @@ python src/RMC_KDE.py [--el Mn]
 python src/RMC_3D.py            # needs mayavi
 ```
 
+`RMC_plot.py` checks `*PDF*.csv` with `detect_plot_kind` before plotting G(r) or its partials.
+A run named `box_PDF` still gets its F(Q) and Bragg plots once each.
+
 `RMC_plot.py --save` writes one PNG per plot (`GTS_250K_FQ1.png`, `R-value.png`, …) into the
 `--dir` folder, so save from a copy rather than the tracked demo folder:
 

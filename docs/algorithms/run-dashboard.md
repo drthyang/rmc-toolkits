@@ -222,7 +222,7 @@ the unplotted outputs were drawn as Bragg profiles. The list is `_OUTPUT_ENDINGS
 from the RMCProfile manual, the file names in the program and the outputs of real runs. A renamed copy
 such as `box_PDF1_old.csv` has no known ending and is still drawn by the word in it.
 
-**One name has two readings:** a Bragg bank whose own name is one of the listed endings.
+A Bragg bank whose own name is one of the listed endings has two readings.
 `box_bragg_XFQ1.csv` is read as the X-ray F(Q) of a run `box_bragg`, not as the bank `XFQ1` of `box`,
 so it is not plotted; `box_bragg_fit.csv` likewise.
 
@@ -232,11 +232,10 @@ Both engines are tested on one table of run names × endings
 **Known consequences of pattern-only classification** (all reproducible against the bundled demo
 folder, [web_app/frontend/public/demo/](../../web_app/frontend/public/demo/)):
 
-* `GTS_250K_XFQ1.csv` (the x-ray F(Q)) matches **nothing** — `_FQ\d+` requires an underscore
-  immediately before `FQ`, and `XFQ1.csv` supplies an `X`. That file is indexed but never charted
-  (in the demo run it duplicates `GTS_250K_FQ1.csv` at higher precision).
-* `GTS_250K_FQ1partials.csv` matches nothing (it does not end in `_FQ<n>.csv`), so partial F(Q) files
-  are silently skipped. Partial *PDF* files have a kind of their own (`PDFpartials.csv`).
+* `GTS_250K_XFQ1.csv` matches the unplotted `_XFQ<n>.csv` ending. In the demo it duplicates
+  `GTS_250K_FQ1.csv` at higher precision.
+* `GTS_250K_FQ1partials.csv` matches the unplotted `_FQ<n>partials.csv` ending.
+  Partial PDFs (`PDFpartials.csv`) have their own plot kind.
 * `_FQ<n>` and `_SQ<n>` accept **any dataset number**, like `_FT_XFQ<n>` and the stem chooser;
   until 2026-09 they
   matched only the literal `_FQ1.csv` / `_SQ1.csv`, so a second reciprocal-space dataset was never
@@ -268,18 +267,29 @@ neither charted nor listed on this page.
 
 A run folder usually holds several `.rmc6f` files (e.g. the working configuration and an
 `…AVERAGE.rmc6f`). The chosen one is the `.rmc6f` whose **stem matches an output file's stem**,
-searched in this priority order. The stem is always **capture group 1** of the matching pattern; the
-last column names the kind of output file the pattern matches, not the value extracted:
+searched in this priority order. Here `<n>` means one or more digits 0–9.
 
-| Priority | Output-name pattern | Matches (stem = group 1) |
+| Priority | Name around `<stem>` | Output |
 |---|---|---|
-| 0 | `^(.+)-\d{2,}\.log$` | run log (`GTS_250K-01.log` → `GTS_250K`) |
-| 1 | `^(.+)-EXAFS-.+_[QR]_OUTPUT\.csv$` | EXAFS |
-| 1 | `^(.+)_FT_XFQ\d+\.csv$` | xPDF |
-| 1 | `^(.+)_[FS]Q\d+\.csv$` | S(Q) |
-| 1 | `^(.+)_bragg(?:_.+)?\.csv$` | Bragg |
-| 1 | `^(.+)_PDF(?:partials\|\d+)?\.csv$` | PDF |
-| 2 | `^Frac_coord_(.+)\.txt$` | fractional-coordinate export |
+| 0 | `<stem>-<NN>.log` (at least two digits) | run log |
+| 1 | `<stem>-EXAFS-<…>_Q_OUTPUT.csv` or `_R_OUTPUT.csv` | EXAFS |
+| 1 | `<stem>_FT_XFQ<n>.csv` | xPDF |
+| 1 | `<stem>_FQ<n>.csv` or `<stem>_SQ<n>.csv` | F(Q) or S(Q) |
+| 1 | `<stem>_PDF<n>.csv`, also without the number, unless the stem ends in `_Xray` | neutron G(r) |
+| 1 | `<stem>_PDFpartials.csv` | partial PDFs |
+| 1 | `<stem>_bragg.csv` or `<stem>_bragg_<bank>.csv` classified as Bragg in Step 2 | Bragg |
+| 2 | `Frac_coord_<stem>.txt` | fractional-coordinate export |
+| 3 | `<stem>_Xray_PDF<n>.csv`, also without the number | X-ray G(r) of `<stem>` |
+| 4 | Same file | neutron G(r) of `<stem>_Xray` |
+
+`box_Xray_PDF1.csv` has two readings. A file such as `box_Xray_PDFpartials.csv` or
+`Frac_coord_box_Xray.txt` names `box_Xray` unambiguously and takes precedence in the same
+folder. With only `box_a.rmc6f`, `box_a_Xray.rmc6f` and `box_a_Xray_PDF1.csv`, the names
+cannot tell which run wrote the PDF. The chooser prefers `box_a` by convention.
+
+`box_bragg_b_PDF1.csv` names `box_bragg_b`. A repeated `_bragg` or `-EXAFS-` splits at the last one that fits.
+Calculated-only PDFs and unplotted CSVs do not choose a model. Both runtimes use the
+[run name tests](../../web_app/frontend/src/__tests__/fixtures/run_names.json).
 
 **Only usable candidates take part.** A `.rmc6f` that is empty (0 bytes) or shows no Atoms marker
 (`/^\s*atoms\b/i`) in its first 64 KiB — typically left by a killed run — is skipped
@@ -292,14 +302,11 @@ why (`No usable .rmc6f file: new_x.rmc6f (empty (0 bytes))`). In the browser thi
 usable file is found `structureError` is `null` — each page parses the file on demand and shows its
 own loading cue (the Dashboard's is "Loading structure…").
 
-Candidates are sorted by (priority, lowercase filename) and the first whose stem has a matching
-usable `.rmc6f` wins; otherwise the **first** usable `.rmc6f` by name is used. Both runtimes break
-ties in code-point order, as Python's `sorted()` compares strings: candidates by path, outputs by
-(priority, lower-cased name, stem). Before 0.6.0 the browser fell back to the enumeration order of the
-directory pick and ranked outputs with `localeCompare`, so the two could disagree. The browser
-additionally keys the stem map by `dirname/stem`, so matching is per-subfolder; the Python only
-ever looks at one directory. In Python the rule is one function, `parsers.find_run_configuration()`,
-shared by the backend (`_find_rmc6f()`) and the `rmc-triplets` CLI.
+An output names a usable `.rmc6f` only in its own folder. Among matches the shallowest folder
+wins, then priority, lower-cased output name, stem and folder path, in code-point order.
+With no match, take the shallowest usable `.rmc6f`, then the first by path. Reordering the
+same files on a Live Data check leaves the choice unchanged. Python lists just one folder.
+The backend (`_find_rmc6f()`) and `rmc-triplets` share `parsers.find_run_configuration()`.
 
 The package function `read_structure(directory)` (a `Frac_coord_*.txt` reader, not used by the
 page) applies the same principle to its **pair** of files: `Frac_coord_<stem>.txt` is paired with
@@ -968,7 +975,7 @@ the folder are also named beside the card title.
 
 The **"Loaded N plot files"** panel lists every *chartable* plot file — i.e. those with a non-null
 `plotKind` other than `stog` — with its kind badge, and lets the user hide individual charts.
-Unrecognized files (e.g. `GTS_250K_XFQ1.csv`, `GTS_250K_FQ1partials.csv`) and detected `stog` files
+Files without a plot kind (e.g. `GTS_250K_XFQ1.csv`, `GTS_250K_FQ1partials.csv`) and detected `stog` files
 appear **neither in the list nor in the count N**; there is no "unrecognized files" report anywhere
 on the page. Hidden paths are removed from `plotFiles`, which — in static mode only (4d) — also
 removes them from the combined R-value curve.
@@ -2051,8 +2058,9 @@ replaces every run of characters outside `[A-Za-z0-9_.-]` with `_`, trims leadin
 underscores, and falls back to `figure`. Because JS `\w` is ASCII-only, `Å`, `χ` and `µ` are
 replaced by `_`, so filenames are always ASCII-safe. For a chart, `runFilename`
 ([`figureNames.js`](../../web_app/frontend/src/figureNames.js)) puts the run's name first
-(`GTS_250K_F_Q.png`): the stem of the RMCProfile output file the chart draws (`figureRun`, the patterns
-of Step 3 in their order, then any other `_PDF….csv`; for the χ² history, its first log), which `InteractivePlot` states as `data-figure-run`.
+(`GTS_250K_F_Q.png`): the stem of the RMCProfile output file the chart draws (`figureRun`, the same
+reader as Step 3 for logs and CSVs, then `_Xray_PDF_Dummy<n>.csv` and other charted `_PDF….csv`
+files, with the first log for the χ² history), which `InteractivePlot` states as `data-figure-run`.
 Each part is cut at 90 characters, a leading dot is dropped, and a Windows device name (`con`, …)
 gets a leading `_`. A chart of no run file (Bond Geometry, Auto StoG) and the canvas panels have no
 run prefix.
@@ -2060,7 +2068,9 @@ run prefix.
 `dashboardFigureNames` assigns each CSV one name for both save buttons, including hidden charts
 in the comparison. `InteractivePlot` puts it on the chart as `data-figure-name`.
 
-- A unique name keeps the chart title. Bragg figures always keep the bank, as in `MIX_BRAGG`
+- X-ray PDFs keep `Xray_` before the chart title, even when saved alone. For example,
+  `box_Xray_PDF1.csv` gives `box_Xray_PDF1` and `box_Xray_PDF_Dummy1.csv` gives `box_Xray_Dummy1`.
+- Other unique names keep the chart title. Bragg figures always keep the bank, as in `MIX_BRAGG`
   and `MIX_BRAGG_2`.
 - If names coincide without regard to case, the charts with that title and its numbered variants
   use the file ending after the run name, without `.csv`. For example, two xPDFs give
@@ -3021,19 +3031,10 @@ file's `path`. On a phone the title spans the card and rounds both top corners.
 **Input**: the raw text of the selected `.rmc6f` file. The choice of *which* `.rmc6f` the whole page
 analyses is made by `chooseStructureFile()` in
 [`browserData.js`](../../web_app/frontend/src/browserData.js), which stem-matches the model against the
-run's output files:
+run's output files.
 
-1. `runStemFromOutputName(name)` maps each file name to a `{priority, stem}` via the first matching
-   pattern: priority 0 — `^(.+)-\d{2,}\.log$`; priority 1 — `^(.+)-EXAFS-.+_[QR]_OUTPUT\.csv$`,
-   `^(.+)_FT_XFQ\d+\.csv$`, `^(.+)_[FS]Q\d+\.csv$`, `^(.+)_bragg(?:_.+)?\.csv$`,
-   `^(.+)_PDF(?:partials|\d+)?\.csv$`; priority 2 — `^Frac_coord_(.+)\.txt$`.
-2. Those candidates are sorted by `(priority, lowercase file name)`.
-3. Each is looked up in a map keyed `` `${dirname(path)}/${rmc6f stem}` `` — the match is
-   **directory-scoped**, so a stem only matches an `.rmc6f` sitting in the same folder. The first hit
-   wins. Only usable candidates are in the map: empty or marker-less files are skipped
-   (`structureFileProblem()`, Run Dashboard Step 3).
-4. If nothing matches, the fallback is the first usable `.rmc6f` in the **unsorted** input
-   file list, i.e. directory-enumeration order, not alphabetical order.
+`pickStructureFile()` applies the order in Run Dashboard Step 3. A match beside the model
+wins over a model with no matching output. In either case the shallowest folder wins first.
 
 `readRmc6fCellVectors()` scans every line and takes:
 
