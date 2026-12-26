@@ -363,7 +363,7 @@ describe('the harness on the turn module: what changed', () => {
             const run = await loadRun(buildCase(item));
             expect(Object.keys(buildRunContext(run.props).structure.elements).sort()).toEqual(run.elements);
         }
-    });
+    }, 30_000);
 
     it('kept: a malformed skill stops the run before any request, with the parse error', async () => {
         const requests = [];

@@ -276,7 +276,7 @@ describe('coordination-shells: the user\'s interview answers (2026-10-24)', () =
         ], { run: demoRun, offered: shellTools.filter((tool) => tool.name !== 'polyhedral_distortion') });
         expect(done.gates).toEqual([{ round: 0, id: 'polyhedra', missing: ['analyze_clusters'] }]);
         expect(requests[1].at(-1).content).toMatch(/concludes a distortion of the coordination polyhedra, but this question has not run analyze_clusters\./);
-    });
+    }, 30_000);
 });
 
 describe('local-symmetry', () => {

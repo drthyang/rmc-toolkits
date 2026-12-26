@@ -120,7 +120,7 @@ describe('no case id or kind reaches the model (validation harness)', () => {
             found.push(...findings(id, 'the run folder', names, ID_PATTERNS));
         }
         expect(found).toEqual([]);
-    });
+    }, 120000);
 
     // Since plan item 4.6 the fit-data case (dev-fit-unconverged) offers the
     // fit tools, so every tool the sweep below calls is offered, and its

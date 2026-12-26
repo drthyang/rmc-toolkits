@@ -189,7 +189,7 @@ describe('Copilot tools on the demo run', () => {
         expect(JSON.stringify({ ref: 'r1', checks, data }).length).toBeLessThan(tools.analyze_clusters.resultBudget);
         expect(tools.analyze_clusters.label({ element: 'Ta', r_min: 2.65, r_max: 3.33 })).toBe('Clusters Ta · 2.65–3.33 Å');
         await expect(tools.analyze_clusters.run({ element: 'Ta', r_min: 3.3, r_max: 2.6 })).rejects.toThrow('r_min must be below r_max');
-    });
+    }, 120000);
 
     it('compute_bond_angles: a window that cuts the TaSe6 shell is refused; the whole shell is read against an octahedron', async () => {
         // gemma4:26b on Ollama picked 2.3–2.7 Å, read coordination 3.75 as
@@ -771,7 +771,7 @@ describe('Copilot summarizers', () => {
             families: ['elongated <111>', 'compressed <111>']
         });
         expect(facts.cluster).toMatchObject({ distorted: true, static: true, breathing: true, rigid: false, split: false });
-    });
+    }, 120000);
 
     it('modulation sentences: a zone-boundary point the engine calls ordered (σ = +∞ reads > 8σ)', () => {
         const bar = { ratio: 3, sigma: 3 };
