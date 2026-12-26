@@ -91,8 +91,8 @@ const plotVersion = (file) => `${file.modified ?? ''}:${file.size ?? ''}`;
 // folder's files are parsed. `dataEpoch` is App's Flask-mode configuration
 // epoch: the structure follows it (below). `loadRequest` counts App's Loads:
 // one of the folder already shown looks for changes, as a Live Data poll does.
-// `onServerRead(directory, files, path)` tells App which model the server read,
-// and the listing it was asked for.
+// `onServerRead(directory, files, path)` tells App each listing at once, without
+// a path, then which model the server read for it.
 const Dashboard = ({
     directory, localRun, watchFiles = false, wantAssistantData = false, onRunChange, cardMarks = NO_MARKS, dataEpoch = 0,
     loadRequest = 0, onServerRead
@@ -144,6 +144,8 @@ const Dashboard = ({
     // The loads of a server folder are numbered in the same way: an answer that
     // arrives after a newer load began, or after another run was opened, is dropped.
     const dashboardLoadRef = useRef(0);
+    const loadRequestRef = useRef(loadRequest);
+    loadRequestRef.current = loadRequest;
     // What failed and may not the next time, and when a check asks for it again.
     const failedRef = useRef(NOTHING_FAILED);
     const retryRef = useRef(FIRST_RETRY);
@@ -251,11 +253,14 @@ const Dashboard = ({
         try {
             let loadedFiles = knownFiles;
             if (!loadedFiles) {
+                const asked = loadRequestRef.current;
                 const response = await axios.get(`${API_BASE_URL}/api/files`, {
                     params: { dir: directory || '.' }
                 });
                 if (!isLatest()) return;
                 loadedFiles = response.data.files || [];
+                // Not from before a Load of this folder: that one's check reports a newer listing.
+                if (asked === loadRequestRef.current) onServerRead?.(directory, loadedFiles);
             }
 
             signatureRef.current = fileSignature(loadedFiles);
@@ -269,7 +274,7 @@ const Dashboard = ({
             setError(err.response?.data?.error || 'Could not list the run folder');
             setLoading(false);
         }
-    }, [directory, loadServerStructure, loadTitles]);
+    }, [directory, loadServerStructure, loadTitles, onServerRead]);
 
     // Flask mode: App's configuration epoch moves when the run's .rmc6f changes
     // on disk (seen by a Load of the same folder or a Live Data poll) or another
@@ -450,6 +455,7 @@ const Dashboard = ({
                 });
                 if (cancelled) return;
                 const loadedFiles = response.data.files || [];
+                onServerRead?.(directory, loadedFiles);
                 // What failed is asked for again though no file changed, and only that:
                 // the analysis pages' requests, then this page's own.
                 retryFailedReads(loadedFiles, isLoad);
@@ -484,7 +490,7 @@ const Dashboard = ({
             cancelled = true;
             window.clearInterval(interval);
         };
-    }, [directory, loadRequest, loadServerDashboard, loadServerStructure, loadTitles, localRun, watchFiles]);
+    }, [directory, loadRequest, loadServerDashboard, loadServerStructure, loadTitles, localRun, onServerRead, watchFiles]);
 
     // Every plot file in the Dashboard's order, hidden ones included (browserData:
     // the Copilot's run module reads the same list).

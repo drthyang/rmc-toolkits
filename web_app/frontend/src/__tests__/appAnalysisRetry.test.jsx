@@ -153,6 +153,8 @@ describe('App: an analysis request that failed on a server folder', () => {
         });
         await load();
     };
+    // Then a Load's listing is App's only one before the next check, which alone tells App of a later save.
+    const liveAfterLoad = async () => { await load(); await liveData(); };
     const check = () => act(async () => { await vi.advanceTimersByTimeAsync(WATCH_INTERVAL_MS); });
     const inView = () => container.querySelector('.workspace-page.is-active');
     const problems = () => [...inView().querySelectorAll('.ui-issue')];
@@ -314,6 +316,7 @@ describe('App: an analysis request that failed on a server folder', () => {
     const peak = (name) => { server.fail = (kind) => (kind === 'plot/data' ? { shape: { series: [curveOf(name)] } } : null); };
 
     it('keeps the open model when only the Dashboard sees another log on repeated Loads', async () => {
+        await liveAfterLoad();
         const other = folder('data').map((file) => ({
             ...file, name: file.name.replace('box', 'a'), path: file.path.replace('box', 'a'),
         }));
@@ -489,6 +492,7 @@ describe('App: an analysis request that failed on a server folder', () => {
     });
 
     it('starts the plot when a new listing arrives between the model answer and render', async () => {
+        await liveAfterLoad();
         const model = Promise.withResolvers();
         const listing = Promise.withResolvers();
         const answer = server.answer;
@@ -517,6 +521,7 @@ describe('App: an analysis request that failed on a server folder', () => {
     });
 
     it('counts a successful retry against the save seen by the Dashboard on two Loads', async () => {
+        await liveAfterLoad();
         failing('plot/data');
         await openPage('Bond Geometry');
         expect(problems()).toHaveLength(1);
@@ -531,6 +536,7 @@ describe('App: an analysis request that failed on a server folder', () => {
     });
 
     it('remembers a deferred change even if the previous file time returns', async () => {
+        await liveAfterLoad();
         await openPage('Bond Geometry');
         saveBetweenListings(false, true);
         await askedBy(load);
@@ -541,16 +547,14 @@ describe('App: an analysis request that failed on a server folder', () => {
         expect(gr()).toEqual(['data2']);
     });
 
-    it.each([false, true])('keeps the curve across a save between Load listings (partials saved too %s)', async (both) => {
+    it.each([false, true])('follows a save between the listings of a Load with Live Data off (partials saved too %s)', async (both) => {
         await openPage('Bond Geometry');
         expect(gr()).toEqual(['data1']);
         saveBetweenListings(false, both);
         await askedBy(load);
-        await check();
-        expect(asked('files')).toBe(2);
-        expect(asked('plot/data')).toBe(0);
-        expect(drawn('structure')).toEqual(['data1']);
-        expect(gr()).toEqual(['data1']);
+        expect(asked('plot/data')).toBe(1);
+        expect(drawn('structure')).toEqual(['data2']);
+        expect(gr()).toEqual(['data2']);
     });
 
     it('keeps the curve for the check before App sees the new save', async () => {
@@ -565,6 +569,7 @@ describe('App: an analysis request that failed on a server folder', () => {
     });
 
     it('finishes the read for the open model and follows the next listing without an epoch', async () => {
+        await liveAfterLoad();
         const plot = Promise.withResolvers();
         server.hold = (kind) => (kind === 'plot/data' ? plot.promise : null);
         await openPage('Bond Geometry');

@@ -88,6 +88,7 @@ describe('Dashboard: a server folder that changes', () => {
     let root;
     let props;
     let models;
+    let listings;
 
     beforeEach(() => {
         globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -101,7 +102,10 @@ describe('Dashboard: a server folder that changes', () => {
         state.titleFails = null;
         state.workers = [];
         models = [];
-        const onServerRead = (dir, files, path) => models.push([dir, fileSignature(files), path]);
+        listings = [];
+        const onServerRead = (dir, files, path) => (path
+            ? models.push([dir, fileSignature(files), path])
+            : listings.push([dir, fileSignature(files), state.asked.at(-1)]));
         globalThis.Worker = class {
             constructor() { state.workers.push(this); }
             postMessage() {}
@@ -503,6 +507,40 @@ describe('Dashboard: a server folder that changes', () => {
         state.folders.a = { files: [...state.folders.a.files, file('a', 'other-00.log')], structure: model('a/other.rmc6f') };
         await poll();
         expect(models).toEqual([['a', before, 'a/box.rmc6f'], ['a', fileSignature(state.folders.a.files), 'a/other.rmc6f']]);
+    });
+
+    it('tells the app each listing before it asks for anything else, also when the structure is refused', async () => {
+        const failure = failed(500, 'busy');
+        state.folders.a.structure = failure;
+        await show();
+        const before = fileSignature(state.folders.a.files);
+        state.folders.a = { files: [file('a', 'box.rmc6f', 2)], structure: failure };
+        await load('a');
+        expect(listings).toEqual([['a', before, 'files a'], ['a', fileSignature(state.folders.a.files), 'files a']]);
+        expect(models).toEqual([]);
+    });
+
+    it('tells the app no listing from before a Load of the same folder, or of a folder left', async () => {
+        state.hold = (kind) => kind === 'files';
+        await show();
+        state.folders.a = folder('a', [file('a', 'box_FQ2.csv')]);
+        await load('a');
+        // The first opening's listing comes after the one App got on the Load.
+        await release(0);
+        expect(listings).toEqual([]);
+        await release(1);
+        expect(listings).toEqual([['a', fileSignature(state.folders.a.files), expect.anything()]]);
+        expect(plots()).toEqual(['a/box_FQ1.csv', 'a/box_FQ2.csv']);
+        // Checks and an opening of folder a, answered once b is open.
+        await load('a');
+        await load('b');
+        await load('a');
+        await load('b');
+        listings = [];
+        for (const index of [2, 3, 4]) await release(index);
+        expect(listings).toEqual([]);
+        await release(5);
+        expect(listings.map(([dir]) => dir)).toEqual(['b']);
     });
 
     it('keeps a previous read only of the same model', async () => {

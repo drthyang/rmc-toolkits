@@ -772,7 +772,7 @@ even if its size and time are the same. An answer for a previous file, model or 
 
 The model card and the partials use the same structure answer, including on a retry. A model
 save can fall between App's folder check and the Dashboard's. If the Dashboard sees
-the save first, Bond Geometry keeps the curve or the read in progress for the model still open.
+the save first with Live Data on, Bond Geometry keeps the curve or the read in progress for the model still open.
 It leaves a new read to App's model change for that check only. If the model stays open, the
 next listing checks its partials again. A queued read or retry takes the file version listed
 when it starts.

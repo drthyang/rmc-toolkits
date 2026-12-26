@@ -1018,7 +1018,8 @@ and `/api/structure`. One check runs at a time. `silent: true` suppresses the lo
 preserves the user's hidden-chart selection. Freshness is `st_mtime` (seconds, float) plus byte size.
 The structure alone is also re-read (`loadServerStructure({silent: true})`) when App's configuration
 epoch moves — the `dataEpoch` prop ([notation.md](notation.md) §3c). In the other direction the page
-tells App which model each `/api/structure` answer is of, and for which listing (`onServerRead`).
+tells App each listing as soon as it has it, then which model the `/api/structure` answer for it is of
+(`onServerRead`; [notation.md](notation.md) §3c says when App counts it).
 
 *Failed and late answers.* Opening another folder clears the page at once, so a folder that cannot be
 listed shows its error and no other run's plots; the next check that can list it opens it. Loads and

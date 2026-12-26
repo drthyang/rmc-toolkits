@@ -129,6 +129,8 @@ function App() {
   // the Dashboard's word on which model the server read for which listing.
   const configurationRef = useRef({ directory: null });
   const serverReadRef = useRef(null);
+  const watchFilesRef = useRef(watchFiles);
+  watchFilesRef.current = watchFiles;
   // Counts the server folders and Demos opened: an answer from before the last
   // one (a folder's listing, a Demo still loading) is dropped.
   const opensRef = useRef(0);
@@ -380,15 +382,19 @@ function App() {
     }
   }, []);
 
-  // The Dashboard's word on which model the server read, and for which listing:
-  // it settles the last check's if that saw the same listing, else the next one's.
-  // After an opening without a listing it is all there is, and counts at once.
+  // The Dashboard's word on a listing it got, at once and without a path, then on
+  // which model the server read for it. With Live Data off no later check would
+  // see that listing: it counts as App's own. With Live Data on the next check
+  // does. The model settles the last check's if that saw the same listing, else
+  // the next one's. After an opening without a listing it counts at once.
   const handleServerRead = useCallback((directory, files, path) => {
     const listing = fileSignature(files);
-    serverReadRef.current = { listing, path };
+    if (path) serverReadRef.current = { listing, path };
+    else if (watchFilesRef.current) return;
     const known = configurationRef.current;
-    if (known.directory !== directory || (known.listing && known.listing !== listing)) return;
-    tellPages({ ...serverConfiguration(known, directory, files, serverReadRef.current), listing: known.listing });
+    if (known.directory !== directory || (path && known.listing && known.listing !== listing)) return;
+    const next = serverConfiguration(known, directory, files, serverReadRef.current);
+    tellPages(path ? { ...next, listing: known.listing } : next);
   }, [tellPages]);
 
   // Open a server folder (the one shown already, too); it replaces the Demo. It
