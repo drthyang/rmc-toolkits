@@ -1258,12 +1258,10 @@ describe('App: an analysis request that failed on a server folder', () => {
         await failDashboard(load);
         recover();
         await openPage('PCA Ellipsoid');
-        failing('pca/sites');
-        // App lists folder b; the Dashboard, back there, cannot be reached for more.
+        // Nobody can list folder b, then the Load after it can.
+        server.fail = (kind) => (['files', 'pca/sites'].includes(kind) ? 500 : null);
         await loadFolder('b');
-        expect((await askedBy(load)).filter((kind) => kind === 'pca/sites')).toHaveLength(1);
-        listingFails();
-        await loadFolder('data');
+        failing('pca/sites');
         expect((await askedBy(load)).filter((kind) => kind === 'pca/sites')).toHaveLength(1);
     });
 
