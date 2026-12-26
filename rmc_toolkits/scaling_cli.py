@@ -826,13 +826,13 @@ def _window_warning(result: ScalingResult) -> "list[str]":
     below, rows = rows_below_filter_cutoff(result)
     if below == 0:
         return []
-    part = "all of" if below == rows else "part of"
-    lo, hi = result.provenance["r_fit_window"]
+    some = "all" if below == rows.size else "some"
     cutoff = result.provenance["config"]["r_cutoff"]
+    larger = " (this needs a larger --rmax)" if result.r[-1] <= cutoff + 1e-9 else ""
     return [
-        f"{part} the low-r fit window [{lo:g}, {hi:g}] A lies below r_cutoff = "
-        f"{cutoff:g} A, where the Fourier filter hides the misfit: the scale can be "
-        "far off. Start the window above r_cutoff"
+        f"{some} of the low-r points in the fit ({rows[0]:g} to {rows[-1]:g} A) lie below "
+        f"r_cutoff = {cutoff:g} A, where the Fourier filter hides the misfit: the scale can "
+        f"be far off. Start the window above r_cutoff{larger}"
     ]
 
 

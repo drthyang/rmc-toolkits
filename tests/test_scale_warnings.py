@@ -189,13 +189,23 @@ class ScaleWarningTests(unittest.TestCase):
                     self.run_case(self.crystal, 0.5, 35, *options, noise=0.03, seed=2))
 
     def test_window_reaching_below_the_filter_cutoff(self):
-        # The rows that are fitted decide: --rmax 0.85 leaves none of [0.6, 1.5] above 1 A.
-        for window, options, part in (
-            ((0.2, 0.4), (), "all of"),
-            ((0.6, 1.5), ("--rmax", "0.85", "--nr", "85"), "all of"),
-            ((0.6, 1.6), (), "part of"),
-            ((0.85, 1.15), (), "part of"),
-            ((0.96, 1.5), (), "part of"),
+        # The sentence names the rows that are fitted (0.01 A apart), not the window as typed.
+        larger = " (this needs a larger --rmax)"
+        for window, options, rows, end in (
+            ((0.2, 0.4), (), "all of the low-r points in the fit (0.2 to 0.4 A)", ""),
+            ((0.6, 1.6), (), "some of the low-r points in the fit (0.6 to 1.6 A)", ""),
+            ((0.6, 1.6), ("--no-robust",),
+             "some of the low-r points in the fit (0.6 to 1.6 A)", ""),
+            # One row below the cutoff; one row not below it.
+            ((0.985, 1.5), (), "some of the low-r points in the fit (0.99 to 1.5 A)", ""),
+            ((0.6, 1.005), (), "some of the low-r points in the fit (0.6 to 1 A)", ""),
+            # The r grid ends before the window does.
+            ((0.6, 1.5), ("--rmax", "0.85", "--nr", "85"),
+             "all of the low-r points in the fit (0.6 to 0.85 A)", larger),
+            ((0.6, 1.5), ("--rmax", "1.0", "--nr", "100"),
+             "some of the low-r points in the fit (0.6 to 1 A)", larger),
+            ((0.6, 1.5), ("--rmax", "1.2", "--nr", "120"),
+             "some of the low-r points in the fit (0.6 to 1.2 A)", ""),
         ):
             with self.subTest(window=window, options=options):
                 report, _ = case = self.run_case(
@@ -203,10 +213,16 @@ class ScaleWarningTests(unittest.TestCase):
                     "--r-fit-max", str(window[1]), *options, noise=0.02, seed=1)
                 self.assert_no_estimate(case)
                 self.assertEqual(report["scale_warnings"], [
-                    f"{part} the low-r fit window [{window[0]}, {window[1]}] A lies below "
-                    "r_cutoff = 1 A, where the Fourier filter hides the misfit: the scale can "
-                    "be far off. Start the window above r_cutoff"
+                    f"{rows} lie below r_cutoff = 1 A, where the Fourier filter hides the "
+                    "misfit: the scale can be far off. Start the window above r_cutoff" + end
                 ])
+
+    def test_rounding_of_the_r_grid_puts_no_row_below_the_cutoff(self):
+        result = self._result([0.1], [0.0, 0.0, 0.0])
+        result.provenance["r_fit_window"] = [0.9, 3.0]
+        for first, below in ((1.0 - 1e-12, 0), (1.0 - 1e-6, 1)):
+            result.r = np.array([first, 1.5, 2.0])
+            self.assertEqual(scaling.rows_below_filter_cutoff(result)[0], below)
 
     def test_no_window_warning_from_the_cutoff_up(self):
         # A row exactly at r_cutoff is not below it; the automatic window starts 0.2 A above.
@@ -223,7 +239,7 @@ class ScaleWarningTests(unittest.TestCase):
             report, _ = self.run_case(self.liquid, 0.5, 30, "--lorch", "--r-fit-min", "0.6",
                                       "--r-fit-max", "1.6")
         self.assertEqual(len(report["scale_warnings"]), 1)
-        self.assertIn("part of the low-r fit window", report["scale_warnings"][0])
+        self.assertIn("some of the low-r points in the fit", report["scale_warnings"][0])
 
     def test_lorch_and_robust_collapse(self):
         report, ratio = self.run_case(self.diamond, 0.8, 20, "--lorch")

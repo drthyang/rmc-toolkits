@@ -1548,19 +1548,19 @@ def scale_pull_estimate(
     return estimate if np.isfinite(estimate) else None
 
 
-def rows_below_filter_cutoff(result: ScalingResult) -> tuple[int, int]:
-    """Low-r rows of the fit below the Fourier filter's cutoff, and all of them.
+def rows_below_filter_cutoff(result: ScalingResult) -> tuple[int, np.ndarray]:
+    """How many low-r rows of the fit lie below the Fourier filter's cutoff, and all rows' r.
 
     There the filter takes out what the fit should judge, whatever the scale, so
     the loop can settle far from it. Only a window set by hand has such rows.
-    Counted on the r grid, which can end before the window does. A row exactly
-    at the cutoff is not below it: the filter's integral ends there, and a window
-    starting there fits like one starting just above.
+    Counted on the r grid, which can end before the window does. The filter
+    includes a row exactly at the cutoff, but it does not count as below: in tests
+    a window starting there gave no scale that was far off without a warning.
     """
     lo, hi = result.provenance["r_fit_window"]
     rows = result.r[(result.r >= lo) & (result.r <= hi)]
     cutoff = result.provenance["config"]["r_cutoff"]
-    return int(np.sum(rows < cutoff - 1e-9)), int(rows.size)
+    return int(np.sum(rows < cutoff - 1e-9)), rows
 
 
 def plain_fit_scale(

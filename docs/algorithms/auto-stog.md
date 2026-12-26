@@ -3475,9 +3475,8 @@ $Q_\mathrm{max}$ (1 or 3 in $S$):
 | scales 10 % or more low without this warning | 5 of 475 (1 %) | 1 of 429 |
 | scales within 1 % of the planted one, with it | 20 of 632 (3 %) | 11 of 156 (7 %) |
 
-These rates depend on the shape of $S(Q)$. Other invented shapes gave up to 12 % missed at 2 % low,
-1–2 % missed at 5 % low, and 6–7 % of the good scales warned. Expect about 10 % missed at 2 % low and
-3 to 7 % of good scales warned.
+These rates depend on the shape of $S(Q)$. With other invented shapes included, expect 10 to 25 %
+missed at 2 % low, 1 to 3 % missed at 5 % low, and up to 7 % of good scales warned.
 
 `--lorch` is the only advice given: it brought the scale of a warned fit closer in 147 of 161 cases
 with noise and in 24 of 33 without.
@@ -3487,12 +3486,13 @@ with noise and in 24 of 33 without.
 - *The scatter of one noisy data set.* $E$ is the average pull; one measurement also lands above or
   below it. It is largest with a narrow low-$r$ window: with the window pinned to 1.2–1.35 Å
   (`--r0 1.6`) and noise 0.02, 3 of 24 scales were 10 % or more low without a warning.
-- *A low-$r$ window of a few points.* The fit can then meet the density limit at those points with a
-  wrong scale, and little is left in the rows. In one case with the window set to 1.2–1.31 Å (three
-  points) the scale was 30 % low with $E$ = 1.7 %, so without a warning. A finer $r$ grid did not
+- *A narrow low-$r$ window, about 0.1 Å.* The fit can then meet the density limit there with a wrong
+  scale, and little is left in the rows. In one case with the window set to 1.2–1.31 Å
+  the scale was 30 % low with $E$ = 1.7 %, so without a warning. A finer $r$ grid did not
   help: the scale stayed and $E$ fell to 0.3 %. Nor did `--no-robust`. A wider window did: up to
   1.5 Å the scale was 20 % low and warned, and with the automatic window 5 to 6 % low and warned.
-  Leave the window to the tool, or make it wider.
+  Leave the window to the tool, or make it wider, but only inside the empty range: above `r_cutoff`
+  and below the first peak. A window that reaches into the first peak can give a very wrong scale too.
 - *A wrong density.* $\rho_0$ 5 % off gives a scale about 5 % off, with nothing left in the rows.
 - *Structure missing below $Q_\mathrm{min}$.* It can move the scale far, in **either** direction. For
   $Q_\mathrm{min}$ 1.2–3 Å⁻¹ noise-free scales came out between 90 % low and almost four times too
@@ -3510,10 +3510,13 @@ with noise and in 24 of 33 without.
 **A window inside the filter's range.** Below `r_cutoff` the Fourier filter takes out the misfit the
 fit should judge, whatever the scale, so the scale can be far off, and the fit can still converge.
 The automatic window starts 0.2 Å above it, but `--r-fit-min` / `--r-fit-max` can put it there. The
-CLI warns as soon as one fitted row lies below `r_cutoff` ("part of", or "all of" when no fitted row
-lies above), and then prints neither of the other two warnings. The rows decide, not the window as
-typed: a grid that ends early (`--rmax`) can leave only the rows below. A row exactly at `r_cutoff`
-does not count as below, because the filter's integral ends there.
+CLI warns as soon as one fitted row lies below `r_cutoff` ("some", or "all" when every fitted row
+does), and then prints neither of the other two warnings. The rows decide, not the window as
+typed: a grid that ends early (`--rmax`) can leave only the rows below. The warning
+names the first and last fitted row. The filter includes a row exactly at `r_cutoff`, but such a row
+does not count as below: a window that starts there gave no scale that was far off without a warning.
+Taking that row out of the filter (a cutoff just under it) moved the scale by a median of about 1 % on
+a 0.01 Å grid and 4 % on a 0.1 Å grid.
 
 **Lorch with the robust weights.** With the Lorch window the low-$r$ residuals can be a nearly
 constant offset. The Huber scale $s$ (Step 6) is their spread about the *median*, so it is then tiny,
