@@ -2285,6 +2285,10 @@ input.ui-range::-moz-range-track {
         flex-direction: column;
     }
 
+    .ui-stat-rail > .ui-stat-rail__title:first-child {
+        border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    }
+
     .ui-stat-rail__title {
         width: auto;
         align-items: baseline;

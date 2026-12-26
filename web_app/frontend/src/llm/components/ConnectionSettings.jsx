@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Tsung-Han Yang
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { isComposing } from './composition';
 import { PROVIDER_PRESETS, isLocalUrl, providerForUrl, serverAddress } from '../provider/presets';
 import { takesNoTemperature } from '../provider/sampling';
@@ -68,6 +68,10 @@ const APPROVAL_MODES = [
 
 const ConnectionSettings = ({ settings, connection, onSave, onTest, autoApprove = false, onAutoApprove = null }) => {
     const [showGuide, setShowGuide] = useState(false);
+    const [intervalDraft, setIntervalDraft] = useState(null);
+    // Closing the drawer can unmount the field without a blur.
+    const pendingInterval = useRef(null);
+    useEffect(() => () => { pendingInterval.current?.(); }, []);
     // Every change below is saved by `url.save`, never by `onSave`: it saves the
     // address on screen in the same patch.
     const url = useTypedUrl(onSave);
@@ -303,11 +307,19 @@ const ConnectionSettings = ({ settings, connection, onSave, onTest, autoApprove 
                         min="1"
                         max="120"
                         step="1"
-                        value={settings.watchdogIntervalMin}
-                        // Every edit, for the wait in settings.js: emptied, the field shows 1, and
-                        // React reports no change when 1 is then typed over it.
-                        onInput={(event) => url.save({ watchdogIntervalMin: Math.max(1, Number(event.target.value) || 1) })}
-                        onChange={() => {}}
+                        value={intervalDraft ?? settings.watchdogIntervalMin}
+                        onChange={({ target }) => {
+                            setIntervalDraft(target.value);
+                            const minutes = target.valueAsNumber;
+                            pendingInterval.current = Number.isInteger(minutes) && minutes >= 1
+                                ? () => url.save({ watchdogIntervalMin: minutes }) : null;
+                        }}
+                        onBlur={() => {
+                            pendingInterval.current?.();
+                            pendingInterval.current = null;
+                            setIntervalDraft(null);
+                        }}
+                        onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
                         aria-label="Watchdog interval in minutes"
                     />
                     <span className="llm-field-hint">min</span>
