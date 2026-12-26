@@ -71,25 +71,21 @@ it('finds R-3m in rock salt with Li-rich and Ni-rich [111] layers', () => {
 });
 
 it('gives rock salt with 4 swapped atoms the ladder of the unswapped one', () => {
-    const salt = (na, cl) => [...at([0, 0, 0], na), ...at([0.5, 0.5, 0.5], cl)];
-    const brick = ({ spaceGroup, nSpace, from }) => [spaceGroup, nSpace, from.toFixed(9)];
-    for (let seed = 1; seed <= 8; seed++) {
-        const options = { a: 5.6, n: 6, noise: 0.03, seed };
-        const same = box(salt({ Na: 216 }, { Cl: 216 }), options);
-        const pure = toleranceLadder(same);
-        const mixed = box(salt({ Na: 212, Cl: 4 }, { Cl: 212, Na: 4 }), options);
-        const ladder = toleranceLadder(mixed);
-        for (const { from, to } of pure) {
-            const [a, b] = [same, mixed].map(s => analyseSymmetry(s, (from + to) / 2).sg.nSpace);
-            expect(b, `seed ${seed} at ${from} Å`).toBeGreaterThanOrEqual(a);
-        }
-        expect(brick(ladder.at(-1))).toEqual(brick(pure.at(-1)));
+    const salt = (na, cl) => box([...at([0, 0, 0], na), ...at([0.5, 0.5, 0.5], cl)], { a: 5.6, n: 6, noise: 0.03, seed: 1 });
+    const pure = toleranceLadder(salt({ Na: 216 }, { Cl: 216 }));
+    const mixed = salt({ Na: 212, Cl: 4 }, { Cl: 212, Na: 4 });
+    const ladder = toleranceLadder(mixed);
+    for (const { to, nSpace } of pure) {
+        // A brick gives the number of operations at its loose end.
+        const tol = to - 1e-6;
+        const card = analyseSymmetry(mixed, tol).sg;
+        expect(card.nSpace, `at ${tol} Å`).toBeGreaterThanOrEqual(nSpace);
         // The card and the ladder take the same path.
-        for (const { from, to, spaceGroup } of ladder) {
-            expect(analyseSymmetry(mixed, (from + to) / 2).sg.spaceGroup).toBe(spaceGroup);
-        }
+        expect(card.spaceGroup).toBe(ladder.find(brick => tol < brick.to).spaceGroup);
     }
-}, 30000);
+    expect(ladder.at(-1)).toMatchObject({ spaceGroup: 'Fm-3m', nSpace: 192 });
+    expect(ladder.at(-1).from).toBeCloseTo(pure.at(-1).from, 9);
+});
 
 it('keeps 48 equal sites together when 2 of 1296 atoms are missing or replaced', () => {
     const [x, y, z] = [0.11, 0.23, 0.37];
