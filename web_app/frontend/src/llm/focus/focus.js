@@ -105,6 +105,7 @@ export function createFocusController({
     const listeners = new Set();
     let cleanups = [];
     let generation = 0;
+    let disposed = false;
     let observer = null;
     let applyQueued = false;
 
@@ -196,6 +197,8 @@ export function createFocusController({
      */
     const show = async (ids, { marks = null, scroll: doScroll = true, source = 'agent' } = {}) => {
         const cards = unique(ids);
+        // A tool already queued when the panel unmounted can still call show.
+        if (disposed) return { shown: [], missing: cards, page: null, switched: false, scrolled: false, superseded: true };
         runCleanups();
         generation += 1;
         const token = generation;
@@ -270,6 +273,7 @@ export function createFocusController({
             return () => listeners.delete(listener);
         },
         attach: () => {
+            disposed = false;
             if (!root) return () => {};
             // A click, not pointerdown: scrolling a touch screen toward the
             // card must not end its highlight.
@@ -277,13 +281,10 @@ export function createFocusController({
             return () => root.removeEventListener('click', onClick, true);
         },
         dispose: () => {
-            generation += 1;
+            disposed = true;
             running.clear();
             preview = null;
-            runCleanups();
-            state = { cards: [], primary: null, marks: {}, source: null };
-            apply();
-            watch(false);
+            clear('dispose');
         }
     };
 }

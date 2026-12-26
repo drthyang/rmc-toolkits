@@ -175,6 +175,9 @@ const CopilotPanel = ({
     // undoable). Held here only, never saved: every reload starts at Ask first.
     const [autoApprove, setAutoApprove] = useState(false);
     const hasRun = Boolean((run.plotFiles && run.plotFiles.length) || run.structure);
+    // Keep a conversation through a gap in this run's data.
+    const [askedRun, setAskedRun] = useState();
+    if (askedRun !== undefined && askedRun !== runKey) setAskedRun(undefined);
     const { runName, plotFiles, rValueFile, structure, symmetry, runSettings, pcaSites, liveData } = run;
     // The run props as one object for the turn, kept while none changes.
     const runProps = useMemo(
@@ -245,8 +248,10 @@ const CopilotPanel = ({
                 )}
                 {/* Kept mounted under the settings, so the conversation survives. */}
                 <div className={`llm-chat-panel-conversation${assistant.showSettings ? ' is-covered' : ''}`}>
-                    {hasRun ? (
+                    {hasRun || askedRun === runKey ? (
                         <CopilotView
+                            hasRun={hasRun}
+                            onAsk={() => setAskedRun(runKey)}
                             context={assistant.context}
                             run={runProps}
                             settings={assistant.settings}
