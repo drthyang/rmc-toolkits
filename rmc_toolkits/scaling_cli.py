@@ -808,8 +808,8 @@ def _scale_warnings(
         source = "plain fit at the same density" if density_estimated else "--no-robust"
         return [
             f"with --lorch the robust and the plain fit disagree: a = {a:.4g} (used) "
-            f"and {plain:.4g} ({source}). Do not trust either before checking the "
-            "scale another way"
+            f"and {plain:.4g} ({source}). At least one of them is off: check the scale "
+            "another way before you use it"
         ]
     if pull is None or pull < SCALE_PULL_WARN:
         return []

@@ -3515,7 +3515,8 @@ written.
 Either can be the wrong one. In the test above they differed in 35 of 675 fits without a bad point,
 more than half of them crystals, and the robust one was the worse in 25. Two crystals at
 $Q_\mathrm{max}$ 12–20 Å⁻¹ differed in 16 of 29. With one bad point they differed in 215 of 404, and
-the plain fit was the worse in 203.
+the plain fit was the worse in 203; in 87 of them the written scale was within 2 % of the planted
+one. So the warning says that at least one of the two is off, not which.
 
 If the second fit is refused or does not converge, nothing is said about it. When the two disagree
 the noise warning is left out; `scale_pull_estimate` stays in the report. With `--estimate-rho0` the

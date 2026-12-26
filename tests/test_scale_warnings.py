@@ -291,7 +291,11 @@ class ScaleWarningTests(unittest.TestCase):
         self.assertIn(f"{PULL} 20% or more (", words(2.0, 0.201, None, False)[0])
         self.assertEqual(words(2.0 * 1.049, 0.01, 2.0, True), [])
         self.assertIn(DISAGREE, words(2.0 * 1.051, 0.01, 2.0, True)[0])
-        self.assertIn(DISAGREE, words(2.0 * 0.949, 0.30, 2.0, True)[0])
+        self.assertEqual(
+            words(1.898, 0.30, 2.0, True),
+            [f"with --lorch {DISAGREE}: a = 1.898 (used) and 2 (--no-robust). At least one of "
+             "them is off: check the scale another way before you use it"],
+        )
         self.assertIn("and 2 (plain fit at the same density).",
                       words(1.0, None, 2.0, True, density_estimated=True)[0])
 
