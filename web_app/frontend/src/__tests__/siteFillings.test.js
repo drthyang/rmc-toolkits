@@ -127,3 +127,41 @@ it('names no pair of equal sites when a site of another name made the group fail
     const unequal = [basis[0], { ...cu(40), el: 'Cu' }, basis[2]];
     expect(namedDifference([[0, 1, 2]], [[0], [1], [2]], unequal, 125)).toEqual({ element: 'Cu', high: 0.8, low: 0.32 });
 });
+
+// 48 sites of 1000 copies. Each kind: [atoms, atoms on the crowded sites, number of those]; the rest spread out.
+const rareKinds = (...kinds) => Array.from({ length: 48 }, (_, i) => {
+    const row = {};
+    for (const [name, atoms, crowded, on] of kinds) {
+        const others = 48 - on, rest = atoms - crowded;
+        const from = i - on;
+        row[name] = i < on ? Math.floor(crowded / on) + (i < crowded % on) : Math.floor(rest / others) + (from < rest % others);
+    }
+    return site({ Cu: 1000 - Object.values(row).reduce((a, b) => a + b, 0), ...row });
+});
+
+it.each([
+    [[34, 7], [29, 7], [25, 2], 0.006081919930202573],
+    [[34, 6], [29, 6], [25, 2], 0.2395384859196349],
+    [[36, 8], [31, 6], [23, 5], 0.0001664532596195034],
+    [[32, 7], [31, 7], [30, 7], 0.000002911038329278526],
+])('sums three rare kinds exactly, ties included: %j %j %j', (a, b, c, p) => {
+    // p from the plain sum over all three kinds, with whole-number counts of the ways.
+    const sites = rareKinds(['Ni', ...a, 1], ['Zn', ...b, 1], ['Ga', ...c, 1]);
+    expect(Math.abs(fillingsEqual(sites, 1000).p / p - 1)).toBeLessThan(1e-6);
+});
+
+it('spends little work on differences far beyond chance', () => {
+    // Four rare kinds on 3 of 48 sites took seconds, nearly all in filling long lists of sums.
+    const sites = rareKinds(['Ni', 95, 95, 3], ['Zn', 94, 94, 3], ['Ga', 93, 93, 3], ['Mn', 92, 92, 3]);
+    const { set } = Map.prototype;
+    let work = 0;
+    Map.prototype.set = function count(...entry) {
+        if (++work > 20000) throw new Error('too much work');
+        return set.apply(this, entry);
+    };
+    try {
+        expect(fillingsEqual(sites, 1000).p).toBeLessThan(1e-9);
+    } finally {
+        Map.prototype.set = set;
+    }
+});

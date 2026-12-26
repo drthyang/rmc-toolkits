@@ -3887,12 +3887,18 @@ on one of 32 sites of 1000 cells have a chance of $999/31999=3.1$ %, where $Q$ g
 random on the $mN$ copies:
 
 - Two kinds: exact when the rarer one has at most `EXACT_ATOMS` = 100 atoms. $X^2$ then depends on
-  $\sum_s n_s^2$ only, whose distribution is built site by site (two sites: the hypergeometric tail).
+  $\sum_s n_s^2$ only, whose distribution is built site by site, or by the power series of $m$ equal sites when
+  $m\ge0.6\,M_k$ (two sites: the hypergeometric tail).
 - More kinds: each kind but the most abundant with fewer than 5 expected atoms per site, at most
   100 atoms and at most 10 % of the copies is summed exactly on its own. The other kinds keep the
   $\chi^2$ tail over the copies they share, and the parts are convolved as independent. The small
   cross term between rare kinds is left out of both the observed value and its distribution. `x2`
   is still the full $X^2$, used only for ranking.
+- A Chernoff bound comes first. If it is below $10^{-10}$, far below any limit in use, it is returned
+  as $p$ and nothing is summed. The sums are divided by the chance of $M_k$ atoms in total, taken
+  from the same weights so that rounding cancels. The sums of up to 100,000 pairs of values are kept exactly. Longer
+  lists (five or more rare kinds), and lists joined to a $\chi^2$ part beyond 20,000 pairs, are put on
+  a grid of 20,000 steps up to the observed value.
 - A site with more atoms than cells has no fixed number of copies, and keeps the $\chi^2$ tail.
 
 How often equal sites fail was measured with 20,000 random draws in each of 199 cases (27, 216 and

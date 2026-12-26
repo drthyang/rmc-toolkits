@@ -10,6 +10,10 @@ const EXPECTED = 5;            // Pearson's usual bound on the expected count
 const DILUTE = 0.1;            // two rare kinds hardly compete for the same copies
 const NEGLIGIBLE = 1e-10;      // far below any limit used here
 const TIE = 1e-9;
+const LOST = 1e-17;           // too small to change a sum
+const LONG = 100000;          // most sums kept one by one
+const GRID = 20000;           // steps up to the observed value for longer lists
+const BINS = 4096;
 
 const remember = (map, size, key, make) => {
   if (!map.has(key)) {
@@ -26,34 +30,70 @@ const logFactorial = n => {
 };
 const logChoose = (n, k) => logFactorial(n) - logFactorial(k) - logFactorial(n - k);
 
+// Chance of k atoms on a site, k = 0..most, if every copy holds one with chance M/(m·N).
+function siteWeights(m, N, M, most) {
+  const share = M / (m * N);
+  return Array.from({ length: most + 1 }, (_, k) =>
+    Math.exp(logChoose(N, k) + k * Math.log(share) + (N - k) * Math.log1p(-share)));
+}
+
+// The coefficient of x^M in (Σ series[k]·x^k)^m, by repeated squaring.
+function powerTerm(series, m, M) {
+  const times = (a, b) => {
+    const c = new Float64Array(M + 1);
+    for (let i = 0; i < a.length; i++) if (a[i]) for (let j = 0; j < b.length && i + j <= M; j++) c[i + j] += a[i] * b[j];
+    return c;
+  };
+  let result = [1], square = series;
+  for (let left = m; left; left >>= 1) {
+    if (left & 1) result = times(result, square);
+    if (left > 1) square = times(square, square);
+  }
+  return result[M];
+}
+
+// Chance that m independent sites hold M atoms together. Taken from the same weights as the
+// sums it divides, so that their rounding cancels.
+const chanceOfTotal = (m, N, M) => powerTerm(siteWeights(m, N, M, Math.min(N, M)), m, M);
+
 /**
  * Put M atoms at random on the m·N copies of m sites. Returns P(Σn² = q) for q < limit,
- * n = atoms on a site: an exact sum, site by site, over (atoms placed, Σn²).
+ * n = atoms on a site: an exact sum over (atoms placed, Σn²).
  */
 function squareSums(m, N, M, limit) {
-  const share = M / (m * N);
-  const weight = [];
-  for (let k = 0; k <= Math.min(N, M) && k * k < limit; k++) {
-    weight.push(Math.exp(logChoose(N, k) + k * Math.log(share) + (N - k) * Math.log1p(-share)));
-  }
-  const most = weight.length - 1;
-  let now = new Float64Array((M + 1) * limit), next = new Float64Array(now.length);
-  now[0] = 1;
-  let placed = 0, top = 0;
-  for (let site = 0; site < m; site++) {
-    next.fill(0);
-    for (let b = 0; b <= placed; b++) for (let q = b; q <= Math.min(top, b * b); q++) {
-      const p = now[b * limit + q];
-      if (p < 1e-40) continue;
-      for (let k = 0; k <= most && b + k <= M && q + k * k < limit; k++) {
-        next[(b + k) * limit + q + k * k] += p * weight[k];
-      }
+  const most = Math.min(N, M, Math.ceil(Math.sqrt(limit)) - 1);
+  const weight = siteWeights(m, N, M, most);
+  let now = new Float64Array((M + 1) * limit);
+  if (m >= 0.6 * M) {
+    // The m-th power of one site's series F, from F·G' = m·F'·G for G = F^m. m does not enter
+    // the cost. With fewer sites the terms of both signs cancel (error 1e-14 here, 1e-8 at 0.4).
+    now[0] = weight[0] ** m;
+    for (let b = 1; b <= M; b++) for (let k = 1; k <= Math.min(b, most); k++) {
+      const f = ((m + 1) * k - b) * weight[k] / (b * weight[0]);
+      const from = (b - k) * limit - k * k;
+      for (let q = b * limit + k * k; q < (b + 1) * limit; q++) now[q] += f * now[from + q - b * limit];
     }
-    [now, next] = [next, now];
-    placed = Math.min(M, placed + most);
-    top = Math.min(limit - 1, top + most * most);
+  } else {
+    let next = new Float64Array(now.length);
+    now[0] = 1;
+    let placed = 0, top = 0;
+    for (let site = 0; site < m; site++) {
+      next.fill(0);
+      for (let b = 0; b <= placed; b++) for (let q = b; q <= Math.min(top, b * b); q++) {
+        const p = now[b * limit + q];
+        if (p < LOST) continue;
+        for (let k = 0; k <= most && b + k <= M && q + k * k < limit; k++) {
+          const both = p * weight[k];
+          if (both < LOST && k > M / m) break;     // the weights only fall from here on
+          next[(b + k) * limit + q + k * k] += both;
+        }
+      }
+      [now, next] = [next, now];
+      placed = Math.min(M, placed + most);
+      top = Math.min(limit - 1, top + most * most);
+    }
   }
-  const all = Math.exp(logChoose(m * N, M) + M * Math.log(share) + (m * N - M) * Math.log1p(-share));
+  const all = chanceOfTotal(m, N, M);
   return now.slice(M * limit, (M + 1) * limit).map(p => p / all);
 }
 
@@ -76,40 +116,93 @@ function pairTail(N, M, square) {
   return Math.min(1, p);
 }
 
+/**
+ * An upper bound of the tail below, never too small (Chernoff): E[exp(t·X)]·exp(−t·value) for
+ * any t > 0. A good t is found with independent sites, then the totals are held fixed.
+ */
+function tailBound(m, N, rare, dof, value) {
+  const weights = rare.map(({ M }) => siteWeights(m, N, M, Math.min(N, M)));
+  const raised = (t, i) => weights[i].map((w, n) => w * Math.exp(t * rare[i].scale * n * n));
+  const outer = t => -t * value - dof / 2 * Math.log(1 - 2 * t);
+  let least = Infinity, best = 0;
+  for (let t = 0.45; t > 1e-4; t *= 0.8) {
+    const log = rare.reduce((s, _, i) => s + m * Math.log(raised(t, i).reduce((a, b) => a + b)), outer(t));
+    if (log < least) { least = log; best = t; }
+  }
+  if (!best) return 1;
+  const log = rare.reduce((s, { M }, i) => s + Math.log(powerTerm(raised(best, i), m, M) / chanceOfTotal(m, N, M)), outer(best));
+  return log < 0 ? Math.exp(log) : 1;        // NaN or Infinity: no bound
+}
+
+// Every sum of one entry of each list, as { at, p }, up to `target`. A result longer than
+// `long` is put on a fine grid.
+function sumLists(lists, target, long = LONG) {
+  let all = { at: new Float64Array(1), p: new Float64Array([1]) };
+  for (const list of lists) {
+    const grid = all.p.length * list.p.length > long;
+    const step = target / GRID, size = grid ? GRID + 2 : all.p.length * list.p.length;
+    const at = grid ? Float64Array.from({ length: size }, (_, i) => i * step) : new Float64Array(size);
+    const p = new Float64Array(size);
+    let n = grid ? size : 0;
+    for (let i = 0; i < all.p.length; i++) for (let j = 0; j < list.p.length; j++) {
+      const u = all.at[i] + list.at[j], chance = all.p[i] * list.p[j];
+      if (u > target) break;                   // a list rises
+      if (grid) p[Math.round(u / step)] += chance;
+      else if (chance > LOST) { at[n] = u; p[n++] = chance; }
+    }
+    all = { at: at.subarray(0, n), p: p.subarray(0, n) };
+  }
+  return all;
+}
+
+// P(a + b < target) for one entry of each list. The entries of b are sorted into bins with
+// running totals, and compared one by one only in the bin that holds the limit.
+function chanceBelow(a, b, target) {
+  const width = target / BINS, count = b.p.length;
+  const bin = v => Math.min(BINS - 1, Math.floor(v / width));
+  const start = new Int32Array(BINS + 1), total = new Float64Array(BINS + 1);
+  for (let i = 0; i < count; i++) { start[bin(b.at[i]) + 1]++; total[bin(b.at[i]) + 1] += b.p[i]; }
+  for (let k = 0; k < BINS; k++) { start[k + 1] += start[k]; total[k + 1] += total[k]; }
+  const place = start.slice(), order = new Int32Array(count);
+  for (let i = 0; i < count; i++) order[place[bin(b.at[i])]++] = i;
+  let below = 0;
+  for (let i = 0; i < a.p.length; i++) {
+    const u = a.at[i];
+    if (u >= target) continue;
+    const k = bin(target - u);
+    let sum = total[k];
+    for (let j = start[k]; j < start[k + 1]; j++) if (u + b.at[order[j]] < target) sum += b.p[order[j]];
+    below += a.p[i] * sum;
+  }
+  return below;
+}
+
 // P(Σ scale·Σn² + χ²(dof) ≥ value) for independent rare kinds.
 function rareTail(m, N, rare, dof, value) {
+  // Far out, the bound already answers the question.
+  const bound = tailBound(m, N, rare, dof, value);
+  if (bound < NEGLIGIBLE) return bound;
   const least = rare.map(({ M, scale }) => scale * Math.max(M, M * M / m));
   const floor = least.reduce((a, b) => a + b, 0);
-  const spread = Math.sqrt(rare.reduce((s, { M, scale }) => s + scale ** 2 * 2 * M * M / m, 2 * dof));
-  const at = target => {
-    let list = [[0, 1]];
-    rare.forEach(({ M, scale }, i) => {
-      const limit = Math.min(M * M, Math.ceil((target - floor + least[i]) / scale)) + 1;
-      if (limit <= 0) { list = []; return; }
-      const p = squareSumsUpTo(m, N, M, limit);
-      const sum = new Map();
-      // Only long lists are put on a grid, where a step no longer matters.
-      const step = list.length * M > 20000 ? target / 20000 : 0;
-      for (const [u, a] of list) for (let q = 0; q < limit; q++) {
-        if (!p[q]) continue;
-        const v = u + scale * q, key = step ? Math.round(v / step) * step : v;
-        sum.set(key, (sum.get(key) || 0) + a * p[q]);
-      }
-      list = [...sum];
-    });
-    let below = 0;
-    for (const [u, p] of list) {
-      if (u < target * (1 - TIE)) below += dof ? p * regularizedGamma(dof / 2, (target - u) / 2).lower : p;
+  const lists = rare.map(({ M, scale }, i) => {
+    const limit = Math.min(M * M, Math.ceil((value - floor + least[i]) / scale)) + 1;
+    const p = limit > 0 ? squareSumsUpTo(m, N, M, limit) : new Float64Array(0);
+    const kept = Array.from(p.keys()).filter(q => p[q] > LOST);
+    return { at: Float64Array.from(kept, q => scale * q), p: Float64Array.from(kept, q => p[q]) };
+  });
+  const target = value * (1 - TIE);
+  let below = 0;
+  if (dof) {
+    // The chi-square part is smooth, so a grid is as good here, and each entry costs more.
+    const { at, p } = sumLists(lists, value, GRID);
+    for (let i = 0; i < p.length; i++) {
+      if (p[i] && at[i] < target) below += p[i] * regularizedGamma(dof / 2, (value - at[i]) / 2).lower;
     }
-    return Math.max(0, 1 - below);
-  };
-  // The tail only falls. Far out, a nearer value already answers the question, at less cost.
-  const near = floor + dof + 12 * spread;
-  if (value > near) {
-    const p = at(near);
-    if (p < NEGLIGIBLE) return p;
+  } else {
+    const half = lists.length >> 1;
+    below = chanceBelow(sumLists(lists.slice(0, half), value), sumLists(lists.slice(half), value), target);
   }
-  return at(value);
+  return Math.max(0, 1 - below);
 }
 
 // Pearson's statistic for the given kinds. `size(i)` = the copies of site i that they share.
