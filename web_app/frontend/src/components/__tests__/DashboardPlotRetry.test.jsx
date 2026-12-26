@@ -143,6 +143,13 @@ describe('Dashboard: a plot request that failed', () => {
         expect(problems()).toEqual([]);
     });
 
+    it('keeps the message and invalidPayload flag for a plot without series', async () => {
+        state.data[FIT] = { title: 'incomplete' };
+        await expect(fetchPlotData(FIT, '1:9')).rejects.toMatchObject({
+            message: 'The plot payload has no series', invalidPayload: true,
+        });
+    });
+
     it('asks once while an answer is on its way, and keeps to the intervals', async () => {
         state.data[FIT] = 500;
         await show(true);

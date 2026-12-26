@@ -57,18 +57,22 @@ export const mayRecover = (error) => error.response?.status !== 400;
 // Paths whose latest request failed and is worth another try.
 const retryable = new Set();
 
-const request = (path) => axios.get(`${API_BASE_URL}/api/plot/data`, { params: { path } }).then(
+// Bond Geometry follows the listing itself. Its failures and retries belong
+// to that page alone, outside the Dashboard's cache and retry list.
+export const requestPlotData = (path) => axios.get(`${API_BASE_URL}/api/plot/data`, { params: { path } }).then(
     (response) => {
         // A body that is not valid JSON arrives as a raw string: never hand
         // that on, say what went wrong instead.
         const payloadError = plotPayloadError(response.data);
         if (payloadError) throw failure(payloadError, true);
-        return plotDataFromServer(response.data);
-    },
-    (error) => {
-        throw Object.assign(failure(error.response?.data?.error || 'Failed to load interactive plot'), { response: error.response });
+        return response.data;
     }
 );
+
+const request = (path) => requestPlotData(path).then(plotDataFromServer, (error) => {
+    if (error.invalidPayload) throw error;
+    throw Object.assign(failure(error.response?.data?.error || 'Failed to load interactive plot'), { response: error.response });
+});
 
 /**
  * The plot data of the file at `path`, at `version`: a promise of the payload

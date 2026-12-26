@@ -10,7 +10,6 @@
 
 import { hasModelFile } from './browserData';
 import { isDisplayed, onceDisplayed } from './components/pageVisibility';
-import { isSameSave } from './modelFile';
 import { mayRecover } from './plotDataCache';
 
 export const FIRST_RETRY = Object.freeze({ attempts: 0, pass: 0 });
@@ -48,27 +47,40 @@ export const usable = (kind) => (answer) => {
 
 // The reads a check may still ask again, in the order the pages began them.
 const reads = new Set();
+const watchers = new Set();
+
+/** Follow the Dashboard's checks, including listings without a model. */
+export const watchServerFiles = (onFiles) => {
+    watchers.add(onFiles);
+    return () => watchers.delete(onFiles);
+};
+
+/** Start the server request when the page shows, unless cancelled by then. */
+const whenDisplayed = (pageRef, start) => {
+    if (isDisplayed(pageRef?.current)) {
+        start();
+        return undefined;
+    }
+    return onceDisplayed(pageRef.current, start);
+};
 
 /**
  * Asks with `ask()` (a promise of a usable answer) and calls `onAnswer(answer)`
  * or `onFailure(error)`: once for each attempt, until an answer comes, the
  * server refuses the request (mayRecover) or the returned cancel is called,
  * after which nothing is called. The page keeps what a failure says on screen
- * until the next outcome. A refusal of a file, named by its entry in the
- * listing as the error's `file`, holds only until that entry changes or has been
- * gone. `pageRef` is an element of the page: while that is hidden nothing is
- * asked again, and what fell due meanwhile is when it shows.
+ * until the next outcome. While the page at `pageRef` is hidden nothing is
+ * asked again, and what fell due meanwhile is when it shows. With
+ * waitForPage the first request waits too.
  */
-export const readServer = (ask, { pageRef, onAnswer, onFailure }) => {
+export const readServer = (ask, { pageRef, onAnswer, onFailure, waitForPage = false }) => {
     let pace = FIRST_RETRY;
     let isAsking = false;
     let stopWaiting = null;
-    let refusedFile = null;
-    // The listing of a Load that came while the request was out.
-    let missedLoad = null;
+    // A Load during a request counts once if the request fails.
+    let missedLoad = false;
     const send = async () => {
         stopWaiting = null;
-        refusedFile = null;
         isAsking = true;
         let failure = null;
         try {
@@ -79,32 +91,27 @@ export const readServer = (ask, { pageRef, onAnswer, onFailure }) => {
         }
         isAsking = false;
         if (!reads.has(read)) return;
-        if (failure && !mayRecover(failure)) refusedFile = failure.file ?? null;
-        if (!failure || (!mayRecover(failure) && !refusedFile)) reads.delete(read);
+        if (!failure || !mayRecover(failure)) reads.delete(read);
         if (failure) onFailure(failure);
-        const files = missedLoad;
-        missedLoad = null;
-        if (files && reads.has(read)) read.check(files, true);
+        if (missedLoad && reads.has(read)) {
+            missedLoad = false;
+            read.check(true);
+        }
     };
     const read = {
-        check: (files, isLoad) => {
-            if (isAsking && isLoad) missedLoad = files;
-            const entry = refusedFile && files.find((file) => file.path === refusedFile.path);
-            // Gone for now: whatever comes back is another file.
-            if (refusedFile && !entry) refusedFile = { path: refusedFile.path };
-            const isChanged = Boolean(entry) && !isSameSave(entry, refusedFile);
-            if (refusedFile && !isChanged) return;
-            const { isDue, pace: next } = takeCheck(isLoad || isChanged ? FIRST_RETRY : pace);
+        check: (isLoad) => {
+            if (isAsking && isLoad) missedLoad = true;
+            const { isDue, pace: next } = takeCheck(isLoad ? FIRST_RETRY : pace);
             // Due while the last request is out, or waits for the page: that one counts.
             if (isDue && (isAsking || stopWaiting)) return;
             pace = next;
             if (!isDue) return;
-            if (isDisplayed(pageRef?.current)) send();
-            else stopWaiting = onceDisplayed(pageRef.current, send);
+            stopWaiting = whenDisplayed(pageRef, send);
         }
     };
     reads.add(read);
-    send();
+    if (waitForPage) stopWaiting = whenDisplayed(pageRef, send);
+    else send();
     return () => {
         reads.delete(read);
         stopWaiting?.();
@@ -117,5 +124,10 @@ export const readServer = (ask, { pageRef, onAnswer, onFailure }) => {
  * ask for, and a new one is a new configuration (App.jsx), which they read anyway.
  */
 export const retryFailedReads = (files, isLoad = false) => {
-    if (hasModelFile(files)) [...reads].forEach((read) => read.check(files, isLoad));
+    const pending = [...reads];
+    // A changed file supersedes its old request before any retry of that request.
+    watchers.forEach((onFiles) => onFiles(files));
+    if (hasModelFile(files)) pending.forEach((read) => {
+        if (reads.has(read)) read.check(isLoad);
+    });
 };
