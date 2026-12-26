@@ -7,7 +7,7 @@ import { isExperimental } from '../browserData';
 import { saveSvgFigure } from '../figureExport';
 import { chartFilename, figureRun } from '../figureNames';
 import { markWindow, nearestFiniteIndex, niceDomain } from '../plotDomain';
-import { fetchPlotData } from '../plotDataCache';
+import { followPlotData } from '../plotDataCache';
 import { GUIDE_STROKE, PLOT_PALETTE } from '../plotPalette';
 import { Banner, Pill, useIssue, useReportIssue } from '../ui';
 import { uiScale } from '../uiScale';
@@ -262,19 +262,13 @@ const InteractivePlot = ({ file, variant, plotData, refreshKey, attempt = 0, leg
     // screen) is listed in the page's Problems section, named by its file.
     useIssue(`plot-load:${clipId}`, error, { source: file?.name || 'Plot' });
 
-    // Flask mode: the file's data from /api/plot/data, through the cache the
-    // Dashboard's Copilot run shares (plotDataCache.js: one request per file
-    // and refreshKey). An answer for a file or version no longer shown is dropped.
+    // Follow the shared read, including a retry by the badge or Copilot.
+    // An answer for a file or version no longer shown is dropped.
     // `attempt` moves when a failed request is worth another.
     useEffect(() => {
-        if (plotData) {
-            return undefined;
-        }
-        let cancelled = false;
-        const fetchData = async () => {
-            try {
-                const payload = await fetchPlotData(file.path, refreshKey);
-                if (cancelled) return;
+        if (plotData) return undefined;
+        return followPlotData(file.path, refreshKey, {
+            onData(payload) {
                 setError(null);
                 if (loadedPathRef.current !== file.path) {
                     setHidden(new Set());
@@ -284,16 +278,14 @@ const InteractivePlot = ({ file, variant, plotData, refreshKey, attempt = 0, leg
                     loadedPathRef.current = file.path;
                 }
                 setPlot(payload);
-            } catch (failure) {
-                if (cancelled) return;
+            },
+            onFailure(failure) {
                 // A body that is not plot data replaces the chart; a failed
                 // reload keeps the older chart on screen.
                 if (failure.invalidPayload) setPlot(null);
                 setError(failure.message);
             }
-        };
-        fetchData();
-        return () => { cancelled = true; };
+        });
     }, [file.path, plotData, refreshKey, attempt]);
 
     // Reset view state (zoom, hover, hidden series) when direct plotData is

@@ -190,6 +190,30 @@ describe('a note belongs to the run, the address and the model it was written fo
 });
 
 describe('one run with Live Data on', () => {
+    it('keeps a late note through a save with the same verdict', async () => {
+        const slow = Promise.withResolvers();
+        answer = () => slow.promise;
+        await show(logFile(RUN_A.path, falling(30)));
+        await show(RUN_A);
+        await act(async () => slow.resolve(noteReply('still falling')));
+        expect(shown()).toBe('improving|llm|still falling');
+        expect(sent).toHaveLength(1);
+    });
+
+    it('does not bring a note back when the verdict flips back during a request', async () => {
+        await show(RUN_A);
+        const slow = Promise.withResolvers();
+        answer = () => slow.promise;
+        await show(logFile(RUN_A.path, falling(40).reverse()));
+        await show(RUN_A);
+        expect(shown()).toBe('improving|heuristic|');
+        expect(sent).toHaveLength(2);
+        answer = pending;
+        await act(async () => slow.resolve(noteReply('rising')));
+        expect(shown()).toBe('improving|heuristic|');
+        expect(sent).toHaveLength(3);
+    });
+
     it('is asked about as often as before: first, then each interval that brought enough new steps', async () => {
         const counts = [];
         const see = async (file, ms) => {
@@ -206,9 +230,11 @@ describe('one run with Live Data on', () => {
         await see(joined([log0, log1], falling(301)), 5 * MINUTE);
         await see(joined([log0, log1], falling(310)), 5 * MINUTE);
         await see(joined([log0, log1], falling(600)), 5 * MINUTE);
+        answer = () => new Response('{}', { status: 500 });
+        await see(joined([log0, log1], falling(900)), 5 * MINUTE);
         expect(counts).toEqual([
             [1, 'note 1'], [1, 'note 1'], [1, 'note 1'], [1, 'note 1'],
-            [2, 'note 2'], [2, 'note 2'], [3, 'note 3']
+            [2, 'note 2'], [2, 'note 2'], [3, 'note 3'], [4, 'note 3']
         ]);
         expect(sent[1].prompt).toContain('the previous assessment was "improving"');
     });

@@ -9,7 +9,7 @@ import axios from 'axios';
 import { combineRValueFiles, plotDataFromText, rValueGroupKey, WATCH_INTERVAL_MS } from '../../browserData';
 import { forgetServers } from '../../llm/provider/contextGuard';
 import { DEFAULT_SETTINGS, saveSettings } from '../../llm/settings';
-import { clearPlotDataCache } from '../../plotDataCache';
+import { clearPlotDataCache, hasRetryablePlot } from '../../plotDataCache';
 import { IssueScope, IssueStoreProvider } from '../../ui';
 import Dashboard from '../Dashboard';
 
@@ -20,6 +20,9 @@ vi.mock('../ModelSummary', () => ({ default: () => null }));
 // Only the first term changes. Judging the charted column alone would give Stalled.
 const falling = Array.from({ length: 20 }, (_, i) => 50 - i);
 const rising = [...falling].reverse();
+const drop = Array.from({ length: 30 }, (_, i) => 60 - i);
+const flat = [...drop, ...Array(30).fill(31)];
+const climb = Array.from({ length: 40 }, (_, i) => 30 + i);
 const log = (folder, name, values, modified = 1) => {
     const text = 'Time moves_acc moves_gen first last\nweights\n'
         + values.map((value, i) => `${i} 1 2 ${value} 2\n`).join('');
@@ -47,14 +50,14 @@ const pickedRun = (entries, runId = 1, model = null) => ({
     structureFile: model && { path: `a/${model}.rmc6f`, sourceFile: {} },
 });
 
-let files, structure, requests, replies, fitReplies, notes, container, root, renders, published;
+let files, structure, requests, replies, fitReplies, notes, noteReplies, container, root, renders, titles, published;
 const badge = () => container.querySelector('.llm-watchdog-badge');
 const status = () => badge()?.textContent;
 const problems = () => [...container.querySelectorAll('.ui-issue__text')].map((row) => row.textContent);
 const show = async (props = {}) => {
     await act(async () => root.render(
         <IssueStoreProvider><IssueScope page="dashboard">
-            <Profiler id="badge" onRender={() => renders.push(status())}>
+            <Profiler id="badge" onRender={() => { renders.push(status()); titles.push(badge()?.title); }}>
                 <Dashboard directory="a" watchFiles onRunChange={published} {...props} />
             </Profiler>
         </IssueScope></IssueStoreProvider>
@@ -81,7 +84,9 @@ beforeEach(() => {
     replies = [];
     fitReplies = [500];
     notes = [];
+    noteReplies = [];
     renders = [];
+    titles = [];
     published = vi.fn();
     axios.get.mockImplementation(async (url, { params }) => {
         if (url.endsWith('/api/files')) return { data: { files: files.map(({ text, ...file }) => file) } };
@@ -92,6 +97,7 @@ beforeEach(() => {
         const isFit = params.path.endsWith('.csv');
         const reply = isFit ? fitReplies.shift() : replies.shift();
         if (typeof reply === 'number') throw Object.assign(new Error('busy'), { response: { status: reply, data: { error: 'busy' } } });
+        if (isFit && reply) await reply;
         if (isFit) return { data: { series: [{ label: 'fit', x: [1, 2], y: [1, 2] }] } };
         return { data: reply ? await reply : history(files, params.path) };
     });
@@ -99,7 +105,9 @@ beforeEach(() => {
         if (!url.endsWith('/chat/completions')) return Response.json({});
         const prompt = JSON.parse(body).messages.at(-1).content;
         notes.push({ url, steps: Number(/"n_steps":(\d+)/.exec(prompt)?.[1]) });
-        return Response.json({ choices: [{ message: { content: `STATUS: improving — note ${notes.length}` }, finish_reason: 'stop' }] });
+        const number = notes.length;
+        await noteReplies.shift();
+        return Response.json({ choices: [{ message: { content: `STATUS: improving — note ${number}` }, finish_reason: 'stop' }] });
     }));
     container = document.createElement('div');
     document.body.appendChild(container);
@@ -173,6 +181,8 @@ it('uses the charted run when the model cannot be read', async () => {
     await show();
     await act(async () => pending.reject(new Error('unreadable model')));
     expect([status(), requests]).toEqual(['Diverging', [path]]);
+    await poll();
+    expect(status()).toBe('Diverging');
 });
 
 it('keeps the selected run and its note while Live Data reads the model again', async () => {
@@ -251,6 +261,181 @@ it.each(['chart', 'Copilot'])('shares the history already read by the %s and eac
         expect(run.files.map((file) => file.plotData)).toEqual([history(files), undefined]);
     }
     expect([first, status()]).toEqual(['Improving', 'Diverging']);
+});
+
+it.each([2, 1])('takes the saved history when the chart succeeds after %i failures', async (count) => {
+    files = [log('a', 'box-00.log', drop)];
+    await show();
+    expect(status()).toBe('Improving');
+    files = [log('a', 'box-00.log', flat, 2)];
+    replies.push(...Array(count).fill(500));
+    for (let i = 0; i < count; i += 1) await poll();
+    expect(status()).toBe('Improving');
+    await openChart();
+    expect(requests).toEqual(Array(count + 2).fill(path));
+    expect(status()).toBe('Converged');
+});
+
+it.each(['chart', 'Copilot'])('takes the first history from the %s with Live Data off', async (reader) => {
+    replies.push(500);
+    await show({ watchFiles: false });
+    expect(badge()).toBeNull();
+    if (reader === 'chart') await openChart();
+    else await show({ watchFiles: false, wantAssistantData: true });
+    expect([requests, status()]).toEqual([[path, path], 'Improving']);
+});
+
+it('takes the saved history when a model save makes the Copilot try again', async () => {
+    files = [log('a', 'box-00.log', drop), box];
+    await show({ wantAssistantData: true });
+    replies.push(500, 500);
+    files = [log('a', 'box-00.log', flat, 2), box];
+    await poll();
+    await poll();
+    expect([status(), requests]).toEqual(['Improving', [path, path, path]]);
+    files = [files[0], { ...box, modified: 2 }];
+    await poll();
+    expect(requests).toEqual([path, path, path, path]);
+    expect(published.mock.lastCall[0].files[0].plotData).toEqual(history(files));
+    expect(status()).toBe('Converged');
+});
+
+it.each(['chart', 'Copilot'])('clears the %s failure when the badge gets the log', async (reader) => {
+    await enable(false);
+    replies.push(500);
+    await show({ wantAssistantData: reader === 'Copilot' });
+    if (reader === 'chart') await openChart();
+    expect(problems()).toEqual(['busy']);
+    await enable(true);
+    expect([requests, status()]).toEqual([[path, path], 'Improving']);
+    expect(problems()).toEqual([]);
+    if (reader === 'chart') expect(container.querySelector('.r-value-card .interactive-plot svg')).not.toBeNull();
+    else expect(published.mock.lastCall[0].files[0].plotData).toEqual(history(files));
+});
+
+it('publishes a retried log with the rest of the Copilot round', async () => {
+    replies.push(500);
+    files = [log('a', 'box-00.log', drop)];
+    await show({ wantAssistantData: true });
+    const pending = Promise.withResolvers();
+    fitReplies = [pending.promise];
+    files = [log('a', 'box-00.log', flat, 2), fit];
+    await poll();
+    expect(status()).toBe('Converged');
+    expect(published.mock.lastCall[0].files[0].plotData).toBeUndefined();
+    await act(async () => pending.resolve());
+    expect(published.mock.lastCall[0].files.every((file) => file.plotData)).toBe(true);
+});
+
+it('shares a refusal until the log changes, even with a new reader', async () => {
+    replies.push(400);
+    await show();
+    await openChart();
+    await show({ wantAssistantData: true });
+    expect([requests, status()]).toEqual([[path], undefined]);
+    files = logs('a', falling, 2);
+    await poll();
+    expect([requests, status(), problems()]).toEqual([[path, path], 'Improving', []]);
+});
+
+it('ignores a failed log while another run is read', async () => {
+    files = [...twoRuns, fit, box];
+    replies.push(500);
+    fitReplies = [400, 400, 400];
+    await show();
+    await act(async () => [...container.querySelectorAll('.loaded-files-card button[aria-expanded]')].at(-1).click());
+    await act(async () => container.querySelector('[aria-label="Hide box-00.log chart"]').click());
+    expect(status()).toBe('Improving');
+    expect([...requests].sort()).toEqual([path, fit.path, 'a/can-00.log']);
+    requests = [];
+    for (let i = 0; i < 4; i += 1) await poll();
+    expect(requests).toEqual([]);
+});
+
+it.each(['absent', 'hidden'])('keeps the only chartable run through a failed model re-read with box %s', async (boxLog) => {
+    withNotes();
+    files = [log('a', 'can-00.log', drop), can];
+    if (boxLog === 'hidden') files.unshift(rewritten);
+    structure = { data: { source: can.path } };
+    await show();
+    if (boxLog === 'hidden') {
+        await act(async () => container.querySelector('.loaded-files-card button[aria-expanded]').click());
+        await act(async () => container.querySelector('[aria-label="Hide box-00.log chart"]').click());
+    }
+    expect(status()).toBe('ImprovingAI');
+    const first = badge().title;
+    files = files.map((file) => file === can ? { ...can, modified: 2 } : file);
+    const pending = Promise.withResolvers();
+    structure = pending.promise;
+    titles = [];
+    await poll();
+    await act(async () => pending.reject({ response: { status: 500 } }));
+    const during = status();
+    structure = { data: { source: can.path } };
+    await poll();
+    expect(during).toBe('ImprovingAI');
+    expect(new Set(titles)).toEqual(new Set([first]));
+    expect(notes.map((note) => note.steps)).toEqual([30]);
+});
+
+it('waits for the selected run through two failed model re-reads', async () => {
+    withNotes();
+    files = [rewritten, log('a', 'can-00.log', drop), can];
+    structure = { data: { source: can.path } };
+    await show();
+    expect(status()).toBe('ImprovingAI');
+    files = [files[0], files[1], { ...can, modified: 2 }];
+    const pending = Promise.withResolvers();
+    structure = pending.promise;
+    renders = [];
+    await poll();
+    await act(async () => pending.reject({ response: { status: 500 } }));
+    await wait(100);
+    const during = status();
+    await poll();
+    await wait(100);
+    expect(status()).toBeUndefined();
+    structure = { data: { source: can.path } };
+    await poll(); // The next retry is two checks later.
+    await poll();
+    await wait(100);
+    expect({ during, after: status(), steps: notes.map((note) => note.steps), requests }).toEqual({
+        during: undefined, after: 'ImprovingAI', steps: [30], requests: ['a/can-00.log'],
+    });
+    expect(renders.join()).not.toContain('Diverging');
+    expect(badge().title).toContain('note 1');
+});
+
+it.each(['badge', 'chart'])('retries the newer failure for the %s after a late success', async (reader) => {
+    files = [log('a', 'box-00.log', drop)];
+    const old = history(files);
+    const late = Promise.withResolvers();
+    replies.push(late.promise, 500);
+    if (reader === 'chart') await enable(false);
+    await show();
+    if (reader === 'chart') await openChart();
+    files = [rewritten];
+    await poll();
+    expect(requests).toEqual([path, path]);
+    await act(async () => late.resolve(old));
+    replies.push({ ...history(files), title: 'box save' });
+    requests = [];
+    for (let i = 0; i < 12; i += 1) await poll();
+    expect(requests).toEqual([path]);
+    if (reader === 'badge') expect(status()).toBe('Diverging');
+    else expect(container.querySelector('.r-value-card .interactive-plot svg')?.getAttribute('aria-label')).toBe('box save');
+});
+
+it('ignores a late failure after the newer log succeeded', async () => {
+    const late = Promise.withResolvers();
+    replies.push(late.promise);
+    await show();
+    files = [rewritten];
+    await poll();
+    await act(async () => late.reject({ response: { status: 500 } }));
+    for (let i = 0; i < 12; i += 1) await poll();
+    expect([requests, status()]).toEqual([[path, path], 'Diverging']);
+    expect(hasRetryablePlot(files)).toBe(false);
 });
 
 it('keeps the verdict while the second log grows and drops a late version', async () => {
@@ -526,4 +711,43 @@ it.each(['server', 'picked'])('judges a rewritten %s log when only the first ter
     expect(status()).toBe('Improving');
     await read(rising, 2);
     expect(status()).toBe('Diverging');
+});
+
+it.each(['server', 'picked'])('drops a late %s note when the verdict changes', async (source) => {
+    withNotes();
+    const pending = Promise.withResolvers();
+    noteReplies.push(pending.promise);
+    files = [log('a', 'box-00.log', drop)];
+    await show(source === 'picked' ? { localRun: pickedRun(files) } : {});
+    expect(status()).toBe('Improving');
+    files = [log('a', 'box-00.log', climb, 2)];
+    if (source === 'picked') await show({ localRun: pickedRun(files) });
+    else await poll();
+    expect([status(), notes.length]).toEqual(['Diverging', 1]);
+    await act(async () => pending.resolve());
+    expect(titles.join()).not.toContain('note 1');
+    expect([status(), badge().title.split(' — ')[0], notes.map((note) => note.steps)]).toEqual(['DivergingAI', 'note 2', [30, 40]]);
+});
+
+it('never draws the old verdict on resuming after a picked log changed', async () => {
+    withNotes();
+    await show({ localRun: pickedRun([log('a', 'box-00.log', drop)]) });
+    expect(status()).toBe('ImprovingAI');
+    await enable(false);
+    await show({ localRun: pickedRun([log('a', 'box-00.log', climb, 2)]) });
+    renders = [];
+    await enable(true);
+    expect(renders.join()).not.toContain('Improving');
+    expect(status()).toBe('DivergingAI');
+});
+
+it.each(['server', 'picked'])('judges a %s rewrite that changes only inner rows', async (source) => {
+    withNotes();
+    files = [log('a', 'box-00.log', drop)];
+    await show(source === 'picked' ? { localRun: pickedRun(files) } : {});
+    expect(status()).toBe('ImprovingAI');
+    files = [log('a', 'box-00.log', [...drop.slice(0, 20), ...Array(10).fill(31)], 2)];
+    if (source === 'picked') await show({ localRun: pickedRun(files) });
+    else await poll();
+    expect([status(), notes.length]).toEqual(['ConvergedAI', 2]);
 });

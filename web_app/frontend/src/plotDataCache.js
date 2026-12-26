@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Tsung-Han Yang
 
-// Flask mode's plot data, fetched once per file and version: the Dashboard's
-// charts (InteractivePlot) and the run the Dashboard publishes for the AI
-// Copilot (Dashboard.jsx) both read GET /api/plot/data through here, so a
-// chart and the Copilot share one request and one payload. Whichever asks
-// first fetches; the other gets the same promise.
+// Flask plots share one request across the chart, badge and Copilot.
+// Readers of a failed log also follow later reads of the same version.
 //
 // The key is the file's path and its version (the Dashboard's "modified:size"
 // refreshKey; for the χ² history, the version of every log the server
 // concatenates). An entry holds one version per path, and a newer version
-// replaces it. A failed request is not kept, so the next asker tries again.
+// replaces it. A refused log waits for a change. Other failures leave the
+// next reader free to try again.
 // An undefined version is never cached.
 //
 // The payload is the browser parser's form (plotDataFromText): a masked point,
@@ -20,10 +18,11 @@ import axios from 'axios';
 import API_BASE_URL from './api';
 import { plotPayloadError } from './plotDomain';
 
-// Paths kept: a folder's plot files, with room for the folder before.
+// Open reads can exceed this limit. Only settled entries can be evicted.
 const MAX_ENTRIES = 64;
 
 const entries = new Map();
+const readers = new Map();
 
 const nanForNull = (values) => (Array.isArray(values) ? values.map((value) => (value === null ? NaN : value)) : values);
 
@@ -55,7 +54,7 @@ const failure = (message, invalidPayload = false) => Object.assign(new Error(mes
 // server read the file and refused it, so it has to change first.
 export const mayRecover = (error) => error.response?.status !== 400;
 
-// Paths whose last answer was a failure worth another request.
+// Paths whose latest request failed and is worth another try.
 const retryable = new Set();
 
 const request = (path) => axios.get(`${API_BASE_URL}/api/plot/data`, { params: { path } }).then(
@@ -69,13 +68,6 @@ const request = (path) => axios.get(`${API_BASE_URL}/api/plot/data`, { params: {
     (error) => {
         throw Object.assign(failure(error.response?.data?.error || 'Failed to load interactive plot'), { response: error.response });
     }
-).then(
-    (plotData) => { retryable.delete(path); return plotData; },
-    (error) => {
-        if (mayRecover(error)) retryable.add(path);
-        else retryable.delete(path);
-        throw error;
-    }
 );
 
 /**
@@ -84,21 +76,64 @@ const request = (path) => axios.get(`${API_BASE_URL}/api/plot/data`, { params: {
  * (`invalidPayload` set when the server's answer was not plot data).
  */
 export const fetchPlotData = (path, version) => {
-    if (version == null) return request(path);
     const cached = entries.get(path);
-    if (cached && cached.version === version) return cached.promise;
+    if (version != null && cached?.version === version) return cached.promise;
     const promise = request(path);
-    entries.delete(path);
-    entries.set(path, { version, promise });
-    while (entries.size > MAX_ENTRIES) entries.delete(entries.keys().next().value);
-    promise.catch(() => {
-        if (entries.get(path)?.promise === promise) entries.delete(path);
+    const entry = { version, promise };
+    // For versioned reads only the current entry can change the retry mark.
+    const current = () => version == null || entries.get(path) === entry;
+    promise.then(
+        () => { if (current()) retryable.delete(path); },
+        (error) => {
+            if (!current()) return;
+            const recoverable = mayRecover(error);
+            if (recoverable) retryable.add(path);
+            else retryable.delete(path);
+            if (version != null && (recoverable || !path.endsWith('.log'))) entries.delete(path);
+        }
+    ).then(() => {
+        if (entries.get(path) !== entry) return;
+        entry.settled = true;
+        if (entries.size <= MAX_ENTRIES) return;
+        for (const [key, candidate] of entries) {
+            if (candidate.settled) {
+                entries.delete(key);
+                break;
+            }
+        }
     });
+    if (version == null) return promise;
+    entries.delete(path);
+    entries.set(path, entry);
+    readers.get(path)?.forEach((follow) => follow(version, promise));
     return promise;
 };
 
-/** Whether the last answer for one of these files was a failure worth another request. */
-export const hasRetryablePlot = (files) => files.some((file) => retryable.has(file.path));
+// Follow this read and any retry by another reader. The Copilot already
+// asks in batches, so it can listen without starting another request.
+export const followPlotData = (path, version, { onData, onFailure, listenOnly }) => {
+    const cached = entries.get(path);
+    const promise = listenOnly ? (cached?.version === version && cached?.promise) : fetchPlotData(path, version);
+    const listeners = readers.get(path) ?? new Set();
+    const follow = (nextVersion, read) => {
+        if (nextVersion !== version) return;
+        read.then(
+            (data) => { if (listeners.has(follow)) onData(data); },
+            (error) => { if (listeners.has(follow)) onFailure?.(error); }
+        );
+    };
+    readers.set(path, listeners);
+    listeners.add(follow);
+    if (promise) follow(version, promise);
+    return () => {
+        listeners.delete(follow);
+        if (!listeners.size) readers.delete(path);
+    };
+};
+
+// A log stops driving retries when its last reader leaves.
+export const hasRetryablePlot = (files) => files.some((file) => retryable.has(file.path)
+    && (file.plotKind !== 'r_value' || readers.has(file.path)));
 
 /** Forget every cached payload (tests). */
 export const clearPlotDataCache = () => { entries.clear(); retryable.clear(); };

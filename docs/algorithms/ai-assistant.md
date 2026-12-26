@@ -232,10 +232,10 @@ the watchdog. In a picked folder or the Demo, hiding a log also removes its rows
 **Flask mode: the plot data comes from `/api/plot/data`.** A picked folder's files are parsed up front
 (`parseDashboardPlotFile`), so they carry `plotData`. A server folder's charts fetch their own data,
 so once the Copilot is open the Dashboard fetches every plot file's payload too, hidden ones included,
-and attaches `plotData` (or `parseError`) to the files it publishes. Both go through
-[`plotDataCache.js`](../../web_app/frontend/src/plotDataCache.js): one request per file and version,
-whoever asks first, with masked points (JSON `null`) back to `NaN`. The χ² history is fetched once,
-for the charted log: the server concatenates every log of its run (`related_r_value_logs`), so only
+and attaches `plotData` (or `parseError`) to the files it publishes. The charts, Copilot and
+watchdog share each read through [`plotDataCache.js`](../../web_app/frontend/src/plotDataCache.js).
+Masked points (JSON `null`) become `NaN` again. Only the charted log is requested for χ².
+For that log, the server concatenates every log of its run (`related_r_value_logs`), so only
 that log carries `plotData` and `chartedRValueFile` takes the one history as it is. Hidden logs are
 therefore still in a server folder's `convergence`, as they are in its chart. For the same files the
 run module then gives the browser path's tools and run context, and `flaskCopilotRun.test.jsx` checks
@@ -1300,24 +1300,28 @@ overrides them — `useWatchdog` calls `significantChange(prev, next)` with no t
 
 ### Step 15 — Watchdog scheduling and badge semantics
 
-[`llm/watchdog/useWatchdog.js`](../../web_app/frontend/src/llm/watchdog/useWatchdog.js) runs only when
-`settings.watchdogEnabled` is true (default **false** — the badge renders nothing otherwise) and the
-history has ≥2 points. For a server folder the enabled badge shares the chart's
+[`llm/watchdog/useWatchdog.js`](../../web_app/frontend/src/llm/watchdog/useWatchdog.js) judges the
+history when `settings.watchdogEnabled` is true (default **false**) and the history has ≥2 points.
+For a server folder the enabled badge shares the chart's
 `/api/plot/data` request (Step 1), even with the chart collapsed and the Copilot closed.
 A picked folder and the Demo supply the parsed history directly.
 
-- **`'off'` hides the badge.** This applies while disabled, with fewer than two points or while
-  checking the verdict after a gap. `'unknown'` displays Watching before the first judgement
-  or when the history is too short to judge.
-- **Opening a run.** A log with neither `plotData` nor `parseError` clears the verdict, note and
-  record of the last request. Switching to an already parsed run also clears the previous
-  verdict and note before drawing. A picked folder's files must match its `runId`.
-- **Live Data.** While enabled, the badge keeps the same run's verdict during a save. If a
-  server log changed while disabled, the badge waits for the current history before showing a
-  verdict or asking for a note. The previous request still counts towards the interval.
-- **Blind spot.** For the same run, a rewrite alone triggers a new judgement only if the row
-  count, charted column name, last charted value or last total changes. Edits that leave all
-  four unchanged can go unnoticed, including changes to other terms that cancel in the total.
+- **`'off'` hides the badge.** This applies while disabled or without two points.
+  `'unknown'` displays Watching when the history cannot be judged.
+- **Opening a run.** A log with neither `plotData` nor `parseError` clears the note and
+  record of the last request. A picked folder's files must match its `runId`.
+  With only one visible server run, the badge and note stay through a failed model re-read.
+  With several visible runs and a model file, the badge waits for the model to select one.
+  A failed first read uses the charted run. A failed re-read of a known model hides the
+  badge while the choice still depends on that file.
+- **Live Data.** While enabled, the badge keeps the same run's verdict during a log save.
+  After a save while disabled, it waits for the current history. The previous request
+  still counts towards the interval. If any reader recovers a failed history, the other
+  readers take that answer for the same path and version.
+- **Rewrites.** The badge judges each history it receives, even if only inner rows changed.
+  A change of verdict makes a note due. With the same verdict, the interval must have
+  elapsed and the summary must pass `significantChange()` against the last attempt.
+  Live Data can miss a rewrite that preserves the file's size and modification time.
 - **The badge says what it judged.** With the logs' χ² terms (2026-10-24) it judges every term and
   their total (`classifyRun`, Step 14) and reads `Improving`, its tooltip "every χ² term of the .log and
   their total: converged only when none still falls beyond its noise over the last tenth"; for a log that
@@ -1326,16 +1330,17 @@ A picked folder and the Demo supply the parsed history directly.
 - **The badge status is always the heuristic.** `classifyRun()` sets the verdict. The hook discards
   the LLM's parsed `status`. Only `parsed.note` (or, if the format was
   ignored, the first 200 characters of the raw reply) becomes the tooltip, with `source` flipping to
-  `'llm'`. When the heuristic status *flips*, the existing LLM note is cleared to `null` and `source`
-  reverts to `'heuristic'` until the next model reply lands.
+  `'llm'`. A verdict change discards the previous note. A pending reply is used only for
+  its verdict. When the request settles, the hook checks the current verdict again.
 - **The LLM branch needs a configured endpoint.** Beyond `watchdogEnabled`, it requires both `baseUrl`
   **and** `model` to be non-empty, plus no request already in flight.
-- **Throttle.** A model call is made only when the heuristic status *changed* since the last call, **or**
-  when `watchdogIntervalMin` (default **5** minutes) has elapsed *and* `significantChange()` is true. A
-  single in-flight guard prevents overlap, and the attempt timestamp is recorded even on failure so a
-  dead server is retried on the throttle schedule rather than every poll.
-- **A failed note request** leaves the heuristic badge in place. Opening a run, changing the run,
-  address, model or key, or unmounting the badge cancels the pending request. The hook waits
+- **Throttle.** A new run, address or model gets a first call. The first run counts at once.
+  Another run must stay charted for 100 ms. A later call is due when the verdict changes,
+  or when `watchdogIntervalMin` (default **5** minutes) has elapsed *and*
+  `significantChange()` is true. Even a failed attempt counts towards the interval.
+- **A failed note request** leaves the verdict and any note for it in place.
+  Opening a run, changing the run, address, model or key, or unmounting the badge
+  cancels the pending request. The hook waits
   two seconds after the last edit of the address, model, key or interval before asking.
 
 ---
@@ -2874,8 +2879,8 @@ Flask analyses read ([run-dashboard.md](run-dashboard.md), Step 9).
 - **The watchdog thresholds are heuristics, not statistics.** There is no noise model, no significance
   test, and no dependence on the number of datasets or the acceptance rate. `stalled` vs `converged` is
   decided by a single 0.1-in-$\ln\chi$ total-drop rule that a run resumed from an already-good
-  configuration will fail by construction (it never dropped 10 % *in this log*). Step 15 lists
-  which changes to a log trigger a new judgement.
+  configuration will fail by construction (it never dropped 10 % *in this log*). Step 15 explains
+  when a new judgement calls for a note.
 - **The LLM never overrides the badge.** If the model is wrong, the status chip is still the heuristic;
   only the tooltip sentence comes from the model, and a malformed reply falls back to the first 200
   characters of whatever it said.

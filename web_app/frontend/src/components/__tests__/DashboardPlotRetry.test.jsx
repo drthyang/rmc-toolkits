@@ -35,7 +35,7 @@ vi.mock('../../llm', async (importOriginal) => ({ ...(await importOriginal()), W
 const { default: Dashboard } = await import('../Dashboard');
 const { IssueScope, IssueStoreProvider } = await import('../../ui');
 const { WATCH_INTERVAL_MS } = await import('../../browserData');
-const { clearPlotDataCache, hasRetryablePlot } = await import('../../plotDataCache');
+const { clearPlotDataCache, fetchPlotData, hasRetryablePlot } = await import('../../plotDataCache');
 
 const FIT = 'a/box_FQ1.csv';
 const PDF = 'a/box_FT_XFQ1.csv';
@@ -83,6 +83,19 @@ describe('Dashboard: a plot request that failed', () => {
     const polls = { 'a poll': () => act(async () => { await vi.advanceTimersByTimeAsync(WATCH_INTERVAL_MS); }), 'a Load': () => { loads += 1; return show(false); } };
     const problems = () => [...container.querySelectorAll('.ui-issue__text')].map((row) => row.textContent);
     const handed = (path) => published.files.find((file) => file.path === path);
+
+    it('retries the first failure when more plots open together than the cache holds', async () => {
+        const paths = Array.from({ length: 70 }, (_, i) => `a/box_${String(i).padStart(2, '0')}_FQ1.csv`);
+        const first = paths[0];
+        state.data = Object.fromEntries(paths.map((path) => [path, plot('fit')]));
+        state.data[first] = 500;
+        const answers = await Promise.allSettled(paths.map((path) => fetchPlotData(path, 1)));
+        expect(answers[0].reason.message).toBe('busy');
+        expect(hasRetryablePlot([{ path: first }])).toBe(true);
+        state.data[first] = plot('saved fit');
+        expect((await fetchPlotData(first, 1)).title).toBe('saved fit');
+        expect(hasRetryablePlot([{ path: first }])).toBe(false);
+    });
 
     it.each(Object.keys(polls))('is asked for again at %s', async (name) => {
         await show(name === 'a poll');
