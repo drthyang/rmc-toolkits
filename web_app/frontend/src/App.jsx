@@ -34,6 +34,7 @@ import { SymTolContext, useRunTolerance } from './symTolContext';
 import {
   Hint, IconButton, IssueScope, IssueStoreProvider, IssueWatcher, PageIssues, Segmented, SegmentedButton
 } from './ui';
+import { RetryBoundary } from './ui/Issues';
 import InfoBadge from './ui/InfoBadge';
 import './App.css';
 
@@ -63,24 +64,27 @@ const showFocusedTab = ({ target }) => {
   if (target.matches(':focus-visible')) target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
 };
 
+// Replacing the owner invalidates every callback from the failed page.
+function usePublication(runKey) {
+  const [{ owner, value }, set] = useState(() => ({ owner: { runKey }, value: null }));
+  const clear = () => set({ owner: { runKey }, value: null });
+  if (owner.runKey !== runKey) clear();
+  const publish = useCallback((next) => set((last) => (
+    last.owner === owner && last.value !== next ? { owner, value: next } : last
+  )), [owner]);
+  return [value, publish, clear];
+}
+
 function App() {
   const [activePage, setActivePage] = useState('dashboard');
   const [visitedPages, setVisitedPages] = useState({ autostog: false, dashboard: true, structure: false, ellipsoids: false, orientation: false, geometry: false });
   // The run as the Dashboard holds it ({ files, structure, structurePath,
   // hiddenPlots }), published for the AI Copilot's run module once it is open.
-  const [dashboardRun, setDashboardRun] = useState(null);
+  const [dashboardRun, setDashboardRun, clearDashboard] = usePublication();
   // Whether the AI Copilot chatbox has been opened yet: until then the
   // Dashboard does not publish its run and the run module does none of the
   // work that only feeds the Copilot (symmetry ladder, .dat parse).
   const [copilotOpened, setCopilotOpened] = useState(false);
-  // "Show in <page>" from a Copilot step: the page to load and what to load
-  // there (Bond Geometry's triplet + windows, Displacement Directions' site).
-  // `id` changes on every request, so the page applies each one once.
-  const [pageRequest, setPageRequest] = useState(null);
-  const pageRequestIdRef = useRef(0);
-  // Per-site PCA ellipsoid table published by the PCA Ellipsoid page (once opened),
-  // also fed to the AI Copilot so it can reason about the thermal displacements.
-  const [pcaSites, setPcaSites] = useState(null);
   // Marks the AI Copilot puts inside a plot card while it points at it
   // ({ [cardId]: [{ x, label }] }, from highlight_cards), drawn by the Dashboard.
   const [copilotMarks, setCopilotMarks] = useState({});
@@ -147,6 +151,13 @@ function App() {
   // The open run's identity: another run clears its one-off problems, starts
   // the AI Copilot on a new conversation and resets the Detected SG pick.
   const runKey = `${currentDirectory}|${localRun?.runId ?? ''}`;
+  const [pcaSites, setPcaSites, clearSites] = usePublication(runKey);
+  // Each "Show in" request applies once, only in the run that made it.
+  const [pageRequest, setPageRequest] = usePublication(runKey);
+  const pageRequestIdRef = useRef(0);
+  const clearPageRequest = (page) => {
+    if (pageRequest?.page === page) setPageRequest(null);
+  };
   // The configuration the open run shows, for the AI Copilot: a Live Data
   // save (or a Load of the same folder) that brings a new .rmc6f changes it,
   // not the run. In Flask mode it is configEpoch, bumped on exactly that; for
@@ -168,6 +179,10 @@ function App() {
     [localRun?.structureFile, localRun?.structureError]
   );
   const configKey = localRun ? `local|${localConfiguration}` : `epoch|${configEpoch}`;
+  // App still checks the listing when a failed Dashboard cannot poll for plots.
+  const [listing, setListing] = useState(null);
+  const modelKey = useMemo(() => ({ runKey, configKey, loadRequest }), [runKey, configKey, loadRequest]);
+  const pageKey = useMemo(() => ({ modelKey, localRun, listing }), [modelKey, localRun, listing]);
   // Shared "Detected SG" tolerance, so the ladder selection persists across
   // pages and Live Data saves; it starts at the card's default (copilotRun.js
   // DEFAULT_VIEW) and returns to it when another run opens (runKey).
@@ -359,6 +374,7 @@ function App() {
   const tellPages = useCallback((next) => {
     const known = configurationRef.current;
     configurationRef.current = next;
+    if (known.listing !== next.listing) setListing(next.listing);
     if (known.directory === next.directory && (known.saves !== next.saves || known.path !== next.path)) {
       setConfigEpoch((epoch) => epoch + 1);
     }
@@ -418,6 +434,11 @@ function App() {
     setCurrentDirectory(directory);
     setLoadRequest((count) => count + 1);
   }, [tellPages]);
+
+  // A server retry must check for a new save before the Dashboard publishes.
+  const opening = progress.some(({ key }) => key === 'opening' || key === 'demo');
+  const retryDashboard = opening ? () => {} : localRun ? undefined
+    : () => openServerFolder(currentDirectory, { chosen: folderChosen });
 
   useEffect(() => {
     if (!staticMode) openServerFolder('data', { chosen: false });
@@ -604,14 +625,16 @@ function App() {
   };
 
   const renderBrowseStatus = () => {
-    const current = progress.filter((line) => line.text).at(-1);
+    const current = progress.filter((line) => line.text && !line.dismissed).at(-1);
     // The Demo's line stays while the Demo is open, behind any other.
     const status = browseStatus || (current ? { kind: 'loading', text: current.text }
       : demoActive && demoNotice ? { kind: 'info', text: demoNotice } : null);
     if (!status) return null;
     const close = () => {
       if (browseStatus) setBrowseStatus(null);
-      else if (current) setProgress((lines) => lines.filter((line) => line !== current));
+      else if (current?.key === 'picker') setProgress((lines) => lines.filter((line) => line !== current));
+      // Dismissing an opening's message leaves the opening in progress.
+      else if (current) setProgress((lines) => lines.map((line) => line === current ? { ...line, dismissed: true } : line));
       else setDemoNotice(null);
     };
     return (
@@ -860,7 +883,7 @@ function App() {
               className={`workspace-page${noServerFolder || activePage === 'dashboard' ? ' is-active' : ' is-hidden'}`}
               aria-hidden={!noServerFolder && activePage !== 'dashboard'}
             >
-              <IssueScope page={noServerFolder ? activePage : 'dashboard'}>
+              <IssueScope page={noServerFolder ? activePage : 'dashboard'} resetKey={startFolder}>
                 <FirstScreen staticMode={staticMode} loading={noServerFolder && startFolder === 'checking'} />
               </IssueScope>
             </div>
@@ -870,7 +893,7 @@ function App() {
               className={`workspace-page${activePage === 'dashboard' ? ' is-active' : ' is-hidden'}`}
               aria-hidden={activePage !== 'dashboard'}
             >
-              <IssueScope page="dashboard">
+              <IssueScope page="dashboard" resetKey={pageKey} onFailure={clearDashboard} onRetry={retryDashboard}>
                 <Dashboard
                   dataEpoch={configEpoch}
                   directory={currentDirectory}
@@ -890,7 +913,7 @@ function App() {
               className={`workspace-page${activePage === 'structure' ? ' is-active' : ' is-hidden'}`}
               aria-hidden={activePage !== 'structure'}
             >
-              <IssueScope page="structure">
+              <IssueScope page="structure" resetKey={modelKey}>
                 <StructurePage dataEpoch={configEpoch} directory={currentDirectory} localRun={modelRun} theme="light" />
               </IssueScope>
             </div>
@@ -900,7 +923,7 @@ function App() {
               className={`workspace-page${activePage === 'ellipsoids' ? ' is-active' : ' is-hidden'}`}
               aria-hidden={activePage !== 'ellipsoids'}
             >
-              <IssueScope page="ellipsoids">
+              <IssueScope page="ellipsoids" resetKey={modelKey} onFailure={clearSites}>
                 <PcaKdePage dataEpoch={configEpoch} directory={currentDirectory} localRun={localRun} theme="light" onSitesChange={setPcaSites} />
               </IssueScope>
             </div>
@@ -912,7 +935,7 @@ function App() {
             >
               {/* Displacement-direction histogram — independent of the PCA page
                   (shares only the site picker via useSiteCloud). */}
-              <IssueScope page="orientation">
+              <IssueScope page="orientation" resetKey={modelKey} onFailure={() => clearPageRequest('orientation')}>
                 <OrientationPage
                   dataEpoch={configEpoch}
                   directory={currentDirectory}
@@ -929,7 +952,7 @@ function App() {
             >
               {/* Bond-angle (triplet) distribution + bond-length/coordination
                   statistics — the RMCProfile `triplets` workflow. */}
-              <IssueScope page="geometry">
+              <IssueScope page="geometry" resetKey={pageKey} onFailure={() => clearPageRequest('geometry')}>
                 <BondGeometryPage
                   dataEpoch={configEpoch}
                   directory={currentDirectory}
@@ -944,7 +967,7 @@ function App() {
               className={`workspace-page${activePage === 'volume' ? ' is-active' : ' is-hidden'}`}
               aria-hidden={activePage !== 'volume'}
             >
-              <IssueScope page="volume">
+              <IssueScope page="volume" resetKey={pageKey}>
                 <Suspense fallback={null}>
                   <VolumeFitPage key={volumesKey} run={runVolumes} active={activePage === 'volume'} />
                 </Suspense>
@@ -957,6 +980,7 @@ function App() {
       {/* The AI Copilot docks beside the pages (a sheet under them on tablets
           and phones), in its own grid track, so it never covers a card; it
           mounts on first open and keeps its conversation while collapsed. */}
+      <RetryBoundary panel onFailure={() => setCopilotLayout({ mode: 'sheet', open: false })}>
       <CopilotChat
         className="app-copilot"
         {...copilotRun.props}
@@ -971,6 +995,7 @@ function App() {
         onLayoutChange={handleCopilotLayout}
         skills={copilotSkills}
       />
+      </RetryBoundary>
     </div>
     </IssueStoreProvider>
   );

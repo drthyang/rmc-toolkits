@@ -345,7 +345,12 @@ web_app/frontend/src/
   so never present it as one. An eigenvector's sign is arbitrary, so a direction and its negative are
   the same axis: `crystalOrientationRows` picks the sense that makes the closest crystal axis acute,
   and the PCA Ellipsoid table shows that representative.
-- **Errors are never silent: the Problems section.** Every workspace page lists every error and
+- **Render failures.** Each `IssueScope` and the Copilot panel have a `RetryBoundary`
+  (`ui/Issues.jsx`). The shared React class lives in `llm/ui/ErrorBoundary.jsx` so the Copilot
+  can also guard each answer and Outcome note without importing the host. A failed page retries
+  on **Load**, **Try again** or a change in its data. If the Dashboard or PCA page fails, App drops
+  what it published and ignores its old callback. A failed panel loses its conversation.
+- **Errors are never silent: the Problems section.** Each working page lists every error and
   warning on it in one compact section at its top (`PageIssues`, kit `ui-issues`; App.jsx wraps the
   app in `IssueStoreProvider`, each page in `IssueScope`, and places the section above the Auto StoG
   page, which cannot place it itself). Report with `useIssue` (a condition), `useIssueSet` (a list) or
@@ -640,9 +645,11 @@ web_app/frontend/src/
   change (`modelFile.js` `serverConfiguration`; the open model from the listing, by the server's rule,
   corrected by the Dashboard's structure answer). The Atomic Density, Bond Geometry, PCA Ellipsoid and Displacement Directions pages take
   it as a `dataEpoch` prop in the dependencies of their backend fetches (`useSiteCloud`'s
-  `requestPca` and site table, the structure and partials requests), so a page never mixes two
-  configurations and keeps the picks that still apply; Bond Geometry drops its computed
-  distribution (never recomputed unasked). The pages are not remounted (docs/algorithms/notation.md
+  `requestPca` and site table, the structure and partials requests). A server save keeps the site
+  table visible. Reading a new file in a picked folder clears the table, as does opening
+  another run. This includes the copy App holds for the Copilot.
+  Bond Geometry drops its computed distribution (never recomputed unasked).
+  Healthy pages stay mounted (docs/algorithms/notation.md
   §3c). The Dashboard takes it too and re-reads its structure (its plots follow its own check, on the
   same Loads and polls): the model card, the
   Detected SG card and the basis the Copilot's symmetry tools read stay on the configuration its

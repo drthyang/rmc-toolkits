@@ -207,10 +207,9 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
     const [end1, setEnd1] = useState(DEFAULT_INPUTS.end1);
     const [apex, setApex] = useState(DEFAULT_INPUTS.apex);
     const [end2, setEnd2] = useState(DEFAULT_INPUTS.end2);
-    // Seed once per *sites payload* (not per dataset key): on a dataset
-    // switch the new key arrives while the previous run's sites are still in
-    // state, so keying on the data itself waits for the real element list —
-    // and a Live Data refresh keeps the user's picks when they still apply.
+    // Seed once per site table. The dataset key changes before the new
+    // element list arrives. When Live Data refreshes the same run, keep
+    // the user's picks if they still apply.
     const seededSites = useRef(null);
     useEffect(() => {
         if (!sites?.sites || sites === seededSites.current) return;
