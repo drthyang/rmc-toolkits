@@ -3122,6 +3122,11 @@ complete summary of the same file and flags it with the *previous read* chip (`s
 A complete file whose atom blew up to NaN/Inf/`****` has every line present, so it is shown at once
 with its parse warning (before 0.6.0's review fix such a read was held back as "still being written").
 
+A line can be valid and still carry the wrong site number or cell. `structure.labelWarnings` holds the
+sentences about such labels (`[]` when they fit the positions), and the page's Problems section lists
+them ("Atom labels") while the Detected SG card shows a group. What is checked, and its limits:
+[pca-ellipsoid.md, Step 1](pca-ellipsoid.md#step-1--parse-rmc6f-into-per-site-displacement-clouds).
+
 The grammar is pinned on 17 variants of a real configuration (CRLF, bare CR, tabs, BOM, no label,
 split label, E and D exponents, trailing blank lines, three marker spellings, upper-case elements,
 an extra trailing field, a trailing `M: 2.5` pair, a label-without-reference line, coords-only),

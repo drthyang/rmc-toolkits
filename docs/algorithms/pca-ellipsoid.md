@@ -224,6 +224,55 @@ The site's position inside the average unit cell is reported as
 $\;\mathrm{mod}(\bar{\mathbf{o}}_s\odot\mathbf{N},\,1)$ (`site_fractional`, serialised as
 `siteFractional`), which is what `SiteStructurePanel.jsx` uses to place each marker (Step 14).
 
+**Do the labels fit the positions?** Everything above believes the site number and the cell of each
+atom line. `site_labels.py` and its browser copy `siteLabels.js` check them once per parsed file and
+change no number. They report
+
+1. atoms that share their site number *and* cell with another atom, and
+2. atoms whose distance $|\mathbf u_n|$ from the average position of their site is larger than 2 Å, or
+   than half the shortest edge of the **unit cell** where that is smaller.
+
+$\mathbf u_n$ is the displacement defined above, the one $\mathbf U$ is computed from: the same unwrap,
+and the same plain mean with the wrongly labelled atoms in it. The sentences are the payloads'
+`labelWarnings` (`[]` when the labels fit): `/api/structure`, `/api/pca/sites`, `/api/pca/orientation` and
+the browser's equivalents. The Problems section lists them ("Atom labels") on the PCA Ellipsoid,
+Displacement Directions and Bond Geometry pages and beside the Detected SG card, and the Copilot
+gets them with every result that rests on the labels. The site table and the average structure use a
+label differently. A wrong **cell** changes $\mathbf U$ but not the space group, because the average
+structure folds every atom into one cell and reads only its site number; a wrong **site** number can
+change both. On the Demo one wrong cell among 52,000 atoms raises the $U$ of its Ga site from 0.013 to
+0.048 Å² and is reported; so is an exchange of the site numbers of two atoms of one element in a
+cell (tried for all 622 pairs of such sites). Unchanged, the Demo gives no warning: its farthest atom is 1.04 Å from its
+site's average.
+
+A warning is a question, not a verdict: large motion is reported too. Measured on invented boxes (20
+per case, 6 Å cell and 6×6×6 cells unless said):
+
+| Correctly labelled box | Boxes with a warning |
+| --- | --- |
+| thermal motion up to $U$ = 0.1 Å²; a site split by ±1 Å; 30 % or 1 % filled sites; the whole box drifted by 7 Å; a box-long wave of 1.5 Å; a rotor of radius 1.5 Å | none |
+| $U$ = 0.2 Å² / 0.3 Å² | 5 of 20 / all |
+| $U$ = 0.1 Å² in a 2.87 Å cell (limit 1.44 Å) | 1 of 20 |
+| a site split by ±1.5 Å / ±1.9 Å and more | 1 of 20 / all |
+| a site split 90 : 10 over positions 2 Å / 3 Å apart | 19 of 20 / all |
+| a free rotor of radius 2 Å and more; a box-long wave of 2.5 Å; one atom that hopped 3 Å | all |
+
+What it does not find or can get wrong:
+
+- Two sites of one element less than about 2 Å apart whose atoms are exchanged: each atom then lies
+  within the limit of the other site's average (found in 1 of 20 boxes at 1.8 Å).
+- A site with one atom (a one-cell box, for example) is its own average, so its distance is 0. Only a
+  shared label can be reported.
+- In an oblique box one cell and less than about 2.6 Å thick, the unwrap per axis can choose an image
+  that is not the nearest one. With $U$ = 0.1 Å² this alone caused a warning in up to 5 % of such boxes,
+  and in none of the tested boxes 4 Å thick or more. $\mathbf U$ uses the same image there.
+- Labels that are wrong for every atom alike (all cells shifted by one, two sites renamed) are not
+  reported; they change no average.
+- Sites rebuilt by clustering (Step 1b) use no label, so there is nothing to report for them.
+
+The sentences are written once per language and held together by `site_labels_fixture.json`
+(`tests/generate_site_labels_fixture.py`, `tests/test_site_labels.py`, `siteLabels.test.js`).
+
 **Outputs.** `SiteDisplacements` (Python dataclass) / `{referenceNumbers, sites, latticeVectors,
 supercell, reconstructed}` (JS): per-site element label, copy count, centred Cartesian cloud (Å),
 fractional site position, and each row's **own** species (`atom_elements` / `atomElements`).
