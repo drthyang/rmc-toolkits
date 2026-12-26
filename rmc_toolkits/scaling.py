@@ -1500,24 +1500,32 @@ def scale_pull_estimate(
 
     The density-limit fit solves ``a C = R`` for one amplitude, with ``C`` built
     from the measured S(Q). Whatever in ``C`` is not the ideal signal adds its
-    square to ``sum C^2`` and nothing, on average, to ``sum C R``, so it lowers
+    square to ``sum C^2`` and, on average, little to ``sum C R``, so it lowers
     ``a`` (regression dilution). The rows' own residuals measure it::
 
-        E = [sum_tail w^2 (S_filtered - 1)^2 + sum_window g_filtered^2] / n_window
+        E = [sum_tail h w^2 (S_filtered - 1)^2 + sum_window h g_filtered^2] / sum_window h
 
-    ``sum_window (a C)^2 ~ n_window`` because the low-r rows fit ``g - 1 = -1``;
-    ``w`` are the fit's 1/sigma weights (1 without ``sigma``, which must be the
-    column :func:`crop_sq` returns, on ``result.q``). It is an expected pull,
-    not a correction: one data set also scatters either way, and a wrong density
-    or structure missing below Qmin leaves no trace in it.
+    ``h`` are the Huber weights of these residuals (1 without ``robust``), so a
+    row the robust fit sets aside is set aside here too; ``w`` are the fit's
+    1/sigma weights (1 without ``sigma``, which must be the column
+    :func:`crop_sq` returns, on ``result.q``). The low-r rows fit
+    ``g - 1 = -1``, hence the divisor. It is an expected pull, not a correction:
+    one data set also scatters either way, and a wrong density or structure
+    missing below Qmin leaves no trace in it.
 
-    None where the estimate does not apply or was not tested: a fixed (a, b),
-    the Faber-Ziman amplitude, and the C2 weight, binning and slope options; and
-    with ``despike``, whose removed points move the scale by themselves.
+    None where it does not apply or was not tested: a fit that did not converge,
+    a fixed (a, b), the Faber-Ziman amplitude, a fixed offset without a level
+    (the high-Q rows then fit 1, not 0), a window reaching into the Fourier
+    filter's range (the filter removes the residuals there), ``despike`` (the
+    removed points move the scale by themselves), and the C2 weight, binning and
+    slope options.
     """
     if (
         result.provenance.get("mode") != "auto"
+        or not result.converged
         or config.amplitude_criterion != "density"
+        or (result.provenance["c1_mode_effective"] == "joint" and not config.fit_offset)
+        or filtered_window_share(result) > 0
         or config.c2_weight != 1.0
         or config.c2_bins > 0
         or config.c1_slope_nuisance
@@ -1530,8 +1538,25 @@ def scale_pull_estimate(
     high_q = result.sq_filtered[tail] - 1.0
     if sigma is not None:
         high_q = high_q * _tail_weights(sigma, tail)
-    estimate = float((np.sum(high_q**2) + np.sum(low_r**2)) / low_r.size)
+    h_tail, h_low_r = np.ones_like(high_q), np.ones_like(low_r)
+    if config.robust:
+        h_tail = _huber_weights(high_q)
+        if low_r.size >= 4:  # as in _solve_affine
+            h_low_r = _huber_weights(low_r)
+    squares = np.sum(h_tail * high_q**2) + np.sum(h_low_r * low_r**2)
+    estimate = float(squares / np.sum(h_low_r))
     return estimate if np.isfinite(estimate) else None
+
+
+def filtered_window_share(result: ScalingResult) -> float:
+    """Share of the low-r fit window below the Fourier filter's cutoff (0 by default).
+
+    There the filter takes out what the fit should judge, whatever the scale, so
+    the loop can settle far from it; only a window set by hand reaches there.
+    """
+    lo, hi = result.provenance["r_fit_window"]
+    below = (result.provenance["config"]["r_cutoff"] - lo) / (hi - lo)
+    return float(min(max(below, 0.0), 1.0))
 
 
 def plain_fit_scale(

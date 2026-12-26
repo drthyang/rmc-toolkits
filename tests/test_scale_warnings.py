@@ -3,8 +3,8 @@
 
 """rmc-autoscale says when its fitted scale is probably off (no fitted number changes).
 
-Invented S(Q) with a planted scale of 2.5. The number densities, shells and
-noise seeds are fixed; every case sits well away from the 2 % and 5 % limits.
+Invented S(Q), nowhere negative, with a planted scale of 2.5. Shapes, densities
+and noise seeds are fixed; every case sits well away from the limits.
 """
 
 import contextlib
@@ -13,11 +13,12 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
 
-from rmc_toolkits import scaling_cli
+from rmc_toolkits import scaling, scaling_cli
 from rmc_toolkits.parsers import write_stog_xy
 
 SCALE, OFFSET = 2.5, -1.45
@@ -26,37 +27,41 @@ PULL = "noise or cut-off ripples probably pull this scale down by"
 DISAGREE = "the robust and the plain fit disagree"
 
 
-def _bond(position, width, neighbours):
-    peak = np.exp(-0.5 * ((R - position) / width) ** 2) / (width * np.sqrt(2 * np.pi))
-    return neighbours * peak / R
-
-
-def _pair_function(rho0, onset, wave):
-    """4 pi rho0 r (g - 1) of a disordered solid or liquid, with S(0) = 0.03."""
-    start, width = onset
-    height, centre, decay, period = wave
-    g = 0.5 * (1 + np.tanh((R - start) / width)) * (
-        1 + height * np.exp(-(R - centre) / decay) * np.cos(2 * np.pi * (R - centre) / period)
+def _hard_spheres(q, packing, diameter):
+    """Percus-Yevick S(Q) of hard spheres (Wertheim's solution)."""
+    alpha = (1 + 2 * packing) ** 2 / (1 - packing) ** 4
+    beta = -6 * packing * (1 + packing / 2) ** 2 / (1 - packing) ** 4
+    gamma = packing * alpha / 2
+    x = q * diameter
+    s, c = np.sin(x), np.cos(x)
+    bracket = (
+        alpha * (s - x * c) / x**2
+        + beta * (2 * x * s + (2 - x**2) * c - 2) / x**3
+        + gamma * (-(x**4) * c + 4 * ((3 * x**2 - 6) * c + (x**3 - 6 * x) * s + 6)) / x**5
     )
-    return 4 * np.pi * rho0 * R * (np.clip(g, 0, None) - 1)
+    return 1 / (1 + 24 * packing * bracket / x), 6 * packing / (np.pi * diameter**3)
 
 
-def _with_s0(gpdf, rho0, s0=0.03):
-    hump = 4 * np.pi * rho0 * R * np.exp(-0.5 * (R - 5.0) ** 2) * (1 + np.tanh((R - 3) / 0.2)) / 2
-    missing = s0 - 1 - np.sum(gpdf * R) * 0.005
-    return gpdf + hump * missing / (np.sum(hump * R) * 0.005)
+def _liquid(q):
+    s, rho0 = _hard_spheres(q, 0.45, 2.8)
+    return 1 + (s - 1) * np.exp(-0.5 * (0.08 * q) ** 2), rho0
 
 
-def _glass():
-    gpdf = _pair_function(0.066, (3.3, 0.22), (0.55, 3.7, 2.2, 2.6)) + _bond(1.9, 0.06, 4)
-    return _with_s0(gpdf, 0.066), 0.066
+def _molecules(q):
+    """Freely turning tetrahedral molecules: a centre and four equal atoms at 2 A."""
+    centres, density = _hard_spheres(q, 0.40, 6.2)
+    corner = 2 * np.sqrt(8 / 3)
+
+    def wave(distance):
+        return np.sinc(q * distance / np.pi)
+
+    motion = np.exp(-0.5 * (0.06 * q) ** 2)
+    molecule = (1 + 4 * wave(2)) * np.sqrt(motion)
+    inside = (8 * wave(2) + 12 * wave(corner)) / 5 * motion
+    return 1 + inside + molecule**2 / 5 * (centres - 1), 5 * density
 
 
-def _liquid():
-    return _with_s0(_pair_function(0.045, (2.75, 0.16), (1.7, 3.0, 1.25, 2.75)), 0.045), 0.045
-
-
-def _crystal(basis, rho0, amplitude, coherence):
+def _crystal(q, basis, amplitude, coherence, rho0=0.05):
     """Shells of a cubic crystal, damped so that S(Q) is smooth on the Q grid."""
     cell = (len(basis) / rho0) ** (1 / 3)
     n = np.arange(-int(98 / cell) - 1, int(98 / cell) + 2)
@@ -72,31 +77,35 @@ def _crystal(basis, rho0, amplitude, coherence):
         gpdf[near] += count * np.exp(-0.5 * ((x - position) / width) ** 2) / (
             width * np.sqrt(2 * np.pi) * x
         )
-    return gpdf * np.exp(-0.5 * (R / coherence) ** 2), rho0
-
-
-FCC = [(0, 0, 0), (0.5, 0.5, 0), (0.5, 0, 0.5), (0, 0.5, 0.5)]
-TETRAHEDRAL = FCC + [(0.25, 0.25, 0.25), (0.75, 0.75, 0.25), (0.75, 0.25, 0.75), (0.25, 0.75, 0.75)]
-
-
-def _measured(gpdf, qmin, qmax, noise=0.0, seed=0):
-    q = np.arange(round(qmin / 0.02), round(qmax / 0.02) + 1) * 0.02
+    gpdf *= np.exp(-0.5 * (R / coherence) ** 2)
     with np.errstate(all="ignore"):  # spurious matmul flags of some BLAS builds
-        sq = 1 + np.concatenate([np.sin(np.outer(x, R)) @ gpdf for x in np.array_split(q, 20)]) * 0.005 / q
-    sq = sq + noise * np.random.default_rng(seed).standard_normal(q.size)
-    return q, (sq - OFFSET) / SCALE
+        waves = [np.sin(np.outer(part, R)) @ gpdf for part in np.array_split(q, 20)]
+    return 1 + np.concatenate(waves) * 0.005 / q, rho0
+
+
+BCC = [(0, 0, 0), (0.5, 0.5, 0.5)]
+FCC = [(0, 0, 0), (0.5, 0.5, 0), (0.5, 0, 0.5), (0, 0.5, 0.5)]
+DIAMOND = FCC + [(0.25, 0.25, 0.25), (0.75, 0.75, 0.25), (0.75, 0.25, 0.75), (0.25, 0.75, 0.75)]
 
 
 class ScaleWarningTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.glass, cls.liquid = _glass(), _liquid()
-        cls.crystal = _crystal([(0, 0, 0), (0.5, 0.5, 0.5)], 0.05, 0.08, 22.0)
-        cls.tetrahedral = _crystal(TETRAHEDRAL, 0.05, 0.06, 24.0)
+        cls.q = np.arange(25, 1751) * 0.02
+        cls.liquid, cls.molecules = _liquid(cls.q), _molecules(cls.q)
+        cls.crystal = _crystal(cls.q, BCC, 0.10, 16.0)
+        cls.diamond = _crystal(cls.q, DIAMOND, 0.06, 20.0)
+        for s, _ in (cls.liquid, cls.molecules, cls.crystal, cls.diamond):
+            assert s.min() > 0
 
-    def run_case(self, sample, qmin, qmax, *options, noise=0.0, seed=0, sigma=None):
-        gpdf, rho0 = sample
-        q, sq = _measured(gpdf, qmin, qmax, noise, seed)
+    def run_case(self, sample, qmin, qmax, *options, noise=0.0, seed=0, sigma=None,
+                 spike=0.0, offset=OFFSET):
+        s, rho0 = sample
+        keep = (self.q > qmin - 1e-6) & (self.q < qmax + 1e-6)
+        q, s = self.q[keep], s[keep].copy()
+        s += noise * np.random.default_rng(seed).standard_normal(q.size)
+        s[-20] += spike
+        sq = (s - offset) / SCALE
         with tempfile.TemporaryDirectory() as tmp:
             data = Path(tmp) / "planted.dat"
             if sigma is None:
@@ -112,86 +121,61 @@ class ScaleWarningTests(unittest.TestCase):
                 ])
             self.assertEqual(code, 0, err.getvalue())
             report = json.loads(next(Path(tmp).glob("autoscale/*_provenance.json")).read_text())
-        return out.getvalue(), report, report["diagnostics"]["a"] / SCALE
+        for text in report["scale_warnings"]:
+            self.assertIn(f"  WARNING   : {text}\n", out.getvalue())
+        return report, report["diagnostics"]["a"] / SCALE
 
     def assert_pull(self, case, low, high):
-        out, report, ratio = case
+        report, ratio = case
         self.assertTrue(report["diagnostics"]["converged"])
         self.assertTrue(low < 1 - ratio < high, ratio)
-        self.assertTrue(low < report["diagnostics"]["scale_pull_estimate"] < high,
-                        report["diagnostics"]["scale_pull_estimate"])
-        self.assertEqual(len(report["warnings"]), 1)
-        self.assertIn(PULL, report["warnings"][0])
-        self.assertIn("  WARNING   : " + report["warnings"][0], out)
+        pull = report["diagnostics"]["scale_pull_estimate"]
+        self.assertTrue(low < pull < high, pull)
+        self.assertEqual(len(report["scale_warnings"]), 1)
+        self.assertIn(PULL, report["scale_warnings"][0])
 
-    def test_noisy_glass(self):
-        case = self.run_case(self.glass, 0.5, 35, noise=0.05, seed=1)
-        self.assert_pull(case, 0.10, 0.30)
+    def assert_no_estimate(self, case):
+        report, _ = case
+        self.assertNotIn("scale_pull_estimate", report["diagnostics"])
+        self.assertFalse(any(PULL in text for text in report["scale_warnings"]))
 
-    def test_noisy_crystal(self):
-        case = self.run_case(self.crystal, 0.5, 35, noise=0.05, seed=1)
-        self.assert_pull(case, 0.05, 0.20)
-        self.assertTrue(case[1]["warnings"][0].endswith("Compare with --lorch"))
+    # Planted scales, end to end
 
-    def test_noisy_liquid(self):
-        self.assert_pull(self.run_case(self.liquid, 0.5, 35, noise=0.05, seed=1), 0.10, 0.25)
+    def test_noise_pulls_the_scale_down(self):
+        for name, noise, low, high in (
+            ("liquid", 0.05, 0.05, 0.25), ("crystal", 0.05, 0.03, 0.20),
+            ("molecules", 0.015, 0.10, 0.30),
+        ):
+            with self.subTest(name):
+                case = self.run_case(getattr(self, name), 0.5, 35, noise=noise, seed=1)
+                self.assert_pull(case, low, high)
 
-    def test_joint_mode(self):
+    def test_joint_mode_with_a_fitted_offset(self):
         case = self.run_case(self.liquid, 0.5, 35, "--c1-mode", "joint", noise=0.05, seed=2)
-        self.assertEqual(case[1]["diagnostics"]["c1_mode"], "joint")
-        self.assert_pull(case, 0.05, 0.15)
-
-    def test_sigma_column_weights_the_high_q_rows(self):
-        plain = self.run_case(self.liquid, 0.5, 35, "--no-sigma", noise=0.05, seed=1,
-                              sigma=lambda q: 0.01 + (q / 35) ** 8)
-        weighted = self.run_case(self.liquid, 0.5, 35, noise=0.05, seed=1,
-                                 sigma=lambda q: 0.01 + (q / 35) ** 8)
-        for case in (plain, weighted):
-            self.assert_pull(case, 0.05, 0.30)
-        self.assertNotAlmostEqual(plain[1]["diagnostics"]["scale_pull_estimate"],
-                                  weighted[1]["diagnostics"]["scale_pull_estimate"], places=4)
+        self.assertEqual(case[0]["diagnostics"]["c1_mode"], "joint")
+        self.assert_pull(case, 0.05, 0.25)
 
     def test_clean_data_has_the_number_and_no_warning(self):
         for options in ((), ("--lorch",)):
             with self.subTest(options=options):
-                out, report, ratio = self.run_case(self.crystal, 0.5, 35, *options)
+                report, ratio = self.run_case(self.crystal, 0.5, 35, *options)
                 self.assertLess(abs(ratio - 1), 0.01)
                 self.assertLess(report["diagnostics"]["scale_pull_estimate"], 0.005)
-                self.assertEqual(report["warnings"], [])
-                self.assertNotIn(PULL, out)
-                self.assertNotIn(DISAGREE, out)
+                self.assertEqual(report["scale_warnings"], [])
 
-    def test_lorch_and_robust_collapse(self):
-        out, report, ratio = self.run_case(self.tetrahedral, 0.8, 20, "--lorch")
-        self.assertLess(ratio, 0.6)
-        self.assertEqual(len(report["warnings"]), 1)
-        self.assertIn(DISAGREE, report["warnings"][0])
-        self.assertIn("  WARNING   : " + report["warnings"][0], out)
-        self.assertNotIn(PULL, out)
-        _, plain, plain_ratio = self.run_case(self.tetrahedral, 0.8, 20, "--lorch", "--no-robust")
-        self.assertGreater(plain_ratio, 0.85)
-        self.assertIn(f"{plain['diagnostics']['a']:.4g} (--no-robust)", report["warnings"][0])
-        self.assertFalse(any(DISAGREE in text for text in plain["warnings"]))
+    def test_a_bad_point_the_robust_fit_sets_aside_gives_no_warning(self):
+        for name in ("liquid", "crystal"):
+            with self.subTest(name):
+                report, ratio = self.run_case(getattr(self, name), 0.5, 35, "--lorch",
+                                              spike=2.0)
+                self.assertLess(abs(ratio - 1), 0.01)
+                self.assertLess(report["diagnostics"]["scale_pull_estimate"], 0.01)
+                self.assertEqual(report["scale_warnings"], [])
 
-    def test_no_comparison_when_the_second_fit_is_refused(self):
-        real = scaling_cli.autoscale
-        calls = []
-
-        def refuse_plain(q, sq, config, sigma=None):
-            calls.append(config.robust)
-            if not config.robust:
-                raise ValueError("refused")
-            return real(q, sq, config, sigma)
-
-        with mock.patch("rmc_toolkits.scaling.autoscale", refuse_plain):
-            _, report, ratio = self.run_case(self.tetrahedral, 0.8, 20, "--lorch")
-        self.assertEqual(calls, [False])
-        self.assertLess(ratio, 0.6)
-        self.assertFalse(any(DISAGREE in text for text in report["warnings"]))
-
-    def test_no_second_fit_without_lorch(self):
-        with mock.patch("rmc_toolkits.scaling.autoscale", side_effect=AssertionError):
-            self.run_case(self.crystal, 0.5, 25)
+    def test_no_estimate_with_a_fixed_offset_in_joint_mode(self):
+        case = self.run_case(self.liquid, 0.5, 35, "--c1-mode", "joint", "--no-fit-offset",
+                             noise=0.05, seed=1, offset=0.0)
+        self.assert_no_estimate(case)
 
     def test_no_estimate_where_it_does_not_hold(self):
         # A fixed or Faber-Ziman scale has no such pull; despiking and a density
@@ -201,20 +185,115 @@ class ScaleWarningTests(unittest.TestCase):
                         ("--despike",),
                         ("--estimate-rho0", "--b-sq-avg", "1.0")):
             with self.subTest(options=options):
-                out, report, _ = self.run_case(self.crystal, 0.5, 35, *options, noise=0.05, seed=2)
-                self.assertNotIn("scale_pull_estimate", report["diagnostics"])
-                self.assertEqual(report["warnings"], [])
-                self.assertNotIn(PULL, out)
+                self.assert_no_estimate(
+                    self.run_case(self.crystal, 0.5, 35, *options, noise=0.03, seed=2))
+
+    def test_window_inside_the_filter_range(self):
+        for window, warned in ((("0.2", "0.4"), True), (("0.2", "0.8"), True),
+                               (("0.6", "1.3"), True), (("0.7", "1.5"), False)):
+            with self.subTest(window=window):
+                case = self.run_case(self.liquid, 0.5, 30, "--lorch", "--r-fit-min", window[0],
+                                     "--r-fit-max", window[1], noise=0.02, seed=1)
+                self.assert_no_estimate(case)
+                texts = [t for t in case[0]["scale_warnings"] if "r_cutoff = 1 A" in t]
+                self.assertEqual(len(texts), int(warned))
+                if warned:
+                    self.assertIn(f"window [{window[0]}, {window[1]}] A", texts[0])
+                    self.assertEqual(case[0]["scale_warnings"], texts)
+
+    def test_lorch_and_robust_collapse(self):
+        report, ratio = self.run_case(self.diamond, 0.8, 20, "--lorch")
+        self.assertLess(ratio, 0.6)
+        self.assertEqual(len(report["scale_warnings"]), 1)
+        self.assertIn(DISAGREE, report["scale_warnings"][0])
+        plain, plain_ratio = self.run_case(self.diamond, 0.8, 20, "--lorch", "--no-robust")
+        self.assertGreater(plain_ratio, 0.85)
+        self.assertIn(f"{plain['diagnostics']['a']:.4g} (--no-robust)", report["scale_warnings"][0])
+        self.assertFalse(any(DISAGREE in text for text in plain["scale_warnings"]))
+
+    # The second fit
+
+    def _second_fit(self, **behaviour):
+        with mock.patch("rmc_toolkits.scaling.autoscale", **behaviour) as second:
+            report, ratio = self.run_case(self.diamond, 0.8, 20, "--lorch")
+        self.assertEqual([call.args[2].robust for call in second.call_args_list], [False])
+        self.assertLess(ratio, 0.6)
+        return report["scale_warnings"]
+
+    def test_only_a_usable_second_fit_is_compared(self):
+        usable = SimpleNamespace(a=2.0, converged=True)
+        self.assertIn(DISAGREE, self._second_fit(return_value=usable)[0])
+        for name, behaviour in (
+            ("refused", {"side_effect": ValueError("refused")}),
+            ("unconverged", {"return_value": SimpleNamespace(a=2.0, converged=False)}),
+            ("negative", {"return_value": SimpleNamespace(a=-2.0, converged=True)}),
+        ):
+            with self.subTest(name):
+                self.assertFalse(any(DISAGREE in t for t in self._second_fit(**behaviour)))
+
+    def test_with_an_estimated_density_the_plain_fit_is_not_called_a_no_robust_run(self):
+        with mock.patch.object(scaling_cli, "plain_fit_scale", return_value=2.0):
+            report, _ = self.run_case(self.crystal, 0.5, 35, "--lorch",
+                                      "--estimate-rho0", "--b-sq-avg", "1.0")
+        self.assertIn("and 2 (plain fit at the same density).", report["scale_warnings"][0])
+
+    def test_no_second_fit_without_lorch(self):
+        with mock.patch("rmc_toolkits.scaling.autoscale", side_effect=AssertionError):
+            self.run_case(self.crystal, 0.5, 25)
+
+    # The number and the words, by hand
+
+    def _result(self, high_q, low_r, **changes):
+        """A fit whose rows outside the tail and the window must not count."""
+        return SimpleNamespace(**{
+            "q": np.arange(1.0, 3 + len(high_q)),
+            "sq_filtered": np.concatenate([[9.0, 9.0], 1 + np.array(high_q)]),
+            "r": np.arange(1.0, 3 + len(low_r)),
+            "g_filtered": np.concatenate([[9.0], low_r, [9.0]]),
+            "converged": True,
+            "provenance": {
+                "mode": "auto", "c1_mode_effective": "sweep", "config": {"r_cutoff": 1.0},
+                "q_tail_window": [3.0, 99.0], "r_fit_window": [2.0, 1.0 + len(low_r)],
+            },
+            **changes,
+        })
+
+    def test_estimate_by_hand(self):
+        config = scaling.ScalingConfig(qmin=1, qmax=9, rho0=0.05, b_avg_sq=1.0, robust=False)
+        result = self._result([0.1, -0.2], [0.3, 0.1, -0.1, 0.2, 0.1])
+        estimate = scaling.scale_pull_estimate
+        # (0.01 + 0.04 + 0.16) / 5
+        self.assertAlmostEqual(estimate(result, config), 0.042, places=12)
+        # 1/sigma = 1, 1/3 -> weights 1.5, 0.5: (0.0225 + 0.01 + 0.16) / 5
+        sigma = np.array([7.0, 7.0, 1.0, 3.0])
+        self.assertAlmostEqual(estimate(result, config, sigma), 0.0385, places=12)
+        # Robust: the residual 5 gets h = 1.345 s / 5 with s = 1.4826 * 0.1.
+        robust = scaling.ScalingConfig(qmin=1, qmax=9, rho0=0.05, b_avg_sq=1.0)
+        result = self._result([0.0, 0.0], [0.1, -0.1, 0.1, -0.1, 0.0, 0.0, 5.0])
+        h = 1.345 * 0.14826 / 5
+        self.assertAlmostEqual(estimate(result, robust), (0.04 + h * 25) / (6 + h), places=12)
+        self.assertIsNone(estimate(self._result([0.1], [0.3, 0.1], converged=False), config))
 
     def test_wording(self):
         words = scaling_cli._scale_warnings
-        self.assertEqual(words(2.0, 0.019, 2.05, True), [])
+        self.assertEqual(words(2.0, 0.0199, None, True), [])
         self.assertEqual(words(2.0, None, None, True), [])
         self.assertEqual(
-            words(2.0, 0.061, None, True),
-            [f"{PULL} about 6% (a rough estimate; the scale is not corrected)"],
+            words(2.0, 0.0201, None, True),
+            [f"{PULL} about 2% (a rough estimate; the scale is not corrected)"],
         )
-        self.assertIn(f"{PULL} 20% or more (", words(2.0, 0.35, None, False)[0])
+        self.assertEqual(
+            words(2.0, 0.061, None, False),
+            [f"{PULL} about 6% (a rough estimate; the scale is not corrected). "
+             "Compare with --lorch"],
+        )
+        self.assertIn(f"{PULL} about 19% (", words(2.0, 0.194, None, False)[0])
+        self.assertIn(f"{PULL} 20% or more (", words(2.0, 0.201, None, False)[0])
+        self.assertEqual(words(2.0 * 1.049, 0.01, 2.0, True), [])
+        self.assertIn(DISAGREE, words(2.0 * 1.051, 0.01, 2.0, True)[0])
+        self.assertIn(DISAGREE, words(2.0 * 0.949, 0.30, 2.0, True)[0])
+        self.assertIn("and 2 (plain fit at the same density).",
+                      words(1.0, None, 2.0, True, density_estimated=True)[0])
 
 
 if __name__ == "__main__":
