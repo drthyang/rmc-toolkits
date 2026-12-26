@@ -1052,8 +1052,8 @@ a check's ends with the check's, which was asked for later and so has every file
 folder opens and the earlier file is then put back with its old time, or a second model's log comes and goes,
 a page that read in between keeps what it read, also after a **Load**. The next save of a `.rmc6f`, or opening another
 folder and coming back, brings every page to the file on disk. Nor can a listing show that a model file has
-no Atoms section, which the server passes over: if logs switch the model beside such a file, an analysis page
-can stay on the wrong one until the next save.
+no Atoms section, which the server passes over: if logs switch the model beside such a file, a page can
+stay on the wrong one until the next save.
 
 *Failed and late answers.* Opening another folder clears the page at once, so a folder that cannot be
 listed shows its error and no other run's plots; the next check that can list it opens it. Loads and
