@@ -4586,8 +4586,8 @@ Problems row, including the refusal of a file that would lose atoms.
   0.24 % on average over 229 simulated cases where 0.27 % is meant, and 0.76 % at the highest found
   (Step 11). A site with no atoms at all has no reference row, so the test cannot reconstruct a completely missing site.
 - **Many sites with different fillings are slow.** When fillings lower the group, a second search can
-  take as long as the first. With 672 sites (1000 cells) the card takes 3.8 to 4.0 s, about as long
-  as with equal fillings, if a few sites differ, and 9.6 s if every site lacks a random 0 to 39 atoms.
+  take as long as the first. With 672 sites (1000 cells) the card takes 4 to 5 s, about as long
+  as with equal fillings, if a few sites differ, and 10 to 12 s if every site lacks a random 0 to 39 atoms.
 - **Orbits and site symmetries are evaluated at a looser radius than the group.** `siteOrbits` is
   called with the raw $\tau$, not with the `maxResidual` at which the group was accepted (Step 14).
 - **No cell volume, no number density** is reported by this page (see the note after Step 5).
