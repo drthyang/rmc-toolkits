@@ -121,6 +121,23 @@ it('leaves out only pairs that differ by more than chance among all pairs', () =
     expect(sameName(basis[0], { el: 'Cu' })).toBe(false);
 });
 
+it('names a pair only if it differs by more than chance among the pairs of that name', () => {
+    // 100 and 77 of 125 differ at 3σ as one pair (p = 0.0021), but not as one of six.
+    const named = (...counts) => counts.map(n => ({ ...cu(n), el: 'Cu' }));
+    const name = basis => namedDifference([basis.map((_, i) => i)], basis.map((_, i) => [i]), basis, 125);
+    expect(name(named(100, 77))).toEqual({ element: 'Cu', high: 0.8, low: 0.616 });
+    expect(name(named(100, 100, 77, 77))).toEqual({});
+});
+
+// The first version named two sites that its group held equal.
+it('names two sites that the reported group separates', () => {
+    const basis = [120, 40, 100].map(n => ({ ...cu(n), el: 'Cu' }));
+    expect(namedDifference([[0, 1, 2]], [[0, 1], [2]], basis, 125)).toEqual({ element: 'Cu', high: 0.8, low: 0.32 });
+    // One count in both orbits can be named on either side.
+    const shared = [120, 40, 120].map(n => ({ ...cu(n), el: 'Cu' }));
+    expect(namedDifference([[0, 1, 2]], [[0, 1], [2]], shared, 125)).toEqual({ element: 'Cu', high: 0.96, low: 0.32 });
+});
+
 it('names no pair of equal sites when a site of another name made the group fail', () => {
     const basis = [['Cu', cu(100)], ['Cu', cu(97)], ['Ni', ni(110)]].map(([el, s]) => ({ ...s, el }));
     expect(namedDifference([[0, 1, 2]], [[0], [1], [2]], basis, 125)).toBeUndefined();

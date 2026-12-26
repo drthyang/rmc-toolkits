@@ -27,12 +27,15 @@ const composition = filling => Object.entries(filling)
 
 export function loweringNote({ positionOnlyGroup, fillingDifference }) {
   if (!positionOnlyGroup) return null;
-  const { element, high, low } = fillingDifference;
-  // Two numbers given as a difference must read differently.
-  let digits = 0;
-  while (digits < 6 && percent(high, digits) === percent(low, digits)) digits++;
-  return `Positions alone fit ${positionOnlyGroup}. The fillings differ by more than chance (${element} `
-    + `${percent(high, digits)} and ${percent(low, digits)}), so these sites are not equal.`;
+  let named = '';
+  if (fillingDifference) {
+    const { element, high, low } = fillingDifference;
+    // Two numbers given as a difference must read differently.
+    let digits = 0;
+    while (digits < 6 && percent(high, digits) === percent(low, digits)) digits++;
+    named = ` (${element} ${percent(high, digits)} and ${percent(low, digits)})`;
+  }
+  return `Positions alone fit ${positionOnlyGroup}. The fillings differ by more than chance${named}, so these sites are not equal.`;
 }
 
 // `filling` for the Copilot, 4 decimals like the coordinates beside it.

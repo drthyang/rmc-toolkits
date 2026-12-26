@@ -69,9 +69,28 @@ it('uses the same notes and pooled fillings in the tools, context and CIF, omitt
     }
 });
 
-it('names a real element, never the empty share', () => {
+it('names the element where the empty places differ equally', () => {
     // Cu and empty differ equally, and empty has the larger share.
     expect(fillingNotes(describeSymmetry(box({ Cu: 50 }, { Cu: 13 })))[0]).toContain('(Cu 40 % and 10 %)');
+});
+
+it('names the kind that differs by more than chance by itself, empty places included', () => {
+    // Au alone differs within chance (114 and 105 of 216); 12 places are empty on one site only.
+    const fcc = [[0, 0, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.5, 0.5, 0]];
+    const alloy = fillingBox(fcc, [{ Au: 105, Cu: 99 }, { Au: 100, Cu: 116 }, { Au: 110, Cu: 106 }, { Au: 114, Cu: 102 }], { n: 6 });
+    expect(fillingNotes(describeSymmetry(alloy))[0]).toBe('Positions alone fit Fm-3m. The fillings differ by more than chance (empty 6 % and 0 %), so these sites are not equal.');
+});
+
+it('names nothing where only the kinds together differ by more than chance', async () => {
+    const structure = box({ Ni: 65, Cu: 48, Zn: 12 }, { Ni: 65, Cu: 30, Zn: 30 });
+    const note = 'Positions alone fit Im-3m. The fillings differ by more than chance, so these sites are not equal.';
+    const symmetry = describeSymmetry(structure);
+    expect(symmetry).not.toHaveProperty('fillingDifference');
+    expect(fillingNotes(symmetry)[0]).toBe(note);
+    expect(writeCif(symmetryAveragedStructure(structure, 0.2))).toContain('# ' + note);
+    const { data, checks } = await buildCopilotTools({ structure }).find(t => t.name === 'detect_symmetry').run({ tolerance_A: 0.2 });
+    expect(data.position_only_group).toBe('Im-3m');
+    expect(checks).toContainEqual({ level: 'note', text: note });
 });
 
 it('gives the Copilot fillings with 4 decimals', async () => {

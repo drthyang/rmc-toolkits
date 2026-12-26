@@ -3971,9 +3971,13 @@ well-known structures in eight cells found none. The card shows it as such, with
 2. Walk its residual thresholds $\le\tau$ and apply the orbit filling test (Step 11).
    Take the group holding at the last one. When fillings lowered the group, also return
    `positionOnlyGroup` and `fillingDifference`, but only if the position group has a certain number
-   (no `≥` bound, no crystal class) and two sites can be named (`namedDifference`): both have the
+   (no `≥` bound, no crystal class) and there are two sites (`namedDifference`) that have the
    same name, the position group joins them, the reported group separates them, and the joined
-   sites of that name fail the test. The largest difference in a real element is returned.
+   sites of that name fail the test. `fillingDifference` is the largest difference between two such
+   sites in one kind, empty places included, that fails the test by itself (that kind against the
+   rest, 3σ divided by the $n(n-1)/2$ pairs of sites of that name and by $g$). An element goes before empty
+   places that differ equally. If no kind differs that much by itself, it is left out, and the
+   sentence names no numbers.
 3. Classify it (Step 10) with `tolFrac = max(τ, 10⁻⁶)/meanEdge(A)`.
 
 `maxResidual` is the **worst residual of the operations returned** (0 only when that group is the

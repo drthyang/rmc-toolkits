@@ -126,19 +126,6 @@ it('says nothing when the position group is only a lower bound', () => {
     expect(loweringNote(describeSymmetry(structure))).toBeNull();
 });
 
-// The first version named two sites that its group held equal.
-it.each([3, 166])('names two sites that the reported group separates (box %i)', (seed) => {
-    const cube = [0, 0.5].flatMap(x => [0, 0.5].flatMap(y => [0, 0.5].map(z => [x, y, z])));
-    const next = random(seed * 7919);
-    const cu = cube.map((_, i) => Array.from({ length: 216 }, next).filter(v => v < (i % 2 ? 0.7 : 0.8)).length);
-    const structure = box(cube.map((p, i) => [p, { Cu: cu[i], Ni: 216 - cu[i] }]), { a: 6, n: 6, noise: 0.04, seed });
-    const { fillingDifference, orbits } = describeSymmetry(structure);
-    const { element, high, low } = fillingDifference;
-    const share = i => (element === 'Cu' ? cu[i] : 216 - cu[i]) / 216;
-    const holding = v => orbits.flatMap((o, k) => (o.members.some(i => share(i) === v) ? [k] : []));
-    expect(holding(high).some(a => holding(low).some(b => a !== b))).toBe(true);
-});
-
 it('keeps two close sites with unequal fillings in two orbits', () => {
     // 0.1 Å apart, so each is also its own image under the mirror between them.
     const sites = [[[0.05 / 6, 0, 0], { Cu: 200, Ni: 16 }], [[-0.05 / 6, 0, 0], { Cu: 130, Ni: 86 }]];

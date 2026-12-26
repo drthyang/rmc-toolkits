@@ -814,7 +814,10 @@ export function spaceGroupAtTolerance(A, basis, tol = 0.2, passTol = tol, N = 1,
     const difference = namedDifference(first.orbits(joined), from.orbits(members), basis, N);
     const group = difference && classifyOperations(joined.map(k => first.ops[k]), tolFrac, { closed: true, A });
     // A lower bound or a bare crystal class is no group that positions "fit".
-    if (group?.spaceGroupNumber) Object.assign(result, { positionOnlyGroup: group.spaceGroup, fillingDifference: difference });
+    if (group?.spaceGroupNumber) {
+      result.positionOnlyGroup = group.spaceGroup;
+      if (difference.element) result.fillingDifference = difference;
+    }
   }
   return result;
 }

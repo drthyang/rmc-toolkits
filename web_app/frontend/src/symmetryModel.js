@@ -179,7 +179,7 @@ export function analyseSymmetry(structure, tol = 0.2) {
   if (mixed.length) fillings.mixedFillings = mixed;
   if (sg.positionOnlyGroup) {
     fillings.positionOnlyGroup = sg.positionOnlyGroup;
-    fillings.fillingDifference = sg.fillingDifference;
+    if (sg.fillingDifference) fillings.fillingDifference = sg.fillingDifference;
   }
   return { A, sg, basis, N, found, positions, fillings };
 }

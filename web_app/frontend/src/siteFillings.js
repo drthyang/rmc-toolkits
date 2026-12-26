@@ -91,32 +91,45 @@ function testOrbits(orbits, basis, N) {
 }
 
 /**
- * The largest difference to name when fillings lowered the group: two sites with one name,
+ * What to name when fillings lowered the group. Undefined unless two sites with one name are
  * joined by the position group and separated by the reported one, out of sites of that name
- * that differ by more than chance. Undefined if there is none (Na and Cl were never one site).
- * Ties favour the more abundant element, then the code-point first symbol.
+ * that differ by more than chance (Na and Cl were never one site). Otherwise the largest
+ * difference in one kind, empty places included, that is by itself more than chance between
+ * two such sites (3σ shared among the pairs of that name), or {} if no kind has one.
+ * Ties favour an element over empty places, then the higher share, then the code-point first.
  */
 export function namedDifference(joined, separated, basis, N) {
   const orbitOf = [];
   separated.forEach((orbit, k) => { for (const i of orbit) orbitOf[i] = k; });
   const { tested, failed } = testOrbits(joined, basis, N);
-  let best;
+  const found = [];
+  let lowered = false;
   for (const orbit of failed) for (const name of new Set(orbit.map(i => basis[i].el))) {
     const same = orbit.filter(i => basis[i].el === name);
-    if (same.length < 2 || fillingsEqual(same.map(i => basis[i]), N, tested.length).equal) continue;
+    if (new Set(same.map(i => orbitOf[i])).size < 2
+      || fillingsEqual(same.map(i => basis[i]), N, tested.length).equal) continue;
+    lowered = true;
     const rows = same.map(i => siteCounts(basis[i], N));
+    const share = tested.length * same.length * (same.length - 1) / 2;
     for (const element of Object.keys(totals(rows))) {
-      if (element === 'empty') continue;
-      rows.forEach((row, a) => rows.forEach((other, b) => {
-        const high = row[element] || 0, low = other[element] || 0;
-        if (high <= low || orbitOf[same[a]] === orbitOf[same[b]]) return;
-        const range = high - low;
-        if (!best || range > best.range || (range === best.range &&
-            (high > best.high || (high === best.high && element < best.element)))) best = { element, high, low, range };
-      }));
+      // Each count with the one reported orbit that has it, or -1 for several.
+      const seen = new Map();
+      rows.forEach((row, a) => {
+        const n = row[element] || 0, k = orbitOf[same[a]];
+        seen.set(n, seen.has(n) && seen.get(n) !== k ? -1 : k);
+      });
+      for (const [high, a] of seen) for (const [low, b] of seen) {
+        if (high > low && (a !== b || a === -1)) found.push({ element, high, low, share });
+      }
     }
   }
-  return best && { element: best.element, high: best.high / N, low: best.low / N };
+  if (!lowered) return undefined;
+  const alone = ({ high, low, share }) => homogeneity(
+    [high, low].map(n => ({ kind: n, rest: Math.max(0, N - n) })), N).p < ALPHA / share;
+  const best = found.sort((a, b) => (b.high - b.low) - (a.high - a.low)
+    || (a.element === 'empty') - (b.element === 'empty') || b.high - a.high
+    || (a.element < b.element ? -1 : a.element > b.element ? 1 : 0)).find(alone);
+  return best ? { element: best.element, high: best.high / N, low: best.low / N } : {};
 }
 
 // Connected components of the nearest-image pairs, in basis order.
