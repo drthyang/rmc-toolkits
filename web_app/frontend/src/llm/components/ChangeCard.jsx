@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Tsung-Han Yang
 
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { useCompositionGuard } from './composition';
 import { changeReply } from '../copilot/turnState';
 import { mayTakeFocus } from './cardFocus';
 
@@ -47,6 +48,7 @@ const ChangeCard = ({ step, request = null, onDecide, undo = null, onUndo, pageL
     const titleId = useId();
     const detailsId = useId();
     const cardRef = useRef(null);
+    const guard = useCompositionGuard();
     const [open, setOpen] = useState(false);
     const waiting = step.status === 'running' && Boolean(request);
     const reply = changeReply(step);
@@ -84,6 +86,7 @@ const ChangeCard = ({ step, request = null, onDecide, undo = null, onUndo, pageL
     return (
         <li
             className={`llm-step llm-change is-${state}`}
+            {...guard}
             ref={cardRef}
             tabIndex={-1}
             role="group"

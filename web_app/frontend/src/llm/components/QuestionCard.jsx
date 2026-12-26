@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Tsung-Han Yang
 
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { useCompositionGuard } from './composition';
 import { questionReply } from '../copilot/turnState';
 import { mayTakeFocus } from './cardFocus';
 
@@ -25,6 +26,7 @@ const QuestionCard = ({ step, request = null, onAnswer }) => {
     const questionId = useId();
     const otherId = useId();
     const cardRef = useRef(null);
+    const guard = useCompositionGuard();
     const optionRefs = useRef([]);
     const [other, setOther] = useState('');
     const waiting = step.status === 'running' && Boolean(request);
@@ -96,6 +98,7 @@ const QuestionCard = ({ step, request = null, onAnswer }) => {
     return (
         <li
             className="llm-step llm-ask is-waiting"
+            {...guard}
             ref={cardRef}
             role="group"
             aria-labelledby={questionId}

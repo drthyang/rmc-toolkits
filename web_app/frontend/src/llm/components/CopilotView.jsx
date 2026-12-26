@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Tsung-Han Yang
 
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { isComposing } from './composition';
 import { contextToJson } from '../context/runContext';
 import { effectOf } from '../copilot/effects';
 import { STOPPED_BY } from '../copilot/turnPolicy';
@@ -532,7 +533,7 @@ const CopilotView = ({
                         resizeTextarea();
                     }}
                     onKeyDown={(event) => {
-                        if (event.key === 'Enter' && !event.shiftKey) {
+                        if (event.key === 'Enter' && !event.shiftKey && !isComposing(event)) {
                             event.preventDefault();
                             send();
                         }

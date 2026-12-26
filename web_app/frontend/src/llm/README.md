@@ -295,7 +295,9 @@ validation's live arms are offered compute-only tools: no view or change tool re
       owns the card-focus controller.
     - `CopilotView` renders the transcript (`ToolStep` cards, `QuestionCard`, `ChangeCard` for a
       change step, `MarkdownMessage` with its card chips, the Outcome chip), the composer, and a
-      polite live region that announces step, change and verdict changes. A long finished answer
+      polite live region that announces step, change and verdict changes. Enter accepts a word being composed
+      without sending a message, answering a question, approving a change or testing an address.
+      A long finished answer
       shows its lead — the conclusion, which the dock's prompt asks for first (`ANSWER_RULES`) —
       with the rest behind *Show details* (`components/answerParts.js`; a button with
       `aria-expanded`, the rest rendered only when open): the rest folds when it holds a table, a
@@ -1016,7 +1018,9 @@ the guard's (`provider/contextMeter.js`), never a second count:
   first `request` event) and the last answer's largest request. After a ContextLimitError, the
   refused request (`needed` / `available`). The window is read with the guard's probes before the
   first question (`probeLimits`, local servers only) and after each answer, and from each request's
-  plan.
+  plan. Changing the model or server address clears the window, peak, running request and
+  refusal. The meter previews the next question with the new window, or shows tokens alone
+  until it knows the window. An answer still running keeps its figures out of the new meter.
 - **Accuracy.** The estimate errs high on purpose (2.5 characters a token, 1.4 for tool results and
   arguments): about 32 % above gemma4's real count on the Demo's first request. The meter reads
   high, never low. Cost (Claude models only) is the same count at the published price, the reply
@@ -1325,7 +1329,7 @@ terminates. A server folder goes to Flask with the request cancelled on abort.
 
 In the app: click the **AI Copilot** rail at the right edge (a bar at the bottom on portrait tablets and phones), open the settings (gear),
 pick a provider, press **Test**, then choose a model. A typed server URL is saved and probed on leaving
-its field, on Enter or on **Test** (or with any other setting changed first, in the
+its field, on plain Enter or on **Test** (or with any other setting changed first, in the
 same patch, so a key is always saved for the address on screen: `components/useTypedUrl.js`). Settings
 persist in `localStorage` (`rmc-llm-settings-v1`; the analyses switch is `copilotTools`).
 
