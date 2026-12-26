@@ -22,10 +22,10 @@ import {
 import { saveSvgFiguresAsZip } from '../figureExport';
 import { dashboardFigureNames } from '../figureNames';
 import { attachFtUncertainty } from '../ftUncertaintyRun';
-import { WatchdogBadge } from '../llm';
+import { useWatchdogEnabled, WatchdogBadge } from '../llm';
 import { ribbonIssues, ribbonProp, ribbonSources } from '../grRibbon';
 import { isSameSave, markUnread } from '../modelFile';
-import { fetchPlotData, hasRetryablePlot, mayRecover } from '../plotDataCache';
+import { fetchPlotData, followPlotData, hasRetryablePlot, mayRecover } from '../plotDataCache';
 import { FIRST_RETRY, retryFailedReads, takeCheck } from '../serverReads';
 import { RibbonNote, RibbonToggle } from './GrRibbon';
 import { isIncompleteStructure } from '../structureReport';
@@ -83,6 +83,28 @@ const NO_CHOICES = Object.freeze({});
 // A plot file's version: what its chart's data is fetched for (InteractivePlot's refreshKey).
 const plotVersion = (file) => `${file.modified ?? ''}:${file.size ?? ''}`;
 
+// A server listing has no history. Share the chart's read even when collapsed,
+// without adding data to the files the Dashboard publishes.
+const ServerWatchdog = ({ file, version, attempt }) => {
+    const enabled = useWatchdogEnabled();
+    const path = file?.path;
+    const run = path && rValueGroupKey(path);
+    const [history, setHistory] = useState(null);
+
+    // Keep the last good read only through saves of this run while enabled.
+    if (run && history && history.run !== run) setHistory(null);
+    else if (history?.plotData && !enabled && history.version !== version) setHistory({ run: history.run });
+
+    useEffect(() => {
+        if (!enabled || !path) return;
+        return followPlotData(path, version, { onData: (plotData) => setHistory({ run, version, plotData }) });
+    }, [enabled, path, run, version, attempt]);
+
+    // A bare file opens a run. A missed save or model re-read keeps its note record.
+    const current = file && history?.plotData ? { ...file, plotData: history.plotData } : null;
+    return <WatchdogBadge rValueFile={history ? current : file} />;
+};
+
 // `wantAssistantData` (the AI Copilot has been opened) gates `onRunChange`:
 // only then does the page publish its run ({ files, structure, structurePath,
 // hiddenPlots }) for App's Copilot run module (useCopilotRun.js), so before
@@ -98,6 +120,9 @@ const Dashboard = ({
     loadRequest = 0, onServerRead
 }) => {
     const [files, setFiles] = useState(NO_LISTING);
+    // On a folder change the previous listing can render once before it clears.
+    const [listedDirectory, setListedDirectory] = useState(null);
+    const [listedRunId, setListedRunId] = useState(null);
     const [metadata, setMetadata] = useState({});
     const [readStructure, setStructure] = useState(null);
     // A picked folder's model can become another run's under Live Data. The
@@ -114,9 +139,8 @@ const Dashboard = ({
     // than a running job takes to write its next log line.
     const modelReadRef = useRef(null);
     const [structureError, setStructureError] = useState(null);
-    // Set while the previous complete summary is kept on screen because the
-    // model's file came back incomplete or unreadable from a Live Data re-read,
-    // or is gone (ModelSummary's "previous read" chip).
+    // A previously read model is incomplete, unreadable or gone. A failed
+    // server re-read clears the summary but still leaves the model choice stale.
     const [structureStale, setStructureStale] = useState(false);
     const structureRef = useRef(null);
     const [error, setError] = useState(null);
@@ -204,7 +228,8 @@ const Dashboard = ({
         } catch (structureErr) {
             if (request !== structureRequestRef.current) return;
             setStructure(null);
-            setStructureStale(false);
+            const hadModel = Boolean(structureRef.current);
+            setStructureStale((stale) => silent && hasModelFile(listing) && (stale || hadModel));
             failedRef.current = { ...failedRef.current, structure: mayRecover(structureErr) && hasModelFile(filesRef.current) };
             setStructureError(structureErr.response?.data?.error
                 || (structureErr.response ? 'No model structure detected' : 'No usable answer from the server about the model structure'));
@@ -244,6 +269,7 @@ const Dashboard = ({
             setFiles(NO_LISTING);
             setHiddenPlotPaths(new Set());
             setStructure(null);
+            setStructureStale(false);
             setStructureError(null);
             setLoading(true);
         }
@@ -260,6 +286,7 @@ const Dashboard = ({
 
             signatureRef.current = fileSignature(loadedFiles);
             filesRef.current = loadedFiles;
+            setListedDirectory(directory);
             setFiles(loadedFiles);
             setLoading(false);
             await loadTitles(loadedFiles.filter(isDashboardPlotFile), isLatest);
@@ -296,6 +323,8 @@ const Dashboard = ({
         if (localRun) {
             let cancelled = false;
             // A server listing or structure still in flight belongs to the folder before.
+            setListedDirectory(null);
+            setListedRunId(localRun.runId);
             dashboardLoadRef.current += 1;
             structureRequestRef.current += 1;
             const loadedFiles = localRun.files || [];
@@ -566,9 +595,8 @@ const Dashboard = ({
         return entry ? { ...file, plotData: entry.plotData } : null;
     }, [chartData]);
 
-    // Each target is asked for once per version, through the cache the charts
-    // share (plotDataCache.js): a chart already drawn costs no second request,
-    // and a Live Data poll asks again only for the files whose version moved.
+    // Each target shares the charts' request for its version. A Live Data
+    // poll asks again for changed files and failures due for a retry.
     // The answers of one round land together, as a picked folder's parses do.
     useEffect(() => {
         const requested = serverPlotRequestsRef.current;
@@ -590,6 +618,22 @@ const Dashboard = ({
             }));
         });
     }, [serverPlotTargets, plotAttempt]);
+
+    // A chart or badge can recover a failed log between the Copilot's rounds.
+    const logPath = wantAssistantData && rValueVersion != null ? rValueFile.path : null;
+    const failedLog = logPath && serverPlots[logPath]?.parseError ? serverPlots[logPath] : null;
+    useEffect(() => {
+        if (!failedLog) return;
+        return followPlotData(logPath, rValueVersion, {
+            listenOnly: true,
+            onData(plotData) {
+                // A request in the current batch still lands with that batch.
+                if (serverPlotRequestsRef.current.has(logPath)) return;
+                serverPlotRequestsRef.current.set(logPath, rValueVersion);
+                setServerPlots((plots) => ({ ...plots, [logPath]: { plotData } }));
+            }
+        });
+    }, [logPath, rValueVersion, failedLog]);
 
     // The files as the Copilot's run gets them: a target carries its latest
     // answer (the one before stays until a newer version's lands, as a picked
@@ -792,6 +836,9 @@ const Dashboard = ({
         const sourceNames = serverHistory?.names ?? (rValueFile.sourceNames?.length ? rValueFile.sourceNames : [rValueFile.name]);
         const sourceLabel = sourceNames.join(', ');
         const otherRuns = rValueFile.otherRuns || [];
+        // Only a choice between visible runs needs the model. A failed first
+        // read falls back to the chart, but a failed re-read waits.
+        const waitingForRun = otherRuns.length > 0 && modelUnknown && (structureStale || !structureError);
         // Several failed logs: one counted line, the per-log list behind "?".
         const failedLogs = rValueFile.parseErrors || [];
         const errorLine = failedLogs.length > 1
@@ -836,7 +883,11 @@ const Dashboard = ({
                         )}
                     </div>
                     <div className="ui-card__header-actions">
-                        <WatchdogBadge rValueFile={rValueFile} />
+                        {rValueVersion == null
+                            ? <WatchdogBadge rValueFile={listedRunId === localRun?.runId ? rValueFile : null} />
+                            : listedDirectory === directory && (
+                                <ServerWatchdog file={waitingForRun ? null : rValueFile} version={rValueVersion} attempt={plotAttempt} />
+                            )}
                         {renderRwpChip(meta)}
                         <Pill
                             onClick={() => setShowRValue((value) => !value)}

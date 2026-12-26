@@ -694,7 +694,20 @@ Monte-Carlo step.
 run's ln χ² series via `src/llm/watchdog/heuristics.js`, but `useWatchdog()` returns
 `{status: 'off', …}` unless **both** `settings.watchdogEnabled` is true (an AI-assistant setting)
 **and** the combined series has ≥ 2 points, and `WatchdogBadge` renders `null` on `status === 'off'`.
-By default nothing is drawn.
+By default nothing is drawn. For a server folder, `ServerWatchdog` asks for the charted log
+only while enabled. The badge, chart and Copilot share the read at `rValueVersion`.
+After a failure, all three take the next good answer for that path and version, whoever
+asked. A failed log drives retries (`plotAttempt`) only while a reader follows it.
+A 400 waits for the logs to change.
+
+With several visible runs and a model file, the badge waits for the model to select the run.
+If the first read fails, it uses the charted run. If a later re-read fails, the badge
+waits only while the model file is needed to choose between runs. With one visible run,
+the badge and note stay in place.
+While enabled, it keeps the verdict during a log save of the same run. After a save
+while disabled, it waits for the current history. Switching folders or runs clears the
+previous verdict and note, even if the next read fails. The badge judges each new
+history, including changes to inner rows ([ai-assistant.md](ai-assistant.md), Step 15).
 
 When it does run, it judges **every χ² term of the run's logs and their total** (`plotData.chiTerms`,
 Step 4d; the user's rule of 2026-10-24, the one the AI Copilot reads): a run is `converged` only when
@@ -718,14 +731,15 @@ These are pure heuristics; the LLM only narrates them, and the narration
 gate (`useWatchdog.js`) is stricter than the heuristic itself. A call is made only when a provider
 `baseUrl` **and** `model` are configured, no call is already in flight, and either
 
+* this is the first call for the run, address and model, **or**
 * the classified `status` **changed** since the last LLM call, **or**
 * **both** at least `watchdogIntervalMin` minutes (default `5`) have elapsed since the last call
   **and** `significantChange()` fires — ≥ 200 new steps, or a last-value move of at least
   `ln(1.02)`.
 
-`significantChange()` alone is therefore *not* sufficient: outside a status flip it is ANDed with the
-interval. The attempt timestamp is recorded in the `finally` block, so a failing provider is retried
-on the same throttle schedule rather than on every poll.
+A note belongs to its verdict. A save with the same verdict keeps a pending reply.
+If the verdict changes, the old note goes. When the request settles, the badge
+checks the current verdict again. Even a failed request counts towards the interval.
 
 ---
 
@@ -1313,9 +1327,9 @@ There are two producers, one per runtime mode:
   (an *empty* header cell is replaced by `Series {idx}`, 1-based over the data columns; a
   *duplicate* header is left as-is — see Step 3).
   `InteractivePlot` fetches this itself when no `plotData` prop is supplied, through
-  [`plotDataCache.js`](../../web_app/frontend/src/plotDataCache.js): one request per file and
-  version (its `refreshKey`), shared with the run the Dashboard publishes for the AI Copilot, which
-  fetches every plot file once the Copilot is open
+  [`plotDataCache.js`](../../web_app/frontend/src/plotDataCache.js). The chart shares its read
+  at `refreshKey` with the watchdog for the χ² log and with the run published for the AI Copilot
+  once the Copilot is open
   ([ai-assistant.md Step 1](ai-assistant.md#step-1--inputs-and-when-the-context-is-built)). A masked
   point arrives as JSON `null` and is `NaN` again, as `plotDataFromText` gives it.
 - **Static mode** — [`browserData.js`](../../web_app/frontend/src/browserData.js) →
@@ -1964,9 +1978,9 @@ Honest details:
   `setYDomain(null)` and `setFullExtent(false)`**. A y-zoom therefore survives a switch to a
   different file, and the new file is drawn into the previous file's y-window. This is a real
   inconsistency between the two modes, not a documented design choice.
-- `refreshKey` is `"<modified>:<size>"` of the file; it is a dependency of the fetch effect, so Live
-  Data re-polls the series when the file changes on disk. There is no client- or server-side cache:
-  every `refreshKey` change re-reads and re-parses the whole file (Step 16).
+- `refreshKey` normally uses the file's `"<modified>:<size>"`. For χ² it covers every log
+  in the run. The browser shares the read for that version. A new version makes the
+  server read and parse the files again (Step 16).
 
 **Code:** `InteractivePlot.jsx` → the `onDoubleClick` handler, the `plotData !== lastPlotData`
 render-time reset, the fetch `useEffect`; `Dashboard.jsx` → `renderPlotBody` (passes `refreshKey`).
