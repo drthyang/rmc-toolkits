@@ -38,6 +38,12 @@ const twoRuns = [
     log('a', 'box-00.log', Array.from({ length: 40 }, (_, i) => 10 + i)),
     log('a', 'can-00.log', Array.from({ length: 60 }, (_, i) => 100 - i)),
 ];
+const rewritten = log('a', 'box-00.log', Array.from({ length: 25 }, (_, i) => 30 + i), 2);
+const pickedRun = (entries, runId = 1, model = null) => ({
+    runId,
+    files: entries.map(({ text, ...file }) => ({ ...file, sourceFile: { text: async () => text } })),
+    structureFile: model && { path: `a/${model}.rmc6f`, sourceFile: {} },
+});
 
 let files, structure, requests, replies, notes, container, root, renders, published;
 const badge = () => container.querySelector('.llm-watchdog-badge');
@@ -108,8 +114,7 @@ afterEach(() => {
 });
 
 it('judges the joined logs as in a picked folder, even with the card closed', async () => {
-    const picked = files.map(({ text, ...file }) => ({ ...file, sourceFile: { text: async () => text } }));
-    await show({ directory: 'picked', localRun: { runId: 1, files: picked } });
+    await show({ directory: 'picked', localRun: pickedRun(files) });
     const verdict = status();
     expect(verdict).toBe('Improving');
     expect(requests).toEqual([]);
@@ -360,4 +365,109 @@ it('asks for one note on opening and none for a save alone', async () => {
     expect(requests).toEqual([path, path]);
     expect(first).toContain('note 1');
     expect(badge().title).toBe(first);
+});
+
+it.each(['refused', 'pending'])('drops the previous history even when the next run is %s', async (read) => {
+    withNotes();
+    const model = { ...can, name: 'box.rmc6f', path: 'a/box.rmc6f' };
+    files = [log('a', 'box-00.log', falling), twoRuns[1], model];
+    await show();
+    expect(status()).toBe('ImprovingAI');
+    await act(async () => container.querySelector('.loaded-files-card button[aria-expanded]').click());
+    replies.push(read === 'refused' ? 400 : new Promise(() => {}));
+    await act(async () => container.querySelector('[aria-label="Hide box-00.log chart"]').click());
+    expect(badge()).toBeNull();
+    files = [rewritten, twoRuns[1], model];
+    await poll();
+    const next = Promise.withResolvers();
+    replies.push(next.promise);
+    renders = [];
+    await act(async () => container.querySelector('[aria-label="Show box-00.log chart"]').click());
+    await wait(100);
+    const visible = renders.filter(Boolean);
+    await act(async () => next.resolve(history(files)));
+    await wait(100);
+    expect(requests).toEqual([path, 'a/can-00.log', path]);
+    expect({ visible, status: status(), steps: notes.map((note) => note.steps) }).toEqual({
+        visible: [], status: 'DivergingAI', steps: [20, 25],
+    });
+});
+
+it.each(['before', 'while off'])('waits for a missed save with a model set %s', async (when) => {
+    if (when === 'before') withNotes();
+    files = [log('a', 'box-00.log', falling)];
+    await show();
+    await enable(false);
+    if (when === 'while off') await act(async () => withNotes());
+    files = [rewritten];
+    await poll();
+    expect(requests).toEqual([path]);
+    const next = Promise.withResolvers();
+    replies.push(next.promise);
+    renders = [];
+    await enable(true);
+    await wait(100);
+    const visible = renders.filter(Boolean);
+    await act(async () => next.resolve(history(files)));
+    await wait(100);
+    expect(requests).toEqual([path, path]);
+    expect(renders.join()).not.toContain('Improving');
+    expect({ visible, status: status(), steps: notes.map((note) => note.steps) }).toEqual({
+        visible: [], status: 'DivergingAI', steps: when === 'before' ? [20, 25] : [25],
+    });
+});
+
+it('keeps the note record across a pause and reuses an unchanged log', async () => {
+    withNotes();
+    await show();
+    await enable(false);
+    await enable(true);
+    expect([status(), requests, notes.length]).toEqual(['ImprovingAI', [path], 1]);
+    await enable(false);
+    files = logs('a', [...falling, 30], 2);
+    await poll();
+    await enable(true);
+    expect([status(), requests, notes.length]).toEqual(['ImprovingAI', [path, path], 1]);
+});
+
+it.each(['box', 'can'])('never commits the previous badge when picking another folder with %s', async (stem) => {
+    withNotes();
+    await show({ localRun: pickedRun([log('a', 'box-00.log', falling)]) });
+    expect(status()).toBe('ImprovingAI');
+    renders = [];
+    await show({ localRun: pickedRun([log('a', `${stem}-00.log`, rising)], 2) });
+    await wait(100);
+    expect(renders.join()).not.toContain('Improving');
+    expect(status()).toBe('DivergingAI');
+    expect(badge().title).toContain('note 2');
+});
+
+it('clears the verdict before drawing another parsed run in the same picked folder', async () => {
+    vi.stubGlobal('Worker', class {
+        postMessage() {}
+        terminate() {}
+    });
+    withNotes();
+    const entries = [log('a', 'aa-00.log', falling), log('a', 'bb-00.log', rising)];
+    await show({ localRun: pickedRun(entries, 1, 'aa') });
+    expect(status()).toBe('ImprovingAI');
+    renders = [];
+    await show({ localRun: pickedRun(entries, 1, 'bb') });
+    expect(renders.join()).not.toContain('Improving');
+    expect([status(), notes.length]).toEqual(['Diverging', 1]);
+    await wait(100);
+    expect(badge().title).toContain('note 2');
+});
+
+it.each(['server', 'picked'])('judges a rewritten %s log when only the first term changes', async (source) => {
+    const read = async (values, modified) => {
+        files = [log('a', 'box-00.log', values, modified)];
+        if (source === 'picked') await show({ localRun: pickedRun(files) });
+        else if (modified === 1) await show();
+        else await poll();
+    };
+    await read(falling, 1);
+    expect(status()).toBe('Improving');
+    await read(rising, 2);
+    expect(status()).toBe('Diverging');
 });

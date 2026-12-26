@@ -89,13 +89,17 @@ const ServerWatchdog = ({ file, version, attempt }) => {
     const [history, setHistory] = useState(null);
     const refused = useRef(null);
 
+    // A different run ends this history even if its own read never succeeds.
+    if (history && history.run !== run) setHistory(null);
+    else if (history?.plotData && !enabled && history.version !== version) setHistory({ run });
+
     useEffect(() => {
         if (!enabled || refused.current === version) return;
         refused.current = null;
         let cancelled = false;
         fetchPlotData(path, version).then(
             (plotData) => {
-                if (!cancelled) setHistory({ run, plotData });
+                if (!cancelled) setHistory({ run, version, plotData });
             },
             (failure) => {
                 // A retry of another plot must not retry a refused log.
@@ -105,8 +109,9 @@ const ServerWatchdog = ({ file, version, attempt }) => {
         return () => { cancelled = true; };
     }, [enabled, path, run, version, attempt]);
 
-    // No data tells useWatchdog a run is opening. A save keeps the last read.
-    return <WatchdogBadge rValueFile={history?.run === run ? { ...file, plotData: history.plotData } : file} />;
+    // A bare file opens a run. A missed save hides the badge but keeps its note record.
+    const current = history?.plotData ? { ...file, plotData: history.plotData } : null;
+    return <WatchdogBadge rValueFile={history ? current : file} />;
 };
 
 // `wantAssistantData` (the AI Copilot has been opened) gates `onRunChange`:
@@ -126,6 +131,7 @@ const Dashboard = ({
     const [files, setFiles] = useState([]);
     // On a folder change the previous listing can render once before it clears.
     const [listedDirectory, setListedDirectory] = useState(null);
+    const [listedRunId, setListedRunId] = useState(null);
     const [metadata, setMetadata] = useState({});
     const [readStructure, setStructure] = useState(null);
     // A picked folder's model can become another run's under Live Data. The
@@ -326,6 +332,7 @@ const Dashboard = ({
             let cancelled = false;
             // A server listing or structure still in flight belongs to the folder before.
             setListedDirectory(null);
+            setListedRunId(localRun.runId);
             dashboardLoadRef.current += 1;
             structureRequestRef.current += 1;
             const loadedFiles = localRun.files || [];
@@ -865,7 +872,7 @@ const Dashboard = ({
                     </div>
                     <div className="ui-card__header-actions">
                         {rValueVersion == null
-                            ? <WatchdogBadge rValueFile={rValueFile} />
+                            ? <WatchdogBadge rValueFile={listedRunId === localRun?.runId ? rValueFile : null} />
                             : listedDirectory === directory && !waitingForRun && (
                                 <ServerWatchdog file={rValueFile} version={rValueVersion} attempt={plotAttempt} />
                             )}

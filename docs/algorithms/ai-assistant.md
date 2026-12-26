@@ -1306,23 +1306,25 @@ history has ≥2 points. For a server folder the enabled badge shares the chart'
 `/api/plot/data` request (Step 1), even with the chart collapsed and the Copilot closed.
 A picked folder and the Demo supply the parsed history directly.
 
-- **`'off'` is a distinct status from `'unknown'`.** When the watchdog is disabled or the history has
-  fewer than 2 points the hook returns the literal `{status: 'off', source: 'heuristic', note: null,
-  lastCheckedAt: null}` — that is what the badge renders against. `'unknown'` is what
-  `classifyRun()` returns for a history too short to judge and is only ever seen as the hook's *initial*
-  state.
-- **Opening a run.** A log with neither `plotData` nor `parseError` clears the old verdict, note and
-  record of the last request. A save keeps the same run's history until its next read succeeds.
-  Live Data checks the folder every 3 seconds. The hook watches the run, settings, column, step
-  count and last value. **Blind spot** — changing only the interior of the history leaves
-  the verdict unchanged.
+- **`'off'` hides the badge.** This applies while disabled, with fewer than two points or while
+  checking the verdict after a gap. `'unknown'` displays Watching before the first judgement
+  or when the history is too short to judge.
+- **Opening a run.** A log with neither `plotData` nor `parseError` clears the verdict, note and
+  record of the last request. Switching to an already parsed run also clears the previous
+  verdict and note before drawing. A picked folder's files must match its `runId`.
+- **Live Data.** While enabled, the badge keeps the same run's verdict during a save. If a
+  server log changed while disabled, the badge waits for the current history before showing a
+  verdict or asking for a note. The previous request still counts towards the interval.
+- **Blind spot.** For the same run, a rewrite alone triggers a new judgement only if the row
+  count, charted column name, last charted value or last total changes. Edits that leave all
+  four unchanged can go unnoticed, including changes to other terms that cancel in the total.
 - **The badge says what it judged.** With the logs' χ² terms (2026-10-24) it judges every term and
   their total (`classifyRun`, Step 14) and reads `Improving`, its tooltip "every χ² term of the .log and
   their total: converged only when none still falls beyond its noise over the last tenth"; for a log that
   names no columns it judges the last column alone and names it, `X_ray_(R)1: Improving`, its tooltip
   "χ² of X_ray_(R)1 only, not the total" (`WatchdogBadge.jsx`, `useWatchdog`'s `allTerms` and `column`).
-- **The badge status is always the heuristic.** `classifyRun()` runs on every change and sets the
-  badge for free. The LLM's parsed `status` is discarded; only `parsed.note` (or, if the format was
+- **The badge status is always the heuristic.** `classifyRun()` sets the verdict. The hook discards
+  the LLM's parsed `status`. Only `parsed.note` (or, if the format was
   ignored, the first 200 characters of the raw reply) becomes the tooltip, with `source` flipping to
   `'llm'`. When the heuristic status *flips*, the existing LLM note is cleared to `null` and `source`
   reverts to `'heuristic'` until the next model reply lands.
@@ -2872,8 +2874,8 @@ Flask analyses read ([run-dashboard.md](run-dashboard.md), Step 9).
 - **The watchdog thresholds are heuristics, not statistics.** There is no noise model, no significance
   test, and no dependence on the number of datasets or the acceptance rate. `stalled` vs `converged` is
   decided by a single 0.1-in-$\ln\chi$ total-drop rule that a run resumed from an already-good
-  configuration will fail by construction (it never dropped 10 % *in this log*). The watchdog also
-  re-classifies only when the history length or its last value changes.
+  configuration will fail by construction (it never dropped 10 % *in this log*). Step 15 lists
+  which changes to a log trigger a new judgement.
 - **The LLM never overrides the badge.** If the model is wrong, the status chip is still the heuristic;
   only the tooltip sentence comes from the model, and a malformed reply falls back to the first 200
   characters of whatever it said.

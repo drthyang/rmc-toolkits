@@ -683,8 +683,11 @@ By default nothing is drawn. For a server folder, `ServerWatchdog` asks for the 
 through `fetchPlotData` only while enabled. The badge, chart and Copilot share one request at
 `rValueVersion`, even if the badge asks first with the chart closed. With several runs and
 a model file, the badge waits for the model to select the run. If the read fails, it uses
-the run shown on the chart. A save keeps the last verdict until the new history arrives.
-A folder or run change clears it and drops late answers.
+the run shown on the chart. While enabled, the badge keeps the verdict during a save of
+the same run. After a save while disabled, it waits for the current history. Switching
+folders or runs clears the previous verdict and note, even if the next read fails.
+The badge checks the row count, charted column name and final values of the charted column
+and total for changes ([ai-assistant.md](ai-assistant.md), Step 15).
 The badge retries with the other plots (`plotAttempt`). A 400 waits for the logs to change.
 
 When it does run, it judges **every χ² term of the run's logs and their total** (`plotData.chiTerms`,

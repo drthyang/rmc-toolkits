@@ -9,12 +9,9 @@ import { buildWatchdogMessages, parseWatchdogReply } from '../prompts/templates'
 import { settingsSettleIn } from '../settings';
 import { classifyRun, significantChange, watchdogRunStats } from './heuristics';
 
-// Live convergence watchdog. No timers of its own: the existing Live Data poll
-// already rebuilds rValueFile when the log files grow, so this hook just
-// observes that prop. The heuristic classification is the source of truth and
-// updates on every change for free: every chi^2 term of the .log and their
-// total, by the rule the Copilot's assess_convergence reads (heuristics.js
-// judgeConvergence; the chart draws the last column only). The LLM is only
+// The Live Data poll refreshes rValueFile. The watchdog judges every chi^2
+// term and their total by the same rule as the Copilot's assess_convergence
+// (heuristics.js judgeConvergence). The chart draws the last column. The LLM is only
 // asked to narrate, and only about a new run, at a new address or model, when
 // the status flips or when enough genuinely new data arrived — never on the raw
 // 3-second poll cadence. Its request runs at temperature 0, or with none for a
@@ -29,9 +26,7 @@ const SERVER_KIND_MS = 2000;
 // restart's new log leaves it the same.
 const runOf = (path = '') => /^(?:r-value:)?(.+?)-\d{2,}\.log(?:\||$)/.exec(path)?.[1] ?? path;
 
-// How long another run must stay the charted one before it is asked about: when a
-// folder is opened, the Dashboard passes the files of the folder before once more,
-// and with the new model they can chart another of its runs, which nobody opened.
+// How long another run must stay charted before it is asked about.
 const RUN_SETTLE_MS = 100;
 
 const NOT_ASKED = { target: null, status: null, stats: null, at: 0 };
@@ -53,11 +48,10 @@ export const useWatchdog = ({ rValueFile, settings }) => {
     // names its chi^2 columns) or that column alone.
     const column = plotData?.chiColumn || null;
     const allTerms = Array.isArray(plotData?.chiTerms?.total);
-    // Key effects off content (length + last value), not object identity:
-    // Live Data produces a fresh rValueFile object every poll even when the
-    // underlying log did not change.
+    // A rewrite can change the total while the drawn column stays flat.
     const nSteps = history?.length || 0;
     const lastValue = nSteps ? history[nSteps - 1] : null;
+    const lastTotal = allTerms ? plotData.chiTerms.total.at(-1) : null;
 
     const [state, setState] = useState(INITIAL_STATE);
     // Latest plot data by ref (updated every render, before the analysis
@@ -80,11 +74,13 @@ export const useWatchdog = ({ rValueFile, settings }) => {
     const target = [run, baseUrl, model].join('\n');
     // The run now charted, and since when; the badge's first one counts at once.
     const chartedRef = useRef(null);
-    // A run being opened comes first with its log not read yet; a Live Data
-    // save never does. So a folder of the same name is told apart too.
+    // An unread log marks a fresh opening, even for a folder of the same name.
+    // A missed save passes no file until the new history arrives.
     const opening = Boolean(rValueFile && !plotData && !rValueFile.parseError);
-    // The first render with data precedes the new run's classification.
-    if (opening && state !== INITIAL_STATE) setState(INITIAL_STATE);
+    // Another log may already be parsed when it becomes the charted run.
+    if (state !== INITIAL_STATE && (opening || (run && state.run !== run))) setState(INITIAL_STATE);
+    // After a gap, show the saved note only once the verdict has been checked.
+    if (!rValueFile && state.run && !state.paused) setState({ ...state, paused: true });
     // Counts the waits for a change to settle, to look again after each.
     const [waits, setWaits] = useState(0);
 
@@ -108,11 +104,12 @@ export const useWatchdog = ({ rValueFile, settings }) => {
         const last = lastLlmRef.current;
 
         // The note goes with the verdict, and with what it was written for.
-        setState((current) => (
-            current.status === status && (last !== NOT_ASKED || current.source === 'heuristic')
-                ? current
-                : { ...current, status, source: 'heuristic', note: null }
-        ));
+        setState((current) => {
+            if (current.run === run && current.status === status && (last !== NOT_ASKED || current.source === 'heuristic')) {
+                return current.paused ? { ...current, paused: false } : current;
+            }
+            return { run, status, source: 'heuristic', note: null, lastCheckedAt: current.lastCheckedAt };
+        });
 
         if (chartedRef.current?.run !== run) {
             chartedRef.current = { run, since: chartedRef.current ? performance.now() : -Infinity };
@@ -161,10 +158,11 @@ export const useWatchdog = ({ rValueFile, settings }) => {
             inFlightRef.current = false;
         });
         return undefined;
-    }, [enabled, nSteps, lastValue, run, target, baseUrl, model, apiKey, waits, watchdogIntervalMin, column]);
+    }, [enabled, nSteps, lastValue, lastTotal, run, target, baseUrl, model, apiKey, waits, watchdogIntervalMin, column]);
 
-    if (!enabled || nSteps < 2) {
+    if (!enabled || nSteps < 2 || state.paused) {
         return { status: 'off', source: 'heuristic', note: null, lastCheckedAt: null, column, allTerms };
     }
-    return { ...state, column, allTerms };
+    const { status, source, note, lastCheckedAt } = state;
+    return { status, source, note, lastCheckedAt, column, allTerms };
 };

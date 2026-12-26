@@ -88,8 +88,9 @@ The **convergence watchdog** badge on the Dashboard's χ² chart is part of the 
 2026-10-24 it judges every χ² term of the .log and their total, as `assess_convergence` does.
 For a server folder the Dashboard reads `useWatchdogEnabled()` and gives the enabled badge
 the chart's joined history through `rValueFile`. The badge can request it with the chart
-and Copilot closed. All three share one request per version. A save keeps the previous
-history while the new one loads, so it does not count as opening a run.
+and Copilot closed. All three share one request per version. While enabled, the badge
+keeps the verdict during a save of the same run. After a save while disabled, the badge
+waits for the current history and keeps the record of the last note request.
 
 ## Privacy
 
@@ -263,7 +264,10 @@ validation's live arms are offered compute-only tools: no view or change tool re
    reader's line.
 9. **`watchdog/`**: the convergence rule over every ln(χ²) term of the .log and their total
    (`seriesTrend`, `judgeConvergence`) is the **source of truth** for the badge, `assess_convergence`
-   and the context's `watchdog_status`. The LLM only writes the tooltip note, and only about a new run, at a new address or model,
+   and the context's `watchdog_status`. The badge checks for changes in row count, charted
+   column name, final charted value and final total. A folder or run switch clears the
+   previous verdict and note before drawing. The LLM only writes the tooltip note, and only
+   about a new run, at a new address or model,
    when the status flips or when enough new data arrived. A note is shown only for the run, address and
    model it was written for; a run is told by the folder and stem of its first log, and by being opened
    anew, and one that is charted for less than a tenth of a second on the way to another (while a folder
