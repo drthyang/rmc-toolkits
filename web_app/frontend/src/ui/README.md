@@ -56,7 +56,7 @@ kept as separate variants on purpose — see [Not unified yet](#not-unified-yet)
 | `SaveMenu` | save trigger + format menu (`ui-save`, `ui-menu`) | `onSave`, `options`, `label`, `name` (the figure, for the Problems row), `align`, `disabled`, `busy`, `className` (`'ui-save--accent'`) | figure export; a save that throws or rejects is listed in the page's Problems section until the same save succeeds (logged outside a page) |
 | `PageIssues` | `<section class="ui-issues">` rows (`ui-issue`) or nothing | `className` | the page's **Problems section**: its first child, every error and warning on the page |
 | `IssueList` | the same, from a given list | `issues`, `onDismiss`, `className` | presentational core of `PageIssues` |
-| `IssueStoreProvider` / `IssueScope` / `IssueWatcher` | no element while healthy | `page`, `resetKey` (scope and watcher) | App.jsx: the one store, a scope per page, uncaught errors → the page on screen, `resetKey` (the open run) clears one-off failures |
+| `IssueStoreProvider` / `IssueScope` / `IssueWatcher` | no element while healthy | `page`, `resetKey` (scope and watcher), `onFailure` (scope only) | App.jsx uses one store and a scope per page. The watcher reports uncaught errors on the visible page and clears one-off failures when the run changes. |
 
 Every component appends `className` to its kit classes and spreads `...rest` on
 its root, so `role`, `aria-*`, `title`, `style`, `data-*` and `ref` pass through.
@@ -104,8 +104,9 @@ specificity ties, so it waits for a visible-change pass.
 ### The Problems section (errors are never silent)
 
 If a page cannot render, its `IssueScope` shows a message and **Try again** in
-its place. Its `resetKey` changes with the data the page shows. The same
-`RetryBoundary` in `Issues.jsx` protects the Copilot panel.
+its place. Each **Load** or change in the page's data updates its `resetKey`
+and retries the failed page. The same `RetryBoundary` in `Issues.jsx` protects
+the Copilot panel.
 
 A working page lists what is wrong on it in one compact section at its
 top (`<PageIssues />`, first child of the page; App.jsx places it above the Auto

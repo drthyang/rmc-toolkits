@@ -26,8 +26,10 @@ vi.mock('../components/BondGeometryPage', () => ({ default: () => <Page name="Bo
 vi.mock('../components/PcaKdePage', () => ({ default: ({ onSitesChange }) => <Page name="PCA Ellipsoid" publish={onSitesChange} /> }));
 vi.mock('../components/OrientationPage', () => ({ default: () => <Page name="Displacement Directions" /> }));
 vi.mock('../components/VolumeFitPage', () => ({ default: () => <Page name="Volume Fit" /> }));
-vi.mock('../llm', () => ({ CopilotChat: (props) => {
+vi.mock('../llm', () => ({ CopilotChat: function CopilotChat(props) {
     state.chat = props;
+    const { onLayoutChange } = props;
+    useEffect(() => { if (state.layout) onLayoutChange(state.layout); }, [onLayoutChange]);
     return <Page name="Copilot" open={props.onOpenChange} />;
 } }));
 
@@ -75,7 +77,7 @@ beforeEach(() => {
     vi.useFakeTimers();
     logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     state.failed = null;
-    state.author = state.listing = null;
+    state.author = state.listing = state.layout = null;
     state.draws.mockClear();
     state.requests.mockClear();
     host = document.body.appendChild(document.createElement('div'));
@@ -90,7 +92,8 @@ afterEach(() => {
     delete window.showDirectoryPicker;
 });
 
-it.each(['Dashboard', 'Atomic Density', 'Bond Geometry', 'PCA Ellipsoid', 'Displacement Directions', 'Volume Fit'])(
+const pages = ['Dashboard', 'Atomic Density', 'Bond Geometry', 'PCA Ellipsoid', 'Displacement Directions', 'Volume Fit'];
+it.each(pages)(
     'isolates %s and retries only that page', async (name) => {
         await start();
         const others = ['Dashboard', 'Atomic Density', 'Bond Geometry'].filter((other) => other !== name);
@@ -113,14 +116,51 @@ it.each(['Dashboard', 'Atomic Density', 'Bond Geometry', 'PCA Ellipsoid', 'Displ
     }
 );
 
-it('keeps the pages when the panel fails and can reopen it', async () => {
+it.each(['Dashboard', 'Atomic Density'])('retries %s when Load gets the same listing after a 500', async (name) => {
+    await start();
+    await visit(name);
+    state.listing = Promise.withResolvers();
+    await click(button('Load'));
+    await act(async () => { state.listing.reject({ response: { status: 500 } }); });
+    await fail(name);
+    state.listing = state.failed = null;
+    await click(button('Load'));
+    expect(page(name)).toBeTruthy();
+});
+
+it.each(pages)('retries %s once per Load with an unchanged listing', async (name) => {
+    await start();
+    await visit(name);
+    await fail(name);
+    state.requests.mockClear();
+    logged.mockClear();
+    await click(button('Load'));
+    expect(state.requests.mock.calls).toEqual([[name]]);
+    expect(logged).toHaveBeenCalled();
+    expect(button('Try again')).toBeTruthy();
+    await click(host.querySelector('[type=checkbox]'));
+    await poll();
+    expect(state.requests.mock.calls).toEqual([[name]]);
+    state.failed = null;
+    await click(button('Load'));
+    expect(state.requests.mock.calls).toEqual([[name], [name]]);
+    expect(page(name)).toBeTruthy();
+});
+
+it.each(['sheet', 'docked'])('keeps the pages and restores their height after a %s panel fails', async (mode) => {
+    const height = () => host.querySelector('.app-container').style.getPropertyValue('--copilot-sheet-h');
+    state.layout = { mode, open: true, sheetHeight: '50dvh', overlay: false };
     await start();
     await click(page('Dashboard'));
+    expect(height()).toBe(mode === 'sheet' ? '50dvh' : '0px');
     await fail('Copilot', null);
     expect(host.textContent).toContain('The Copilot could not be displayed.');
+    expect(height()).toBe('2.75rem');
     state.failed = null;
+    state.layout = { ...state.layout, sheetHeight: '45dvh' };
     await click(button('Try again'));
     expect(page('Copilot')).toBeTruthy();
+    expect(height()).toBe(mode === 'sheet' ? '45dvh' : '0px');
     expect(page('Dashboard').textContent).toBe('1');
 });
 

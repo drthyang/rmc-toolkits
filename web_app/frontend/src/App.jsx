@@ -180,7 +180,7 @@ function App() {
   const configKey = localRun ? `local|${localConfiguration}` : `epoch|${configEpoch}`;
   // App still checks the listing when a failed Dashboard cannot poll for plots.
   const [listing, setListing] = useState(null);
-  const modelKey = useMemo(() => ({ runKey, configKey }), [runKey, configKey]);
+  const modelKey = useMemo(() => ({ runKey, configKey, loadRequest }), [runKey, configKey, loadRequest]);
   const pageKey = useMemo(() => ({ modelKey, localRun, listing }), [modelKey, localRun, listing]);
   // Shared "Detected SG" tolerance, so the ladder selection persists across
   // pages and Live Data saves; it starts at the card's default (copilotRun.js
@@ -972,7 +972,7 @@ function App() {
       {/* The AI Copilot docks beside the pages (a sheet under them on tablets
           and phones), in its own grid track, so it never covers a card; it
           mounts on first open and keeps its conversation while collapsed. */}
-      <RetryBoundary panel>
+      <RetryBoundary panel onFailure={() => setCopilotLayout({ mode: 'sheet', open: false })}>
       <CopilotChat
         className="app-copilot"
         {...copilotRun.props}

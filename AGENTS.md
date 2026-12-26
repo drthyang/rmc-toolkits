@@ -347,7 +347,7 @@ web_app/frontend/src/
 - **Render failures.** Each `IssueScope` and the Copilot panel have a `RetryBoundary`
   (`ui/Issues.jsx`). The shared React class lives in `llm/ui/ErrorBoundary.jsx` so the Copilot
   can also guard each answer and Outcome note without importing the host. A failed page retries
-  on a change of its data or **Try again**. If the Dashboard or PCA page fails, App drops
+  on **Load**, **Try again** or a change in its data. If the Dashboard or PCA page fails, App drops
   what it published and ignores its old callback. A failed panel loses its conversation.
 - **Errors are never silent: the Problems section.** Each working page lists every error and
   warning on it in one compact section at its top (`PageIssues`, kit `ui-issues`; App.jsx wraps the
