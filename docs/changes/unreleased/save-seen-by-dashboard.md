@@ -5,6 +5,9 @@
   before. In a folder where a log had grown, that could happen until the structure was read. **Load** now
   lists the folder once for all pages. A file saved while **Load** is running is shown at the next
   **Load**, or at the next check with Live Data on.
+- When a **Load** and a Live Data check overlapped, the older listing could arrive last: a new plot left the
+  screen, a partials curve disappeared, or one save cleared the Copilot's answers several times. The listing
+  asked for last now counts.
 - If **Load** could not list the folder at first and the new structure could not be read, the Copilot also
   kept its earlier answers. The new save now counts as soon as the folder is listed.
 - While the Dashboard page could not be displayed, Bond Geometry did not follow a partials file that was
