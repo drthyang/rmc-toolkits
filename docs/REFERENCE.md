@@ -263,7 +263,10 @@ or a `NUMBER_DENSITY ::` header) and ⟨b⟩² (`--b-avg-sq` or `--formula`). Fi
 `--sigma`. `--scale A --offset B` fixes the scaling instead of fitting it (`--manual` alone
 keeps a stog.inp's yscale/yoffset). Low-r enforcement of the RMCProfile files is on in every mode
 (`--enforce-cutoff`, `--peak-window`, `--no-enforce`). Outputs go to `autoscale/` beside the input (`--out-dir`, `--out-stem`); an output that would
-land on the input data file or the stog.inp is refused even with `--force`.
+land on the input data file or the stog.inp is refused even with `--force`. A `WARNING` line says when
+noise or cut-off ripples probably pull the fitted scale down, or when `--lorch` with the robust fit
+gives a scale that the plain fit does not; no number changes
+([how it is estimated, and what it cannot see](algorithms/auto-stog.md#when-noise-or-cut-off-ripples-pull-the-scale-down-rmc-autoscale-only)).
 
 **`rmc-triplets`** — bond-angle distribution of an A–B–C triplet with B central, as the Bond
 Geometry page computes it; the argument is an `.rmc6f` or a run folder (the same configuration
