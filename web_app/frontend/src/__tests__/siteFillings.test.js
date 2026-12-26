@@ -89,12 +89,17 @@ it('gives few atoms on many sites their exact chance', () => {
 
 it.each([
     // Computed apart, adding only positive terms. The chi-square tail gives 0.0024 and splits these sites.
-    ['101 atoms on 192 sites', 192, [[6, 1], [2, 27], [1, 41]], 0.00488260744824],
+    ['101 atoms on 192 sites', 1000, 192, [[6, 1], [2, 27], [1, 41]], 0.00488260744824],
     // The most atoms and the fewest sites for them (chi-square: 0.0034).
-    ['300 atoms on 180 sites', 180, [[6, 11], [3, 30], [2, 40], [1, 64]], 0.0043633657712322],
-])('sums %s exactly', (_, m, atoms, p) => {
+    ['300 atoms on 180 sites', 1000, 180, [[6, 11], [3, 30], [2, 40], [1, 64]], 0.0043633657712322],
+    // Few cells: single terms of the power series are wrong by 1e-3 here, of both signs.
+    ['300 atoms on 180 sites of 4 cells', 4, 180, [[3, 50], [2, 58], [1, 34]], 0.00710776195224772],
+    ['300 atoms on 180 sites of 5 cells', 5, 180, [[4, 17], [3, 31], [2, 30], [1, 79]], 0.00592446444348993],
+    // The power series would fail with so few sites.
+    ['100 atoms on 12 sites', 125, 12, [[18, 1], [13, 2], [8, 4], [6, 2], [4, 3]], 0.00607296963062842],
+])('sums %s exactly', (_, N, m, atoms, p) => {
     const missing = atoms.flatMap(([n, sites]) => Array(sites).fill(n));
-    const found = fillingsEqual(Array.from({ length: m }, (__, i) => site({ Cu: 1000 - (missing[i] ?? 0) })), 1000);
+    const found = fillingsEqual(Array.from({ length: m }, (__, i) => site({ Cu: N - (missing[i] ?? 0) })), N);
     expect(found.p / p).toBeCloseTo(1, 7);
     expect(found.equal).toBe(true);
 });
@@ -139,6 +144,13 @@ it('does not count two rare kinds on one site as rarer than on two', () => {
     const together = fillingsEqual(boxes({ Cu: 996, Ni: 2, Zn: 2 }), 1000).p;
     const apart = fillingsEqual(boxes({ Cu: 998, Ni: 2 }, { Cu: 998, Zn: 2 }), 1000).p;
     expect(together / apart).toBeCloseTo(1, 9);
+});
+
+it('keeps the chi-square tail for 300 atoms on fewer than 180 sites', () => {
+    // 0.6 sites per atom is as far as the power series holds. The tail was integrated apart (exact: 0.0046).
+    const missing = [[6, 7], [5, 6], [4, 12], [3, 30], [2, 22], [1, 46]].flatMap(([n, sites]) => Array(sites).fill(n));
+    const sites = Array.from({ length: 150 }, (_, i) => site({ Cu: 1000 - (missing[i] ?? 0) }));
+    expect(fillingsEqual(sites, 1000).p).toBeCloseTo(0.003672724939, 9);
 });
 
 it('keeps the chi-square tail for a site with more atoms than cells', () => {

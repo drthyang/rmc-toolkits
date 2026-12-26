@@ -9,6 +9,7 @@ import { logGamma, regularizedGamma } from './gamma.js';
 export const EXACT_ATOMS = 100;
 export const SPARSE_ATOMS = 300;
 const SERIES = 0.6;
+const ERROR = 1e-6;           // a chance this far outside 0..1 is not used
 const EXPECTED = 5;            // Pearson's usual bound on the expected count
 const DILUTE = 0.1;            // two rare kinds hardly compete for the same copies
 const NEGLIGIBLE = 1e-10;      // far below any limit used here
@@ -69,8 +70,9 @@ function squareSums(m, N, M, limit) {
   let now = new Float64Array((M + 1) * limit);
   if (m >= SERIES * M) {
     // The m-th power of one site's series F, from F·G' = m·F'·G for G = F^m. m does not enter
-    // the cost. With fewer sites the terms of both signs cancel (100 atoms: error 1e-14 here,
-    // 1e-8 at 0.4; 300 atoms: 5e-10 here).
+    // the cost. With fewer sites than atoms some terms are negative and cancel, so that an entry
+    // can be wrong by 1e-3, and negative (300 atoms, 180 sites of 4 cells). These errors have
+    // both signs and lie at small Σn²: a chance below 0.05 is right to 1e-9.
     now[0] = weight[0] ** m;
     for (let b = 1; b <= M; b++) for (let k = 1; k <= Math.min(b, most); k++) {
       const f = ((m + 1) * k - b) * weight[k] / (b * weight[0]);
@@ -154,7 +156,7 @@ function sumLists(lists, target, long = LONG) {
       const u = all.at[i] + list.at[j], chance = all.p[i] * list.p[j];
       if (u > target) break;                   // a list rises
       if (grid) p[Math.round(u / step)] += chance;
-      else if (chance > LOST) { at[n] = u; p[n++] = chance; }
+      else if (Math.abs(chance) > LOST) { at[n] = u; p[n++] = chance; }
     }
     all = { at: at.subarray(0, n), p: p.subarray(0, n) };
   }
@@ -183,7 +185,8 @@ function chanceBelow(a, b, target) {
   return below;
 }
 
-// P(Σ scale·Σn² + χ²(dof) ≥ value) for independent rare kinds.
+// P(Σ scale·Σn² + χ²(dof) ≥ value) for independent rare kinds, or NaN if the sum went wrong.
+// Entries can be slightly negative (squareSums) and must stay in the sum.
 function rareTail(m, N, rare, dof, value) {
   // Far out, the bound already answers the question.
   const bound = tailBound(m, N, rare, dof, value);
@@ -193,7 +196,7 @@ function rareTail(m, N, rare, dof, value) {
   const lists = rare.map(({ M, scale }, i) => {
     const limit = Math.min(M * M, Math.ceil((value - floor + least[i]) / scale)) + 1;
     const p = limit > 0 ? squareSumsUpTo(m, N, M, limit) : new Float64Array(0);
-    const kept = Array.from(p.keys()).filter(q => p[q] > LOST);
+    const kept = Array.from(p.keys()).filter(q => Math.abs(p[q]) > LOST);
     return { at: Float64Array.from(kept, q => scale * q), p: Float64Array.from(kept, q => p[q]) };
   });
   const target = value * (1 - TIE);
@@ -208,7 +211,7 @@ function rareTail(m, N, rare, dof, value) {
     const half = lists.length >> 1;
     below = chanceBelow(sumLists(lists.slice(0, half), value), sumLists(lists.slice(half), value), target);
   }
-  return Math.max(0, 1 - below);
+  return below > -ERROR && below < 1 + ERROR ? Math.min(1, Math.max(0, 1 - below)) : NaN;
 }
 
 // Pearson's statistic for the given kinds. `size(i)` = the copies of site i that they share.
@@ -250,7 +253,8 @@ export function homogeneity(rows, N) {
   const rareKinds = kinds.filter(k => full && k !== main && few(sum[k])
     && (kinds.length === 2 || (sum[k] / m < EXPECTED && sum[k] / m <= DILUTE * N)));
   const p = () => {
-    if (!rareKinds.length) return regularizedGamma(dof / 2, x2 / 2).upper;
+    const smooth = () => regularizedGamma(dof / 2, x2 / 2).upper;
+    if (!rareKinds.length) return smooth();
     const squares = rareKinds.map(k => rows.reduce((s, row) => s + (row[k] || 0) ** 2, 0));
     if (m === 2 && kinds.length === 2) return pairTail(N, sum[rareKinds[0]], squares[0]);
     const rare = rareKinds.map(k => ({ M: sum[k], scale: m / sum[k] + m / sum[main] }));
@@ -258,7 +262,8 @@ export function homogeneity(rows, N) {
     const restDof = (m - 1) * (rest.length - 1);
     const value = rare.reduce((s, { scale }, i) => s + scale * squares[i], restDof ? pearson(rows, rest, i => rest.reduce((s, k) => s + (rows[i][k] || 0), 0)) : 0);
     const key = [m, N, sum[main], restDof, ...rare.map(r => r.M), value.toPrecision(12)].join();
-    return remember(tails, 5000, key, () => rareTail(m, N, rare, restDof, value));
+    const exact = remember(tails, 5000, key, () => rareTail(m, N, rare, restDof, value));
+    return Number.isNaN(exact) ? smooth() : exact;
   };
   return { p: p(), dof, x2 };
 }
