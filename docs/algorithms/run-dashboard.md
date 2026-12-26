@@ -3914,6 +3914,7 @@ element, as Steps 8 to 11 describe. If every group passes the test, that is the 
 positions can lead the walk into a branch the fillings forbid (4 of 216 atoms swapped between the Na
 and Cl sites let every Na pair with every Cl). So from the first failing group on, a second search
 leaves out pairs of sites whose fillings differ at 3σ divided by the $n(n-1)/2$ pairs of sites.
+It is not run if that leaves out no pair, since it would repeat the first.
 At each threshold the larger of the two resulting groups holds; on a tie, the one that passed whole.
 
 If the first search is over the operation budget (`MAX_SYMMETRY_OPS`), it is not run. `chooseRule`
@@ -4565,6 +4566,9 @@ Problems row, including the refusal of a file that would lose atoms.
   compatible at the box's sampling resolution (Step 11). The rate of false splits is approximate,
   0.24 % on average where 0.27 % is meant, up to 0.43 % for 384 sites or fewer and 0.51 % for 672. A site with no atoms at all has
   no reference row, so the test cannot reconstruct a completely missing site.
+- **Many sites with different fillings are slow.** When fillings lower the group, a second search can
+  take as long as the first. With 672 sites (1000 cells) the card takes 3.8 to 4.0 s, about as long
+  as with equal fillings, if a few sites differ, and 9.6 s if every site lacks a random 0 to 39 atoms.
 - **Orbits and site symmetries are evaluated at a looser radius than the group.** `siteOrbits` is
   called with the raw $\tau$, not with the `maxResidual` at which the group was accepted (Step 14).
 - **No cell volume, no number density** is reported by this page (see the note after Step 5).

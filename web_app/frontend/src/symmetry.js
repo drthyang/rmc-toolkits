@@ -33,7 +33,7 @@
 //
 // Fractional coords are COLUMN vectors here: x' = R·x + t. Lattice rows: A = [a1,a2,a3].
 
-import { fillingSubgroup, namedDifference, orbitElement, orbitIndices, pairRules, sharesElement, siteElements } from './siteFillings.js';
+import { fillingKey, fillingSubgroup, forbidsPairs, namedDifference, orbitElement, orbitIndices, pairRules, sharesElement, siteElements } from './siteFillings.js';
 import { hmSymbolInStandardSetting, centeringOfOps, latticeFullyTested, reduceBasis } from './spaceGroupSymbol.js';
 import { spaceGroupNumber, canonicalSymbol, pointGroupOfSymbol } from './spaceGroupTable.js';
 
@@ -182,7 +182,8 @@ function offset(from, to, A) {
  * the reciprocal vector), so with bins at least that wide the bin of the image and its
  * ±1 neighbours (cyclically) hold every candidate. Fewer than 3 bins along an axis → one.
  * `near(site, p)` returns the candidate sites for an image p. `allow(a, b)` narrows the pairs
- * further (pairRules); it is asked last, for the few candidates that are near enough.
+ * further (pairRules); it is asked here, once per two different fillings, and never while matching.
+ * `partners` = sites that share an element, `allowed` = those of them the rule allows.
  */
 function partnerIndex(basis, A, radius, allow = null) {
   // One partner list and spatial grid per distinct set of elements.
@@ -193,6 +194,12 @@ function partnerIndex(basis, A, radius, allow = null) {
     if (!buckets.has(key)) buckets.set(key, basis.filter(other => sharesElement(site, other)));
     partners.set(site, buckets.get(key));
   }
+  const lists = new Map(), allowed = allow ? new Map() : partners;
+  if (allow) for (const site of basis) {
+    const key = fillingKey(site);
+    if (!lists.has(key)) lists.set(key, partners.get(site).filter(other => allow(site, other)));
+    allowed.set(site, lists.get(key));
+  }
   const Ainv = inv3(A);
   const n = [0, 1, 2].map((i) => {
     const k = Math.floor(1 / (radius * Math.hypot(Ainv[0][i], Ainv[1][i], Ainv[2][i])));
@@ -200,31 +207,31 @@ function partnerIndex(basis, A, radius, allow = null) {
   });
   const bins = new Map();
   const cellOf = (p, i) => Math.min(n[i] - 1, Math.floor(wrap01(p[i]) * n[i]));
-  for (const sites of buckets.values()) {
-    // Only allocate occupied bins, especially at exact residuals where
-    // every distinct combination of elements would cost 48³ empty lists.
-    const cells = new Map();
+  for (const sites of (allow ? lists : buckets).values()) {
+    // Only occupied bins hold a list, especially at exact residuals where
+    // every distinct combination of elements would cost 48³ empty ones.
+    const cells = [];
     for (const s of sites) {
       const id = cellOf(s.frac, 0) + n[0] * (cellOf(s.frac, 1) + n[1] * cellOf(s.frac, 2));
-      if (!cells.has(id)) cells.set(id, []);
-      cells.get(id).push(s);
+      (cells[id] ??= []).push(s);
     }
     bins.set(sites, cells);
   }
+  const cellsOf = new Map(basis.map(site => [site, bins.get(allowed.get(site))]));
   const oneCell = n.every(k => k === 1);
   const span = n.map((k) => (k === 1 ? [0] : [-1, 0, 1]));
   const out = [];
   return {
     partners,
-    allows: allow ?? (() => true),
+    allowed,
     near(site, p) {
-      const cells = bins.get(partners.get(site));
-      if (oneCell) return cells.get(0);
+      const cells = cellsOf.get(site);
+      if (oneCell) return cells[0];
       out.length = 0;
       const c0 = cellOf(p, 0), c1 = cellOf(p, 1), c2 = cellOf(p, 2);
       for (const d2 of span[2]) for (const d1 of span[1]) for (const d0 of span[0]) {
         const i0 = (c0 + d0 + n[0]) % n[0], i1 = (c1 + d1 + n[1]) % n[1], i2 = (c2 + d2 + n[2]) % n[2];
-        const bin = cells.get(i0 + n[0] * (i1 + n[1] * i2));
+        const bin = cells[i0 + n[0] * (i1 + n[1] * i2)];
         if (bin) for (const s of bin) out.push(s);
       }
       return out;
@@ -246,7 +253,7 @@ function matchImages(R, t, basis, index, A, radius) {
     let bestD = null;
     for (const o of index.near(s, img)) {
       const { d, dist } = offset(img, o.frac, A);
-      if (dist < best && index.allows(s, o)) { best = dist; bestD = d; }
+      if (dist < best) { best = dist; bestD = d; }
     }
     if (!(best <= radius)) return null;
     mean[0] += bestD[0]; mean[1] += bestD[1]; mean[2] += bestD[2];
@@ -334,8 +341,7 @@ function detectOperations(A, basis, tol, latticeTol, pointOps = latticeCandidate
     // tolerance a poor near-duplicate (residual 0.8 Å) could shadow the true operation
     // (0.2 Å) for good.
     const refined = [];
-    for (const cand of index.partners.get(refAtom)) {
-      if (!index.allows(refAtom, cand)) continue;
+    for (const cand of index.allowed.get(refAtom)) {
       const seed = [wrap01(cand.frac[0] - Ra0[0]), wrap01(cand.frac[1] - Ra0[1]), wrap01(cand.frac[2] - Ra0[2])];
       const op = refineOperation(R, seed, basis, index, A, tol);
       if (op) refined.push({ ...op, key: translationKey(op.t) });
@@ -728,7 +734,9 @@ function fillingWalk(A, basis, limit, pass, latticeTol, N, allow = null) {
   });
   const start = rungs.findIndex(rung => rung.rejected);
   let out = rungs;
-  const second = start >= 0 && !allow ? search(A, basis, limit, pass, latticeTol, N, rules[1]) : null;
+  // If the rule leaves out no pair, the second search would repeat the first.
+  const second = start >= 0 && !allow && forbidsPairs(basis, rules[1])
+    ? search(A, basis, limit, pass, latticeTol, N, rules[1]) : null;
   if (second) {
     const at = (list, r) => list.findLast(rung => rung.r <= r + 1e-9);
     const from = rungs[start].r;
@@ -932,7 +940,7 @@ function imageFinder(A, basis, tol, allow = null) {
     let best = i, bestD = tol;
     for (const other of index.near(s, img)) {
       const d = cartDist(img, other.frac, A);
-      if (d < bestD && index.allows(s, other)) { bestD = d; best = other.i; }
+      if (d < bestD) { bestD = d; best = other.i; }
     }
     return best;
   });

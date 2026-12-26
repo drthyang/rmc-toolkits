@@ -64,6 +64,15 @@ export function fillingsEqual(sites, N, nGroups = 1) {
   return { equal: !dof || p >= ALPHA / nGroups, p, dof, x2 };
 }
 
+// Sites with one key are alike to every pairing rule.
+export const fillingKey = s => `${s.el},${s.count},${JSON.stringify(s.elementCounts)}`;
+
+// Whether a rule leaves out any pair that shares an element.
+export function forbidsPairs(basis, allow) {
+  const kinds = [...new Map(basis.map(s => [fillingKey(s), s])).values()];
+  return kinds.some((a, i) => kinds.some((b, j) => j < i && sharesElement(a, b) && !allow(a, b)));
+}
+
 /**
  * Which sites one search may pair, besides sharing a real element. In order:
  * no further condition (positions alone), no pair whose fillings differ by more than
@@ -72,10 +81,11 @@ export function fillingsEqual(sites, N, nGroups = 1) {
 export function pairRules(basis, N) {
   if (!basis.some(s => hasVariableFilling(s, N))) return [null];
   const n = basis.length;
-  const at = new Map(basis.map((s, i) => [s.elementCounts, i]));
+  const at = new Map();
+  for (const s of basis) if (!at.has(fillingKey(s))) at.set(fillingKey(s), at.size);
   const known = new Map();
   const close = (a, b) => {
-    const i = at.get(a.elementCounts), j = at.get(b.elementCounts);
+    const i = at.get(fillingKey(a)), j = at.get(fillingKey(b));
     if (i === j) return true;
     const key = Math.min(i, j) * n + Math.max(i, j);
     if (!known.has(key)) known.set(key, fillingsEqual([a, b], N, n * (n - 1) / 2).equal);

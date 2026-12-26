@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Tsung-Han Yang
 
 import { expect, it } from 'vitest';
-import { fillingsEqual, fillingSubgroup, namedDifference, pairRules, sharesElement } from '../siteFillings.js';
+import { fillingsEqual, fillingSubgroup, forbidsPairs, namedDifference, pairRules, sharesElement } from '../siteFillings.js';
 
 const site = elementCounts => ({ elementCounts, count: Object.values(elementCounts).reduce((a, b) => a + b, 0) });
 const cu = n => site({ Cu: n });
@@ -139,6 +139,17 @@ it('names a pair only if it differs by more than chance among the pairs of that 
     const name = basis => namedDifference([basis.map((_, i) => i)], basis.map((_, i) => [i]), basis, 125);
     expect(name(named(100, 77))).toEqual({ element: 'Cu', high: 0.8, low: 0.616 });
     expect(name(named(100, 100, 77, 77))).toEqual({});
+});
+
+it('knows when a rule leaves out no pair, so that a second search would repeat the first', () => {
+    const forbids = (...sites) => {
+        const basis = sites.map(s => ({ ...s, el: Object.keys(s.elementCounts)[0] }));
+        return forbidsPairs(basis, pairRules(basis, 125)[1]);
+    };
+    expect(forbids(cu(125), cu(122), cu(125), cu(122))).toBe(false);
+    expect(forbids(cu(125), cu(122), cu(60))).toBe(true);
+    // Na and Cl share no element, so they are no pair to leave out.
+    expect(forbids(site({ Na: 125 }), site({ Cl: 125 }), site({ Cl: 124 }))).toBe(false);
 });
 
 // The first version named two sites that its group held equal.
