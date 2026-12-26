@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Tsung-Han Yang
 
 import { expect, it } from 'vitest';
-import { detectPlotKind, fileSignature, makeRunFromEntries, pickStructureFile } from '../browserData';
+import { detectPlotKind, fileSignature, makeRunFromEntries, pickStructureFile, runStemFromOutputName } from '../browserData';
 import { figureRun } from '../figureNames';
 import { listedModel, withReadModel } from '../modelFile';
 import table from './fixtures/run_names.json';
@@ -56,7 +56,10 @@ it('gives unplotted outputs no figure prefix even with PDF in the run name', () 
 
 it('takes the whole X-ray ending off the model name', () => {
     for (const run of runs) {
-        for (const ending of table.xray) expect(chosen(run + ending), run + ending).toBe(run);
+        for (const ending of table.xray) {
+            expect(runStemFromOutputName(run + ending)).toEqual({ priority: 3, stem: run });
+            expect(chosen(run + ending), run + ending).toBe(run);
+        }
     }
 });
 
@@ -76,7 +79,15 @@ const check = (paths) => makeRunFromEntries(paths.map((path) => ({
     path: 'run/' + path, file: new File(['Atoms:\n'], path.split('/').at(-1), { lastModified: 1 })
 })));
 
+it.each(table.folders)('opens the same model as Python for %j', async (files, model) => {
+    const run = await check(files);
+    expect(run.structureFile.name).toBe(model);
+    expect(listedModel(run.files)).toBe('run/' + model);
+});
+
 it.each([
+    ['box.rmc6f', ['box_Xray_PDF1.csv', 'backup/box.rmc6f', 'backup/box-01.log']],
+    ['box_Xray.rmc6f', ['box_Xray_PDF1.csv', 'backup/box_Xray.rmc6f', 'backup/box_Xray-01.log']],
     ['box.rmc6f', ['box-01.log', 'backup/box.rmc6f', 'backup/box-00.log']],
     ['box.rmc6f', ['box_PDF1.csv', 'backup/box.rmc6f', 'backup/box-00.log']],
     ['box.rmc6f', ['backup/a.rmc6f', 'other-00.log']],

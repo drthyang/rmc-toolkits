@@ -33,12 +33,20 @@ class RunNameTests(unittest.TestCase):
         self.check_endings(TABLE["embedded"], dict(logs=0, fits=1, ignored=None, figuresOnly=None))
 
     def test_xray(self):
-        self.check_endings(TABLE["ordinary"] + TABLE["embedded"], dict(xray=1))
+        self.check_endings(TABLE["ordinary"] + TABLE["embedded"], dict(xray=3))
 
     def test_other_names(self):
         for name, run in TABLE["names"].items():
             with self.subTest(name=name):
-                self.assertEqual(run_stem_from_output_name(name), (1, run) if run else None)
+                priority = 3 if name.endswith(tuple(TABLE["xray"])) else 1
+                self.assertEqual(run_stem_from_output_name(name), (priority, run) if run else None)
+
+    def test_folder_models(self):
+        for files, model in TABLE["folders"]:
+            with self.subTest(files=files), TemporaryDirectory() as tmp:
+                for name in files:
+                    (Path(tmp) / name).write_text("Atoms:\n")
+                self.assertEqual(find_run_configuration(tmp).name, model)
 
     def test_matching_model(self):
         with TemporaryDirectory() as tmp:

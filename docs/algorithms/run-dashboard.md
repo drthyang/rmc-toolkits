@@ -275,13 +275,19 @@ searched in this priority order. Here `<n>` means one or more digits 0–9.
 | 1 | `<stem>-EXAFS-<…>_Q_OUTPUT.csv` or `_R_OUTPUT.csv` | EXAFS |
 | 1 | `<stem>_FT_XFQ<n>.csv` | xPDF |
 | 1 | `<stem>_FQ<n>.csv` or `<stem>_SQ<n>.csv` | F(Q) or S(Q) |
-| 1 | `<stem>_Xray_PDF<n>.csv` or `<stem>_PDF<n>.csv`, also without the number | G(r) |
+| 1 | `<stem>_PDF<n>.csv`, also without the number, unless the stem ends in `_Xray` | neutron G(r) |
 | 1 | `<stem>_PDFpartials.csv` | partial PDFs |
 | 1 | `<stem>_bragg.csv` or `<stem>_bragg_<bank>.csv` classified as Bragg in Step 2 | Bragg |
 | 2 | `Frac_coord_<stem>.txt` | fractional-coordinate export |
+| 3 | `<stem>_Xray_PDF<n>.csv`, also without the number | X-ray G(r) of `<stem>` |
+| 4 | Same file | neutron G(r) of `<stem>_Xray` |
 
-The full ending wins. `box_a_Xray_PDF1.csv` names `box_a` and `box_bragg_b_PDF1.csv` names
-`box_bragg_b`. A repeated `_bragg` or `-EXAFS-` splits at the last one that fits.
+`box_Xray_PDF1.csv` has two readings. A file such as `box_Xray_PDFpartials.csv` or
+`Frac_coord_box_Xray.txt` names `box_Xray` unambiguously and takes precedence in the same
+folder. With only `box_a.rmc6f`, `box_a_Xray.rmc6f` and `box_a_Xray_PDF1.csv`, the names
+cannot tell which run wrote the PDF. The chooser prefers `box_a` by convention.
+
+`box_bragg_b_PDF1.csv` names `box_bragg_b`. A repeated `_bragg` or `-EXAFS-` splits at the last one that fits.
 Calculated-only PDFs and unplotted CSVs do not choose a model. Both runtimes use the
 [run name tests](../../web_app/frontend/src/__tests__/fixtures/run_names.json).
 
@@ -2059,7 +2065,9 @@ run prefix.
 `dashboardFigureNames` assigns each CSV one name for both save buttons, including hidden charts
 in the comparison. `InteractivePlot` puts it on the chart as `data-figure-name`.
 
-- A unique name keeps the chart title. Bragg figures always keep the bank, as in `MIX_BRAGG`
+- X-ray PDFs keep `Xray_` before the chart title, even when saved alone. For example,
+  `box_Xray_PDF1.csv` gives `box_Xray_PDF1` and `box_Xray_PDF_Dummy1.csv` gives `box_Xray_Dummy1`.
+- Other unique names keep the chart title. Bragg figures always keep the bank, as in `MIX_BRAGG`
   and `MIX_BRAGG_2`.
 - If names coincide without regard to case, the charts with that title and its numbered variants
   use the file ending after the run name, without `.csv`. For example, two xPDFs give

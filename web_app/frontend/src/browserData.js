@@ -96,7 +96,7 @@ export const runStemFromOutputName = (name) => {
         [1, /^(.+)-EXAFS-.+_[QR]_OUTPUT\.csv$/],
         [1, /^(.+)_FT_XFQ\d+\.csv$/],
         [1, /^(.+)_[FS]Q\d+\.csv$/],
-        [1, /^(.+)_Xray_PDF\d*\.csv$/],
+        [3, /^(.+)_Xray_PDF\d*\.csv$/],
         [1, /^(.+)_PDF(?:partials|\d+)?\.csv$/],
         [2, /^Frac_coord_(.+)\.txt$/]
     ];
@@ -143,17 +143,19 @@ export const pickStructureFile = (files, candidates) => {
         rmc6fFiles.map((file) => [`${dirname(file.path)}/${file.name.replace(/\.rmc6f$/, '')}`, file])
     );
     const outputStems = files
-        .map((file) => {
+        .flatMap((file) => {
             const stemMatch = runStemFromOutputName(file.name);
-            if (!stemMatch) return null;
-            return {
+            if (!stemMatch) return [];
+            const output = {
                 ...stemMatch,
                 depth: depth(file.path),
                 directory: dirname(file.path),
                 sortName: file.name.toLowerCase()
             };
+            // box_Xray_PDF1.csv can also be the neutron PDF of box_Xray.
+            if (output.priority !== 3) return [output];
+            return [output, { ...output, priority: 4, stem: output.stem + '_Xray' }];
         })
-        .filter(Boolean)
         .sort((a, b) => a.depth - b.depth || a.priority - b.priority
             || byCodePoint(a.sortName, b.sortName)
             || byCodePoint(a.stem, b.stem)

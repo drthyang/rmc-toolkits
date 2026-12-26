@@ -18,7 +18,7 @@ export const sanitizeFilename = (name) => {
 export const figureRun = (file) => {
     const name = file?.sourceNames?.[0] ?? file?.name ?? '';
     const output = runStemFromOutputName(name);
-    if (output) return output.priority < 2 ? output.stem : null;
+    if (output) return output.priority === 2 ? null : output.stem;
     if (!['npdf', 'pdf_partials'].includes(detectPlotKind(name))) return null;
     return /^(.+)_Xray_PDF_Dummy\d*\.csv$/.exec(name)?.[1] ?? /^(.+)_PDF.*\.csv$/.exec(name)?.[1] ?? null;
 };
@@ -57,6 +57,7 @@ export const distinctNames = (names) => {
 // For a shared chart title, keep the whole output ending after the run name.
 export const chartFilename = (file, title, shared = false) => {
     const run = figureRun(file);
+    if (title && run && file.name?.startsWith(`${run}_Xray_PDF`)) return runFilename(run, `Xray_${title}`);
     if ((shared || !title || title === 'BRAGG') && file.name?.endsWith('.csv')) {
         const ending = file.name.slice(run?.length ?? 0, -4).replace(/^[-_]/, '');
         return runFilename(run, ending.replace(/^bragg(?=_|$)/, 'BRAGG'));

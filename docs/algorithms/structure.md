@@ -130,7 +130,9 @@ Both runtimes implement the same rule, and it is not "the only one there":
   `.rmc6f`, use it") and by the `rmc-triplets` CLI. The directory is globbed for `*.rmc6f` (sorted
   by name); a 0-byte or marker-less candidate (`rmc6f_problem()`, e.g. left by a killed run) never
   hides a usable one. Every file in the directory is tested against `run_stem_from_output_name()`,
-  which ranks logs first, then fit and partial PDF files, then fractional-coordinate exports.
+  which ranks logs first, then unambiguous fits, partial PDFs and Bragg files, then
+  fractional-coordinate exports. Only then does the chooser try the two readings of
+  `box_Xray_PDF1.csv`, first `box` and finally `box_Xray`.
   [Run Dashboard Step 3](run-dashboard.md#step-3--pick-the-structure-file-and-the-run-control-dat)
   lists the exact endings. Ties go by lower-cased output name, then stem. If nothing matches,
   **the first usable `.rmc6f` by name is used**.

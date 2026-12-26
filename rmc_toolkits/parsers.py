@@ -1193,7 +1193,7 @@ _RUN_OUTPUT_PATTERNS = (
     (1, re.compile(r"(.+)-EXAFS-.+_[QR]_OUTPUT\.csv")),
     (1, re.compile(r"(.+)_FT_XFQ[0-9]+\.csv")),
     (1, re.compile(r"(.+)_[FS]Q[0-9]+\.csv")),
-    (1, re.compile(r"(.+)_Xray_PDF[0-9]*\.csv")),
+    (3, re.compile(r"(.+)_Xray_PDF[0-9]*\.csv")),
     (1, re.compile(r"(.+)_PDF(?:partials|[0-9]*)\.csv")),
     (2, re.compile(r"Frac_coord_(.+)\.txt")),
 )
@@ -1202,8 +1202,9 @@ _RUN_OUTPUT_PATTERNS = (
 def run_stem_from_output_name(name: str) -> tuple[int, str] | None:
     """``(priority, stem)`` of an RMCProfile output file name, or ``None``.
 
-    ``<stem>-NN.log`` names the run most reliably (priority 0), then the fit
-    and partial CSVs (1), then ``Frac_coord_<stem>.txt`` (2).
+    Logs rank first (0), then fits, partials and Bragg (1), then fractional
+    coordinates (2). An ambiguous ``<stem>_Xray_PDF<n>.csv`` (number optional)
+    gives ``(3, stem)``. Only the folder chooser tries the second reading.
     """
     for priority, pattern in _RUN_OUTPUT_PATTERNS:
         match = pattern.fullmatch(name)
@@ -1222,16 +1223,14 @@ def run_stem_from_output_name(name: str) -> tuple[int, str] | None:
 def find_run_configuration(directory: str | Path) -> Path:
     """The ``.rmc6f`` of a run folder: the one rule for the web app and the CLIs.
 
-    A run folder often holds more than one configuration -- e.g. the input
-    supercell ``<compound>.rmc6f`` beside the refined ``<compound>_5K.rmc6f``.
-    The run's own outputs (``<stem>-NN.log``, ``<stem>_PDFpartials.csv`` ...)
-    name the refined one: the ``.rmc6f`` whose stem matches the
-    highest-priority output wins (ties by lower-cased output name); with no
-    match, the first by name. A 0-byte or marker-less candidate (left by a
-    killed run, see :func:`rmc6f_problem`) never hides a usable one; with no
-    usable candidate at all the same rule still names one, so the caller's
-    reader can report what is wrong with it. Mirrors ``chooseStructureFile()``
-    in browserData.js.
+    The highest-priority matching output wins, then lower-cased output name
+    and stem. For ``box_Xray_PDF1.csv`` try ``box`` (3) before ``box_Xray`` (4).
+    With no match, take the first model by name.
+
+    Empty files and files without an Atoms marker (see :func:`rmc6f_problem`)
+    never hide a usable model. If none is usable, the same rule still names
+    one so the reader can report the problem. Mirrors ``chooseStructureFile()``
+    in browserData.js for a single folder.
     """
     directory = Path(directory)
     all_rmc6f = sorted(directory.glob("*.rmc6f"))
@@ -1245,7 +1244,10 @@ def find_run_configuration(directory: str | Path) -> Path:
             continue
         match = run_stem_from_output_name(item.name)
         if match:
-            output_stems.append((match[0], item.name.lower(), match[1]))
+            priority, stem = match
+            output_stems.append((priority, item.name.lower(), stem))
+            if priority == 3:
+                output_stems.append((4, item.name.lower(), stem + "_Xray"))
     for _, _, stem in sorted(output_stems):
         if stem in by_stem:
             return by_stem[stem]
