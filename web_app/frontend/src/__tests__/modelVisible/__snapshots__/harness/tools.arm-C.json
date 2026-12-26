@@ -244,7 +244,7 @@
     "type": "function",
     "function": {
       "name": "detect_symmetry",
-      "description": "Run the space-group finder on the average structure (the folded reference sites) at a position tolerance in Å, as the Detected SG card does: group, number (only when it is certain), operations, and the Wyckoff orbits. Does not change the card.",
+      "description": "Run the space-group finder on the average structure (the folded reference sites) at a position tolerance in Å, as the Detected SG card does: group, number (only when it is certain), operations, and the Wyckoff orbits; sites are equal only if their fillings agree within chance. Does not change the card.",
       "parameters": {
         "type": "object",
         "properties": {

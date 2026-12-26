@@ -66,9 +66,9 @@ separates from the spread thermal motion adds: the average-structure basis
 (``structure_basis``: one site per reference number at its mean position
 ``mean`` in the unit cell, lattice / supercell), each centre site's polyhedron
 from the same window and the same search. A site counts as the species that
-holds most of its copies (ties to the code-point first symbol, the PCA
-engine's site label; the basis's ``el``, its first atom's species, is what the
-symmetry finder reads). Every index is non-negative and is 0 (``<lambda>``: 1)
+holds most of its copies (ties to the code-point first symbol). Distortion
+and PCA both include Va in this choice, even where the symmetry basis
+names the site by a real element. Every index is non-negative and is 0 (``<lambda>``: 1)
 only for a regular polyhedron, so thermal motion and any disorder the average
 folds away raise the configuration's values but not the average's: a
 distortion the average polyhedron carries too is static, one only the
@@ -89,7 +89,7 @@ from typing import Sequence
 import numpy as np
 
 from .parsers import Rmc6fAtom, parse_rmc6f_atoms, read_cell_vectors
-from .structure_basis import structure_basis
+from .structure_basis import site_species, structure_basis
 from .triplets import WINDOW_TOL, _Bonds, _neighbor_bonds, _sort_by_center, coordination_summary
 
 #: Work budget of one app request: the bonds the window holds, counted by a
@@ -197,11 +197,6 @@ def _validate_window(r_min, r_max) -> tuple[float, float]:
     if not (math.isfinite(lo) and math.isfinite(hi)) or lo < 0 or hi <= lo:
         raise ValueError(f"window must be 0 <= r_min < r_max, got [{r_min}, {r_max}]")
     return lo, hi
-
-
-def site_species(element_counts: dict) -> str:
-    """The species holding most of a site's copies, ties to the code-point first symbol."""
-    return min(element_counts.items(), key=lambda item: (-item[1], item[0]))[0]
 
 
 def _quantile(ordered: np.ndarray, q: float) -> float:

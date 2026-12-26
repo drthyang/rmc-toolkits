@@ -23,8 +23,8 @@ Cases:
 * a synthetic configuration in an oblique (triclinic) cell, 4 x 4 x 2 cells, its
   atom lines shuffled so no site's copies are contiguous: a site at x ~ 0 and
   z ~ 1 whose copies straddle the cell edge, a 20/12 Nb/Ta mixed site whose
-  first line in the file is the minority Ta (``el`` is the first atom's
-  element), a split site with unequal wells (its arithmetic ``mean`` leaves
+  first line in the file is the minority Ta (majority Nb), a tied In/Ga site
+  with In first, a Cu site with more Va than Cu, a split site with unequal wells (its arithmetic ``mean`` leaves
   the circular-mean ``frac``), a correlated anisotropic site (off-diagonal
   ``covFrac``), a site whose copies all sit exactly on it, a one-copy site
   (zero covariance), reference numbers out of order, and three coords-only
@@ -85,8 +85,9 @@ SITES = [
     (1, [("Nb", 20), ("Ta", 12)], (0.31, 0.62, 0.18), _gaussian(0.008)),
     (7, [("Se", 32)], (0.61, 0.52, 0.28), _split),
     (4, [("Se", 32)], (0.82, 0.21, 0.57), _correlated),
-    (12, [("Ga", 32)], (0.5, 0.25, 0.75), _still),
+    (12, [("In", 16), ("Ga", 16)], (0.5, 0.25, 0.75), _still),
     (9, [("Te", 1)], (0.83, 0.14, 0.66), _gaussian(0.01)),
+    (15, [("Cu", 12), ("Va", 20)], (0.2, 0.35, 0.68), _gaussian(0.01)),
 ]
 COORDS_ONLY = [("O", (0.11, 0.42, 0.93)), ("O", (0.71, 0.05, 0.38)), ("O", (0.47, 0.88, 0.02))]
 
@@ -121,10 +122,11 @@ def synthetic_config_text(seed: int = 2026) -> str:
         records.append((None, element, np.asarray(fraction) / supercell, None))
     order = rng.permutation(len(records))
     records = [records[index] for index in order]
-    # The mixed site's first line in the file is its minority species.
-    mixed = [index for index, record in enumerate(records) if record[0] == 1]
-    first_ta = next(index for index in mixed if records[index][1] == "Ta")
-    records[mixed[0]], records[first_ta] = records[first_ta], records[mixed[0]]
+    # Both the minority and the code-point later species appear first.
+    for ref, element in [(1, "Ta"), (12, "In")]:
+        mixed = [index for index, record in enumerate(records) if record[0] == ref]
+        first = next(index for index in mixed if records[index][1] == element)
+        records[mixed[0]], records[first] = records[first], records[mixed[0]]
     lines = []
     for number, (reference, element, coord, cell) in enumerate(records, start=1):
         position = f"{coord[0]:.15f} {coord[1]:.15f} {coord[2]:.15f}"

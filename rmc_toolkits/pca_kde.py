@@ -62,6 +62,7 @@ import numpy as np
 from scipy.stats import chi2
 
 from .parsers import Rmc6fParseReport, iter_rmc6f_atoms, read_cell_vectors
+from .structure_basis import site_species
 
 # Cap on the number of cloud points fed to the KDE (the ADP table never
 # subsamples). A site in an n x n x n box has n^3 copies, so this binds for
@@ -302,10 +303,7 @@ def _site_compositions(
         composition = counts[index]
         composition[element] = composition.get(element, 0) + 1
     ordered = tuple(dict(sorted(composition.items())) for composition in counts)
-    labels = [
-        min(composition, key=lambda name: (-composition[name], name)) if composition else ""
-        for composition in ordered
-    ]
+    labels = [site_species(composition) if composition else "" for composition in ordered]
     return ordered, labels
 
 

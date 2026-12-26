@@ -7,7 +7,7 @@ Each convention ``structureFromRmc6f()`` (``browserData.js``) follows is pinned
 here on a configuration small enough to work by hand -- the circular-mean
 centre of a site that straddles the cell edge, the arithmetic mean unwrapped
 about it, the population (divide by n) covariance, the rms displacement through
-the full metric of an oblique cell, the first atom's element for a mixed site,
+the full metric of an oblique cell, the majority element for a mixed site,
 coords-only atoms left out, sites sorted by reference number, and
 ``Math.round``'s ties -- so the parity golden
 (``tests/generate_structure_basis_fixture.py``) holds two runtimes that agree
@@ -32,6 +32,7 @@ import unittest
 import numpy as np
 
 from rmc_toolkits import MAX_BASIS_SITES, basis_site_count, read_structure_basis, structure_basis
+from rmc_toolkits.distortion import site_species
 from rmc_toolkits.parsers import parse_rmc6f_atoms
 from rmc_toolkits.structure_basis import _round_half_up
 
@@ -127,16 +128,28 @@ class StructureBasisConventionTests(unittest.TestCase):
         self.assertAlmostEqual(site["dispA"], 0.1, delta=1e-12)
         np.testing.assert_allclose(site["covFrac"], [[1e-4, 1e-4, 0.0], [1e-4, 1e-4, 0.0], [0.0, 0.0, 0.0]], atol=1e-15)
 
-    def test_a_mixed_site_is_its_first_atom_species_with_every_count(self):
+    def test_a_mixed_site_is_its_majority_species_with_every_count(self):
         lines = [
             _line(1, "Ta", 5, 0.1, 0.2, 0.3),
             _line(2, "Nb", 5, 0.1, 0.2, 0.3),
             _line(3, "Nb", 5, 0.1, 0.2, 0.3),
         ]
         (site,) = _basis(_config(lines, supercell=(1, 1, 1)))
-        self.assertEqual(site["el"], "Ta")
+        self.assertEqual(site["el"], "Nb")
         self.assertEqual(site["count"], 3)
         self.assertEqual(list(site["elementCounts"].items()), [("Ta", 1), ("Nb", 2)])
+
+    def test_vacancies_keep_their_counts_and_distortion_label(self):
+        sites = _basis(_config([
+            _line(1, "Va", 1, 0.1, 0.2, 0.3),
+            _line(2, "Va", 1, 0.1, 0.2, 0.3),
+            _line(3, "Ge", 1, 0.1, 0.2, 0.3),
+            _line(4, "Fe", 1, 0.1, 0.2, 0.3),
+            _line(5, "Va", 2, 0.5, 0.5, 0.5),
+        ], supercell=(5, 5, 5)))
+        self.assertEqual([row["el"] for row in sites], ["Fe", "Va"])
+        self.assertEqual(sites[0]["elementCounts"], {"Va": 2, "Ge": 1, "Fe": 1})
+        self.assertEqual(site_species(sites[0]["elementCounts"]), "Va")
 
     def test_sites_are_sorted_by_reference_number_whatever_the_file_order(self):
         lines = [

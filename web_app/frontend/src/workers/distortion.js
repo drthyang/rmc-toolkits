@@ -26,7 +26,10 @@
 // cell), a site counting as its majority species (ties to the code-point first).
 // Each statistic is summarised as { count, mean, sd, p10, median, p90 }.
 
+import { siteSpecies } from '../siteLabel.js';
 import { coordinationSummaryOf, countPatterns, neighborBonds, WINDOW_TOL } from './triplets.js';
+
+export { siteSpecies };
 
 // Work budget of one app request (mirrors APP_MAX_BONDS in distortion.py; the
 // fixture pins the two equal): the bonds the window holds, counted before any
@@ -81,11 +84,6 @@ const capitalize = (symbol) => {
 };
 
 const byCodePoint = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-
-/** The species holding most of a site's copies, ties to the code-point first symbol. */
-export const siteSpecies = (elementCounts) => Object.entries(elementCounts).reduce((best, entry) => (
-    entry[1] > best[1] || (entry[1] === best[1] && entry[0] < best[0]) ? entry : best
-))[0];
 
 const quantile = (ordered, q) => {
     const position = (ordered.length - 1) * q;

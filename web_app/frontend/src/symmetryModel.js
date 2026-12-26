@@ -8,6 +8,7 @@
 // returns a space-group description + tolerance ladder for the UI.
 
 import { spaceGroupAtTolerance, symmetryLadder, siteOrbits, operationEstimate } from './symmetry.js';
+import { orbitFilling, withSiteCounts } from './siteFillings.js';
 import { assignWyckoffLetters } from './wyckoff.js';
 
 /**
@@ -24,6 +25,8 @@ export const MAX_SYMMETRY_SITES = 2000;
 // The number of average sites: the basis's, or, for a server folder above the cap, the
 // count /api/structure sends in place of the rows (`basisOmitted.sites`).
 const siteCount = (structure) => structure?.basis?.length || structure?.basisOmitted?.sites || 0;
+
+const cellCount = structure => structure.supercell.reduce((n, v) => n * v, 1);
 
 const tooLarge = (structure) => siteCount(structure) > MAX_SYMMETRY_SITES;
 
@@ -111,7 +114,9 @@ function lettersInSetting(sg, found, basis, A, tol) {
 /**
  * The finder's full result at a cartesian tolerance `tol` (Å), for callers that need more
  * than the card's summary (the symmetry-averaged CIF export, averageStructure.js):
- *   { A, sg, found, positions }
+ *   { A, sg, basis, N, found, positions, fillings }
+ * N = unit cells in the box, basis includes full counts for legacy rows.
+ * fillings holds the pooled mixed-site shares and any position-only group.
  * A = the conventional cell (rows, Å); sg = spaceGroupAtTolerance's group (closed within
  * its residuals, not always exactly: symmetry.js productTable) with its operations
  * {R, t, residual} in A's fractional basis and the standard `setting` it was named in
@@ -143,17 +148,35 @@ export function analyseSymmetry(structure, tol = 0.2) {
   }
   // Detected in the ladder's own pass (pairing and near-duplicate radii of LADDER_TOL_MAX),
   // then walked to tol: the headline is then exactly the ladder's group at tol.
-  const sg = spaceGroupAtTolerance(A, structure.basis, tol, Math.max(tol, LADDER_TOL_MAX));   // closed within its residuals, or 'undetermined'
+  const N = cellCount(structure);
+  const basis = structure.basis.map(s => withSiteCounts(s, N));
+  const sg = spaceGroupAtTolerance(A, basis, tol, Math.max(tol, LADDER_TOL_MAX), N);   // closed within its residuals, or 'undetermined'
   // No operation at all (a broken lattice): no orbits either — not one orbit per site.
-  const found = sg.ops.length ? siteOrbits(A, structure.basis, sg.ops, tol) : [];
-  const positions = lettersInSetting(sg, found, structure.basis, A, tol);
-  return { A, sg, found, positions };
+  const found = sg.ops.length ? siteOrbits(A, basis, sg.ops, tol) : [];
+  const positions = lettersInSetting(sg, found, basis, A, tol);
+  const fillings = {};
+  const mixed = [];
+  for (const orbit of found) {
+    const filling = orbitFilling(orbit.index.map(i => basis[i]), N);
+    if (filling) {
+      orbit.filling = filling;
+      // A site of nothing but Va is neither mixed nor partly empty.
+      if (Object.keys(filling).length > 1) mixed.push(filling);
+    }
+  }
+  if (mixed.length) fillings.mixedFillings = mixed;
+  if (sg.positionOnlyGroup) {
+    fillings.positionOnlyGroup = sg.positionOnlyGroup;
+    fillings.fillingDifference = sg.fillingDifference;
+  }
+  return { A, sg, basis, N, found, positions, fillings };
 }
 
 /**
  * Space group of a parsed structure at a cartesian tolerance `tol` (Å):
  *   { spaceGroup, spaceGroupNumber, pointGroup, centering, nSpace, nPoint,
- *     maxResidual, orbits:[{ element, size, site, rep, wyckoff, wyckoffMultiplicity, members }] }
+ *     maxResidual, positionOnlyGroup?, fillingDifference?, mixedFillings?,
+ *     orbits:[{ element, size, site, rep, wyckoff, wyckoffMultiplicity, members, filling? }] }
  * Returns null when the structure has no basis (not yet loaded / no reference sites).
  * `size` is the orbit's multiplicity in the GIVEN cell; `wyckoff` is the letter in the
  * standard cell the group is named in and `wyckoffMultiplicity` the multiplicity there
@@ -176,8 +199,10 @@ export function describeSymmetry(structure, tol = 0.2) {
     // Indices into structure.basis, so callers can aggregate per-site data
     // (e.g. rms displacements) over each orbit's member sites.
     members: o.index,
+    ...(o.filling && { filling: o.filling }),
   }));
   return {
+    ...analysis.fillings,
     spaceGroup: sg.spaceGroup,
     spaceGroupNumber: sg.spaceGroupNumber,
     pointGroup: sg.pointGroup,
@@ -194,7 +219,7 @@ export function toleranceLadder(structure, tolMax = 1.0) {
   if (!structure?.basis?.length || !structure?.latticeVectors || tooLarge(structure)) return [];
   const A = conventionalCell(structure);
   if (overBudget(A, structure.basis, tolMax).exceeds) return [];
-  return symmetryLadder(A, structure.basis, tolMax);
+  return symmetryLadder(A, structure.basis, tolMax, tolMax, cellCount(structure));
 }
 
 /**

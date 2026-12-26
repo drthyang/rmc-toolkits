@@ -37,9 +37,8 @@ element) contributes, in file order, with ``x`` its fractional box coordinate an
   sqrt(3 U_iso) in the PCA page's terms);
 * ``count`` -- the copies of every species; ``elementCounts`` -- the copies per
   species, in the order the species first appear;
-* ``el`` -- the element of the FIRST atom in the file that carries the reference
-  number. A mixed or swapped site is handed to the finder as that one species
-  (``elementCounts`` has them all; docs/algorithms/run-dashboard.md, Part A Step 5).
+* ``el`` -- the most abundant real element, ties to the code-point first symbol;
+  ``Va`` (an empty place listed as an atom) only where the site holds nothing else.
 
 Sites come sorted by reference number, as
 ``{el, referenceNumber, frac, dispA, count, elementCounts, mean, covFrac}``.
@@ -95,6 +94,14 @@ def _round_half_up(values: np.ndarray) -> np.ndarray:
 def _at_least_zero(values: np.ndarray) -> np.ndarray:
     """``Math.max(value, 0)`` elementwise: NaN stays NaN; -0 and every negative value give +0."""
     return np.where((values > 0.0) | np.isnan(values), values, 0.0)
+
+
+def site_species(element_counts: dict, *, ignore_va: bool = False) -> str:
+    """The species holding most of a site's copies, ties to the code-point first symbol."""
+    candidates = element_counts.keys()
+    if ignore_va and len(element_counts) > 1:
+        candidates = candidates - {"Va"}
+    return min(candidates, key=lambda el: (-element_counts[el], el))
 
 
 def structure_basis(atoms: Iterable[Rmc6fAtom], lattice_vectors, supercell) -> list[dict]:
@@ -157,18 +164,15 @@ def structure_basis(atoms: Iterable[Rmc6fAtom], lattice_vectors, supercell) -> l
         np.column_stack([c[4], c[5], diagonal[2]]),
     ], axis=1)
 
-    first_element: list[str | None] = [None] * n_sites
     element_counts: list[dict[str, int]] = [{} for _ in range(n_sites)]
     for atom, site in zip(referenced, site_index.tolist()):
         element = atom["element"]
-        if first_element[site] is None:
-            first_element[site] = element
         tally = element_counts[site]
         tally[element] = tally.get(element, 0) + 1
 
     return [
         {
-            "el": species,
+            "el": site_species(tally, ignore_va=True),
             "referenceNumber": number,
             "frac": centre,
             "dispA": spread,
@@ -177,8 +181,8 @@ def structure_basis(atoms: Iterable[Rmc6fAtom], lattice_vectors, supercell) -> l
             "mean": average,
             "covFrac": covariance,
         }
-        for species, number, centre, spread, copies, tally, average, covariance in zip(
-            first_element, site_numbers.tolist(), frac.tolist(), disp.tolist(), counts.tolist(),
+        for number, centre, spread, copies, tally, average, covariance in zip(
+            site_numbers.tolist(), frac.tolist(), disp.tolist(), counts.tolist(),
             element_counts, mean.tolist(), cov.tolist(),
         )
     ]
