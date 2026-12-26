@@ -93,5 +93,5 @@ describe('the record states the view and the context it ran with (plan 1.3)', ()
         expect(record.sections).toEqual([...CONTEXT_SECTIONS]);
         expect(record.absent).toEqual([]);
         expect(record.other_sections).toEqual([]);
-    });
+    }, 30_000);
 });

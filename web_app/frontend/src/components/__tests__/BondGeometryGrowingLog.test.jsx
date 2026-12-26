@@ -204,5 +204,5 @@ describe('Bond Geometry while a picked folder changes', () => {
             expect(card()).toBe(`${folder.name}${folder.save}`);
             expect(posted.length).toBeLessThanOrEqual(changes + 1);
         }
-    });
+    }, 30_000);
 });

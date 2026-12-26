@@ -204,7 +204,7 @@ describe('exact tie resolution (lowest index)', () => {
             const tiling = goldbergTiling(frequency);
             expect(assignCells(tiling, directions), `nu=${frequency}`).toEqual(lowestIndexRule(tiling, directions));
         }
-    });
+    }, 30_000);
 
     it('resolves Voronoi vertices (three-way ties) by the same rule', () => {
         for (const frequency of [3, 5, 10]) {

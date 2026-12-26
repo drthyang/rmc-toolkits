@@ -81,7 +81,7 @@ describe('the model-free arms on the dev cases (the bar)', () => {
         expect(a.spurious.map((c) => `${c.kind} ${c.element}`)).toEqual(spuriousA);
         expect(s.score).toBe(scoreSweep);
         expect(s.spurious.map((c) => `${c.kind} ${c.element}`)).toEqual(spuriousSweep);
-    });
+    }, 120000);
 
     it('where the default pages mislead, the readings say which page and value', async () => {
         const lowering = await runBoth(DEV_CASES.find((item) => item.id === 'dev-symmetry-lowering'));

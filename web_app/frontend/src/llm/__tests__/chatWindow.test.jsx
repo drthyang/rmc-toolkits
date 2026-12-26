@@ -263,7 +263,7 @@ describe('the chat window', () => {
         type(field, '春');
         await enter(field, { keyCode: 229 });
         await act(async () => {
-            field.form.querySelector('button').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+            field.form.querySelector('button').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
         });
         expect(find('.is-waiting')).toBeNull();
     });

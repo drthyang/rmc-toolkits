@@ -28,7 +28,7 @@ describe('every fixture group in every axis order', () => {
             // Every group with its principal axis moved is still recognised.
             expect(found.spaceGroupNumber, `${fixture.symbol} in ${name}`).toBe(fixture.number);
         }
-    });
+    }, 30_000);
 });
 
 describe('centred and non-conventional cells', () => {

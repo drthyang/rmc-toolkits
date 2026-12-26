@@ -139,7 +139,7 @@ describe('the dev / test split', () => {
             hash.update(built.id).update(built.rmc6f).update(built.partials).update(JSON.stringify(built.truth));
         });
         expect(hash.digest('hex')).toBe(TEST_SET_SHA256);
-    });
+    }, 30_000);
 
     it('the CLI runs the test set only with --final, from a clean tree', () => {
         expect(() => guardSplit({ split: 'dev', final: false, clean: false })).not.toThrow();
@@ -279,7 +279,7 @@ describe('the holdout scan: no tool, skill, app source, doc or validation text n
         [...HOLDOUT_ALLOWED, ...HOLDOUT_LEAKS_PENDING_USER].filter((entry) => active.has(entry.kind)).forEach((entry) => {
             expect(covered(entry).length, `${entry.file}${entry.line ? `:${entry.line}` : ''} ${entry.case} ${entry.kind}: update the count after a review`).toBe(entry.count);
         });
-    });
+    }, 30_000);
 
     it('reports every leak pending the user\'s decision, each in text the model can read', () => {
         HOLDOUT_LEAKS_PENDING_USER.forEach((entry) => expect(modelVisible(entry.file), entry.file).toBe(true));

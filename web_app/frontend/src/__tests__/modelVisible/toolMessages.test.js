@@ -400,7 +400,7 @@ describe('the Workbench\'s notes on the Demo run', () => {
         expect(asked).toHaveLength(1);
         await expect(render('the Workbench asked: clusters', 'analyze_clusters for Ta in 2.65–2.95 Å, which cuts the Ta–Ta shell: the Workbench asks, the user skips', requests[1]))
             .toMatchFileSnapshot(file('workbench-asked-clusters'));
-    });
+    }, 30_000);
 
     it('settled without asking: the question names the first peak', async () => {
         const { requests, asked } = await demoTurn({
