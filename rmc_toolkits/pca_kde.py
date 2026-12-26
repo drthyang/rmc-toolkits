@@ -155,7 +155,6 @@ class SiteDisplacements:
     atom_elements: np.ndarray | None = None  # (N,) each row's own species
     element_counts: tuple[dict[str, int], ...] | None = None  # (S,) composition per site
     parse_warning: str | None = None  # Rmc6fParseReport.warning() of the atom section
-    label_warnings: tuple[str, ...] = ()  # site_labels: site and cell labels that do not fit the positions
     cell_indices: np.ndarray | None = None  # (N, 3) int: each row's box copy (cell)
     # (S, 3) the average site position NOT wrapped into [0, 1): an atom of the
     # site in cell n sits at (n + site_cell_fractional) / supercell on average.
@@ -163,6 +162,7 @@ class SiteDisplacements:
     # 0.9999 but site_cell_fractional -0.0001; pairing atoms by cell must use
     # the latter.
     site_cell_fractional: np.ndarray | None = None
+    label_warnings: tuple[str, ...] = ()  # site_labels: site and cell labels that do not fit the positions
 
     @property
     def species(self) -> list[str]:
@@ -289,11 +289,11 @@ def load_site_displacements(rmc6f_path: str | Path) -> SiteDisplacements:
         atom_elements=atom_elements,
         element_counts=element_counts,
         parse_warning=report.warning(),
+        cell_indices=cells_array.astype(int),
+        site_cell_fractional=site_mean * supercell,
         label_warnings=tuple(report_sentences(
             label_report(references, cells_array, coords_array, elements, lattice_vectors, supercell)
         )),
-        cell_indices=cells_array.astype(int),
-        site_cell_fractional=site_mean * supercell,
     )
 
 

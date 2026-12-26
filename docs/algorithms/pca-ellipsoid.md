@@ -234,8 +234,8 @@ change no number. They report
 
 $\mathbf u_n$ is the displacement defined above, the one $\mathbf U$ is computed from: the same unwrap,
 and the same plain mean with the wrongly labelled atoms in it. The sentences are the payloads'
-`labelWarnings` (`[]` when the labels fit): `/api/structure`, `/api/pca/sites`, `/api/pca/orientation` and
-the browser's equivalents. The Problems section lists them ("Atom labels") on the PCA Ellipsoid,
+`labelWarnings` (`[]` when the labels fit): `/api/structure`, `/api/pca/sites`, `/api/pca/orientation`,
+`/api/clusters`, `/api/modulations`, `/api/distortion` and the browser's equivalents. The Problems section lists them ("Atom labels") on the PCA Ellipsoid,
 Displacement Directions and Bond Geometry pages and beside the Detected SG card, and the Copilot
 gets them with every result that rests on the labels. The site table and the average structure use a
 label differently. A wrong **cell** changes $\mathbf U$ but not the space group, because the average

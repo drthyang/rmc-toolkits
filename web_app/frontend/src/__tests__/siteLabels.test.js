@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { structureFromRmc6f } from '../browserData';
 import { buildCopilotTools } from '../copilotTools';
 import { buildRunContext } from '../llm/context/runContext';
+import { toolMessage } from '../llm/copilot/tools';
 import { parseRmc6fAtoms, readRmc6fCellVectors } from '../rmc6f';
 import { labelReport, labelWarnings, reportSentences } from '../siteLabels';
 import { describeSymmetry } from '../symmetryModel';
@@ -50,21 +51,30 @@ describe('the label check, held to the Python engine', () => {
 describe('the payloads warn about the labels their numbers use', () => {
     const payloads = async (name) => {
         const request = engine(name);
-        const orientation = await request('orientation', { element: 'Ga' });
-        return [structureOf(name), await request('sites'), orientation].map((payload) => payload.labelWarnings);
+        const results = await Promise.all([
+            request('sites'), request('orientation', { element: 'Ga' }),
+            request('distortion', { centre: 'Se', ligand: 'Ga', rMin: 3.5, rMax: 5 })
+        ]);
+        return [structureOf(name), ...results].map((payload) => payload.labelWarnings);
     };
 
     it('none for clean labels, the same sentences everywhere for wrong ones', async () => {
-        expect(await payloads('honest')).toEqual([[], [], []]);
+        const grids = (name) => Promise.all([
+            engine(name)('clusters', { element: 'Se', rMin: 3.5, rMax: 5 }), engine(name)('modulations')
+        ]).then((results) => results.map((payload) => payload.labelWarnings));
+        expect(await payloads('honest')).toEqual([[], [], [], []]);
+        expect(await grids('honest')).toEqual([[], []]);
         const said = sentencesOf('wrong cell on one atom');
         expect(said).toHaveLength(2);
-        expect(await payloads('wrong cell on one atom')).toEqual([said, said, said]);
+        expect(await payloads('wrong cell on one atom')).toEqual([said, said, said, said]);
+        expect(await grids('wrong cell on one atom')).toEqual([said, said]);
     });
 
-    it('a file with half its atoms or fewer labelled: only the average structure reads the labels', async () => {
+    it('a file with half its atoms or fewer labelled: only the average structure and the distortion read the labels', async () => {
         // The site table is then rebuilt from the positions, without any label.
         expect((await engine('a third labelled')('sites')).reconstructed).toBe(true);
-        expect(await payloads('a third labelled')).toEqual([sentencesOf('a third labelled'), [], []]);
+        const said = sentencesOf('a third labelled');
+        expect(await payloads('a third labelled')).toEqual([said, [], [], said]);
     });
 });
 
@@ -95,6 +105,37 @@ describe('the Copilot', () => {
         for (const [tool, call] of Object.entries(calls)) {
             expect(await saidBy(call, sentencesOf(name)), tool)
                 .toEqual(tool === 'compute_bond_angles' ? [] : sentencesOf(name));
+        }
+    });
+
+    it('an engine\'s result has the warnings of the file it read, not of the loaded structure', async () => {
+        // Live Data: the loaded structure can be an older read of the file.
+        const wrong = 'wrong cell on one atom';
+        const said = sentencesOf(wrong);
+        for (const [read, loaded, expected] of [[wrong, 'honest', said], ['honest', wrong, []]]) {
+            const calls = callsOf(read, structureOf(loaded));
+            for (const tool of [...SITE_TOOLS, 'polyhedral_distortion', 'analyze_clusters', 'analyze_modulations']) {
+                expect(await saidBy(calls[tool], said), `${tool}, ${read}`).toEqual(expected);
+            }
+            // The space group is found in the loaded structure itself.
+            const ofStructure = expected.length ? [] : said;
+            for (const tool of ['detect_symmetry', 'measure_symmetry_lowering']) {
+                expect(await saidBy(calls[tool], said), `${tool}, ${loaded}`).toEqual(ofStructure);
+            }
+        }
+    });
+
+    it('takes no room from the data of a full result, whose rows are the same without the sentences', async () => {
+        const said = sentencesOf('wrong cell on one atom');
+        for (const [tool, call] of Object.entries(callsOf('wrong cell on one atom'))) {
+            const { data, checks } = await call();
+            const plain = checks.filter(({ text }) => !said.includes(text));
+            const whole = toolMessage({ data, checks: plain }, { budget: 1e6 }).content.length;
+            for (const budget of [whole, Math.round(0.8 * whole)]) {
+                const sent = toolMessage({ data, checks }, { budget });
+                expect(sent.data, tool).toEqual(toolMessage({ data, checks: plain }, { budget }).data);
+                expect(JSON.parse(sent.content).checks, tool).toEqual(checks.map(({ level, text }) => ({ level, text })));
+            }
         }
     });
 

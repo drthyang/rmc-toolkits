@@ -89,6 +89,7 @@ from typing import Sequence
 import numpy as np
 
 from .parsers import Rmc6fAtom, parse_rmc6f_atoms, read_cell_vectors
+from .site_labels import label_warnings
 from .structure_basis import structure_basis
 from .triplets import WINDOW_TOL, _Bonds, _neighbor_bonds, _sort_by_center, coordination_summary
 
@@ -152,7 +153,8 @@ class DistortionConfiguration:
     ``lattice_vectors`` the (3, 3) supercell rows in angstrom; ``supercell``
     its tiling; ``basis`` the average-structure basis (``structure_basis``
     rows; empty for a coords-only file); ``parse_warning`` what the ``.rmc6f``
-    grammar skipped, or None.
+    grammar skipped, or None; ``label_warnings`` the labels that do not fit the
+    positions (``site_labels``: the basis averages by them).
     """
 
     fractional: np.ndarray
@@ -161,6 +163,7 @@ class DistortionConfiguration:
     supercell: np.ndarray
     basis: tuple[dict, ...]
     parse_warning: str | None = None
+    label_warnings: tuple[str, ...] = ()
 
 
 def distortion_configuration(
@@ -175,6 +178,7 @@ def distortion_configuration(
         supercell=np.asarray(supercell, dtype=float).reshape(3),
         basis=tuple(structure_basis(atoms, lattice_vectors, supercell)),
         parse_warning=parse_warning,
+        label_warnings=tuple(label_warnings(atoms, lattice_vectors, supercell)),
     )
 
 
@@ -474,10 +478,12 @@ def polyhedral_distortion_from_file(
     max_bonds: int | None = None,
 ) -> dict:
     """:func:`polyhedral_distortion` of an ``.rmc6f`` file, read afresh, plus
-    ``parseWarning`` (what the shared grammar skipped, or None). Callers that
+    ``parseWarning`` (what the shared grammar skipped, or None) and
+    ``labelWarnings`` (labels that do not fit the positions, or []). Callers that
     cache it key the cache on the file's content signature, as ``app.py``'s
     ``_DISTORTION_CACHE`` does."""
     config = read_distortion_configuration(path)
     result = polyhedral_distortion(config, centre, ligand, r_min, r_max, max_bonds=max_bonds)
     result["parseWarning"] = config.parse_warning
+    result["labelWarnings"] = list(config.label_warnings)
     return result

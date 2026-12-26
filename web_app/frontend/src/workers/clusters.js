@@ -320,7 +320,8 @@ export const clusterDistortion = (parsed, element, [rmin, rmax], { shuffles = DE
         isolatedSites: isolated,
         templates: [],
         kinds: [],
-        parseWarning: parsed.parseWarning ?? null
+        parseWarning: parsed.parseWarning ?? null,
+        labelWarnings: parsed.labelWarnings
     };
     if (extended || !templates.length) {
         result.verdict = noClusterVerdict(extended ? 'extended_network' : 'no_clusters');

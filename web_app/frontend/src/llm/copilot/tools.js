@@ -50,7 +50,9 @@ import { parseToolArguments, validateToolArguments } from './toolCalls';
 // `data` is the compact JSON the model reads (never a raw engine payload);
 // `checks` are deterministic verdicts on the full result, each
 // `{ level: 'ok' | 'note' | 'warn' | 'fail', text }`: a `fail` check is the
-// tool's own refusal ("this does not answer as asked"). `facts` (optional, not
+// tool's own refusal ("this does not answer as asked"); `unbudgeted: true`
+// (optional, never sent) leaves the check's length out of the result's budget,
+// so that it takes no room from the data. `facts` (optional, not
 // sent to the model) are machine-readable findings the final answer must not
 // contradict: one key per row of the verification's facts catalogue
 // (verification/facts.js FACTS: each key, the tools that return it, its shape
@@ -337,7 +339,7 @@ export const budgetJson = (value, budget) => JSON.stringify(fitToBudget(value, b
  * The tool message the model reads for a result: its ref (with no error),
  * the error, the note, the checks and the data fitted to `budget` characters
  * less the rest, in that key order. Checks are never trimmed: they are the
- * verdict. Returns the message text and the data as fitted (null with an
+ * verdict; an `unbudgeted` one comes on top of the budget. Returns the message text and the data as fitted (null with an
  * error), which the step shows as the result sent to the model and the ref
  * resolves to. The status and the choice are never sent.
  */
@@ -347,8 +349,10 @@ export const toolMessage = ({ data, checks, error, note }, { budget, ref = null 
     if (ref && !error) message.ref = ref;
     if (error) message.error = error;
     if (note) message.note = note;
-    if (checks?.length) message.checks = checks;
+    const budgeted = checks?.filter((check) => !check.unbudgeted);
+    if (budgeted?.length) message.checks = budgeted;
     const head = JSON.stringify(message).length;
+    if (checks?.length > (budgeted?.length ?? 0)) message.checks = checks.map(({ level, text }) => ({ level, text }));
     if (!error) message.data = fitToBudget(data, Math.max(400, budget - head));
     return { content: JSON.stringify(message), data: error ? null : message.data };
 };

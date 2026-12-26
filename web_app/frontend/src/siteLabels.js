@@ -29,7 +29,7 @@ const angstrom = (value) => {
 };
 
 // NumPy's round: a half goes to the even number.
-const roundHalfEven = (value) => {
+export const roundHalfEven = (value) => {
     const rounded = Math.round(value);
     return Math.abs(value % 1) === 0.5 && rounded % 2 !== 0 ? rounded - 1 : rounded;
 };

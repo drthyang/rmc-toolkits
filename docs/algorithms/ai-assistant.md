@@ -1479,11 +1479,12 @@ not answer as asked". A tool is offered only when its inputs exist.
 
 **Atom labels.** When site numbers or cells in the `.rmc6f` do not fit the positions
 ([pca-ellipsoid.md, Step 1](pca-ellipsoid.md#step-1--parse-rmc6f-into-per-site-displacement-clouds)), the page's
-sentences are `warn` checks of every result that rests on them: `list_sites` and
-`analyze_displacement_directions` (from their payload, so none for sites rebuilt by clustering),
-`polyhedral_distortion`, `analyze_clusters`, `analyze_modulations`, `detect_symmetry` and
-`measure_symmetry_lowering` (from the loaded structure; none on "Not analysed"). Bond angles, g(r)
-peaks and ripples use no label. The run context has them as `label_warnings` where it shows the symmetry
+sentences are `warn` checks of every result that rests on them: `list_sites`,
+`analyze_displacement_directions`, `polyhedral_distortion`, `analyze_clusters` and `analyze_modulations`
+(from their payload, so they are about the file that was analysed; none for numbers from sites rebuilt by clustering),
+`detect_symmetry` and `measure_symmetry_lowering` (computed from the loaded structure, so from it; none on
+"Not analysed"). They come on top of the result's character budget (`unbudgeted`), so no data row is
+dropped for them. Bond angles, g(r) peaks and ripples use no label. The run context has them as `label_warnings` where it shows the symmetry
 or the PCA block. Without a warning there is no key and every text is as before.
 
 **Show in \<page\>.** A tool may declare `page` and `pageParams(args)`. The loop computes the

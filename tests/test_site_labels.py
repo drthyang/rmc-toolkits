@@ -20,7 +20,9 @@ for folder in (ROOT, ROOT / "tests", ROOT / "web_app" / "backend"):
 os.environ.setdefault("RMC_TOOLKITS_DATA_ROOT", str(ROOT))
 
 import app as backend_app  # noqa: E402
-from generate_site_labels_fixture import OUT, build_fixture, rmc6f_text, wrong_cell  # noqa: E402
+from generate_site_labels_fixture import (  # noqa: E402
+    OUT, THIN_ACUTE, THIN_OBTUSE, build_fixture, rmc6f_text, wrong_cell,
+)
 from golden_compare import assert_same  # noqa: E402
 from rmc_toolkits.parsers import parse_rmc6f_atoms, read_cell_vectors  # noqa: E402
 from rmc_toolkits.pca_kde import load_site_displacements  # noqa: E402
@@ -99,6 +101,12 @@ class LabelReportTests(unittest.TestCase):
                 self.assertAlmostEqual(report["far"]["distance"], lengths.max(), places=12)
                 self.assertEqual(report["far"]["site"], atoms[int(lengths.argmax())]["reference_number"])
                 self.assertEqual(list(sites.label_warnings), label_warnings(atoms, lattice, supercell))
+        for arguments in (THIN_OBTUSE, THIN_ACUTE):  # the golden's: the farthest atom has a nearer image
+            sites = load_site_displacements(self.write(**arguments))
+            farthest = max(sites.displacements, key=np.linalg.norm)
+            images = farthest + (np.indices((3, 3, 3)).reshape(3, -1).T - 1) @ sites.lattice_vectors
+            self.assertLess(np.linalg.norm(images, axis=1).min(), np.linalg.norm(farthest) - 0.3)
+            self.assertEqual(len(sites.label_warnings), 1)
 
     def test_no_labels(self):
         atoms, _ = parse_rmc6f_atoms(self.write(labelled=lambda row: False), include_coords_only=True)
@@ -123,28 +131,30 @@ class ApiTests(unittest.TestCase):
         folder.mkdir(parents=True)
         (folder / "run.rmc6f").write_text(rmc6f_text(**arguments), encoding="utf-8")
         found = []
-        for route in ("structure", "pca/sites", "pca/orientation"):
-            query = {"dir": f"{RUN}/{name}", **({"referenceNumber": 1} if route.endswith("orientation") else {})}
-            response = self.client.get(f"/api/{route}", query_string=query)
+        for route, query in (
+            ("structure", {}), ("pca/sites", {}), ("pca/orientation", {"referenceNumber": 1}), ("modulations", {}),
+            ("clusters", {"element": "Se", "rMin": 3.5, "rMax": 5}),
+            ("distortion", {"centre": "Se", "ligand": "Ga", "rMin": 3.5, "rMax": 5}),
+        ):
+            response = self.client.get(f"/api/{route}", query_string={"dir": f"{RUN}/{name}", **query})
             self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
             found.append(response.get_json()["labelWarnings"])
         return found
 
     def test_a_clean_file_has_none(self):
-        self.assertEqual(self.warnings("clean"), [[], [], []])
+        self.assertEqual(self.warnings("clean"), [[]] * 6)
 
     def test_a_wrong_cell_is_named_by_every_payload(self):
-        structure, sites, directions = self.warnings("wrong", change=wrong_cell(30))
+        structure, *results = self.warnings("wrong", change=wrong_cell(30))
         self.assertEqual([text[:22] for text in structure], ["2 atoms have the same ", "1 atom lies more than "])
-        self.assertEqual(sites, structure)
-        self.assertEqual(directions, structure)
+        self.assertEqual(results, [structure] * 5)
 
     def test_a_third_labelled(self):
         # The server's site averages use the labelled atoms, however few they are.
-        structure, sites, directions = self.warnings(
+        structure, *results = self.warnings(
             "partial", change=wrong_cell(30), labelled=lambda row: row % 3 == 0)
         self.assertEqual(len(structure), 2)
-        self.assertEqual((sites, directions), (structure, structure))
+        self.assertEqual(results, [structure] * 5)
 
 
 if __name__ == "__main__":

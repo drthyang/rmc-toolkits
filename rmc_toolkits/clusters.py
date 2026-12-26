@@ -363,6 +363,7 @@ def cluster_distortion(
         "templates": [],
         "kinds": [],
         "parseWarning": sites.parse_warning,
+        "labelWarnings": list(sites.label_warnings),
     }
     if extended or not templates:
         result["verdict"] = _no_cluster_verdict("extended_network" if extended else "no_clusters")

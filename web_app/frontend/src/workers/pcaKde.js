@@ -27,7 +27,7 @@
 // is the same estimator scipy.stats.gaussian_kde defines, to round-off.
 
 import { parseRmc6fAtoms, readRmc6fCellVectors, rmc6fParseWarning } from '../rmc6f.js';
-import { labelWarnings } from '../siteLabels.js';
+import { labelWarnings, roundHalfEven } from '../siteLabels.js';
 
 // --- Linear algebra on 3x3 symmetric matrices --------------------------------
 
@@ -666,12 +666,6 @@ const buildSite = (referenceNumber, atomElements, offsets, latticeVectors, super
         // the reconstruction path, which has no cell columns.
         cells
     };
-};
-
-// numpy's np.round: round half to even, so a tie folds the same way in both engines.
-const roundHalfEven = (x) => {
-    const r = Math.round(x);
-    return Math.abs(x % 1) === 0.5 && r % 2 !== 0 ? r - 1 : r;
 };
 
 // Circular mean of period-1 values: arg(sum exp(2 pi i v)) / 2 pi. Mirrors

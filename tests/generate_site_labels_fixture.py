@@ -31,6 +31,12 @@ DEMO = ROOT / "web_app" / "frontend" / "public" / "demo" / "GTS_250K.rmc6f"
 SITES = (("Ga", (0.0, 0.0, 0.0)), ("Ga", (0.5, 0.5, 0.0)), ("Se", (0.5, 0.0, 0.5)))
 CUBIC = ((6.0, 0.0, 0.0), (0.0, 6.0, 0.0), (0.0, 0.0, 6.0))
 OBLIQUE = ((3.1, 0.0, 0.0), (-1.55, 2.68, 0.0), (0.4, 0.6, 5.2))
+# One cell thick, these boxes hold a farthest atom that has a nearer periodic image: the
+# distance is the length of the displacement U is computed from (each axis within half a
+# box of the site's circular mean), not the shortest one.
+THIN = {"supercell": (1, 1, 12), "sites": (("Ga", (0.0, 0.0, 0.0)),)}
+THIN_OBTUSE = {**THIN, "cell": ((2.4, 0.0, 0.0), (-1.9, 1.6, 0.0), (0.4, 0.6, 5.2)), "sd": 0.3, "seed": 1}
+THIN_ACUTE = {**THIN, "cell": ((2.6, 0.0, 0.0), (1.7, 2.0, 0.0), (0.3, 0.5, 5.0)), "sd": 0.35, "seed": 2}
 
 
 def rmc6f_text(
@@ -99,6 +105,8 @@ FILES = {
     "wrong cell on one atom, 2.25 A cell": {"change": wrong_cell(5), "cell": SMALL, "sites": ONE_SITE},
     "two sites swapped in one cell": {"change": swap(4, 28, "site")},
     "two cells swapped, oblique": {"change": swap(50, 57, "cell"), "cell": OBLIQUE},
+    "one cell thick, obtuse": THIN_OBTUSE,
+    "one cell thick, acute": THIN_ACUTE,
     "every cell 0 0 0": {"change": no_cells},
     "a third labelled": {"change": wrong_cell(30), "labelled": lambda row: row % 3 == 0},
     "no labels": {"labelled": lambda row: False},
