@@ -22,7 +22,14 @@ it('pins the wording and precision in one test', () => {
     expect(detectMethod[0].text).toBe(' Compare tolerances to see which symmetry the local distortion breaks.');
     expect(fillingNotes(describeSymmetry(mixed), { ascii: true })[0]).toBe('Mixed or partly empty sites: Ni 0.80 / Cu 0.20. Differences smaller than chance in this box (3 sigma) are not seen.');
     expect(fillingNotes({ mixedFillings: Array(5).fill({ Cu: 0.4, empty: 0.6 }) })).toEqual([
-        'Mixed or partly empty sites: Cu 0.40 / empty 0.60, Cu 0.40 / empty 0.60, Cu 0.40 / empty 0.60 and 2 more. Differences smaller than chance in this box (3σ) are not seen.'
+        'Mixed or partly empty sites: Cu 0.40 / empty 0.60. Differences smaller than chance in this box (3σ) are not seen.'
+    ]);
+    // Entries that read the same are named once, and only other entries are counted.
+    expect(fillingNotes({ mixedFillings: [0.1, 0.2, 0.2, 0.3, 0.3, 0.4, 0.5].map(v => ({ Cu: v, empty: 1 - v })) })).toEqual([
+        'Mixed or partly empty sites: Cu 0.10 / empty 0.90, Cu 0.20 / empty 0.80, Cu 0.30 / empty 0.70 and 2 more. Differences smaller than chance in this box (3σ) are not seen.'
+    ]);
+    expect(fillingNotes({ positionOnlyGroup: 'Im-3m', fillingDifference: { element: 'Cu', high: 196 / 8000, low: 124 / 8000 } })).toEqual([
+        'Positions alone fit Im-3m. The fillings differ by more than chance (Cu 2.5 % and 1.6 %), so these sites are not equal.'
     ]);
     expect([0, 0.008, 0.99356, 0.4, 1].map(fillingPercent)).toEqual(['0 %', '0.80 %', '99.36 %', '40 %', '100 %']);
 });
@@ -59,5 +66,19 @@ it('uses the same notes and pooled fillings in the tools, context and CIF, omitt
                 }
             }
         }
+    }
+});
+
+it('names a real element, never the empty share', () => {
+    // Cu and empty differ equally, and empty has the larger share.
+    expect(fillingNotes(describeSymmetry(box({ Cu: 50 }, { Cu: 13 })))[0]).toContain('(Cu 40 % and 10 %)');
+});
+
+it('gives the Copilot fillings with 4 decimals', async () => {
+    const structure = fillingBox(bcc, [{ Cu: 144 }, { Cu: 144 }], { n: 6 });
+    const { data } = await buildCopilotTools({ structure }).find(t => t.name === 'detect_symmetry').run({ tolerance_A: 0.2 });
+    const context = buildRunContext({ structure, symmetry: describeSymmetry(structure) }).symmetry;
+    for (const block of [data, context]) {
+        expect((block.sites ?? block.orbits)[0].filling).toEqual({ Cu: 0.6667, empty: 0.3333 });
     }
 });

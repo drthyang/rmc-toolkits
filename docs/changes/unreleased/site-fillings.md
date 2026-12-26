@@ -7,5 +7,6 @@
   in the file no longer changes which sites the finder can pair.
 - Listed `Va` atoms count as empty places for symmetry. The atom totals and CIF atom rows
   still include them as listed.
+- A few swapped or missing atoms do not lower the symmetry. Their chance is counted exactly.
 - The card, CIF and Copilot explain when fillings lower the symmetry. Small differences can
   fall below the 3σ threshold for the number of cells in the box.

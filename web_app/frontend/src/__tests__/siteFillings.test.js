@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Tsung-Han Yang
 
 import { expect, it } from 'vitest';
-import { fillingsEqual, fillingSubgroup, sharesElement } from '../siteFillings.js';
+import { fillingsEqual, fillingSubgroup, namedDifference, pairRules, sharesElement } from '../siteFillings.js';
 
 const site = elementCounts => ({ elementCounts, count: Object.values(elementCounts).reduce((a, b) => a + b, 0) });
 const cu = n => site({ Cu: n });
@@ -10,15 +10,18 @@ const ni = n => site({ Ni: n, Cu: 125 - n });
 const oxygen = n => site({ O: 125 - n, F: n });
 
 it.each([
-    [[cu(125), cu(50)], 1, 4.14209171873e-25, false],
-    [[ni(100), ni(75)], 1, 0.000559906248006, false],
-    [[cu(125), cu(124)], 1, 0.316340685321, true],
-    [[cu(125), cu(117)], 1, 0.0040428621988, true],
-    [[cu(125), cu(116)], 1, 0.00224683232206, false],
-    [[oxygen(4), oxygen(0), oxygen(0)], 2, 0.0175425365972, true],
-    [[oxygen(63), oxygen(0), oxygen(0)], 2, 1.30232902945e-33, false],
+    // Exact sums (at most 100 atoms of the rarer kind), computed apart with whole numbers.
+    [[cu(125), cu(50)], 1, 4.306104229887685e-30, false],
+    [[ni(100), ni(75)], 1, 0.00086104422779367, false],
+    [[cu(125), cu(124)], 1, 1, true],
+    [[cu(125), cu(117)], 1, 0.006960443936418008, true],
+    [[cu(125), cu(116)], 1, 0.003365173308102921, true],
+    [[cu(125), cu(115)], 1, 0.0016197514678005763, false],
+    [[oxygen(4), oxygen(0), oxygen(0)], 2, 0.03585611675818268, true],
+    // The chi-square tail.
+    [[ni(75), ni(50)], 1, 0.00156540225800, false],
     [[site({ Ni: 60, Cu: 40 }), site({ Ni: 50, Cu: 60 })], 2, 0.0246114018264, true],
-])('Pearson tail for %j', (sites, dof, p, equal) => {
+])('chance of the difference in %j', (sites, dof, p, equal) => {
     const result = fillingsEqual(sites, 125, 1);
     expect(result.dof).toBe(dof);
     expect(Math.abs(result.p / p - 1)).toBeLessThan(1e-9);
@@ -64,4 +67,63 @@ it('takes an operation only if every product, in both orders, stays in the group
     expect(grow(1, 1)).toEqual([0, 2]);
     expect(grow(1, 2)).toEqual([0, 1]);
     expect(grow(2, 1)).toEqual([0, 1]);
+});
+
+it('gives few atoms on many sites their exact chance', () => {
+    const boxes = (m, N, ...rows) => Array.from({ length: m }, (_, i) => site(rows[i] ?? { Cu: N }));
+    const p = (sites, N, groups) => fillingsEqual(sites, N, groups);
+    // Two missing atoms on one of 32 sites: the second one meets the first in 999 of 31999 places.
+    const two = p(boxes(32, 1000, { Cu: 998 }), 1000);
+    expect(two.p).toBeCloseTo(999 / 31999, 10);
+    expect(two.equal).toBe(true);
+    // Three on one of 96 sites.
+    const three = p(boxes(96, 1000, { Cu: 997 }), 1000);
+    expect(three.p / (999 * 998 / 95999 / 95998)).toBeCloseTo(1, 6);
+    expect(three.equal).toBe(false);
+    // Two atoms each of two rare kinds, both pairs on one site.
+    const both = p(boxes(32, 1000, { Cu: 998, Ni: 2 }, { Cu: 998, Zn: 2 }), 1000);
+    expect(both.p / (999 / 31999) ** 2).toBeCloseTo(1, 2);
+    // So small that only its size matters.
+    expect(p([oxygen(63), oxygen(0), oxygen(0)], 125).p).toBeLessThan(1e-9);
+});
+
+it('divides the limit by the orbits that can fail, not by single sites', () => {
+    // p = 0.0021 for the pair: below 3σ, above 3σ/2.
+    const basis = [ni(100), ni(77), ni(60)];
+    const split = fillingSubgroup([0, 1], {
+        basis, N: 125, images: k => (k ? [1, 0, 2] : [0, 1, 2]), keys: ['0', '1'], identity: 0, product: (a, b) => a ^ b
+    });
+    const { p } = fillingsEqual(basis.slice(0, 2), 125);
+    expect(p).toBeGreaterThan(0.00135);
+    expect(p).toBeLessThan(0.0027);
+    expect(split.members).toEqual([0]);
+});
+
+it('does not count two rare kinds on one site as rarer than on two', () => {
+    const boxes = (...rows) => Array.from({ length: 32 }, (_, i) => site(rows[i] ?? { Cu: 1000 }));
+    const together = fillingsEqual(boxes({ Cu: 996, Ni: 2, Zn: 2 }), 1000).p;
+    const apart = fillingsEqual(boxes({ Cu: 998, Ni: 2 }, { Cu: 998, Zn: 2 }), 1000).p;
+    expect(together / apart).toBeCloseTo(1, 9);
+});
+
+it('keeps the chi-square tail for a site with more atoms than cells', () => {
+    expect(fillingsEqual([site({ Cu: 120, Ni: 10 }), cu(125)], 125).p).toBeCloseTo(0.0014810521899676836, 10);
+});
+
+it('leaves out only pairs that differ by more than chance among all pairs', () => {
+    const named = (n, counts = ni(n)) => ({ ...counts, el: 'Ni' });
+    // 100 and 77 of 125 differ at 3σ (p = 0.0021), but not as one pair of 120.
+    const basis = [named(100), named(77), named(0, cu(125)), ...Array.from({ length: 13 }, () => named(90))];
+    const [all, close, sameName] = pairRules(basis, 125);
+    expect(all).toBeNull();
+    expect(close(basis[0], basis[1])).toBe(true);
+    expect(close(basis[0], basis[2])).toBe(false);
+    expect(sameName(basis[0], { el: 'Cu' })).toBe(false);
+});
+
+it('names no pair of equal sites when a site of another name made the group fail', () => {
+    const basis = [['Cu', cu(100)], ['Cu', cu(97)], ['Ni', ni(110)]].map(([el, s]) => ({ ...s, el }));
+    expect(namedDifference([[0, 1, 2]], [[0], [1], [2]], basis, 125)).toBeUndefined();
+    const unequal = [basis[0], { ...cu(40), el: 'Cu' }, basis[2]];
+    expect(namedDifference([[0, 1, 2]], [[0], [1], [2]], unequal, 125)).toEqual({ element: 'Cu', high: 0.8, low: 0.32 });
 });

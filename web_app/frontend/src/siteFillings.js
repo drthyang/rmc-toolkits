@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Tsung-Han Yang
 
-import { regularizedGamma } from './gamma.js';
+import { homogeneity } from './siteFillingChance.js';
+import { siteSpecies } from './siteLabel.js';
 
 const ALPHA = 0.0026997960632602; // erfc(3 / sqrt(2))
 
@@ -51,41 +52,71 @@ export function orbitFilling(sites, N) {
   return Object.fromEntries(kinds.map(k => [k, sum[k] / (N * sites.length)]));
 }
 
-/** Pearson homogeneity test. Only nontrivial orbits with two or more kinds
+// The most abundant real element of an orbit. Its first site can have another one.
+export const orbitElement = sites => sites.every(hasCounts)
+  ? siteSpecies(totals(sites.map(s => s.elementCounts)), { ignoreVa: true })
+  : sites[0].el;
+
+/** Homogeneity test (siteFillingChance.js). Only nontrivial orbits with two or more kinds
  * share the structure's chance limit. The same statistic ranks moved pairs. */
 export function fillingsEqual(sites, N, nGroups = 1) {
-  const rows = sites.map(s => siteCounts(s, N));
-  const sum = totals(rows);
-  const kinds = Object.keys(sum).sort();
-  const dof = (sites.length - 1) * (kinds.length - 1);
-  if (dof <= 0) return { equal: true, p: 1, dof: 0, x2: 0 };
-  let x2 = 0;
-  for (const kind of kinds) {
-    const e = sum[kind] / sites.length;
-    for (const row of rows) x2 += ((row[kind] || 0) - e) ** 2 / e;
-  }
-  const p = regularizedGamma(dof / 2, x2 / 2).upper;
-  return { equal: p >= ALPHA / nGroups, p, dof, x2 };
+  const { p, dof, x2 } = homogeneity(sites.map(s => siteCounts(s, N)), N);
+  return { equal: !dof || p >= ALPHA / nGroups, p, dof, x2 };
 }
 
-// Among rejected orbits report the largest difference in an actual element.
-// Ties favour the more abundant element, then the code-point first symbol.
-function largestDifference(groups, N) {
+/**
+ * Which sites one search may pair, besides sharing a real element. In order:
+ * no further condition (positions alone), no pair whose fillings differ by more than
+ * chance (3σ shared among all pairs), and one site name.
+ */
+export function pairRules(basis, N) {
+  if (!basis.some(s => hasVariableFilling(s, N))) return [null];
+  const n = basis.length;
+  const at = new Map(basis.map((s, i) => [s.elementCounts, i]));
+  const known = new Map();
+  const close = (a, b) => {
+    const i = at.get(a.elementCounts), j = at.get(b.elementCounts);
+    if (i === j) return true;
+    const key = Math.min(i, j) * n + Math.max(i, j);
+    if (!known.has(key)) known.set(key, fillingsEqual([a, b], N, n * (n - 1) / 2).equal);
+    return known.get(key);
+  };
+  return [null, close, (a, b) => a.el === b.el];
+}
+
+// Orbits that share the chance limit, and those of them that fail.
+function testOrbits(orbits, basis, N) {
+  const tested = orbits.filter(o => o.length > 1 && o.some(i => hasVariableFilling(basis[i], N)));
+  return { tested, failed: tested.filter(o => !fillingsEqual(o.map(i => basis[i]), N, tested.length).equal) };
+}
+
+/**
+ * The largest difference to name when fillings lowered the group: two sites with one name,
+ * joined by the position group and separated by the reported one, out of sites of that name
+ * that differ by more than chance. Undefined if there is none (Na and Cl were never one site).
+ * Ties favour the more abundant element, then the code-point first symbol.
+ */
+export function namedDifference(joined, separated, basis, N) {
+  const orbitOf = [];
+  separated.forEach((orbit, k) => { for (const i of orbit) orbitOf[i] = k; });
+  const { tested, failed } = testOrbits(joined, basis, N);
   let best;
-  for (const sites of groups) {
-    const rows = sites.map(s => siteCounts(s, N));
+  for (const orbit of failed) for (const name of new Set(orbit.map(i => basis[i].el))) {
+    const same = orbit.filter(i => basis[i].el === name);
+    if (same.length < 2 || fillingsEqual(same.map(i => basis[i]), N, tested.length).equal) continue;
+    const rows = same.map(i => siteCounts(basis[i], N));
     for (const element of Object.keys(totals(rows))) {
       if (element === 'empty') continue;
-      const values = rows.map(row => row[element] || 0);
-      const high = Math.max(...values), low = Math.min(...values);
-      const range = high - low;
-      if (!best || range > best.range || (range === best.range &&
-          (high > best.high || (high === best.high && element < best.element)))) {
-        best = { element, high, low, range };
-      }
+      rows.forEach((row, a) => rows.forEach((other, b) => {
+        const high = row[element] || 0, low = other[element] || 0;
+        if (high <= low || orbitOf[same[a]] === orbitOf[same[b]]) return;
+        const range = high - low;
+        if (!best || range > best.range || (range === best.range &&
+            (high > best.high || (high === best.high && element < best.element)))) best = { element, high, low, range };
+      }));
     }
   }
-  return { element: best.element, high: best.high / N, low: best.low / N };
+  return best && { element: best.element, high: best.high / N, low: best.low / N };
 }
 
 // Connected components of the nearest-image pairs, in basis order.
@@ -116,15 +147,8 @@ export function orbitIndices(n, group, images) {
  * A passing group keeps its original array, including its operation order.
  */
 export function fillingSubgroup(members, { basis, N, images, product, keys, identity }) {
-  const failures = group => {
-    const tests = orbitIndices(basis.length, group, images)
-      .filter(indices => indices.length > 1)
-      .map(indices => indices.map(i => basis[i]))
-      .filter(sites => sites.some(site => hasVariableFilling(site, N)));
-    return tests.filter(sites => !fillingsEqual(sites, N, tests.length).equal);
-  };
-  const rejected = failures(members);
-  if (!rejected.length) return { members };
+  const failures = group => testOrbits(orbitIndices(basis.length, group, images), basis, N).failed;
+  if (!failures(members).length) return { members };
 
   const pairs = new Map();
   const score = k => {
@@ -175,5 +199,5 @@ export function fillingSubgroup(members, { basis, N, images, product, keys, iden
       }
     }
   }
-  return { members: accepted, difference: largestDifference(rejected, N) };
+  return { members: accepted, rejected: true };
 }

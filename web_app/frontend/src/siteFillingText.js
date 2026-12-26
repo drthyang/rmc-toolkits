@@ -18,7 +18,8 @@ function precision(share, scale, normal) {
   return 1 - Math.floor(Math.log10(Number((scale * small).toPrecision(2))));
 }
 
-export const fillingPercent = share => (100 * share).toFixed(precision(share, 100, 0)) + ' %';
+const percent = (share, digits) => (100 * share).toFixed(Math.max(digits, precision(share, 100, 0))) + ' %';
+export const fillingPercent = share => percent(share, 0);
 
 const composition = filling => Object.entries(filling)
   .sort((a, b) => (a[0] === 'empty') - (b[0] === 'empty') || byAbundance(a, b))
@@ -27,9 +28,16 @@ const composition = filling => Object.entries(filling)
 export function loweringNote({ positionOnlyGroup, fillingDifference }) {
   if (!positionOnlyGroup) return null;
   const { element, high, low } = fillingDifference;
+  // Two numbers given as a difference must read differently.
+  let digits = 0;
+  while (digits < 6 && percent(high, digits) === percent(low, digits)) digits++;
   return `Positions alone fit ${positionOnlyGroup}. The fillings differ by more than chance (${element} `
-    + `${fillingPercent(high)} and ${fillingPercent(low)}), so these sites are not equal.`;
+    + `${percent(high, digits)} and ${percent(low, digits)}), so these sites are not equal.`;
 }
+
+// `filling` for the Copilot, 4 decimals like the coordinates beside it.
+export const roundedFilling = filling => Object.fromEntries(
+  Object.entries(filling).map(([kind, share]) => [kind, Number(share.toFixed(4))]));
 
 export function fillingNotes(summary, { ascii = false } = {}) {
   const lowered = loweringNote(summary);
@@ -37,8 +45,10 @@ export function fillingNotes(summary, { ascii = false } = {}) {
   const sites = summary.mixedFillings;
   if (sites?.length) {
     // Reference numbers are arbitrary. Keep the same examples in a renumbered CIF.
-    const list = sites.map(composition).sort().slice(0, 3).join(', ');
-    const more = sites.length > 3 ? ` and ${sites.length - 3} more` : '';
+    // Sites that read the same are one entry.
+    const entries = [...new Set(sites.map(composition))].sort();
+    const list = entries.slice(0, 3).join(', ');
+    const more = entries.length > 3 ? ` and ${entries.length - 3} more` : '';
     notes.push(`Mixed or partly empty sites: ${list}${more}. Differences smaller than chance in this box (3σ) are not seen.`);
   }
   return ascii ? notes.map(note => note.replace('3σ', '3 sigma')) : notes;

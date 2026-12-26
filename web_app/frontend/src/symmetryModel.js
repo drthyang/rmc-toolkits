@@ -8,7 +8,7 @@
 // returns a space-group description + tolerance ladder for the UI.
 
 import { spaceGroupAtTolerance, symmetryLadder, siteOrbits, operationEstimate } from './symmetry.js';
-import { orbitFilling, withSiteCounts } from './siteFillings.js';
+import { orbitFilling, pairRules, withSiteCounts } from './siteFillings.js';
 import { assignWyckoffLetters } from './wyckoff.js';
 
 /**
@@ -61,8 +61,20 @@ const notAnalysed = (subtitle, reason) => ({
   orbits: [],
 });
 
-// The operation budget at the ladder's loosest tolerance (or `tol`, if looser).
-const overBudget = (A, basis, tol) => operationEstimate(A, basis, Math.max(tol, LADDER_TOL_MAX, 1e-3), MAX_SYMMETRY_OPS);
+/**
+ * How the finder pairs sites, by the operation budget at the ladder's loosest tolerance (or
+ * `tol`, if looser): the first of pairRules within it. A few swapped atoms let every site
+ * share an element, which can multiply the candidates; the next rule leaves out pairs with
+ * clearly different fillings, and the last pairs sites of one name only.
+ */
+function chooseRule(A, basis, tol, N) {
+  let budget;
+  for (const allow of pairRules(basis, N)) {
+    budget = operationEstimate(A, basis, Math.max(tol, LADDER_TOL_MAX, 1e-3), MAX_SYMMETRY_OPS, allow);
+    if (!budget.exceeds) return { allow };
+  }
+  return { budget };
+}
 
 /** Conventional unit cell A_conv (rows, Å) = supercell lattice / supercell dims. */
 export function conventionalCell(structure) {
@@ -137,8 +149,10 @@ export function analyseSymmetry(structure, tol = 0.2) {
   }
   if (!structure.basis?.length) return null;   // a count at or below the cap comes with its rows
   const A = conventionalCell(structure);
-  const budget = overBudget(A, structure.basis, tol);
-  if (budget.exceeds) {
+  const N = cellCount(structure);
+  const basis = structure.basis.map(s => withSiteCounts(s, N));
+  const { allow, budget } = chooseRule(A, basis, tol, N);
+  if (budget) {
     const t = budget.translations;
     return notAnalysed(`≥ ${t} translations per cell`,
       `At least ${t} pure translations map the average structure onto itself within `
@@ -148,11 +162,9 @@ export function analyseSymmetry(structure, tol = 0.2) {
   }
   // Detected in the ladder's own pass (pairing and near-duplicate radii of LADDER_TOL_MAX),
   // then walked to tol: the headline is then exactly the ladder's group at tol.
-  const N = cellCount(structure);
-  const basis = structure.basis.map(s => withSiteCounts(s, N));
-  const sg = spaceGroupAtTolerance(A, basis, tol, Math.max(tol, LADDER_TOL_MAX), N);   // closed within its residuals, or 'undetermined'
+  const sg = spaceGroupAtTolerance(A, basis, tol, Math.max(tol, LADDER_TOL_MAX), N, allow);   // closed within its residuals, or 'undetermined'
   // No operation at all (a broken lattice): no orbits either — not one orbit per site.
-  const found = sg.ops.length ? siteOrbits(A, basis, sg.ops, tol) : [];
+  const found = sg.ops.length ? siteOrbits(A, basis, sg.ops, tol, sg.allow) : [];
   const positions = lettersInSetting(sg, found, basis, A, tol);
   const fillings = {};
   const mixed = [];
@@ -218,8 +230,10 @@ export function describeSymmetry(structure, tol = 0.2) {
 export function toleranceLadder(structure, tolMax = 1.0) {
   if (!structure?.basis?.length || !structure?.latticeVectors || tooLarge(structure)) return [];
   const A = conventionalCell(structure);
-  if (overBudget(A, structure.basis, tolMax).exceeds) return [];
-  return symmetryLadder(A, structure.basis, tolMax, tolMax, cellCount(structure));
+  const N = cellCount(structure);
+  const basis = structure.basis.map(s => withSiteCounts(s, N));
+  const { allow, budget } = chooseRule(A, basis, tolMax, N);
+  return budget ? [] : symmetryLadder(A, basis, tolMax, tolMax, N, allow);
 }
 
 /**

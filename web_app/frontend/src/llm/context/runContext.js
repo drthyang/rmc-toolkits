@@ -15,6 +15,7 @@ import { partialWeights } from './scatteringWeights';
 // module calls the other while it is being evaluated.
 import { judgeRun } from '../watchdog/heuristics';
 import { describePointGroup } from './pointGroups';
+import { roundedFilling } from '../../siteFillingText';
 
 // Rough character budget for the serialized context: ~6.5k chars (~2.6k tokens) leaves even a
 // small local model plenty of room for the system prompt, the question, and
@@ -210,7 +211,7 @@ const symmetryContext = (structure, symmetry) => {
             // not 4a. The same rule as symmetryModel's orbitLabel(), which this
             // module may not import.
             if (orbit.wyckoff) site.wyckoff = `${orbit.wyckoffMultiplicity ?? orbit.size}${orbit.wyckoff}`;
-            if (orbit.filling) site.filling = orbit.filling;
+            if (orbit.filling) site.filling = roundedFilling(orbit.filling);
             if (orbit.site) site.site_sym = orbit.site;
             if (Array.isArray(orbit.rep)) site.frac = orbit.rep.map((value) => roundSig(value, 3));
             const disps = (orbit.members || [])

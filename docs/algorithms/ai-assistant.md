@@ -422,7 +422,8 @@ site lists. The ladder itself is always computed up to a maximum tolerance of **
   On the demo (1000 copies, $u \approx 0.23$ Å) it is 0.031 Å — exactly where F-43m first holds, so
   the P1 → Cm → Cmm2 → P-42₁m rungs below it are not evidence of a distortion. The folded average also
   cannot show order that enlarges the cell (the system prompt says so).
-- `position_only_group` gives the position-only symbol when the filling test lowers the group.
+- `position_only_group` gives the position-only symbol when the filling test lowers the group and
+  two sites of one name can be shown to differ (run-dashboard.md, Step 12).
 - `sites` has one entry per Wyckoff orbit
   `{element, multiplicity, filling?, wyckoff?, site_sym?, frac?, mean_disp_A?, max_disp_A?}`.
   - `filling` gives pooled fractions per real element and `empty` for both missing copies and

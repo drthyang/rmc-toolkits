@@ -16,7 +16,7 @@
 // say each finding through a sentence table keyed by (finding, because).
 // The summarizers are pure and exported for tests.
 
-import { detectDescription, detectMethod, fillingNotes, loweringNote } from './siteFillingText';
+import { detectDescription, detectMethod, fillingNotes, loweringNote, roundedFilling } from './siteFillingText';
 import { describeSymmetry, orbitLabel } from './symmetryModel';
 import { siteLabel } from './siteLabel';
 import { crystalOrientationRows, invert3, matVec3, transpose3, unitCellVectors } from './pcaCrystalFrame';
@@ -1870,7 +1870,7 @@ export const summarizeSymmetry = (described, tolerance) => {
         max_residual_A: round(described.maxResidual, 2),
         orbits: (described.orbits || []).map((orbit) => ({
             element: orbit.element,
-            ...(orbit.filling && { filling: orbit.filling }),
+            ...(orbit.filling && { filling: roundedFilling(orbit.filling) }),
             wyckoff: orbitLabel(orbit),
             site_symmetry: orbit.site,
             frac: Array.isArray(orbit.rep) ? orbit.rep.map((value) => roundFixed(value, 4)) : null

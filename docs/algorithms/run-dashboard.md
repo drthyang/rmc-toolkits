@@ -3394,6 +3394,7 @@ Part B is pure JavaScript (no React, no I/O) in the following modules under `web
 | --- | --- |
 | [`symmetry.js`](../../web_app/frontend/src/symmetry.js) | lattice rotations, operation search and refinement, closure walk, ladder, point group, orbits (Steps 7–14), the operation estimate |
 | [`siteFillings.js`](../../web_app/frontend/src/siteFillings.js) | element overlap, filling tests and closed subgroup selection (Steps 8, 9, 11, 14) |
+| [`siteFillingChance.js`](../../web_app/frontend/src/siteFillingChance.js) | chance of a difference in filling: exact for few atoms, else χ² (Step 11) |
 | [`gamma.js`](../../web_app/frontend/src/gamma.js) | regularised incomplete gamma function shared with the orientation engine |
 | [`siteFillingText.js`](../../web_app/frontend/src/siteFillingText.js) | card, help, Copilot and CIF wording |
 | [`spaceGroupSymbol.js`](../../web_app/frontend/src/spaceGroupSymbol.js) | screw/glide analysis, centering, the standard-setting search, the H–M symbol, the lower-bound check (Step 10) |
@@ -3591,7 +3592,8 @@ Three properties matter for interpretation:
 
 1. The test is a **one-way covering test**, not a bijection test: two distinct sites may map onto the
    same partner and the operation is still accepted. No permutation/injectivity check is performed.
-2. Each partner must pass `sharesElement` (Step 8). Distance selects the nearest compatible image
+2. Each partner must pass `sharesElement` (Step 8), and in a search with a pairing rule also that
+   rule (Step 11). Distance selects the nearest compatible image
    even when another candidate has more similar fillings. Counts are compared on entire
    orbits after the position walk (Step 11).
 3. The minimum image uses component-wise rounding of the fractional difference. For orthogonal cells
@@ -3876,9 +3878,41 @@ X^2=\sum_{s,k}\frac{(n_{sk}-e_k)^2}{e_k},\qquad
 d=(m-1)(K-1),\qquad p=Q(d/2,X^2/2).$$
 
 Reject equality only for $p<0.0026997960632602/g$ (Bonferroni, two-sided 3σ).
-`gamma.js` supplies the regularised upper incomplete gamma function, using a series for the
-lower tail and a continued fraction for the upper tail. This is a Pearson approximation.
-Small expected counts and correlations between cells can affect its calibration.
+`gamma.js` supplies the regularised upper incomplete gamma function $Q$, using a series for the
+lower tail and a continued fraction for the upper tail.
+
+**Few atoms.** The $\chi^2$ tail is far too small when a kind has only a few atoms: two atoms missing
+on one of 32 sites of 1000 cells have a chance of $999/31999=3.1$ %, where $Q$ gives 0.08 %.
+`siteFillingChance.js` then sums the chance exactly, for the fixed total $M_k$ of the kind placed at
+random on the $mN$ copies:
+
+- Two kinds: exact when the rarer one has at most `EXACT_ATOMS` = 100 atoms. $X^2$ then depends on
+  $\sum_s n_s^2$ only, whose distribution is built site by site (two sites: the hypergeometric tail).
+- More kinds: each kind but the most abundant with fewer than 5 expected atoms per site, at most
+  100 atoms and at most 10 % of the copies is summed exactly on its own. The other kinds keep the
+  $\chi^2$ tail over the copies they share, and the parts are convolved as independent. The small
+  cross term between rare kinds is left out of both the observed value and its distribution. `x2`
+  is still the full $X^2$, used only for ranking.
+- A site with more atoms than cells has no fixed number of copies, and keeps the $\chi^2$ tail.
+
+How often equal sites fail was measured with 20,000 random draws in each of 199 cases (27, 216 and
+1000 cells, 2 to 192 sites). The nominal rate is 0.27 %. The mean was 0.24 % and the highest 0.40 %,
+for a kind just above 100 atoms with one or two expected per site. The test assumes that cells are
+independent. Correlations between cells can change the rate.
+
+**The search with fillings (`fillingWalk`).** The first search pairs sites by position and a shared
+element, as Steps 8 to 11 describe. If every group passes the test, that is the answer. Otherwise
+positions can lead the walk into a branch the fillings forbid (4 of 216 atoms swapped between the Na
+and Cl sites let every Na pair with every Cl). So from the first failing group on, a second search
+leaves out pairs of sites whose fillings differ at 3σ divided by the $n(n-1)/2$ pairs of sites.
+At each threshold the larger of the two resulting groups holds; on a tie, the one that passed whole.
+
+If the first search is over the operation budget (`MAX_SYMMETRY_OPS`), it is not run. `chooseRule`
+takes the same limit on pairs of sites instead, and if that is over the budget too, it pairs only
+sites with the same name. The structure is not analysed only when all three are over. The group by
+positions alone is then unknown, so nothing is said about it. Headline and ladder use the same rule,
+and a group depends on no looser threshold than its own. The orbits (Step 14) use the pairing rule
+of the search their group came from.
 
 **Closed subgroup selection.** If all orbits pass, `fillingSubgroup` keeps the original operations
 in order. Otherwise start with the identity. Offer operations that fix every site first, then
@@ -3929,8 +3963,11 @@ well-known structures in eight cells found none. The card shows it as such, with
    `describeSymmetry` passes `passTol = max(τ, 1 Å)`, the ladder's own pass (Step 13); the default
    `passTol = τ` is a cheaper pass at τ alone.
 2. Walk its residual thresholds $\le\tau$ and apply the orbit filling test (Step 11).
-   Take the group holding at the last one. Only when fillings lowered the group, also return
-   `positionOnlyGroup` and the largest element difference in the rejected orbits.
+   Take the group holding at the last one. When fillings lowered the group, also return
+   `positionOnlyGroup` and `fillingDifference`, but only if the position group has a certain number
+   (no `≥` bound, no crystal class) and two sites can be named (`namedDifference`): both have the
+   same name, the position group joins them, the reported group separates them, and the joined
+   sites of that name fail the test. The largest difference in a real element is returned.
 3. Classify it (Step 10) with `tolFrac = max(τ, 10⁻⁶)/meanEdge(A)`.
 
 `maxResidual` is the **worst residual of the operations returned** (0 only when that group is the
@@ -4032,7 +4069,9 @@ For a mixed orbit or one with any vacancies, `orbitFilling` pools each kind's co
 and divides by $mN$. Both `detect_symmetry` and the run context give these fractions as `filling`,
 including `empty` for both missing copies and `Va`. An all-vacancy site gives `{empty: 1}`.
 Full pure real-element orbits omit the field. The optional
-`position_only_group` records the group before a filling-driven lowering.
+`position_only_group` records the group before a filling-driven lowering, under the conditions of
+Step 12. An orbit's `element` is the most abundant real element of its pooled counts.
+Both give fillings with four decimals.
 `measure_symmetry_lowering` uses the retained parent and notes any such restriction.
 
 The Wyckoff labels flow into the AI-assistant context
@@ -4056,11 +4095,12 @@ its primitive cell (`4a`/`4b`). Pinned by `llm/__tests__/runContextWyckoff.test.
   `Point group <pg> · fits to <maxResidual.toFixed(3)> Å`. The `No.` part is omitted whenever
   `spaceGroupNumber` is `null` — a crystal class, a `≥` lower bound, `undetermined` or
   `not analysed`. A skipped analysis shows its reason.
-- **Fillings.** If fillings lower the group, the card gives the position-only symbol and the
-  largest range of an element in a rejected orbit. Ties favour the higher maximum and then
+- **Fillings.** If fillings lower the group and Step 12 names two sites, the card gives the
+  position-only symbol and the two fillings. Ties favour the higher maximum and then
   code-point order. Percentages use integers except within one percentage point of 0 or 100,
-  where the smaller share has two significant digits. The card lists up to three mixed or
-  partly empty orbits and counts the remainder. A site of nothing but `Va` is not listed. The help explains the 3σ rule.
+  where the smaller share has two significant digits, and get more decimals until the two
+  numbers read differently. The card lists up to three mixed or partly empty orbits and counts
+  the remainder. Orbits that read the same are one entry. A site of nothing but `Va` is not listed. The help explains the 3σ rule.
 - **Operations**: `symmetry.nSpace`.
 - **Space group vs. tolerance**: the ladder bricks. Brick **fill** is
   `color-mix(in srgb, var(--accent) P%, var(--panel-raised))` with
@@ -4427,8 +4467,10 @@ Problems row, including the refusal of a file that would lose atoms.
 | widest-brick width | `ModelSummary.jsx` `brickWidth()` | `34 %` | — | remaining `66 %` split evenly |
 | search space | `latticePointOps()` | $3^9=19\,683$ | — | 6960 have $\lvert\det R\rvert=1$ |
 | `MAX_SYMMETRY_SITES` | `symmetryModel.js` | `2000` | sites | larger bases are not analysed (`skipped: true`), and the ladder is empty |
-| `MAX_SYMMETRY_OPS` | `symmetryModel.js` | `384` | operations | lattice rotations × pure translations (`operationEstimate`, at $\max(\tau,1.0)$ Å) above which a structure is not analysed (`skipped: true`) and the ladder is empty |
-| `ALPHA` | `siteFillings.js` | `0.0026997960632602` | probability | divided among multi-site orbits with two or more kinds |
+| `MAX_SYMMETRY_OPS` | `symmetryModel.js` | `384` | operations | lattice rotations × pure translations (`operationEstimate`, at $\max(\tau,1.0)$ Å) above which a structure is not analysed (`skipped: true`) and the ladder is empty; with mixed sites, only if all three pairing rules of Step 11 are above it |
+| `ALPHA` | `siteFillings.js` | `0.0026997960632602` | probability | divided among multi-site orbits with two or more kinds; in the second search, among all pairs of sites |
+| `EXACT_ATOMS` | `siteFillingChance.js` | `100` | atoms | a kind with at most this many atoms can be summed exactly (Step 11) |
+| `EXPECTED`, `DILUTE` | `siteFillingChance.js` | `5`, `0.1` | atoms per site; share of the copies | with three or more kinds, a kind is summed exactly only below both |
 | `ELIMINATION_MAX_OPS` | `symmetry.js` | `256` | operations | the quadratic elimination of Step 11 runs only up to this many candidate operations |
 | $\tau_\mathrm{CIF}$ | `symmetryCif.js` `brickTolerance()` | brick `from` $+10^{-6}$ | Å | tolerance of a brick's CIF: orbits, site symmetries and the stabilizer projection (Part C) |
 | closure defect limit | `averageStructure.js` `exactGroup()` | `0.25` | cell fractions | a detected set whose products miss by this much is not exported |
@@ -4506,7 +4548,8 @@ Problems row, including the refusal of a file that would lose atoms.
   supercell entry is guarded in the *cell* division but not in the *fold into one cell*, giving a
   collapsed one-site basis and a spurious high-symmetry answer (Steps 1 and 5).
 - **Small differences in filling can go undetected.** A passing orbit means the counts are
-  compatible at the box's sampling resolution (Step 11). A site with no atoms at all has
+  compatible at the box's sampling resolution (Step 11). The rate of false splits is approximate,
+  0.24 % on average and up to 0.40 % where 0.27 % is meant. A site with no atoms at all has
   no reference row, so the test cannot reconstruct a completely missing site.
 - **Orbits and site symmetries are evaluated at a looser radius than the group.** `siteOrbits` is
   called with the raw $\tau$, not with the `maxResidual` at which the group was accepted (Step 14).
