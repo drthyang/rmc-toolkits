@@ -274,6 +274,13 @@ class ScaleWarningTests(unittest.TestCase):
         self.assertAlmostEqual(estimate(result, robust), (0.04 + h * 25) / (6 + h), places=12)
         self.assertIsNone(estimate(self._result([0.1], [0.3, 0.1], converged=False), config))
 
+    def test_no_estimate_with_untested_fit_options(self):
+        result = self._result([0.1, -0.2], [0.3, 0.1, -0.1, 0.2, 0.1])
+        for option in ({"c2_weight": 2.0}, {"c2_bins": 4}, {"c1_slope_nuisance": True}):
+            with self.subTest(option=option):
+                config = scaling.ScalingConfig(qmin=1, qmax=9, rho0=0.05, b_avg_sq=1.0, **option)
+                self.assertIsNone(scaling.scale_pull_estimate(result, config))
+
     def test_wording(self):
         words = scaling_cli._scale_warnings
         self.assertEqual(words(2.0, 0.0199, None, True), [])
