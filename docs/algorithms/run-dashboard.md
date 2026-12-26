@@ -1026,15 +1026,18 @@ next good check clears.
 and Displacement Directions pages send theirs through `readServer()`: structure, KDE slice, site table, 3D
 volume, direction histogram, partials. After each listing the Dashboard's check calls `retryFailedReads()`,
 which asks again for what failed on the page in view, by the same rules: the same pace (each request counts
-its own), at once on a **Load**, not after a 400, and not in a folder without a model, where a new one is a
-new configuration. A **Load** made while a request is out counts too: if that request fails, it is asked once
-more. A 400 about the partials' file, which the run may still be writing, holds until that file's size or
-time in the listing changes, or the file was gone and is back. Partials that the server answered with, or
-that the folder did not have yet, are not followed: the next save of the model asks for them. An answer
-without the fields the page draws (`usable()`: a cut-off body, another reply) is a failure like any other;
-what is inside those fields is not checked. The page's message stays until the next outcome. A hidden page
-asks nothing; what fell due meanwhile, by a check or a **Load**, is asked when the page is opened. Bond
-Geometry's **Compute** is not among them: it runs when pressed, and is never repeated unasked.
+its own), at once on a **Load**, and only in a folder with a model. A **Load** made while a request is
+out counts once if that request fails and can be retried. A 400 ends the read.
+
+Each check also passes the listing to Bond Geometry (`watchServerFiles`), even after a successful read
+or when there were no partials. The page starts a new read when the open model's partials appear,
+change or return ([bond-geometry.md](bond-geometry.md) Step 5).
+
+`usable()` treats an answer missing the fields the page draws as a failure. It does not check the
+values inside those fields. The page's message stays until the next outcome. In a server folder,
+retries due on a check or a **Load** wait until the page is visible. So do Bond Geometry's own
+listing and partials requests. Once opened, Bond Geometry reads picked partials immediately,
+even while hidden. **Compute** is never repeated unasked.
 
 **Static mode** (`App.jsx`, the `fsAccess && watchFiles` effect): every 3 s,
 `buildLocalRunFromHandle(dirHandleRef.current)` re-walks the picked directory handle recursively.
