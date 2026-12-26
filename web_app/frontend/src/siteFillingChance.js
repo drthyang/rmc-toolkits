@@ -185,7 +185,8 @@ function chanceBelow(a, b, target) {
   return below;
 }
 
-// P(Σ scale·Σn² + χ²(dof) ≥ value) for independent rare kinds, or NaN if the sum went wrong.
+// P(Σ scale·Σn² + χ²(dof) ≥ value) for independent rare kinds, or NaN if the sum lies outside
+// 0..1 (seen for nearly even fillings of 3 to 6 cells, where the chance is close to 1).
 // Entries can be slightly negative (squareSums) and must stay in the sum.
 function rareTail(m, N, rare, dof, value) {
   // Far out, the bound already answers the question.

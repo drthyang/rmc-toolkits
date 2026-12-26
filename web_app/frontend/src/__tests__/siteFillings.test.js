@@ -153,6 +153,14 @@ it('keeps the chi-square tail for 300 atoms on fewer than 180 sites', () => {
     expect(fillingsEqual(sites, 1000).p).toBeCloseTo(0.003672724939, 9);
 });
 
+it('uses the chi-square tail where the power series gives a chance outside 0 to 1', () => {
+    // 300 atoms spread nearly evenly on 180 sites of 4 cells (exact p: 0.99995).
+    const sites = [[3, 39], [2, 42], [1, 99]].flatMap(([n, m]) => Array(m).fill(site({ Cu: 4 - n, Ni: n })));
+    const found = fillingsEqual(sites, 4);
+    expect(found.equal).toBe(true);
+    expect(found.p).toBeCloseTo(0.9996822562, 9);
+});
+
 it('keeps the chi-square tail for a site with more atoms than cells', () => {
     expect(fillingsEqual([site({ Cu: 120, Ni: 10 }), cu(125)], 125).p).toBeCloseTo(0.0014810521899676836, 10);
 });
