@@ -129,7 +129,7 @@ const context = (index) => JSON.parse(requests[index][1].content.match(/```json\
 const dividers = () => host.querySelectorAll('.llm-config-divider').length;
 
 it.each([
-    ['nothing else changed', false]
+    ['nothing else changed', false], ['a log grew', true]
 ])('a save during a Load leaves the earlier answers right until the next Load: %s', async (_, hasLog) => {
     box.badLog = null;
     await ask('First question?');

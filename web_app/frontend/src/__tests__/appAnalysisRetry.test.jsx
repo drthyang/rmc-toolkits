@@ -573,6 +573,8 @@ describe('App: an analysis request that failed on a server folder', () => {
 
     it.each([
         ['the model alone', ['.rmc6f'], false], ['the partials alone', ['partials.csv'], false], ['both files', ['.rmc6f', 'partials.csv'], false],
+        ['the model alone, with a log that grew', ['.rmc6f'], true], ['the partials alone, with a log that grew', ['partials.csv'], true],
+        ['both files, with a log that grew', ['.rmc6f', 'partials.csv'], true],
     ])('a save during a Load leaves every page on the save before, and the next Load moves them all once: %s', async (_, names, hasLog) => {
         server.fail = (kind) => (kind === 'plot/data' ? { shape: { series: [curveOf(`data${server.files.data[0].modified} curve${server.files.data[1].modified}`)] } } : null);
         const first = everyPageAt('data1', 'data1 curve1');
@@ -1126,8 +1128,8 @@ describe('App: an analysis request that failed on a server folder', () => {
         await open('Atomic Density');
         expect(await askedBy(slide)).toEqual(['kde/slice']);
         server.files.data = folder('data', 1, 2);
-        // A log line: the Dashboard's own structure and plot, no page.
-        expect((await askedBy(check)).sort()).toEqual(['structure']);
+        // A log line: the Dashboard's own plot, no page and no model.
+        expect(await askedBy(check)).toEqual([]);
         const counts = (list) => Object.fromEntries([...new Set(list)].sort().map((kind) => [kind, list.filter((one) => one === kind).length]));
         const saves = await askedBy(async () => {
             for (let i = 2; i < 5; i += 1) {

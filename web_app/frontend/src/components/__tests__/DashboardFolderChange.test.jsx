@@ -541,6 +541,35 @@ describe('Dashboard: a server folder that changes', () => {
         expect(listings).toEqual([]);
     });
 
+    it('reads the structure again for a saved, added or unread model, not for a log that grows', async () => {
+        const log = (size) => ({ ...file('a', 'box-00.log', size), size });
+        const files = (save, size) => [file('a', 'box.rmc6f', save), log(size)];
+        state.folders.a.files = files(1, 1);
+        await show({ watchFiles: true });
+        const readsAfter = async (next, look = poll) => {
+            state.folders.a.files = next;
+            state.asked = [];
+            await look();
+            return state.asked.filter((what) => what === 'structure a').length;
+        };
+        expect(await readsAfter(files(1, 2))).toBe(0);
+        expect(await readsAfter(files(2, 2))).toBe(1);
+        // Caught mid-write: the last whole model stays, and any change is a reason to read again.
+        state.folders.a.structure = model('a/box.rmc6f', 5);
+        expect(await readsAfter(files(3, 2))).toBe(1);
+        expect(state.card).toBe('a/box.rmc6f (previous read)');
+        state.folders.a.structure = model('a/box.rmc6f');
+        expect(await readsAfter(files(3, 3))).toBe(1);
+        expect(state.card).toBe('a/box.rmc6f');
+        expect(await readsAfter(files(3, 4))).toBe(0);
+        expect(await readsAfter([...files(3, 4), file('a', 'other-00.log')])).toBe(1);
+        // The file is put back while its next save is read: a Load reads it again.
+        state.hold = (kind) => kind === 'structure';
+        const whole = state.folders.a.files;
+        await readsAfter(files(4, 4));
+        expect(await readsAfter(whole, () => load('a'))).toBe(1);
+    });
+
     it('tells the app no listing of a folder left', async () => {
         state.hold = (kind) => kind === 'files';
         await show();

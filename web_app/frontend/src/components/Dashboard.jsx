@@ -6,6 +6,7 @@ import axios from 'axios';
 import API_BASE_URL from '../api';
 import {
     chartedRValueFile,
+    configurationSignature,
     DASHBOARD_MAX_POINTS,
     dashboardPlotFiles,
     fileSignature,
@@ -82,6 +83,9 @@ const NO_CHOICES = Object.freeze({});
 
 // A plot file's version: what its chart's data is fetched for (InteractivePlot's refreshKey).
 const plotVersion = (file) => `${file.modified ?? ''}:${file.size ?? ''}`;
+// What the server reads a folder's model by (find_run_configuration() in
+// parsers.py): its files' names and the .rmc6f saves, not a log that grows.
+const modelVersion = (files) => [...files.map((file) => file.path).sort(), configurationSignature(files)].join('|');
 
 // `wantAssistantData` (the AI Copilot has been opened) gates `onRunChange`:
 // only then does the page publish its run ({ files, structure, structurePath,
@@ -143,6 +147,9 @@ const Dashboard = ({
     // flight together, or a request for the folder or run that was open
     // before, never overwrite a newer structure.
     const structureRequestRef = useRef(0);
+    // The modelVersion() that the structure on screen was read for; null while it
+    // is not the last one asked for, or was not read whole.
+    const modelVersionRef = useRef(null);
     // The loads of a server folder are numbered in the same way: an answer that
     // arrives after a newer load began, or after another run was opened, is dropped.
     const dashboardLoadRef = useRef(0);
@@ -188,6 +195,7 @@ const Dashboard = ({
         structureRequestRef.current += 1;
         const request = structureRequestRef.current;
         const listing = filesRef.current;
+        modelVersionRef.current = null;
         try {
             const structureResponse = await axios.get(`${API_BASE_URL}/api/structure`, {
                 params: { dir: directory || '.', maxPoints: DASHBOARD_MAX_POINTS }
@@ -203,6 +211,7 @@ const Dashboard = ({
             } else {
                 setStructure(structureResponse.data);
                 setStructureStale(false);
+                modelVersionRef.current = modelVersion(listing);
             }
             setStructureError(null);
         } catch (structureErr) {
@@ -241,6 +250,7 @@ const Dashboard = ({
         // now, so a folder that cannot be listed does not show another's run.
         if (!silent) {
             structureRequestRef.current += 1;
+            modelVersionRef.current = null;
             serverPlotRequestsRef.current = new Map();
             signatureRef.current = null;
             failedRef.current = NOTHING_FAILED;
@@ -270,7 +280,8 @@ const Dashboard = ({
             setFiles(loadedFiles);
             setLoading(false);
             await loadTitles(loadedFiles.filter(isDashboardPlotFile), isLatest);
-            if (isLatest()) await loadServerStructure({ silent });
+            // Not for a log that only grew: a save made since the listing would show here alone.
+            if (isLatest() && modelVersionRef.current !== modelVersion(loadedFiles)) await loadServerStructure({ silent });
         } catch (err) {
             if (!isLatest()) return;
             setError(err.response?.data?.error || 'Could not list the run folder');
