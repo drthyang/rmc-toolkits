@@ -52,3 +52,34 @@ export const distinctNames = (names) => {
         return unique;
     });
 };
+
+// A bank belongs to the file even when it is the only bank in the folder.
+// For a shared chart title, keep the whole output ending after the run name.
+export const chartFilename = (file, title, shared = false) => {
+    const run = figureRun(file);
+    if ((shared || !title || title === 'BRAGG') && file.name?.endsWith('.csv')) {
+        const ending = file.name.slice(run?.length ?? 0, -4).replace(/^[-_]/, '');
+        return runFilename(run, ending.replace(/^bragg(?=_|$)/, 'BRAGG'));
+    }
+    return runFilename(run, title);
+};
+
+// Both save buttons use this list, including files whose cards are hidden.
+export const dashboardFigureNames = (files, metadata) => {
+    const charts = files.filter((file) => file.plotKind !== 'r_value');
+    const seen = new Set();
+    const shared = new Set();
+    const rows = charts.map((file) => {
+        const title = metadata[file.path]?.title;
+        const name = chartFilename(file, title);
+        const key = name.toLowerCase();
+        // If F(Q) repeats, identify its numbered siblings by source too.
+        const group = title && / #\d+$/.test(title) ? key.replace(/_\d+$/, '') : key;
+        if (seen.has(key)) shared.add(group);
+        seen.add(key);
+        return { file, title, name, group };
+    });
+    const names = distinctNames(rows.map(({ file, title, name, group }) =>
+        shared.has(group) ? chartFilename(file, title, true) : name));
+    return new Map(charts.map((file, index) => [file.path, names[index]]));
+};

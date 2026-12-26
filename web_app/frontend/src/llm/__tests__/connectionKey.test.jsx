@@ -375,7 +375,12 @@ describe('the API key and the server address', () => {
     it('saves the typed address in one patch with any other setting changed before a release', async () => {
         const changes = {
             temperature: [() => paste(field('llm-temperature'), '0.7'), 0.7],
-            watchdogIntervalMin: [() => paste(container.querySelector('[aria-label="Watchdog interval in minutes"]'), '9'), 9],
+            watchdogIntervalMin: [async () => {
+                const interval = container.querySelector('[aria-label="Watchdog interval in minutes"]');
+                await act(async () => interval.focus());
+                await paste(interval, '9');
+                await leave(interval);
+            }, 9],
             copilotTools: [() => act(async () => field('llm-copilot-tools').click()), false],
             watchdogEnabled: [() => act(async () => field('llm-watchdog').click()), true]
         };
