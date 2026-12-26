@@ -4,7 +4,7 @@
 
 // App.jsx when a Load, a Live Data check, a structure answer, a folder pick and
 // a save overlap (local server), in every order they can come in: no save is
-// missed (it may count more than once, which reads the same file again), and the
+// missed (the first test allows one to count twice, which reads it again), and the
 // status line names what goes on, or the error that came last.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -97,6 +97,7 @@ describe('App: what overlaps with a Load', () => {
     const loadFails = async () => { const request = await load(); await step(() => request.reject(new Error('busy'))); };
     const check = async () => { await step(null, WATCH_INTERVAL_MS); return state.gets.pop(); };
     const epoch = () => state.dashboard.dataEpoch;
+    const shown = () => state.dashboard.listing;
 
     const word = (files, name) => step(() => state.dashboard.onServerRead('data', files, `/runs/data/${name}`));
 
@@ -151,6 +152,16 @@ describe('App: what overlaps with a Load', () => {
         expect(state.dashboard.dataEpoch).toBe(2);
     });
 
+    it('a model that the Dashboard finds in an empty folder counts with the listing that has it', async () => {
+        await live();
+        await answer(await check(), []);
+        const before = epoch();
+        await word(listing(), 'box.rmc6f');
+        expect([epoch(), shown()]).toEqual([before, []]);
+        await answer(await check());
+        expect([epoch(), shown()]).toEqual([before + 1, listing()]);
+    });
+
     it('follows the saves while the listing of a Load hangs', async () => {
         await live();
         await load();
@@ -161,14 +172,19 @@ describe('App: what overlaps with a Load', () => {
         }
     });
 
-    it('a Load counts at once the save after the one that a check counted while it waited', async () => {
+    // The check asked later, so its listing takes the place of the Load's.
+    it('a Load ends with every save made before it was pressed; one made while it waited can come at the next check', async () => {
         await live();
-        const request = await load();
         save += 1;
+        const before = listing();
+        const request = await load();
         await answer(await check());
+        expect([epoch(), shown()]).toEqual([1, before]);
         save += 1;
         await answer(request);
-        expect(epoch()).toBe(2);
+        expect([epoch(), shown()]).toEqual([1, before]);
+        await answer(await check());
+        expect([epoch(), shown()]).toEqual([2, listing()]);
     });
 
     it('with Live Data off, a Load counts a save after the one that a structure answer counted while it waited', async () => {
@@ -205,12 +221,21 @@ describe('App: what overlaps with a Load', () => {
         expect(epoch()).toBe(1);
         change(false);
         await answer(request);
-        // At once: the next check may hang.
+        // It went while the Load waited, after a newer check: the next one counts it.
+        expect(epoch()).toBe(1);
+        await answer(await check());
         expect(epoch()).toBe(2);
         await live();
         change(true);
         await answer(await load());
         expect(epoch()).toBe(3);
+        // It goes before a Load is pressed: that Load ends without it, whichever listing counts.
+        await live();
+        change(false);
+        const next = await load();
+        await answer(await check());
+        await answer(next);
+        expect([epoch(), shown()]).toEqual([4, listing()]);
     });
 
     const [PICKER, OPENING, FAILED] = ['Opening folder picker…', 'Opening the folder…', 'No picker here'];

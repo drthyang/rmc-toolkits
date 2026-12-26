@@ -32,11 +32,14 @@ vi.mock('axios', () => ({ default: { get: async (url) => {
             { type: 'file', name: 'a-00.log', path: 'a-00.log', modified: box.log, size: 8, plotKind: 'r_value' }
         ];
         if (box.listings === box.saveAfter) box.save++;
+        await box.slowListings?.[box.listings];
         return { data: { files } };
     }
     if (url.endsWith('/structure')) {
+        const { save } = box;
+        await box.slowStructure;
         if (box.refuse) throw Object.assign(new Error('No structure'), { response: { status: 500 } });
-        return { data: { source: 'a.rmc6f', totalAtoms: 4 * box.save, supercell: [1, 1, 1],
+        return { data: { source: 'a.rmc6f', totalAtoms: 4 * save, supercell: [1, 1, 1],
             latticeVectors: [[4, 0, 0], [0, 4, 0], [0, 0, 4]] } };
     }
     return { data: { series: [] } };
@@ -58,7 +61,7 @@ beforeEach(async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     vi.useFakeTimers();
     logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-    Object.assign(box, { save: 1, log: 1, badLog: 2, listings: 0, refuse: false, saveAt: null, saveAfter: null, missAt: null, cutOff: false });
+    Object.assign(box, { save: 1, log: 1, badLog: 2, listings: 0, refuse: false, saveAt: null, saveAfter: null, missAt: null, cutOff: false, slowListings: null, slowStructure: null });
     requests = [];
     localStorage.removeItem(DOCK_STORAGE_KEY);
     saveSettings({ baseUrl: 'http://localhost:11434/v1', model: 'box', apiKey: '' });
@@ -171,4 +174,34 @@ it.each(['Load', 'Live Data'])('a listing that was cut off keeps the earlier ans
         expect(JSON.stringify(requests.at(-1))).toContain('First answer.');
         expect(dividers()).toBe(0);
     }
+});
+
+it.each([false, true])('a Load after one that App could not list counts the save once, whatever comes first (structure refused: %s)', async (refuse) => {
+    await ask('First question?');
+    const [first, second] = [Promise.withResolvers(), Promise.withResolvers()];
+    // App's, the Dashboard's own, then the next Load's.
+    Object.assign(box, { listings: 0, missAt: 1, slowListings: { 2: first.promise, 3: second.promise }, save: 2, refuse });
+    await click(button('Load'));
+    box.save = 3;
+    await click(button('Load'));
+    await act(async () => { first.resolve(); });
+    expect(dividers()).toBe(0);
+    await act(async () => { second.resolve(); });
+    await ask('Second question?');
+    expect(JSON.stringify(requests[1])).not.toContain('First answer.');
+    expect([dividers(), context(1), box.listings]).toEqual([1, refuse ? undefined : 12, 3]);
+});
+
+it('a save that only the Dashboard listed counts once its structure is there, not before', async () => {
+    await ask('First question?');
+    const structure = Promise.withResolvers();
+    Object.assign(box, { listings: 0, missAt: 1, save: 2, slowStructure: structure.promise });
+    await click(button('Load'));
+    await ask('Second question?');
+    expect(JSON.stringify(requests[1])).toContain('First answer.');
+    expect([dividers(), context(1)]).toEqual([0, 4]);
+    await act(async () => { structure.resolve(); });
+    await ask('Third question?');
+    expect(JSON.stringify(requests[2])).not.toContain('First answer.');
+    expect([dividers(), context(2)]).toEqual([1, 8]);
 });

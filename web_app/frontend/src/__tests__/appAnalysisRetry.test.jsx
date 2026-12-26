@@ -61,7 +61,7 @@ vi.mock('../components/InteractivePlot', () => ({
     default: ({ file, plotData }) => {
         if (file.path.startsWith('geometry:partial')) return <i data-has="plot/data">{server.curves[plotData.series[0].y[1]]}</i>;
         if (server.isUndrawable && !file.path.startsWith('geometry:')) throw new Error('Cannot draw plot');
-        return null;
+        return file.path.startsWith('geometry:') ? null : <i data-has="plot">{file.name}</i>;
     },
 }));
 
@@ -1325,6 +1325,179 @@ describe('App: an analysis request that failed on a server folder', () => {
         expect(again.filter((kind) => kind === 'pca/sites')).toHaveLength(1);
         expect(drawn('pca/sites')).toEqual(['data2']);
         expect(await askedBy(load)).toEqual([]);
+    });
+
+    // The listings of these numbers, from now on, wait: each answers with the folder as it was when it was asked for.
+    const lateListings = (...numbers) => {
+        const { answer } = server;
+        const late = {};
+        let listings = 0;
+        server.answer = (kind, dir) => {
+            const now = answer(kind, dir);
+            if (kind !== 'files') return now;
+            listings += 1;
+            if (!numbers.includes(listings)) return now;
+            const { promise, resolve } = Promise.withResolvers();
+            late[listings] = () => resolve(now);
+            return promise;
+        };
+        return (number) => askedBy(async () => { await act(async () => { late[number](); }); await settle(); });
+    };
+    const newPlot = () => { server.files.data = [...server.files.data, { ...folder('data')[0], name: 'box_FQ1.csv', path: 'data/box_FQ1.csv', plotKind: 'xray_sq' }]; };
+    const pcaReads = (kinds) => kinds.filter((kind) => kind === 'pca/sites').length;
+
+    it('a Load that answers after a newer check takes no plot off the screen and counts no save again', async () => {
+        await load();
+        await openPage('PCA Ellipsoid');
+        await open('Dashboard');
+        await liveData();
+        const release = lateListings(1);
+        await load();
+        server.files.data = folder('data', 2);
+        newPlot();
+        expect(pcaReads(await askedBy(check))).toBe(1);
+        expect(drawn('plot')).toContain('box_FQ1.csv');
+        expect(await release(1)).toEqual([]);
+        await liveData();
+        expect(drawn('plot')).toContain('box_FQ1.csv');
+        expect(await askedBy(load)).toEqual([]);
+        await openPage('PCA Ellipsoid');
+        expect(drawn('pca/sites')).toEqual(['data2']);
+    });
+
+    it('an opening\'s listing without partials that answers last leaves the curve of a newer one', async () => {
+        const whole = folder('b', 2);
+        server.files.b = folder('b').filter((file) => !file.name.includes('partials'));
+        const release = lateListings(1);
+        listingFails();
+        await loadFolder('b');
+        server.files.b = whole;
+        await liveData();
+        await liveData();
+        await openPage('Bond Geometry');
+        expect(gr()).toEqual(['b2']);
+        expect(await release(1)).not.toContain('plot/data');
+        expect(gr()).toEqual(['b2']);
+        await load();
+        expect(gr()).toEqual(['b2']);
+    });
+
+    // Its answer to `kind` waits, and it fails to draw meanwhile: what it still says is about the files before.
+    const goneDashboard = async (kind) => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const late = Promise.withResolvers();
+        server.isUndrawable = true;
+        server.hold = (one) => (one === kind ? late.promise : null);
+        server.files.data = folder('data', 2, 2);
+        await load();
+        expect(container.textContent).toContain('This page could not be displayed.');
+        server.hold = null;
+        recover();
+        return () => askedBy(async () => { await act(async () => { late.resolve(); }); await settle(); });
+    };
+
+    it('a Dashboard that failed counts no save again when its last answers come', async () => {
+        await openPage('PCA Ellipsoid');
+        const release = await goneDashboard('plot/metadata');
+        server.files.data = folder('data', 3, 2);
+        listingFails();
+        expect(pcaReads(await askedBy(load))).toBe(1);
+        expect(pcaReads(await release())).toBe(0);
+        expect(pcaReads(await askedBy(load))).toBe(0);
+        expect(drawn('pca/sites')).toEqual(['data3']);
+    });
+
+    it.each([
+        ['before App\'s listing', false, true], ['after App\'s listing', false, false],
+        ['before the Dashboard\'s own listing', true, true], ['after the Dashboard\'s own listing', true, false],
+    ])('a folder left and opened again takes no answer to the Dashboard of the first time: %s', async (_, fails, isBefore) => {
+        await openPage('PCA Ellipsoid');
+        const release = await goneDashboard('structure');
+        await loadFolder('b');
+        server.files.data = folder('data', 3, 2);
+        const listed = lateListings(1);
+        if (fails) listingFails();
+        await loadFolder('data');
+        if (isBefore) expect(pcaReads(await release())).toBe(0);
+        await listed(1);
+        if (!isBefore) expect(await release()).toEqual([]);
+        expect(await askedBy(load)).toEqual([]);
+        expect(await everyPage()).toEqual({ ...everyPageAt('data3') });
+    });
+
+    it('a folder that no Load can list says so, also when an older listing of it comes last', async () => {
+        const release = lateListings(1);
+        listingFails();
+        await loadFolder('b');
+        await open('Dashboard');
+        failing('files');
+        await load();
+        await release(1);
+        expect(problems()[0].textContent).toContain('files failed');
+        expect(container.textContent).not.toContain('Loading');
+    });
+
+    // Two models: `a` is the open one while its log is there.
+    const twoModels = () => {
+        const { answer } = server;
+        const rename = (file) => ({ ...file, name: file.name.replace('box', 'a'), path: file.path.replace('box', 'a') });
+        const [model, , log] = folder('data').map(rename);
+        const show = (hasLog) => { server.files.data = [...folder('data'), model, ...(hasLog ? [log] : [])]; };
+        const open = (dir) => (server.files[dir].some((file) => file.name === 'a-00.log') ? 'a' : 'box');
+        server.answer = (kind, dir) => (kind === 'files' ? answer(kind, dir) : { ...answer(kind, dir), of: open(dir), source: `${dir}/${open(dir)}.rmc6f` });
+        show(false);
+        return show;
+    };
+
+    it('every page is back on the first model when the log of a second one goes while the titles are slow', async () => {
+        const show = twoModels();
+        await load();
+        await openPage('PCA Ellipsoid');
+        const titles = Promise.withResolvers();
+        server.hold = (kind) => (kind === 'plot/metadata' ? titles.promise : null);
+        show(true);
+        await load();
+        expect(drawn('pca/sites')).toEqual(['a']);
+        server.hold = null;
+        show(false);
+        await load();
+        await act(async () => { titles.resolve(); });
+        await load();
+        await openPage('Dashboard');
+        expect(drawn('structure')).toEqual(['box']);
+        await openPage('PCA Ellipsoid');
+        expect(drawn('pca/sites')).toEqual(['box']);
+    });
+
+    it('a new save is read once on the Dashboard when its own check answers after the app\'s', async () => {
+        await load();
+        await openPage('PCA Ellipsoid');
+        await liveData();
+        const release = lateListings(1);
+        server.files.data = folder('data', 2);
+        const kinds = [...await askedBy(check), ...await release(1)];
+        expect([kinds.filter((kind) => kind === 'structure').length, pcaReads(kinds)]).toEqual([1, 1]);
+        expect(drawn('pca/sites')).toEqual(['data2']);
+    });
+
+    it('asks a failing request no more than twice on an opening that the Dashboard had to list itself', async () => {
+        await openPage('PCA Ellipsoid');
+        failing('pca/sites');
+        listingFails();
+        // The page's own, and the count of the first save read.
+        expect(pcaReads(await askedBy(() => loadFolder('b')))).toBe(2);
+    });
+
+    it('a Dashboard that is back and lists a new save itself asks once for a request that failed', async () => {
+        await failDashboard(load);
+        failing('pca/sites');
+        await openPage('PCA Ellipsoid');
+        server.fail = null;
+        recover();
+        server.files.data = folder('data', 2, 2);
+        listingFails();
+        expect(pcaReads(await askedBy(load))).toBe(1);
+        expect(drawn('pca/sites')).toEqual(['data2']);
     });
 
     it('asks once per save with both files changing and never for a growing log', async () => {

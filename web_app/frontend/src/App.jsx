@@ -30,7 +30,7 @@ import {
   WATCH_INTERVAL_MS,
 } from './browserData';
 import { serverConfiguration, withReadModel } from './modelFile';
-import { retryFailedReads, usable } from './serverReads';
+import { beginListing, listFolder, retryFailedReads } from './serverReads';
 import { SymTolContext, useRunTolerance } from './symTolContext';
 import {
   Hint, IconButton, IssueScope, IssueStoreProvider, IssueWatcher, PageIssues, Segmented, SegmentedButton
@@ -385,21 +385,23 @@ function App() {
     const known = configurationRef.current;
     configurationRef.current = next;
     if (known.listing !== next.listing) setListing(files);
-    if (known.directory !== next.directory) return;
-    if (known.saves !== next.saves || known.path !== next.path) setConfigEpoch((epoch) => epoch + 1);
+    if (known.directory !== next.directory) return false;
+    const isNew = known.saves !== next.saves || known.path !== next.path;
+    if (isNew) setConfigEpoch((epoch) => epoch + 1);
     else if (isLoad !== null && failedKeyRef.current === pageKeyRef.current) retryFailedReads(files, isLoad);
+    return isNew;
   }, []);
 
-  // The Dashboard's word on which model the server read, and for which listing:
-  // it settles the last check's if that saw the same listing, else the next one's.
-  // After a listing that App did not get it is all there is, and counts at once, as
-  // does a listing the Dashboard asked for itself (no path).
+  // The Dashboard's word on which model the server read (no path: refused), and
+  // for which listing: it settles the last check's if that saw the same listing,
+  // else the next one's. After a listing that App did not get it is all there is,
+  // and counts at once. Returns whether it moved the pages, undefined if not used.
   const handleServerRead = useCallback((directory, files, path) => {
     const listing = fileSignature(files);
     if (path) serverReadRef.current = { listing, path };
     const known = configurationRef.current;
-    if (known.directory !== directory || (known.listing && (!path || known.listing !== listing))) return;
-    tellPages({ ...serverConfiguration(known, directory, files, serverReadRef.current), listing: known.listing }, files);
+    if (known.directory !== directory || (known.listing !== null && (!path || known.listing !== listing))) return undefined;
+    return tellPages({ ...serverConfiguration(known, directory, files, serverReadRef.current), listing: known.listing }, files);
   }, [tellPages]);
 
   // Open a server folder (the one shown already, too); it replaces the Demo. It
@@ -418,10 +420,11 @@ function App() {
       if (open !== opensRef.current) return;
       setProgress((lines) => lines.map((line) => (line.key === 'opening' ? { ...line, text: OPENING_FOLDER } : line)));
     }, SLOW_OPEN_MS);
+    beginListing(directory);
     let files = null;
     let failure = null;
     try {
-      files = usable('files')((await axios.get(`${API_BASE_URL}/api/files`, { params: { dir: directory } })).data).files;
+      files = await listFolder(directory);
     } catch (error) {
       failure = error?.response?.data?.error;
     }
@@ -468,7 +471,7 @@ function App() {
       inFlight = true;
       const open = opensRef.current;
       try {
-        const { files } = usable('files')((await axios.get(`${API_BASE_URL}/api/files`, { params: { dir: currentDirectory } })).data);
+        const files = await listFolder(currentDirectory);
         // Not once another folder is on screen or listed, nor from before a Load
         // of this one, whose listing is newer.
         if (cancelled || configurationRef.current.directory !== currentDirectory || open !== opensRef.current) return;

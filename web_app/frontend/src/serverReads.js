@@ -9,7 +9,9 @@
 // pace (takeCheck), so a lasting failure costs a page no more than it costs the
 // Dashboard.
 
-import { hasModelFile } from './browserData';
+import axios from 'axios';
+import API_BASE_URL from './api';
+import { fileSignature, hasModelFile } from './browserData';
 import { isDisplayed, onceDisplayed } from './components/pageVisibility';
 import { mayRecover } from './plotDataCache';
 
@@ -45,6 +47,28 @@ export const usable = (kind) => (answer) => {
     if (answer && HOLDS[kind](answer)) return answer;
     throw new Error('No usable answer from the server');
 };
+
+// The open folder's newest listing, by the order in which App and the Dashboard
+// asked: one answer can overtake another.
+let asked = 0;
+let newest = {};
+/** An opening or a Load begins: no listing of the folder asked for before is used any more. */
+export const beginListing = (directory) => {
+    asked += 1;
+    newest = { directory, number: asked, files: newest.directory === directory ? newest.files : null };
+};
+/** Asks for a folder's files: the newest known when the answer is there, null if none is. */
+export const listFolder = async (directory) => {
+    asked += 1;
+    const number = asked;
+    const { files } = usable('files')((await axios.get(`${API_BASE_URL}/api/files`, { params: { dir: directory } })).data);
+    if (newest.directory !== directory) return files;
+    if (number > newest.number) newest = { directory, number, files };
+    return newest.files;
+};
+/** Whether `files` is still the folder's newest listing: a page that failed can answer late for an old one. */
+export const isNewest = (directory, files) => newest.directory !== directory
+    || (newest.files !== null && fileSignature(newest.files) === fileSignature(files));
 
 // The reads a check may still ask again, in the order the pages began them.
 const reads = new Set();
