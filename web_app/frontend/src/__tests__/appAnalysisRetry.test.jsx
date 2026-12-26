@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 
-const server = vi.hoisted(() => ({ files: {}, asked: [], curves: [], fail: null, hold: null, isUp: true }));
+const server = vi.hoisted(() => ({ files: {}, asked: [], curves: [], fail: null, hold: null, isUp: true, isUndrawable: false }));
 
 vi.mock('three', async (original) => ({
     ...(await original()),
@@ -58,7 +58,11 @@ vi.mock('../components/OrientationView', async () => {
 });
 // The partials curve's second point names its save.
 vi.mock('../components/InteractivePlot', () => ({
-    default: ({ file, plotData }) => (file.path.startsWith('geometry:partial') ? <i data-has="plot/data">{server.curves[plotData.series[0].y[1]]}</i> : null),
+    default: ({ file, plotData }) => {
+        if (file.path.startsWith('geometry:partial')) return <i data-has="plot/data">{server.curves[plotData.series[0].y[1]]}</i>;
+        if (server.isUndrawable && !file.path.startsWith('geometry:')) throw new Error('Cannot draw plot');
+        return null;
+    },
 }));
 
 const { default: App } = await import('../App');
@@ -115,7 +119,7 @@ describe('App: an analysis request that failed on a server folder', () => {
         const pen = new Proxy({}, { get: (own, key) => own[key] ?? (() => ({ width: 1, data: new Uint8ClampedArray(64), addColorStop() {} })) });
         vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((type) => (type === '2d' ? pen : null));
         Object.assign(server, {
-            files: { data: folder('data'), b: folder('b') }, asked: [], curves: [], fail: null, hold: null, isUp: true,
+            files: { data: folder('data'), b: folder('b') }, asked: [], curves: [], fail: null, hold: null, isUp: true, isUndrawable: false,
             answer: (kind, dir) => (kind === 'files'
                 ? { files: server.files[dir] }
                 : { ...ANSWERS[kind], of: label(dir), source: `${dir}/box.rmc6f`, ...(kind === 'plot/data' ? { series: [curveOf(label(dir))] } : {}) }),
@@ -1093,6 +1097,69 @@ describe('App: an analysis request that failed on a server folder', () => {
         // Bond Geometry was hidden for all three saves.
         expect(await askedBy(() => openPage('Bond Geometry'))).toEqual(['plot/data']);
         expect(gr()).toEqual(['data4']);
+    });
+
+    // The Dashboard page shows its error; a new log line made it draw again.
+    const failDashboard = async (next) => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        server.isUndrawable = true;
+        server.files.data = folder('data', 1, 2);
+        await next();
+        await settle();
+        expect(container.textContent).toContain('This page could not be displayed.');
+    };
+
+    it.each(['Live Data', 'Load'])('follows partials rewritten alone while the Dashboard has failed: %s', async (mode) => {
+        const next = mode === 'Load' ? load : check;
+        if (mode === 'Live Data') await liveData();
+        await openPage('Bond Geometry');
+        await failDashboard(next);
+        for (const modified of [2, 3]) {
+            partials({ modified });
+            peak(`save ${modified}`);
+            await askedBy(next);
+            await settle();
+            expect.soft(gr()).toEqual([`save ${modified}`]);
+            expect.soft(asked('plot/data')).toBe(1);
+            // App's, and the Dashboard's that tries again.
+            expect(asked('files')).toBe(2);
+        }
+        expect(await askedBy(next)).toEqual(mode === 'Load' ? ['structure'] : []);
+        // The Dashboard is back: one read for one save, as before.
+        server.isUndrawable = false;
+        await load();
+        expect(container.textContent).not.toContain('This page could not be displayed.');
+        partials({ modified: 4 });
+        peak('save 4');
+        const again = await askedBy(async () => { await next(); await next(); await settle(); });
+        expect(again.filter((kind) => kind === 'plot/data')).toHaveLength(1);
+        expect(gr()).toEqual(['save 4']);
+        if (mode === 'Load') return;
+        // And one that fails keeps its pace: at the save, then 1, 3 and 7 checks later.
+        failing('plot/data');
+        partials({ modified: 5 });
+        const at = [];
+        for (let i = 0; i < 9; i += 1) if ((await askedBy(check)).includes('plot/data')) at.push(i);
+        expect(at).toEqual([0, 1, 3, 7]);
+    });
+
+    it('asks nothing more of a folder left while the Dashboard has failed', async () => {
+        await failDashboard(load);
+        failing('pca/sites');
+        await openPage('PCA Ellipsoid');
+        expect((await askedBy(() => loadFolder('b'))).filter((kind) => kind === 'pca/sites')).toHaveLength(1);
+    });
+
+    it.each(CASES)('%s: %s is asked for again while the Dashboard has failed', async (page, kind) => {
+        await liveData();
+        await failDashboard(check);
+        failing(kind);
+        await openPage(page);
+        expect(problems()).toHaveLength(1);
+        server.fail = null;
+        expect(await askedBy(check)).toContain(kind);
+        await settle();
+        expect(problems()).toHaveLength(0);
     });
 
     it('asks once per save with both files changing and never for a growing log', async () => {

@@ -1035,9 +1035,10 @@ and Displacement Directions pages send theirs through `readServer()`: structure,
 volume, direction histogram, partials. After each listing the Dashboard's check calls `retryFailedReads()`,
 which asks again for what failed on the page in view, by the same rules: the same pace (each request counts
 its own), at once on a **Load**, and only in a folder with a model. A **Load** made while a request is
-out counts once if that request fails and can be retried. A 400 ends the read.
+out counts once if that request fails and can be retried. A 400 ends the read. While the Dashboard page
+itself has failed, App's own check or **Load** passes its listing on instead, with no request more.
 
-Each check also passes the listing to Bond Geometry (`watchServerFiles`), even after a successful read
+The same call passes the listing to Bond Geometry (`watchServerFiles`), even after a successful read
 or when there were no partials. The page starts a new read when the open model's partials appear,
 change or return ([bond-geometry.md](bond-geometry.md) Step 5).
 

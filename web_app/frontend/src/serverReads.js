@@ -4,9 +4,10 @@
 // The analysis pages' requests to the local server, and when one that failed is
 // asked for again. A page asks through readServer(); the Dashboard, whose check
 // of the open folder (Live Data's, or a Load's) finds the server answering,
-// passes each listing to retryFailedReads(). Its own failed requests keep the
-// same pace (takeCheck), so a lasting failure costs a page no more than it
-// costs the Dashboard.
+// passes each listing to retryFailedReads(); while that page has failed, App
+// passes those of its own check. The Dashboard's failed requests keep the same
+// pace (takeCheck), so a lasting failure costs a page no more than it costs the
+// Dashboard.
 
 import { hasModelFile } from './browserData';
 import { isDisplayed, onceDisplayed } from './components/pageVisibility';
@@ -49,7 +50,7 @@ export const usable = (kind) => (answer) => {
 const reads = new Set();
 const watchers = new Set();
 
-/** Follow the Dashboard's checks, including listings without a model. */
+/** Follow the checks passed to retryFailedReads(), including listings without a model. */
 export const watchServerFiles = (onFiles) => {
     watchers.add(onFiles);
     return () => watchers.delete(onFiles);

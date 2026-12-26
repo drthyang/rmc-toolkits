@@ -30,6 +30,7 @@ import {
   WATCH_INTERVAL_MS,
 } from './browserData';
 import { serverConfiguration, withReadModel } from './modelFile';
+import { retryFailedReads } from './serverReads';
 import { SymTolContext, useRunTolerance } from './symTolContext';
 import {
   Hint, IconButton, IssueScope, IssueStoreProvider, IssueWatcher, PageIssues, Segmented, SegmentedButton
@@ -131,6 +132,8 @@ function App() {
   const serverReadRef = useRef(null);
   const watchFilesRef = useRef(watchFiles);
   watchFilesRef.current = watchFiles;
+  // While the Dashboard has failed, no check of its own reaches the other pages.
+  const dashboardFailedRef = useRef(false);
   // Counts the server folders and Demos opened: an answer from before the last
   // one (a folder's listing, a Demo still loading) is dropped.
   const opensRef = useRef(0);
@@ -390,7 +393,10 @@ function App() {
   const handleServerRead = useCallback((directory, files, path) => {
     const listing = fileSignature(files);
     if (path) serverReadRef.current = { listing, path };
-    else if (watchFilesRef.current) return;
+    else {
+      dashboardFailedRef.current = false;
+      if (watchFilesRef.current) return;
+    }
     const known = configurationRef.current;
     if (known.directory !== directory || (path && known.listing && known.listing !== listing)) return;
     const next = serverConfiguration(known, directory, files, serverReadRef.current);
@@ -424,6 +430,7 @@ function App() {
     if (open !== opensRef.current) return;
     setProgress((lines) => lines.filter((line) => line.key !== 'opening'));
     const known = configurationRef.current;
+    if (files && dashboardFailedRef.current && known.directory === directory) retryFailedReads(files, true);
     if (files) tellPages(serverConfiguration(known, directory, files, serverReadRef.current));
     // No listing says what the pages will read: what comes next is compared with
     // what they had (another folder's files have other paths).
@@ -443,6 +450,7 @@ function App() {
 
   // A server retry must check for a new save before the Dashboard publishes.
   const opening = progress.some(({ key }) => key === 'opening' || key === 'demo');
+  const dashboardFailed = () => { dashboardFailedRef.current = true; clearDashboard(); };
   const retryDashboard = opening ? () => {} : localRun ? undefined
     : () => openServerFolder(currentDirectory, { chosen: folderChosen });
 
@@ -463,6 +471,7 @@ function App() {
         // Not once another folder is on screen or listed, nor from before a Load
         // of this one, whose listing is newer.
         if (cancelled || configurationRef.current.directory !== currentDirectory || open !== opensRef.current) return;
+        if (dashboardFailedRef.current) retryFailedReads(files || []);
         tellPages(serverConfiguration(configurationRef.current, currentDirectory, files || [], serverReadRef.current));
         if (!folderChosen) setStartFolder('present');
       } catch {
@@ -899,7 +908,7 @@ function App() {
               className={`workspace-page${activePage === 'dashboard' ? ' is-active' : ' is-hidden'}`}
               aria-hidden={activePage !== 'dashboard'}
             >
-              <IssueScope page="dashboard" resetKey={pageKey} onFailure={clearDashboard} onRetry={retryDashboard}>
+              <IssueScope page="dashboard" resetKey={pageKey} onFailure={dashboardFailed} onRetry={retryDashboard}>
                 <Dashboard
                   dataEpoch={configEpoch}
                   directory={currentDirectory}
