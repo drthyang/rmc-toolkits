@@ -7,6 +7,8 @@ import { act, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../App';
 import { WATCH_INTERVAL_MS } from '../browserData';
+import RealDock from '../llm/components/CopilotChat';
+import { saveSettings } from '../llm/settings';
 
 const state = vi.hoisted(() => ({ model: 1, log: 1, requests: vi.fn(), draws: vi.fn() }));
 vi.mock('axios', () => ({ default: { get: async () => state.listing?.promise ?? ({ data: { files: [
@@ -22,21 +24,22 @@ vi.mock('../useRunVolumes', () => ({ default: () => ({ key: 'a', volumes: {} }) 
 vi.mock('../components/FirstScreen', () => ({ default: () => <Page name="Start" /> }));
 vi.mock('../components/Dashboard', () => ({ default: ({ onRunChange }) => <Page name="Dashboard" publish={onRunChange} /> }));
 vi.mock('../components/StructurePage', () => ({ default: () => <Page name="Atomic Density" /> }));
-vi.mock('../components/BondGeometryPage', () => ({ default: () => <Page name="Bond Geometry" /> }));
+vi.mock('../components/BondGeometryPage', () => ({ default: ({ request }) => <Page name="Bond Geometry" request={request} /> }));
 vi.mock('../components/PcaKdePage', () => ({ default: ({ onSitesChange }) => <Page name="PCA Ellipsoid" publish={onSitesChange} /> }));
-vi.mock('../components/OrientationPage', () => ({ default: () => <Page name="Displacement Directions" /> }));
+vi.mock('../components/OrientationPage', () => ({ default: ({ request }) => <Page name="Displacement Directions" request={request} /> }));
 vi.mock('../components/VolumeFitPage', () => ({ default: () => <Page name="Volume Fit" /> }));
 vi.mock('../llm', () => ({ CopilotChat: function CopilotChat(props) {
     state.chat = props;
     const { onLayoutChange } = props;
     useEffect(() => { if (state.layout) onLayoutChange(state.layout); }, [onLayoutChange]);
-    return <Page name="Copilot" open={props.onOpenChange} />;
+    return state.realDock ? <RealDock {...props} /> : <Page name="Copilot" open={props.onOpenChange} />;
 } }));
 
 // The request succeeds. Drawing its answer fails, also after a remount.
-function Page({ name, open, publish }) {
+function Page({ name, open, publish, request }) {
     const [loaded, setLoaded] = useState(false);
     const [count, setCount] = useState(0);
+    useEffect(() => { if (request) state.applied.push(request.params); }, [request]);
     useEffect(() => {
         Promise.resolve(state.requests(name)).then(() => setLoaded(true));
     }, [name]);
@@ -77,6 +80,8 @@ beforeEach(() => {
     vi.useFakeTimers();
     logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     state.failed = null;
+    state.applied = [];
+    state.realDock = false;
     state.author = state.listing = state.layout = null;
     state.draws.mockClear();
     state.requests.mockClear();
@@ -89,6 +94,7 @@ afterEach(() => {
     host.remove();
     vi.useRealTimers();
     logged.mockRestore();
+    vi.unstubAllGlobals();
     delete window.showDirectoryPicker;
 });
 
@@ -191,16 +197,84 @@ it.each(['PCA Ellipsoid', 'Atomic Density'])('%s waits for a new save between at
     expect(page(name)).toBeTruthy();
 });
 
-it('tries a failed Dashboard on a new Live Data log', async () => {
+it.each(['Dashboard', 'Bond Geometry'])('tries a failed %s on a new Live Data log', async (name) => {
     await start();
+    await visit(name);
     await click(host.querySelector('[type=checkbox]'));
-    await fail('Dashboard', {});
+    await fail(name, {});
     state.failed = null;
     await poll();
-    expect(page('Dashboard')).toBeNull();
+    expect(page(name)).toBeNull();
     state.log++;
     await poll();
-    expect(page('Dashboard')).toBeTruthy();
+    expect(page(name)).toBeTruthy();
+});
+
+const show = (key, params) => act(async () => { state.chat.onOpenPage(key, params); });
+
+it.each([
+    ['geometry', 'Bond Geometry', { r12Min: 1.5, r12Max: 2.5 }],
+    ['orientation', 'Displacement Directions', { referenceNumber: 4 }]
+])('does not repeat Show in %s when %s returns', async (key, name, params) => {
+    await start();
+    await show(key, params);
+    expect(state.applied).toEqual([params]);
+    await fail(name);
+    state.failed = null;
+    state.model++;
+    await click(button('Load'));
+    expect(page(name)).toBeTruthy();
+    expect(state.applied).toEqual([params]);
+});
+
+it('keeps a Show in request made while its page has failed, even if the other page fails', async () => {
+    await start();
+    await visit('Displacement Directions');
+    await visit('Bond Geometry');
+    await fail('Bond Geometry');
+    const params = { r12Min: 2, r12Max: 3 };
+    await show('geometry', params);
+    await fail('Displacement Directions');
+    state.failed = null;
+    await click(button('Load'));
+    expect(state.applied).toEqual([params]);
+    await fail('Bond Geometry');
+    state.failed = null;
+    await click(button('Try again'));
+    expect(state.applied).toEqual([params]);
+});
+
+it('keeps the real dock conversation while the Dashboard cannot draw a save', async () => {
+    state.realDock = true;
+    state.author = 'Dashboard';
+    state.data = { structure: { atomCount: 4 }, files: [] };
+    saveSettings({ baseUrl: 'http://localhost:11434/v1', model: 'box', apiKey: '' });
+    vi.stubGlobal('fetch', async (url) => {
+        if (url.endsWith('/v1/models')) return Response.json({ data: [{ id: 'box' }] });
+        if (!url.endsWith('/chat/completions')) return new Response(null, { status: 404 });
+        const delta = { content: 'Box checked.\n\nOutcome: achieved — done.' };
+        return new Response(`data: ${JSON.stringify({ choices: [{ delta, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`);
+    });
+    await start();
+    await click(host.querySelector('.llm-chat-launcher'));
+    await click(host.querySelector('.llm-suggestion'));
+    await click(host.querySelector('.llm-send'));
+    const log = host.querySelector('.llm-chat-log');
+    expect(log.textContent).toContain('Box checked.');
+    await click(host.querySelector('[type=checkbox]'));
+    state.failed = 'Dashboard';
+    state.error = new Error('bad save');
+    state.model++;
+    await poll();
+    expect(logged).toHaveBeenCalled();
+    expect(state.chat.structure).toBeNull();
+    expect(host.querySelector('.llm-chat-log')).toBe(log);
+    expect(host.querySelector('.llm-composer-input').disabled).toBe(true);
+    state.failed = null;
+    state.model++;
+    await poll();
+    expect(host.querySelector('.llm-chat-log')).toBe(log);
+    expect(host.querySelector('.llm-composer-input').disabled).toBe(false);
 });
 
 it('tries again on another folder with the same model signature', async () => {

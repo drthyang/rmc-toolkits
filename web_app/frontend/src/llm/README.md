@@ -307,6 +307,8 @@ validation's live arms are offered compute-only tools: no view or change tool re
       If formatting fails, the answer or Outcome note appears as plain text. It still shows
       known numbers, marks missing ones and holds back unfinished references while streaming.
       The thinking panel stays. A change to the text retries formatting.
+      If the Dashboard fails, the conversation and draft stay on screen. A running answer
+      stops, and new questions wait for the run's data.
       A failure elsewhere in the panel unmounts it. **Try again** starts a new conversation.
 11. **`focus/focus.js` + `focus/cardRefs.js` + `copilot/viewTools.js`** — pointing at the page.
     - `createFocusController()` sets `data-copilot-focus` (primary | secondary | running |

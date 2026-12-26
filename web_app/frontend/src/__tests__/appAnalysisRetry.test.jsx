@@ -432,6 +432,17 @@ describe('App: an analysis request that failed on a server folder', () => {
         expect(problems()).toHaveLength(1);
     });
 
+    it('drops the old sites and shows the refusal when a new save has no table', async () => {
+        await liveData();
+        await open('Displacement Directions');
+        expect(drawn('pca/sites')).toEqual(['data1']);
+        failing('pca/sites', 400);
+        server.files.data = folder('data', 2);
+        await check();
+        expect(drawn('pca/sites')).toEqual([]);
+        expect(problems()[0].textContent).toContain('pca/sites failed');
+    });
+
     it('a bad lattice row stops only the PCA page until the next save', async () => {
         const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
         await liveData();

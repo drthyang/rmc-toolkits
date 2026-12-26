@@ -90,6 +90,7 @@ function App() {
   // `id` changes on every request, so the page applies each one once.
   const [pageRequest, setPageRequest] = useState(null);
   const pageRequestIdRef = useRef(0);
+  const clearPageRequest = (page) => setPageRequest((request) => request?.page === page ? null : request);
   // Marks the AI Copilot puts inside a plot card while it points at it
   // ({ [cardId]: [{ x, label }] }, from highlight_cards), drawn by the Dashboard.
   const [copilotMarks, setCopilotMarks] = useState({});
@@ -927,7 +928,7 @@ function App() {
             >
               {/* Displacement-direction histogram — independent of the PCA page
                   (shares only the site picker via useSiteCloud). */}
-              <IssueScope page="orientation" resetKey={modelKey}>
+              <IssueScope page="orientation" resetKey={modelKey} onFailure={() => clearPageRequest('orientation')}>
                 <OrientationPage
                   dataEpoch={configEpoch}
                   directory={currentDirectory}
@@ -944,7 +945,7 @@ function App() {
             >
               {/* Bond-angle (triplet) distribution + bond-length/coordination
                   statistics — the RMCProfile `triplets` workflow. */}
-              <IssueScope page="geometry" resetKey={pageKey}>
+              <IssueScope page="geometry" resetKey={pageKey} onFailure={() => clearPageRequest('geometry')}>
                 <BondGeometryPage
                   dataEpoch={configEpoch}
                   directory={currentDirectory}
