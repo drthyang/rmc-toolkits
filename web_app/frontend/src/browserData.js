@@ -481,13 +481,15 @@ const rwp = (x, observed, fitted) => {
 const EXPERIMENTAL_LABEL = /exp|obs/i;
 const CALCULATED_LABEL = /calc|rmc|fit/i;
 
+export const isExperimental = (label) => EXPERIMENTAL_LABEL.test(label);
+
 export const rwpColumns = (labels, nColumns = labels.length) => {
     if (nColumns < 3) return null;
     const names = labels.slice(1, nColumns).map((label) => String(label ?? ''));
     const experimental = [];
     const calculated = [];
     names.forEach((name, offset) => {
-        if (EXPERIMENTAL_LABEL.test(name)) experimental.push(offset + 1);
+        if (isExperimental(name)) experimental.push(offset + 1);
         else if (CALCULATED_LABEL.test(name)) calculated.push(offset + 1);
     });
     if (experimental.length && calculated.length) return [calculated[0], experimental[0]];

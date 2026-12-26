@@ -19,7 +19,7 @@ import InteractivePlot from '../../components/InteractivePlot';
 import ModelSummary from '../../components/ModelSummary';
 import { CELL_AXIS_INKS, PC_CSS_INKS } from '../../components/sceneAxes';
 import { trackInputModality } from '../../inputModality';
-import { Kpi, Segmented, SegmentedButton, Stat } from '..';
+import { Kpi, Segmented, SegmentedButton, Stat, StatRail } from '..';
 
 // jsdom has no WebGL: the Bonds card draws into a renderer that does nothing.
 vi.mock('three', async (original) => ({
@@ -76,6 +76,24 @@ const contrast = (a, b) => {
 };
 
 const SURFACES = ['--app-bg', '--panel-bg', '--panel-raised', '--panel-soft', '--canvas-bg'];
+
+it('rounds both top corners when the stat rail title spans the card', () => {
+    // jsdom matches screen media but does not measure a viewport.
+    const style = document.createElement('style');
+    style.textContent = SHEETS[1].replaceAll('@media (max-width: 760px)', '@media screen');
+    const host = document.createElement('div');
+    host.innerHTML = renderToStaticMarkup(<StatRail heading="Model information"><Stat label="Cell">1</Stat></StatRail>);
+    document.body.append(style, host);
+    try {
+        const title = getComputedStyle(host.querySelector('h2'));
+        expect(title.width).toBe('auto');
+        const radius = getComputedStyle(host.querySelector('.ui-card')).borderRadius;
+        expect(title.borderRadius).toBe(`${radius} ${radius} 0 0`);
+    } finally {
+        host.remove();
+        style.remove();
+    }
+});
 
 describe('text contrast', () => {
     const accent = () => color('--accent');
