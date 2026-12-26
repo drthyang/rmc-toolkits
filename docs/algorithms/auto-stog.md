@@ -3431,7 +3431,7 @@ come from. **The two implementations read their inputs from different places:**
 | `amplitudes_concordant` | $\lvert a_\mathrm{fz}/a - 1\rvert < 0.1$ | Discord ⇒ suspect $\rho_0$ (moves only $a$), or missing low-$Q$ (moves them apart). The page's chip says "check ρ₀ / low-Q, or use the Faber-Ziman Q→0 amplitude". |
 | `fk_qmin`, `fk_q0_theory` | the **filtered** $F_K$ at the first cropped $Q$ point (`result.fk[0]`, computed from `sq_filtered`) vs $-\langle b^2\rangle$ | The C3 diagnostic. Data rarely reach $Q\approx 0$, so this is a *trend* check, not an equality. |
 
-The CLI adds one more number, `scale_pull_estimate`, and the report's `warnings` list (next
+The CLI adds one more number, `scale_pull_estimate`, and the report's `scale_warnings` list (next
 section). The page and the web API do not have them.
 
 #### When noise or cut-off ripples pull the scale down (`rmc-autoscale` only)
@@ -3440,66 +3440,92 @@ section). The page and the web API do not have them.
 ($b = 1 - aL$) each row reads $a\,C_i = R_i$: a high-$Q$ row has $C_i \propto S(Q_i) - L$ and
 $R_i = 0$, a low-$r$ row has $C_i$ = the transform of $S - L$ and the density limit in $R_i$. So
 
-$$a = \frac{\sum_i C_i R_i}{\sum_i C_i^2} .$$
+$$a = \frac{\sum_i h_i C_i R_i}{\sum_i h_i C_i^2} ,$$
 
-Noise in $S(Q)$, and the ripples that the end of the data at $Q_\mathrm{max}$ makes at low $r$, add
-nothing to $\sum C_i R_i$ on average, but their *square* to $\sum C_i^2$. The scale therefore comes
-out too small, never too large, on average (regression dilution). The loop still converges, and
-`density_limit_satisfied` can still be true.
+with $h$ the robust (Huber) weights. Noise in $S(Q)$ adds nothing to $\sum h\,C R$ on average, but
+its *square* to $\sum h\,C^2$. The scale therefore comes out too small on average (regression
+dilution). The ripples that the end of the data at $Q_\mathrm{max}$ makes at low $r$ do the same,
+but they are not random and can also push the scale up a little (+1.5 % in one noise-free case that
+carried the warning), hence "probably". The loop still converges, and `density_limit_satisfied` can
+still be true.
 
 **The estimate.** What is left in the rows after the fit is that extra part, so
 
-$$E = \frac{1}{n_r}\Big[\sum_{Q \ge q_\mathrm{tail}} w^2\,(S_\mathrm{filtered} - 1)^2
-      + \sum_{r \in \mathrm{window}} g_\mathrm{filtered}^2\Big] ,$$
+$$E = \frac{\sum_{Q \ge q_\mathrm{tail}} h\,w^2\,(S_\mathrm{filtered} - 1)^2
+      + \sum_{r \in \mathrm{window}} h\,g_\mathrm{filtered}^2}{\sum_{r \in \mathrm{window}} h} ,$$
 
-with $w$ the fit's own $1/\sigma$ weights (mean 1; 1 without an error column) and $n_r$ the number
-of low-$r$ points, because the low-$r$ rows fit $g - 1 = -1$ and carry nearly all of
-$\sum (a C)^2$. $E$ is the fraction by which the scale is probably low. **The CLI warns from
-$E \ge 0.02$. It corrects nothing**: $a$, $b$ and every written file are the same with and without the
-warning. From 0.20 it says "20% or more", since a pull that large is no longer small against 1.
+with $w$ the fit's $1/\sigma$ weights (mean 1; 1 without an error column) and $h$ the Huber weights
+of these residuals, each block with its own scale as in Step 6 (1 with `--no-robust`): a bad point
+that the robust fit sets aside does not count here either. The divisor counts the low-$r$ rows
+because they fit $g - 1 = -1$ and carry nearly all of $\sum h\,(a C)^2$. $E$ is the fraction by which
+the scale is probably low. **The CLI warns from $E \ge 0.02$. It corrects nothing**: $a$, $b$ and
+every data file are the same with and without the warning. From 0.20 it says "20% or more", since a
+pull that large is no longer small against 1.
 
-**How good it is.** The formula and the threshold were set on a glass and a crystal, then tested on
-2206 fits of three other shapes (liquid, molecular, tetrahedral crystal), all invented $S(Q)$ with a
-planted scale: $Q_\mathrm{max}$ 15–40 Å⁻¹; noise 0–0.1, flat, rising and correlated; Lorch and
-`--robust` on and off:
+**How good it is.** Formula and threshold were fixed first, then tested on invented $S(Q)$ with a
+planted scale, nowhere negative: two liquids, two molecular liquids and three crystals;
+$Q_\mathrm{min}$ 0.3–0.8 and $Q_\mathrm{max}$ 15–40 Å⁻¹; noise 0–0.1, flat, rising and correlated;
+sweep and joint mode; Lorch and `--robust` on and off; without and with one bad point near
+$Q_\mathrm{max}$ (1 or 3 in $S$):
 
-| | |
-| --- | --- |
-| scales 2 % or more low without a warning | 95 of 878 (11 %) |
-| scales 5 % or more low without a warning | 13 of 586 (2 %) |
-| scales 10 % or more low without a warning | 0 of 359 |
-| scales within 1 % of the planted one, with a warning | 65 of 909 (7 %) |
+| | no bad point (1716 fits) | one bad point (968 fits) |
+| --- | --- | --- |
+| scales 2 % or more low without this warning | 72 of 876 (8 %) | 29 of 704 (4 %) |
+| scales 5 % or more low without this warning | 17 of 666 (3 %) | 4 of 585 (1 %) |
+| scales 10 % or more low without this warning | 5 of 475 (1 %) | 1 of 429 |
+| scales within 1 % of the planted one, with it | 20 of 632 (3 %) | 11 of 156 (7 %) |
 
-`--lorch` is the only advice given, because it is the only one that helped: it brought the scale of a
-warned fit closer in 71 % of 636 cases (74 % with noise, but only 47 % for noise-free data, where the
-ripples alone gave the warning). A lower `--qmax` did not help.
+`--lorch` is the only advice given: it brought the scale of a warned fit closer in 147 of 161 cases
+with noise and in 24 of 33 without.
 
 **What the warning cannot see.** No warning does not certify the scale.
 
 - *The scatter of one noisy data set.* $E$ is the average pull; one measurement also lands above or
-  below it.
+  below it. It is largest with a narrow low-$r$ window: with the window pinned to 1.2–1.35 Å
+  (`--r0 1.6`) and noise 0.02, 3 of 24 scales were 10 % or more low without a warning.
 - *A wrong density.* $\rho_0$ 5 % off gives a scale about 5 % off, with nothing left in the rows.
 - *Structure missing below $Q_\mathrm{min}$.* It can move the scale far, in **either** direction. For
-  $Q_\mathrm{min}$ 1.2–3 Å⁻¹ planted scales came out up to 90 % low and 55 % high with small $E$, and
-  some that were high carried the warning, which then names the wrong direction.
+  $Q_\mathrm{min}$ 1.2–3 Å⁻¹ noise-free scales came out between 90 % low and almost four times too
+  high, most of the low ones without a warning; half of the high ones carried it, and it then names
+  the wrong direction.
 
-**No estimate** (the field is absent, never 0) for a fixed scale (`--manual`, `--scale`), for
-`--amplitude fz`, and for the two options that were measured and move the scale by themselves:
-`--despike` and `--estimate-rho0`. It works as well in `--c1-mode joint` as in sweep mode.
+**No estimate** (the field is absent, never 0) where it does not hold:
+
+- a fit that did not converge, a fixed scale (`--manual`, `--scale`), `--amplitude fz`;
+- `--no-fit-offset` in joint mode, also when a sweep finds no level and falls back to it: the
+  high-$Q$ rows then fit 1, not 0;
+- `--despike` and `--estimate-rho0`, which move the scale by themselves, either way;
+- a low-$r$ window that reaches below `r_cutoff` (next paragraph).
+
+**A window inside the filter's range.** Below `r_cutoff` the Fourier filter takes out the misfit the
+fit should judge, whatever the scale. The automatic window starts 0.2 Å above it, but
+`--r-fit-min` / `--r-fit-max` can put it there. With up to half of a 0.6–1 Å wide window below
+`r_cutoff` no planted scale was missed by more than 10 %; with all of it nearly every scale was
+wrong, down to a few percent of the planted one, and some of those fits still converged. The CLI warns when more than half
+of the window lies below `r_cutoff`, and then prints neither of the other two warnings.
 
 **Lorch with the robust weights.** With the Lorch window the low-$r$ residuals can be a nearly
 constant offset. The Huber scale $s$ (Step 6) is their spread about the *median*, so it is then tiny,
-nearly every low-$r$ row counts as an outlier, and the high-$Q$ rows alone pull $a$ towards 0. This
-is rare, but the scale can be less than half of the right one. With `--lorch` and `--robust` both on
-(and the density-limit amplitude), the CLI therefore fits a second time without the robust weights
-and warns when the two scales differ by 5 % or more. The second fit is only compared; the robust one
-is written. Either can be the worse one. If the second fit is refused or does not converge, nothing is
-said about it. When the two disagree this is the only one of the two warnings printed;
-`scale_pull_estimate` stays in the report. The second fit takes as long as the first (about 0.8 s
-more on the default grid).
+nearly every low-$r$ row counts as an outlier, and the high-$Q$ rows alone pull $a$ towards 0: the
+scale can be less than half of the right one. With `--lorch` and `--robust` both on (and the
+density-limit amplitude), the CLI therefore fits a second time without the robust weights and warns
+when the two scales differ by 5 % or more. The second fit is only compared; the robust one is
+written.
 
-**Code:** `scaling.py` → `scale_pull_estimate()`, `plain_fit_scale()`; `scaling_cli.py` →
-`_scale_warnings()`. Pinned by `tests/test_scale_warnings.py`.
+Either can be the wrong one. In the test above they differed in 35 of 675 fits without a bad point,
+more than half of them crystals, and the robust one was the worse in 25. Two crystals at
+$Q_\mathrm{max}$ 12–20 Å⁻¹ differed in 16 of 29. With one bad point they differed in 215 of 404, and
+the plain fit was the worse in 203.
+
+If the second fit is refused or does not converge, nothing is said about it. When the two disagree
+the noise warning is left out; `scale_pull_estimate` stays in the report. With `--estimate-rho0` the
+plain fit uses the density already found, so it is not what a `--no-robust` run gives; the warning
+says "plain fit at the same density". The second fit takes as long as the first (about 0.8 s more on
+the default grid).
+
+**Code:** `scaling.py` → `scale_pull_estimate()`, `filtered_window_share()`, `plain_fit_scale()`;
+`scaling_cli.py` → `_scale_warnings()`, `_window_warning()`. Pinned by
+`tests/test_scale_warnings.py`.
 
 Additional fields on the result object / provenance: `history` (per-iteration
 $(a, b, \mathrm{low-}r\ \mathrm{rms})$), `sweep` (full `LevelSweepResult` including `slope`,
