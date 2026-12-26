@@ -3901,13 +3901,30 @@ random on the $mN$ copies:
   from the same weights so that rounding cancels. The sums of up to 100,000 pairs of values are kept exactly. Longer
   lists (five or more rare kinds), and lists joined to a $\chi^2$ part beyond 20,000 pairs, are put on
   a grid of 20,000 steps up to the observed value.
+- With fewer sites than atoms the power series has terms of both signs. Single entries can then be
+  wrong by up to $10^{-3}$, and negative (300 atoms, 180 sites of 4 cells). These errors have both
+  signs and lie at small $\sum_s n_s^2$, so all entries stay in the sum. Against sums of positive
+  terms alone, the error of a chance between 0.0002 and 0.005 was at most $4\times10^{-12}$ (2 to 1000 cells, up to 300
+  atoms and 2000 sites). If a summed chance lies more than $10^{-6}$ outside 0 to 1, the $\chi^2$
+  tail is used instead.
 - A site with more atoms than cells has no fixed number of copies, and keeps the $\chi^2$ tail.
 
-How often equal sites fail was measured with 20,000 random draws in each of 229 cases (27, 216 and
-1000 cells, 2 to 384 sites). The nominal rate is 0.27 %. The mean was 0.24 % and the highest 0.39 %.
-The rate is highest just above the atom limits, where the $\chi^2$ tail begins on many sites. A scan
-there (60,000 draws, 216 and 1000 cells) gave at most 0.43 % for up to 384 sites and 0.51 % for 672
-sites with 303 atoms. The test assumes that cells are
+How often equal sites fail was measured with 12,000 to 20,000 random draws in each of 229 cases: 27, 216 and
+1000 cells, 2 to 384 sites, and ten mixtures of two or three kinds with 0.2 % to 50 % of the copies
+for a rarer kind. The nominal rate is 0.27 %. The plain mean over the 229 cases was 0.24 %; another
+choice of cases gives another mean. The highest rates lie where the $\chi^2$ tail is used. They were
+calculated without random draws:
+
+| Equal sites | Highest rate found |
+|---|---|
+| Two kinds, up to 384 sites | 0.39 % |
+| Two kinds, 672 / 1000 / 2000 sites, just above 300 atoms | 0.44 % / 0.48 % / 0.57 % |
+| Two kinds, many sets that share the limit, 2000 sites in all, any set failing | 0.71 % (33 sets of 60 sites) |
+| Three or four kinds on 2 or 3 sites of few cells | 0.76 % (2 sites of 13 cells, 12 + 12 + 2 atoms) |
+
+Three kinds on more sites were drawn at random; the highest was 0.43 % (2000 sites of 125 cells, 301 + 301 atoms).
+
+The test assumes that cells are
 independent. Correlations between cells can change the rate.
 
 **The search with fillings (`fillingWalk`).** The first search pairs sites by position and a shared
@@ -4486,6 +4503,7 @@ Problems row, including the refusal of a file that would lose atoms.
 | `ALPHA` | `siteFillings.js` | `0.0026997960632602` | probability | divided among multi-site orbits with two or more kinds; in the second search, among all pairs of sites |
 | `EXACT_ATOMS` | `siteFillingChance.js` | `100` | atoms | a kind with at most this many atoms can be summed exactly (Step 11) |
 | `SPARSE_ATOMS` | `siteFillingChance.js` | `300` | atoms | the same on many sites, at least 0.6 per atom (Step 11) |
+| `ERROR` | `siteFillingChance.js` | `1e-6` | — | a summed chance this far outside 0 to 1 gives way to the $\chi^2$ tail (Step 11) |
 | `EXPECTED`, `DILUTE` | `siteFillingChance.js` | `5`, `0.1` | atoms per site; share of the copies | with three or more kinds, a kind is summed exactly only below both |
 | `ELIMINATION_MAX_OPS` | `symmetry.js` | `256` | operations | the quadratic elimination of Step 11 runs only up to this many candidate operations |
 | $\tau_\mathrm{CIF}$ | `symmetryCif.js` `brickTolerance()` | brick `from` $+10^{-6}$ | Å | tolerance of a brick's CIF: orbits, site symmetries and the stabilizer projection (Part C) |
@@ -4565,8 +4583,8 @@ Problems row, including the refusal of a file that would lose atoms.
   collapsed one-site basis and a spurious high-symmetry answer (Steps 1 and 5).
 - **Small differences in filling can go undetected.** A passing orbit means the counts are
   compatible at the box's sampling resolution (Step 11). The rate of false splits is approximate,
-  0.24 % on average where 0.27 % is meant, up to 0.43 % for 384 sites or fewer and 0.51 % for 672. A site with no atoms at all has
-  no reference row, so the test cannot reconstruct a completely missing site.
+  0.24 % on average over 229 simulated cases where 0.27 % is meant, and 0.76 % at the highest found
+  (Step 11). A site with no atoms at all has no reference row, so the test cannot reconstruct a completely missing site.
 - **Many sites with different fillings are slow.** When fillings lower the group, a second search can
   take as long as the first. With 672 sites (1000 cells) the card takes 3.8 to 4.0 s, about as long
   as with equal fillings, if a few sites differ, and 9.6 s if every site lacks a random 0 to 39 atoms.
