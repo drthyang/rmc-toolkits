@@ -296,8 +296,8 @@ validation's live arms are offered compute-only tools: no view or change tool re
       owns the card-focus controller.
     - `CopilotView` renders the transcript (`ToolStep` cards, `QuestionCard`, `ChangeCard` for a
       change step, `MarkdownMessage` with its card chips, the Outcome chip), the composer, and a
-      polite live region that announces step, change and verdict changes. Enter accepts a word being composed
-      without sending a message, answering a question, approving a change or testing an address.
+      polite live region that announces step, change and verdict changes. Holding Enter to accept a word
+      does not send a message, answer a question, approve a change or test an address.
       A long finished answer
       shows its lead — the conclusion, which the dock's prompt asks for first (`ANSWER_RULES`) —
       with the rest behind *Show details* (`components/answerParts.js`; a button with
@@ -1021,7 +1021,8 @@ the guard's (`provider/contextMeter.js`), never a second count:
   first question (`probeLimits`, local servers only) and after each answer, and from each request's
   plan. Changing the model or server address clears the window, peak, running request and
   refusal. The meter previews the next question with the new window, or shows tokens alone
-  until it knows the window. An answer still running keeps its figures out of the new meter.
+  until it knows the window. An answer still running cannot restore its peak or refusal even
+  after a switch back. Its cost still counts.
 - **Accuracy.** The estimate errs high on purpose (2.5 characters a token, 1.4 for tool results and
   arguments): about 32 % above gemma4's real count on the Demo's first request. The meter reads
   high, never low. Cost (Claude models only) is the same count at the published price, the reply

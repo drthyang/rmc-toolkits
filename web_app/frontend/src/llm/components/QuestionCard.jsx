@@ -26,7 +26,7 @@ const QuestionCard = ({ step, request = null, onAnswer }) => {
     const questionId = useId();
     const otherId = useId();
     const cardRef = useRef(null);
-    const guard = useCompositionGuard();
+    const guard = useCompositionGuard(request);
     const optionRefs = useRef([]);
     const [other, setOther] = useState('');
     const waiting = step.status === 'running' && Boolean(request);

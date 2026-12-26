@@ -7,7 +7,9 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import CopilotView from '../components/CopilotView';
 import ConnectionSettings from '../components/ConnectionSettings';
+import QuestionCard from '../components/QuestionCard';
 import { forgetServers } from '../provider/contextGuard';
+import { CLOUD_MODELS } from '../provider/contextMeter';
 
 const first = { baseUrl: 'http://localhost:1234/v1', model: 'kite', apiKey: '' };
 const second = { ...first, baseUrl: 'http://localhost:5678/v1' };
@@ -31,11 +33,17 @@ const type = (field, value) => act(() => {
     field.dispatchEvent(new Event('input', { bubbles: true }));
 });
 
-const enter = async (field, init = {}) => {
+const repeat = { repeat: true, keyCode: 13 };
+const enter = async (field, init = {}, defaultAction) => {
     const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init });
-    await act(async () => { field.dispatchEvent(event); });
+    await act(async () => {
+        // jsdom leaves the key's default action to us. It belongs in the same task.
+        if (field.dispatchEvent(event)) defaultAction?.(field);
+    });
     return event.defaultPrevented;
 };
+
+const activate = (field) => field.form ? field.form.requestSubmit() : field.click();
 
 describe('the chat window', () => {
     let root;
@@ -102,45 +110,92 @@ describe('the chat window', () => {
         await write({ content: 'One. ' });
     };
 
-    describe.each([{ isComposing: true }, { keyCode: 229 }])('Enter with %o', (ime) => {
-        it('leaves the draft and Enter to the input method, then sends on plain Enter', async () => {
+    describe.each([
+        { isComposing: true }, { keyCode: 229 },
+        { key: 'Process', keyCode: 229, code: 'Enter' },
+        { key: 'Process', keyCode: 229, code: 'NumpadEnter' }
+    ])('Enter with %o', (ime) => {
+        it('blocks repeats without adding a line, then sends on plain Enter', async () => {
             await render();
             type(composer(), '春');
             expect(await enter(composer(), ime)).toBe(false);
             expect(composer().value).toBe('春');
+            expect(stream).toBeNull();
+            expect(await enter(composer(), repeat)).toBe(true);
+            expect(composer().value).toBe('春');
+            expect(stream).toBeNull();
+            expect(await enter(composer(), repeat)).toBe(true);
             expect(stream).toBeNull();
             expect(await enter(composer(), { shiftKey: true })).toBe(false);
             expect(await enter(composer())).toBe(true);
             expect(find('.is-user .llm-bubble').textContent).toBe('春');
         });
 
-        it('waits for plain Enter before testing the address', async () => {
+        it('ignores repeats at the address until a fresh Enter', async () => {
             const test = vi.fn();
             act(() => root.render(<ConnectionSettings settings={first} connection={{}} onSave={vi.fn()} onTest={test} />));
             const url = find('#llm-base-url');
             expect(await enter(url, ime)).toBe(false);
             expect(test).not.toHaveBeenCalled();
+            await enter(url, repeat);
+            expect(test).not.toHaveBeenCalled();
             await enter(url);
             expect(test).toHaveBeenCalledOnce();
+            await enter(url, repeat);
+            expect(test).toHaveBeenCalledTimes(2);
         });
 
-        // jsdom does not perform the default form or button action of Enter.
         it.each(['ask_user', 'set_range'])('does not confirm %s through a native action', async (name) => {
             await start();
             await call(name);
             const field = find('.llm-ask-other-input, .llm-change-decline');
             if (field.form) type(field, '春');
-            const activate = () => act(async () => {
-                if (field.form) field.form.requestSubmit();
-                else field.click();
-            });
-            expect(await enter(field, ime)).toBe(false);
-            await activate();
+            expect(await enter(field, ime, activate)).toBe(false);
             expect(find('.is-waiting')).not.toBeNull();
-            await enter(field);
-            await activate();
+            await enter(field, {}, activate);
             expect(find('.is-waiting')).toBeNull();
         });
+
+        it.each(['ask_user', 'set_range'])('blocks repeats on %s until keyup', async (name) => {
+            await start();
+            await call(name);
+            const field = find('.llm-ask-other-input, .llm-change-apply');
+            field.focus();
+            if (field.form) type(field, '春');
+            expect(await enter(field, ime)).toBe(false);
+            const prevented = await enter(field, repeat, activate);
+            expect(find('.is-waiting')).not.toBeNull();
+            expect(prevented).toBe(true);
+            field.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }));
+            await enter(field, repeat, activate);
+            expect(find('.is-waiting')).toBeNull();
+        });
+
+        it('blocks repeats after focus moves from the composer to a new question', async () => {
+            box.className = 'llm-chat-panel';
+            await start();
+            composer().focus();
+            await enter(composer(), ime);
+            await call('ask_user');
+            const option = find('.llm-ask-option');
+            expect(document.activeElement).toBe(option);
+            await enter(option, repeat, activate);
+            expect(find('.is-waiting')).not.toBeNull();
+            await enter(option, {}, activate);
+            expect(find('.is-waiting')).toBeNull();
+        });
+    });
+
+    it('leaves ordinary Enter repeats and a fresh press alone when the input method handles KeyA', async () => {
+        const test = vi.fn();
+        act(() => root.render(<ConnectionSettings settings={first} connection={{}} onSave={vi.fn()} onTest={test} />));
+        const url = find('#llm-base-url');
+        await enter(url);
+        expect(await enter(url, { key: 'Process', keyCode: 229, code: 'KeyA' })).toBe(false);
+        expect(test).toHaveBeenCalledOnce();
+        await enter(url, repeat);
+        await enter(url);
+        expect(test).toHaveBeenCalledTimes(3);
     });
 
     it('cancels a native submit from the Enter that accepted a word', async () => {
@@ -148,11 +203,45 @@ describe('the chat window', () => {
         await call('ask_user');
         const field = find('.llm-ask-other-input');
         type(field, '春');
-        await enter(field, { isComposing: true });
         const submit = new Event('submit', { bubbles: true, cancelable: true });
-        act(() => { field.form.dispatchEvent(submit); });
+        await enter(field, { isComposing: true }, () => field.form.dispatchEvent(submit));
         expect(submit.defaultPrevented).toBe(true);
         expect(find('.is-waiting')).not.toBeNull();
+    });
+
+    it.each(['.llm-change-apply', '.llm-ask-option'])('swallows only the native click on %s without keyup', async (selector) => {
+        await start();
+        await call(selector === '.llm-change-apply' ? 'set_range' : 'ask_user');
+        const button = find(selector);
+        await enter(button, { keyCode: 229 }, () => {
+            const click = () => button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+            expect(click()).toBe(false);
+            expect(click()).toBe(true);
+        });
+        expect(find('.is-waiting')).toBeNull();
+    });
+
+    it('allows a later zero-detail click when Enter produced no native action or keyup', async () => {
+        await start();
+        await call('set_range');
+        const button = find('.llm-change-apply');
+        await enter(button, { keyCode: 229 });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        await act(async () => button.click());
+        expect(find('.is-waiting')).toBeNull();
+    });
+
+    it('allows a zero-detail click on a new request in the same question card', () => {
+        const answer = vi.fn();
+        const ask = (question) => act(() => root.render(
+            <QuestionCard step={{ status: 'running' }} request={{ question, options: [{ label: 'First' }] }} onAnswer={answer} />
+        ));
+        ask('Which range?');
+        const option = find('.llm-ask-option');
+        option.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true }));
+        ask('Which axis?');
+        find('.llm-ask-option').click();
+        expect(answer).toHaveBeenCalledOnce();
     });
 
     it.each(['keyup', 'focusout', 'pointerdown', 'click'])('allows a fresh action after composition on %s', async (action) => {
@@ -219,6 +308,30 @@ describe('the chat window', () => {
         await finish();
         expect(details()).not.toContain('peaked');
         expect(find('.llm-outcome')).not.toBeNull();
+    });
+
+    it('ignores the old peak after switching away and back during an answer', async () => {
+        await start();
+        await render({ ...first, model: 'finch' });
+        await render(first);
+        await finish();
+        expect(find('.llm-outcome')).not.toBeNull();
+        expect(details()).not.toContain('peaked');
+    });
+
+    it('keeps adding to the cost after an address change', async () => {
+        const [model] = Object.keys(CLOUD_MODELS);
+        const cost = () => Number(details().match(/Cost so far: about \$([\d.]+)/)[1]);
+        await render({ ...first, model });
+        await send();
+        await finish();
+        const spent = cost();
+        expect(spent).toBeGreaterThan(0);
+        await render({ ...second, model });
+        expect(cost()).toBe(spent);
+        await send();
+        await finish();
+        expect(cost()).toBeGreaterThan(spent);
     });
 
     it('ignores a late window probe even if the old server answers after cancellation', async () => {

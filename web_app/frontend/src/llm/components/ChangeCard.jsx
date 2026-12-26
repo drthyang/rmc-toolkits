@@ -48,7 +48,7 @@ const ChangeCard = ({ step, request = null, onDecide, undo = null, onUndo, pageL
     const titleId = useId();
     const detailsId = useId();
     const cardRef = useRef(null);
-    const guard = useCompositionGuard();
+    const guard = useCompositionGuard(request);
     const [open, setOpen] = useState(false);
     const waiting = step.status === 'running' && Boolean(request);
     const reply = changeReply(step);

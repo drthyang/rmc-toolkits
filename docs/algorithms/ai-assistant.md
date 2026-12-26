@@ -1870,8 +1870,8 @@ default and say you assumed it"). A second call in the same round, or a third in
 answered with an error, and its card reads *Not asked*. The turn's abort signal rejects the wait (Stop, a run
 change, an unmount). `ASK_RULES` join the prompt when the tool is offered (`copilotSystemPrompt`).
 
-In the composer and on
-both cards, Enter that accepts a word being composed leaves the message or decision pending.
+In the composer, address field and both cards, Enter that accepts a word leaves the action pending.
+Its repeats are ignored even if focus moves. A card suppresses at most one click or submit in the same task.
 
 **The context window** (`provider/contextGuard.js`, `provider/ollama.js`). The model port's
 `prepare` asks the guard for its plan before each Copilot request (`planCopilotChat()`): the
@@ -1884,7 +1884,7 @@ else is sent unchanged (`client.js`).
 The dock's meter (`useCopilot.js`) checks the window on connection, on a change of model or
 address and after each answer. A switch shows the next request, in tokens alone until the window
 is known. The old window, refusal, running request and peak go away, even if the old server
-answers later.
+answers later or the user switches back. The cost so far carries over.
 
 - **The estimate** (`estimatePromptTokens`): the characters of every message's content, tool
   names and the tool schemas' JSON divided by `CHARS_PER_TOKEN` = 2.5, those of tool results and

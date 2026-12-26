@@ -42,7 +42,7 @@ gear.
 
 There is no Save button. A typed **Server URL** is saved, and the server asked for its models, when
 you leave the box, press plain Enter or click **Test**. Enter that accepts a word being composed
-leaves the address untested. The other settings are saved as you type.
+leaves the address untested even if you hold it down. The other settings are saved as you type.
 
 ![The Connection drawer beside the Demo run, connected to a local Ollama](../assets/workbench-copilot-connection.webp)
 
