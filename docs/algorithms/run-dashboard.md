@@ -1011,14 +1011,17 @@ items.map(f => `${f.path}:${f.modified ?? ''}:${f.size ?? ''}:${f.plotKind ?? ''
 so any added, removed, resized, or re-timestamped file changes it. `WATCH_INTERVAL_MS = 3000`
 (3 seconds) is the single polling constant, shared by both runtimes.
 
-**Flask mode** (`Dashboard.jsx`, `checkFolder()`): every 3 s with Live Data on, and once on a **Load** of
-the folder already shown, `GET /api/files`; if the new signature differs from `signatureRef.current`,
-call `loadServerDashboard({silent: true})`, which re-fetches `/api/plot/metadata` for every plot file
-and `/api/structure`. One check runs at a time. `silent: true` suppresses the loading spinner and
+**Flask mode** (`Dashboard.jsx`, `checkFolder()`): `GET /api/files` every 3 s with Live Data on. An opening,
+and a **Load** of the folder already shown, take the listing App just got (the `listing` prop) and ask for one
+only if App has none. If the new signature differs from `signatureRef.current`,
+call `loadServerDashboard({silent: true})`, which re-fetches `/api/plot/metadata` for every plot file, and
+`/api/structure` if a file came or went, a `.rmc6f` was saved or the last read was not whole
+(`modelVersion()`). For a log that only grew the structure is not asked for: a save made since the listing
+would show on this page and in the Copilot alone. One check runs at a time. `silent: true` suppresses the loading spinner and
 preserves the user's hidden-chart selection. Freshness is `st_mtime` (seconds, float) plus byte size.
 The structure alone is also re-read (`loadServerStructure({silent: true})`) when App's configuration
 epoch moves — the `dataEpoch` prop ([notation.md](notation.md) §3c). In the other direction the page
-tells App each listing as soon as it has it, then which model the `/api/structure` answer for it is of
+tells App each listing it asked for as soon as it has it, and which model each `/api/structure` answer is of
 (`onServerRead`; [notation.md](notation.md) §3c says when App counts it).
 
 *Failed and late answers.* Opening another folder clears the page at once, so a folder that cannot be

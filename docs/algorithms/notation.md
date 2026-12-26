@@ -479,9 +479,12 @@ model, the server's counts (so the pages can read such a folder twice). A folder
 handed to the pages (`openServerFolder()`), so nothing they read is older than what the checks compare
 with, however slow that listing is. If it fails, the folder opens all the same; the next good listing, or
 the Dashboard's structure answer with the listing it was asked for, is then compared with what the pages
-had before, and counts as another configuration if they had nothing of this folder. With Live Data off, a
-listing the Dashboard gets counts like App's own, at once and whether or not the structure can be read, since
-no later check would see its save; with Live Data on, App's next check does. When a **Load** and a
+had before, and counts as another configuration if they had nothing of this folder. So does the listing the
+Dashboard then asks for itself, whether or not the structure can be read. Otherwise a **Load** lists the
+folder once and every page, the Dashboard included, goes by that listing: a file saved while the **Load** is
+running shows at the next **Load**, or at the next check with Live Data on. The server reads the file on disk,
+so a page that has to read after the listing (a new save in it, a request that had failed, a Dashboard that is
+back after an error) can still get a save later than the listing. When a **Load** and a
 check overlap, one save can count more than once; the pages then read the same file again. The Atomic
 Density, Bond Geometry, PCA Ellipsoid and Displacement Directions pages take it as a `dataEpoch`
 prop that sits in the dependencies of their backend fetches (`useSiteCloud`'s `requestPca` and

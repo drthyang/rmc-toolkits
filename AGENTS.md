@@ -641,9 +641,10 @@ web_app/frontend/src/
   (its points stay data). Never send a computed result through the nulling path.
 - **Flask-mode Live Data reloads the analysis pages in place.** `App.jsx` watches the `.rmc6f`
   signature in `/api/files` on every Load and every Live Data poll, and bumps `configEpoch` when it
-  or the open model changes (a log can open another `.rmc6f`). That check alone decides it, once per
+  or the open model changes (a log can open another `.rmc6f`). App's own listing decides it, once per
   change (`modelFile.js` `serverConfiguration`; the open model from the listing, by the server's rule,
-  corrected by the Dashboard's structure answer; with Live Data off the Dashboard's listings count too). The Atomic Density, Bond Geometry, PCA Ellipsoid and Displacement Directions pages take
+  corrected by the Dashboard's structure answer); only while App has none does one the Dashboard asked for
+  itself count. A Load lists the folder once: App hands its listing to the Dashboard (`listing`). The Atomic Density, Bond Geometry, PCA Ellipsoid and Displacement Directions pages take
   it as a `dataEpoch` prop in the dependencies of their backend fetches (`useSiteCloud`'s
   `requestPca` and site table, the structure and partials requests). A server save keeps the site
   table visible. Reading a new file in a picked folder clears the table, as does opening
