@@ -121,8 +121,10 @@ function pairTail(N, M, square) {
 }
 
 /**
- * An upper bound of the tail below, never too small (Chernoff): E[exp(t·X)]·exp(−t·value) for
- * any t > 0. A good t is found with independent sites, then the totals are held fixed.
+ * An upper bound of rareTail (Chernoff): E[exp(t·X)]·exp(−t·value) for any t > 0. A good t is
+ * found with independent sites, then the totals are held fixed. If a kind that is not rare
+ * takes part (dof > 0), it is a bound with that kind's chi-square, not with its real counts,
+ * whose far tail is longer. No limit in use comes near NEGLIGIBLE, so no decision depends on it.
  */
 function tailBound(m, N, rare, dof, value) {
   const weights = rare.map(({ M }) => siteWeights(m, N, M, Math.min(N, M)));

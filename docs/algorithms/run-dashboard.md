@@ -3896,7 +3896,8 @@ random on the $mN$ copies:
   cross term between rare kinds is left out of both the observed value and its distribution. `x2`
   is still the full $X^2$, used only for ranking.
 - A Chernoff bound comes first. If it is below $10^{-10}$, far below any limit in use, it is returned
-  as $p$ and nothing is summed. The sums are divided by the chance of $M_k$ atoms in total, taken
+  as $p$ and nothing is summed. If a kind that is not rare takes part, the bound holds for its $\chi^2$
+  part, not for its real counts, so such a $p$ says only that the chance is negligible. The sums are divided by the chance of $M_k$ atoms in total, taken
   from the same weights so that rounding cancels. The sums of up to 100,000 pairs of values are kept exactly. Longer
   lists (five or more rare kinds), and lists joined to a $\chi^2$ part beyond 20,000 pairs, are put on
   a grid of 20,000 steps up to the observed value.
