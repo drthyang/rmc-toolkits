@@ -3491,6 +3491,7 @@ with noise and in 24 of 33 without.
   the scale was 30 % low with $E$ = 1.7 %, so without a warning. A finer $r$ grid did not
   help: the scale stayed and $E$ fell to 0.3 %. Nor did `--no-robust`. A wider window did: up to
   1.5 Å the scale was 20 % low and warned, and with the automatic window 5 to 6 % low and warned.
+  The scale can also come out too high: 33 % in one case (window 1.5–1.61 Å), again without a warning.
   Leave the window to the tool, or make it wider, but only inside the empty range: above `r_cutoff`
   and below the first peak. A window that reaches into the first peak can give a very wrong scale too.
 - *A wrong density.* $\rho_0$ 5 % off gives a scale about 5 % off, with nothing left in the rows.
@@ -3514,7 +3515,8 @@ CLI warns as soon as one fitted row lies below `r_cutoff` ("some", or "all" when
 does), and then prints neither of the other two warnings. The rows decide, not the window as
 typed: a grid that ends early (`--rmax`) can leave only the rows below. The warning
 names the first and last fitted row. The filter includes a row exactly at `r_cutoff`, but such a row
-does not count as below: a window that starts there gave no scale that was far off without a warning.
+does not count as below: no scale that was far off was traced to that row itself. A *narrow* window
+that starts there can still give one without a warning (see "What the warning cannot see").
 Taking that row out of the filter (a cutoff just under it) moved the scale by a median of about 1 % on
 a 0.01 Å grid and 4 % on a 0.1 Å grid.
 

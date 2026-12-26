@@ -1555,7 +1555,8 @@ def rows_below_filter_cutoff(result: ScalingResult) -> tuple[int, np.ndarray]:
     the loop can settle far from it. Only a window set by hand has such rows.
     Counted on the r grid, which can end before the window does. The filter
     includes a row exactly at the cutoff, but it does not count as below: in tests
-    a window starting there gave no scale that was far off without a warning.
+    no scale that was far off was traced to that row itself. (A narrow window can
+    be far off without a warning, there as elsewhere.)
     """
     lo, hi = result.provenance["r_fit_window"]
     rows = result.r[(result.r >= lo) & (result.r <= hi)]
