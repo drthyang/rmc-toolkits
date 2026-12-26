@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Tsung-Han Yang
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import API_BASE_URL from '../api';
 import {
@@ -85,7 +85,7 @@ const plotVersion = (file) => `${file.modified ?? ''}:${file.size ?? ''}`;
 
 // A server listing has no history. Share the chart's read even when collapsed,
 // without adding data to the files the Dashboard publishes.
-const ServerWatchdog = ({ file, version, attempt }) => {
+const ServerWatchdog = ({ file, version, attempt, watchedLogRef }) => {
     const enabled = useWatchdogEnabled();
     const { path } = file;
     const run = rValueGroupKey(path);
@@ -98,6 +98,7 @@ const ServerWatchdog = ({ file, version, attempt }) => {
 
     useEffect(() => {
         if (!enabled || refused.current === version) return;
+        watchedLogRef.current = path;
         refused.current = null;
         let cancelled = false;
         fetchPlotData(path, version).then(
@@ -109,8 +110,8 @@ const ServerWatchdog = ({ file, version, attempt }) => {
                 if (!cancelled && !mayRecover(failure)) refused.current = version;
             }
         );
-        return () => { cancelled = true; };
-    }, [enabled, path, run, version, attempt]);
+        return () => { cancelled = true; watchedLogRef.current = null; };
+    }, [enabled, path, run, version, attempt, watchedLogRef]);
 
     // A bare file opens a run. A missed save hides the badge but keeps its note record.
     const current = history?.plotData ? { ...file, plotData: history.plotData } : null;
@@ -471,6 +472,10 @@ const Dashboard = ({
         setSaveAllError(null);
     }, [directory]);
 
+    // Only a log still read by the chart, Copilot or badge can trigger plot retries.
+    const watchedLogRef = useRef(null);
+    const activeLog = useEffectEvent(() => showRValue || wantAssistantData ? rValueFile?.path : watchedLogRef.current);
+
     useEffect(() => {
         // Server-side file watching is Flask-only; static mode watches via App-level handle polling.
         // A Load of the folder already shown looks once, Live Data every few seconds.
@@ -493,7 +498,8 @@ const Dashboard = ({
                 // What failed is asked for again though no file changed, and only that:
                 // the analysis pages' requests, then this page's own.
                 retryFailedReads(loadedFiles, isLoad);
-                const plotFailed = hasRetryablePlot(loadedFiles);
+                const logPath = activeLog();
+                const plotFailed = hasRetryablePlot(loadedFiles.filter((file) => file.plotKind !== 'r_value' || file.path === logPath));
                 const { titles, structure: structureFailed } = failedRef.current;
                 const hasFailed = plotFailed || structureFailed || titles.length > 0;
                 const { isDue, pace } = hasFailed ? takeCheck(retryRef.current) : { isDue: false, pace: FIRST_RETRY };
@@ -881,7 +887,7 @@ const Dashboard = ({
                         {rValueVersion == null
                             ? <WatchdogBadge rValueFile={listedRunId === localRun?.runId ? rValueFile : null} />
                             : listedDirectory === directory && !waitingForRun && (
-                                <ServerWatchdog file={rValueFile} version={rValueVersion} attempt={plotAttempt} />
+                                <ServerWatchdog file={rValueFile} version={rValueVersion} attempt={plotAttempt} watchedLogRef={watchedLogRef} />
                             )}
                         {renderRwpChip(meta)}
                         <Pill

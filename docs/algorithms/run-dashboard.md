@@ -697,6 +697,7 @@ folders or runs clears the previous verdict and note, even if the next read fail
 The badge checks the row count, charted column name and final values of the charted column
 and total for changes ([ai-assistant.md](ai-assistant.md), Step 15).
 The badge retries with the other plots (`plotAttempt`). A 400 waits for the logs to change.
+A failed log triggers retries only while the badge, chart or Copilot reads that log.
 
 When it does run, it judges **every χ² term of the run's logs and their total** (`plotData.chiTerms`,
 Step 4d; the user's rule of 2026-10-24, the one the AI Copilot reads): a run is `converged` only when

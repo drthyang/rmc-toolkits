@@ -33,6 +33,8 @@ const history = (files, charted = files[0].path) => combineRValueFiles(files
     .filter((file) => file.plotKind === 'r_value' && rValueGroupKey(file.path) === rValueGroupKey(charted))
     .map((file) => ({ ...file, plotData: plotDataFromText(file) }))).plotData;
 const path = 'a/box-00.log';
+const fit = { name: 'box_FQ1.csv', path: 'a/box_FQ1.csv', plotKind: 'xray_sq', modified: 1 };
+const box = { type: 'file', name: 'box.rmc6f', path: 'a/box.rmc6f', modified: 1 };
 const can = { type: 'file', name: 'can.rmc6f', path: 'a/can.rmc6f', modified: 1 };
 const twoRuns = [
     log('a', 'box-00.log', Array.from({ length: 40 }, (_, i) => 10 + i)),
@@ -45,7 +47,7 @@ const pickedRun = (entries, runId = 1, model = null) => ({
     structureFile: model && { path: `a/${model}.rmc6f`, sourceFile: {} },
 });
 
-let files, structure, requests, replies, notes, container, root, renders, published;
+let files, structure, requests, replies, fitReplies, notes, container, root, renders, published;
 const badge = () => container.querySelector('.llm-watchdog-badge');
 const status = () => badge()?.textContent;
 const problems = () => [...container.querySelectorAll('.ui-issue__text')].map((row) => row.textContent);
@@ -77,6 +79,7 @@ beforeEach(() => {
     structure = null;
     requests = [];
     replies = [];
+    fitReplies = [500];
     notes = [];
     renders = [];
     published = vi.fn();
@@ -86,12 +89,10 @@ beforeEach(() => {
         if (url.endsWith('/api/plot/metadata')) return { data: { title: params.path } };
         if (!url.endsWith('/api/plot/data')) throw new Error(url);
         requests.push(params.path);
-        if (params.path.endsWith('.csv')) {
-            if (requests.filter((item) => item === params.path).length === 1) throw new Error('busy');
-            return { data: { series: [{ label: 'fit', x: [1, 2], y: [1, 2] }] } };
-        }
-        const reply = replies.shift();
+        const isFit = params.path.endsWith('.csv');
+        const reply = isFit ? fitReplies.shift() : replies.shift();
         if (typeof reply === 'number') throw Object.assign(new Error('busy'), { response: { status: reply, data: { error: 'busy' } } });
+        if (isFit) return { data: { series: [{ label: 'fit', x: [1, 2], y: [1, 2] }] } };
         return { data: reply ? await reply : history(files, params.path) };
     });
     vi.stubGlobal('fetch', vi.fn(async (url, { body } = {}) => {
@@ -310,6 +311,61 @@ it('retries a failed badge read at the next check with the chart closed', async 
     await poll();
     await poll();
     expect([status(), requests]).toEqual(['Improving', [path, path]]);
+});
+
+it.each(['watchdog', 'chart'])('ignores a log failure once the %s stops reading it', async (reader) => {
+    files = [log('a', 'box-00.log', falling), fit, box];
+    replies.push(500);
+    fitReplies = [400, 400, 400];
+    if (reader === 'chart') await enable(false);
+    await show();
+    if (reader === 'chart') {
+        await openChart();
+        await openChart(); // Collapse it again after the failure.
+    } else await enable(false);
+    expect([...requests].sort()).toEqual([path, fit.path]);
+    requests = [];
+    for (let i = 0; i < 4; i += 1) await poll();
+    expect(requests).toEqual([]);
+});
+
+it.each(['chart', 'Copilot', 'both'])('keeps retrying with %s open after switching the watchdog off', async (reader) => {
+    await show({ wantAssistantData: reader !== 'chart' });
+    if (reader !== 'Copilot') await openChart();
+    requests = [];
+    replies.push(500, 500);
+    files = logs('a', [...falling, 30], 2);
+    await poll();
+    expect(requests).toEqual([path]);
+    await enable(false);
+    const counts = [];
+    for (let i = 0; i < 4; i += 1) {
+        await poll();
+        counts.push(requests.length);
+    }
+    expect(counts).toEqual([2, 2, 3, 3]);
+    expect(problems()).toEqual([]);
+});
+
+it('asks immediately when enabled again and retries the next failure', async () => {
+    replies.push(500, 500);
+    await show();
+    await enable(false);
+    await poll();
+    await enable(true);
+    expect(requests).toEqual([path, path]);
+    await poll();
+    expect([requests, status()]).toEqual([[path, path, path], 'Improving']);
+});
+
+it('still retries a fit that failed independently when the watchdog is off', async () => {
+    files = [log('a', 'box-00.log', falling), fit, box];
+    replies.push(500);
+    await show();
+    await enable(false);
+    requests = [];
+    await poll();
+    expect(requests).toEqual([fit.path]);
 });
 
 it.each([500, 400])('keeps the verdict after a save returns %i until the next good answer', async (failure) => {

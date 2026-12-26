@@ -91,6 +91,8 @@ the chart's joined history through `rValueFile`. The badge can request it with t
 and Copilot closed. All three share one request per version. While enabled, the badge
 keeps the verdict during a save of the same run. After a save while disabled, the badge
 waits for the current history and keeps the record of the last note request.
+With the watchdog off, a failed history request triggers retries only if the chart or
+Copilot still reads that log.
 
 ## Privacy
 
