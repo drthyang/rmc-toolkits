@@ -85,12 +85,6 @@ function App() {
   // Dashboard does not publish its run and the run module does none of the
   // work that only feeds the Copilot (symmetry ladder, .dat parse).
   const [copilotOpened, setCopilotOpened] = useState(false);
-  // "Show in <page>" from a Copilot step: the page to load and what to load
-  // there (Bond Geometry's triplet + windows, Displacement Directions' site).
-  // `id` changes on every request, so the page applies each one once.
-  const [pageRequest, setPageRequest] = useState(null);
-  const pageRequestIdRef = useRef(0);
-  const clearPageRequest = (page) => setPageRequest((request) => request?.page === page ? null : request);
   // Marks the AI Copilot puts inside a plot card while it points at it
   // ({ [cardId]: [{ x, label }] }, from highlight_cards), drawn by the Dashboard.
   const [copilotMarks, setCopilotMarks] = useState({});
@@ -158,6 +152,12 @@ function App() {
   // the AI Copilot on a new conversation and resets the Detected SG pick.
   const runKey = `${currentDirectory}|${localRun?.runId ?? ''}`;
   const [pcaSites, setPcaSites, clearSites] = usePublication(runKey);
+  // Each "Show in" request applies once, only in the run that made it.
+  const [pageRequest, setPageRequest] = usePublication(runKey);
+  const pageRequestIdRef = useRef(0);
+  const clearPageRequest = (page) => {
+    if (pageRequest?.page === page) setPageRequest(null);
+  };
   // The configuration the open run shows, for the AI Copilot: a Live Data
   // save (or a Load of the same folder) that brings a new .rmc6f changes it,
   // not the run. In Flask mode it is configEpoch, bumped on exactly that; for
@@ -435,6 +435,11 @@ function App() {
     setLoadRequest((count) => count + 1);
   }, [tellPages]);
 
+  // A server retry must check for a new save before the Dashboard publishes.
+  const opening = progress.some(({ key }) => key === 'opening' || key === 'demo');
+  const retryDashboard = opening ? () => {} : localRun ? undefined
+    : () => openServerFolder(currentDirectory, { chosen: folderChosen });
+
   useEffect(() => {
     if (!staticMode) openServerFolder('data', { chosen: false });
   }, [staticMode, openServerFolder]);
@@ -620,14 +625,16 @@ function App() {
   };
 
   const renderBrowseStatus = () => {
-    const current = progress.filter((line) => line.text).at(-1);
+    const current = progress.filter((line) => line.text && !line.dismissed).at(-1);
     // The Demo's line stays while the Demo is open, behind any other.
     const status = browseStatus || (current ? { kind: 'loading', text: current.text }
       : demoActive && demoNotice ? { kind: 'info', text: demoNotice } : null);
     if (!status) return null;
     const close = () => {
       if (browseStatus) setBrowseStatus(null);
-      else if (current) setProgress((lines) => lines.filter((line) => line !== current));
+      else if (current?.key === 'picker') setProgress((lines) => lines.filter((line) => line !== current));
+      // Dismissing an opening's message leaves the opening in progress.
+      else if (current) setProgress((lines) => lines.map((line) => line === current ? { ...line, dismissed: true } : line));
       else setDemoNotice(null);
     };
     return (
@@ -886,7 +893,7 @@ function App() {
               className={`workspace-page${activePage === 'dashboard' ? ' is-active' : ' is-hidden'}`}
               aria-hidden={activePage !== 'dashboard'}
             >
-              <IssueScope page="dashboard" resetKey={pageKey} onFailure={clearDashboard}>
+              <IssueScope page="dashboard" resetKey={pageKey} onFailure={clearDashboard} onRetry={retryDashboard}>
                 <Dashboard
                   dataEpoch={configEpoch}
                   directory={currentDirectory}

@@ -5,18 +5,20 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import axios from 'axios';
 import App from '../App';
 import { WATCH_INTERVAL_MS } from '../browserData';
 import RealDock from '../llm/components/CopilotChat';
 import { saveSettings } from '../llm/settings';
 
 const state = vi.hoisted(() => ({ model: 1, log: 1, requests: vi.fn(), draws: vi.fn() }));
-vi.mock('axios', () => ({ default: { get: async () => state.listing?.promise ?? ({ data: { files: [
+vi.mock('axios', () => ({ default: { get: vi.fn(async () => state.listing?.promise ?? ({ data: { files: [
     { type: 'file', path: 'a.rmc6f', name: 'a.rmc6f', size: 12, modified: state.model },
     { type: 'file', path: 'a.log', name: 'a.log', size: 2, modified: state.log }
-] } }) } }));
+] } })) } }));
 vi.mock('../browserData', async (original) => ({ ...await original(), isStaticMode: () => state.local,
     supportsFileSystemAccess: () => true,
+    loadDemoRun: () => state.demo.promise,
     buildLocalRunFromHandle: async () => ({
         name: 'picked', files: [{ type: 'file', path: 'a.log', name: 'a.log', modified: state.log }]
     }) }));
@@ -60,6 +62,14 @@ let root, host, logged;
 const button = (label) => [...host.querySelectorAll('button')].find((node) => node.textContent === label);
 const page = (name) => host.querySelector(`[data-page="${name}"]`);
 const click = (node) => act(async () => { node.click(); });
+const load = async (folder) => {
+    const input = host.querySelector('#data-path');
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, folder);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click(button('Load'));
+};
 const visit = async (name) => {
     await click(button(name));
     if (name === 'Volume Fit') await act(async () => { await vi.dynamicImportSettled(); });
@@ -212,6 +222,36 @@ it.each(['Dashboard', 'Bond Geometry'])('tries a failed %s on a new Live Data lo
 
 const show = (key, params) => act(async () => { state.chat.onOpenPage(key, params); });
 
+it('applies a waiting Show in request once when a new save brings the page back', async () => {
+    await start();
+    await click(host.querySelector('[type=checkbox]'));
+    await visit('Bond Geometry');
+    await fail('Bond Geometry');
+    const params = { r12Min: 1.5, r12Max: 2.5 };
+    await show('geometry', params);
+    expect(state.applied).toEqual([]);
+    state.failed = null;
+    state.model++;
+    await poll();
+    expect(page('Bond Geometry')).toBeTruthy();
+    expect(state.applied).toEqual([params]);
+    state.model++;
+    await poll();
+    expect(state.applied).toEqual([params]);
+});
+
+it.each([false, true])('drops a waiting Show in request on another run (return to first: %s)', async (back) => {
+    await start();
+    await visit('Bond Geometry');
+    await fail('Bond Geometry');
+    await show('geometry', { r12Min: 1.5, r12Max: 2.5 });
+    state.failed = null;
+    await load('other');
+    if (back) await load('data');
+    expect(page('Bond Geometry')).toBeTruthy();
+    expect(state.applied).toEqual([]);
+});
+
 it.each([
     ['geometry', 'Bond Geometry', { r12Min: 1.5, r12Max: 2.5 }],
     ['orientation', 'Displacement Directions', { referenceNumber: 4 }]
@@ -277,16 +317,52 @@ it('keeps the real dock conversation while the Dashboard cannot draw a save', as
     expect(host.querySelector('.llm-composer-input').disabled).toBe(false);
 });
 
+it('keeps the failure message until the Dashboard retry lists the folder, even on a 500', async () => {
+    await start();
+    await fail('Dashboard');
+    state.failed = null;
+    state.listing = Promise.withResolvers();
+    await click(button('Try again'));
+    expect(button('Try again')).toBeTruthy();
+    await act(async () => { state.listing.reject({ response: { status: 500 } }); });
+    expect(page('Dashboard')).toBeTruthy();
+});
+
+it.each(['other', 'data', 'Demo'])('Dashboard retry leaves an opening of %s alone', async (folder) => {
+    await start();
+    await fail('Dashboard');
+    state.failed = null;
+    const pending = Promise.withResolvers();
+    if (folder === 'Demo') {
+        state.demo = pending;
+        await click(button('Demo'));
+    } else {
+        state.listing = pending;
+        await load(folder);
+    }
+    await poll();
+    await click(host.querySelector('[aria-label="Close notification"]'));
+    axios.get.mockClear();
+    await click(button('Try again'));
+    expect(button('Try again')).toBeTruthy();
+    expect(axios.get).not.toHaveBeenCalled();
+    await act(async () => { pending.resolve(folder === 'Demo' ? { name: folder, files: [] } : { data: { files: [] } }); });
+    expect(state.chat.runName).toBe(folder);
+    expect(page('Dashboard')).toBeTruthy();
+    if (folder === 'Demo') {
+        await fail('Dashboard');
+        state.failed = null;
+        await click(button('Try again'));
+        expect(axios.get).not.toHaveBeenCalled();
+        expect(page('Dashboard')).toBeTruthy();
+    }
+});
+
 it('tries again on another folder with the same model signature', async () => {
     await start();
     await fail('Dashboard');
     state.failed = null;
-    const input = host.querySelector('#data-path');
-    await act(async () => {
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'other');
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await click(button('Load'));
+    await load('other');
     expect(page('Dashboard')).toBeTruthy();
 });
 

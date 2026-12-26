@@ -31,12 +31,12 @@ export const IssueStoreProvider = ({ children }) => {
     );
 };
 
-export const RetryBoundary = ({ panel, children, ...props }) => {
+export const RetryBoundary = ({ panel, onRetry, children, ...props }) => {
     const fallback = (retry) => {
         const banner = (
             <Banner tone="danger" role="alert" {...(panel && { className: 'app-copilot', 'data-mode': 'sheet' })}>
                 {panel ? 'The Copilot could not be displayed.' : 'This page could not be displayed.'}{' '}
-                <Pill onClick={retry}>Try again</Pill>
+                <Pill onClick={onRetry ?? retry}>Try again</Pill>
             </Banner>
         );
         return panel ? banner : <Page>{banner}</Page>;
@@ -45,8 +45,8 @@ export const RetryBoundary = ({ panel, children, ...props }) => {
 };
 
 /** Everything inside reports to page `page`'s Problems section. */
-export const IssueScope = ({ page, resetKey, onFailure, children }) => (
-    <RetryBoundary resetKey={resetKey} onFailure={onFailure}>
+export const IssueScope = ({ page, resetKey, onFailure, onRetry, children }) => (
+    <RetryBoundary resetKey={resetKey} onFailure={onFailure} onRetry={onRetry}>
         <IssuePageContext.Provider value={page}>{children}</IssuePageContext.Provider>
     </RetryBoundary>
 );
