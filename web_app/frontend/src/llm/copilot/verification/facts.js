@@ -699,36 +699,56 @@ const sameWave = (q, point) => [1, -1].some((sense) => q.every((value, i) => {
 }));
 const namedWave = /(^|[^\w-])(waves?(?: patterns?)?)\b/gi;
 const neighbourClaim = /\b(?:neighbou?ring|adjacent) cells\b|\b(?:diffuse|short[- ]range) order\b/i;
-const doublingPoint = /\b(?:doubl(?:ing|ed|es)(?: the (?:unit )?cell)?|doubled (?:unit )?cell)\s+(?:at|with)\s+(?=q\b)/i;
-const axesAtPoint = /\bdoubl(?:ing|ed|es)(?: the (?:unit )?cell)?\s+along\s+(?:the\s+)?[abc](?:(?:\s*,\s*|\s+and\s+)(?:the\s+)?[abc])*(?:[- ]ax[ei]s)?\s+at\s+q\b/i;
-const claimsWave = /\b(?:follows?|shows?|has|have|displays?) (?:an?|one|two|three|\d+) (?:[a-z]+ )?waves?\b/i;
-// Only plain statements are judged. Free wording can deny, exclude, compare or
-// leave open in more ways than a list can hold, so a clause with any such word
-// is left alone, and so is one whose element or site stands in a clause before it.
-const notPlain = new RegExp('n[\'’]t\\b|\\b(?:not|never|neither|nor|none|nothing|without|cannot|unknown|unclear|un(?:tested|assessed|checked|judged)|absen(?:t|ce)'
-    + '|lack\\w*|remain\\w*|exclud\\w*|rul(?:ed|es) out|rather|instead|except|than|besides|beyond|although|though|unlike|if|whether|unless|until|may|might|could|would|should'
-    + '|possibl[ey]|expect\\w*|predict\\w*|other|additional|further|it|they|tests?|tested|testing|search\\w*|look\\w*|check\\w*)\\b', 'i');
-// A denial limited to a direction or a kind says nothing about the rest.
-const limited = /\b(?:along|perpendicular|parallel|with|that|which|whose|period\w*|longer|shorter)\b/i;
-const pointList = /(\b(?:q|k|wave[- ]?vectors?)\s*(?:=|of|at)?\s*[([][^)\]]*[)\]](?:\s*,)?(?:\s+and)?\s+)(?=[([][^)\]a-z]*[)\]])/gi;
+// Only plain statements are judged: a clause is read when every word of it is
+// one of these, an element or a number. Free wording can deny, exclude, compare
+// or leave open in more ways than a list of such words can hold.
+const PLAIN_WORDS = new Set(('a an the and of on in for at with along between by there but while whereas both also together alongside as well plus '
+    + 'is are was were has have had show shows showed display displays exhibit exhibits follow follows followed found seen observed reported '
+    + 'site sites cell cells unit double doubles doubled doubling triples that which enlarges order orders ordered ordering superstructure '
+    + 'wave waves pattern patterns wavevector wavevectors vector vectors q k p any displacement displacements atoms amplitude size å '
+    + 'long short range wavelength diffuse neighbouring neighboring adjacent correlation correlations correlated uncorrelated '
+    + 'b c axis axes direction directions first second third one two three four clear strong weak small large no').split(' '));
+const POINT = String.raw`[([][^)\]a-z]*[)\]]`;
+const withoutPoints = (text) => text.replace(new RegExp(POINT, 'gi'), ' ');
+const isPlain = (clause, elements) => !/[?'’"%]/.test(clause) && withoutPoints(clause).replace(/\bmost like\b/i, ' ').split(/[\s,;:()[\]=≤±–-]+|\.(?=\s|$)/).filter(Boolean)
+    .every((word) => PLAIN_WORDS.has(word.toLowerCase()) || /^(?:[1-9]\d*|\d+\.\d+)$/.test(word) || elements.some((element) => namesElement(word, element)));
+// Every point of a list, and a point named without its q.
+const nextPoint = new RegExp(String.raw`(\bq = ${POINT}(?:\s*,)?(?:\s+and)?(?:\s+at)?\s+)(?=${POINT})`, 'gi');
+const barePoint = new RegExp(String.raw`\b((?:doubling|doubled|order|ordered|waves?|patterns?) at )(?=${POINT})`, 'gi');
 const listedPoints = (text) => {
-    const next = text.replace(pointList, '$1q = ');
+    const next = text.replace(nextPoint, '$1q = ');
     return next === text ? text : listedPoints(next);
 };
-const withoutPoints = (text) => text.replace(/[([][^)\]a-z]*[)\]]/gi, '');
+const spelled = (clause) => listedPoints(clause.replace(/,\s+and\b/gi, ' and').replace(/\band along\b/gi, 'and')
+    .replace(new RegExp(String.raw`\b(?:q|k|wave[- ]?vectors?)\s*(?:=|of|at)?\s*(?=${POINT})`, 'gi'), 'q = ').replace(barePoint, '$1q = '));
+// A clause whose element or site stands in a clause before it is left alone.
 const plainClauses = (sentence, elements) => {
+    if (/\?\s*$/.test(sentence)) return [];
     const clauses = clausesOf(sentence);
     const names = (text) => elements.some((element) => namesElement(text, element));
     const placed = (text) => siteRefsIn(text).length > 0;
-    return clauses.filter((clause, i) => !notPlain.test(clause) && [names, placed]
-        .every((stated) => stated(clause) || !clauses.slice(0, i).some(stated)))
-        .map((clause) => listedPoints(clause.replace(/,\s+and\b/gi, ' and').replace(/\band along\b/gi, 'and').replace(/\bno waves?\b/gi, 'no order')
-            .replace(/\bno order (?:that|which) enlarges the (?:unit )?cell\b/gi, 'no order')));
+    return clauses.filter((clause, i) => isPlain(clause, elements) && [names, placed]
+        .every((stated) => stated(clause) || !clauses.slice(0, i).some(stated))).map(spelled);
 };
+// The axes a doubling is said to have, and the points given right after it.
+const AXIS_ITEM = String.raw`[abc](?=[- ]ax[ei]s\b|\s+(?:and|at|on|in|for|with|is|was)\b|\s*[,.;)]|\s*$)`;
+const DOUBLING = String.raw`\b(?:doubl(?:ing|ed|es)(?:\s+(?:of\s+)?the)?(?:\s+unit)?(?:\s+cell)?)`;
+const AXIS_LIST = String.raw`(?:the\s+)?${AXIS_ITEM}(?:(?:\s*,\s*|\s+and\s+)(?:the\s+)?${AXIS_ITEM})*(?:[- ]ax[ei]s)?`;
+const doubledAlong = new RegExp(String.raw`${DOUBLING}\s+along\s+(${AXIS_LIST})`, 'gi');
+const doubledAt = new RegExp(String.raw`${DOUBLING}(\s+along\s+${AXIS_LIST})?\s+(?:at|with)\s+(q = ${POINT}(?:(?:\s*,)?(?:\s+and)?(?:\s+at)?\s+q = ${POINT})*)`, 'gi');
+const axesOf = (clause) => new Set([...clause.matchAll(doubledAlong)].flatMap((match) => (match[1].match(/\b[abc]\b/gi) ?? [])
+    .map((letter) => AXIS_INDEX[letter.toLowerCase()])).concat([...withoutPoints(clause).matchAll(DOUBLED_AXIS)]
+    .map((match) => AXIS_INDEX[/\b[abc]\b/i.exec(`${match[1] ?? ''} ${match[2] ?? ''} ${match[3] ?? ''}`)?.[0].toLowerCase()]).filter(Number.isInteger)));
+// A plain denial: what it denies, for a direction or a kind only it is none.
+const denial = /\bno (?:(?:displacement|long[- ]range) )?(waves?(?: patterns?)?|order(?: (?:that|which) enlarges the (?:unit )?cell| between cells)?|superstructure|cell doubling)\b/i;
+const limited = /\b(?:along|with|that|which|between)\b/i;
 const orderedNeighbours = /\b(neighbou?ring|adjacent) cells (?:are|were) ordered\b/gi;
 const enlargesCell = /(^|[^\w-])(order (?:that |which )?enlarges the (?:unit )?cell)\b/gi;
 const sharedModulationRules = (input, analyses, context) => {
-    const shared = analyses.flatMap((a) => a.shared ?? []);
+    const every = analyses.flatMap((a) => a.shared ?? []);
+    // A later call can answer what an earlier one left untested.
+    const shared = every.filter((row) => sharedTested(row)
+        || !every.some((other) => sharedTested(other) && other.element === row.element && other.site === row.site));
     const single = analyses.flatMap((a) => a.single ?? a.elements.map((element) => ({ element, sites: [] })));
     const elements = [...new Set([...shared, ...single].map((row) => row.element).concat(context?.elements ?? []))];
     const reading = { ...input, sentences: input.sentences.flatMap((sentence) => plainClauses(sentence, elements)) };
@@ -744,9 +764,13 @@ const sharedModulationRules = (input, analyses, context) => {
             const asserted = (pattern) => positiveMatches(clause, pattern).length > 0;
             const doubling = asserted(CELL_DOUBLING) || asserted(DOUBLED_CELL);
             const claimsOrder = asserted(ORDER_CLAIM) || doubling;
-            // One denial beside a claim, or a limited one, is not a plain denial.
-            if (/\bno\b/i.test(clause) && (claimsOrder || asserted(namedWave) || limited.test(clause))) continue;
+            const [said, denied] = denial.exec(clause) ?? [];
+            // A denial beside a claim, or a limited one, is not a plain denial.
+            if (/\bno\b/i.test(clause) && clause.search(NO_CORRELATION) < 0
+                && (!said || claimsOrder || asserted(namedWave) || limited.test(clause.replace(said, '')))) continue;
             const named = elements.filter((element) => namesElement(clause, element));
+            // "Ni shows no wave in the cell of Cu": which of the two is denied one stays open.
+            if (said && named.length > 1) continue;
             const refs = siteRefsIn(clause);
             const includes = (element) => !named.length || named.includes(element);
             const alone = new Set(single.filter((row) => includes(row.element)
@@ -755,14 +779,15 @@ const sharedModulationRules = (input, analyses, context) => {
             const rows = meant.filter((row) => sharedTested(row) && row.outcome !== 'not_named');
             // A positive claim may be about a question without an answer.
             const unknown = rows.length < meant.length || rows.some((row) => row.untold);
-            const part = { text: reading.text, sentences: [clause] };
+            const part = { text: reading.text, sentences: [said ? clause.replace(/\bno (?:displacement )?waves?\b/i, 'no order') : clause] };
             const points = (key) => analyses.flatMap((a) => a[key] ?? []).filter(({ element }) => alone.has(element));
             const ordinary = { elements: [...alone], ordered: points('ordered'), general: points('general'),
                 diffuse: points('diffuse'), long_wave_q: bound };
-            if (neighbourClaim.test(clause) || !rows.length) {
+            const about = neighbourClaim.test(clause);
+            const written = qVectorsIn(clause);
+            if ((about && !doubling && !written.length) || !rows.length) {
                 if (alone.size) {
                     const evidence = [{ modulation: ordinary }];
-                    const about = neighbourClaim.test(clause);
                     if (about) part.sentences = [clause.replace(orderedNeighbours, 'order between $1 cells')];
                     const denials = [...noOrderRule(part, evidence), ...noCorrelationRule(part, evidence)];
                     // Without an element's name, the rest of the clause may be about a shared site.
@@ -776,7 +801,6 @@ const sharedModulationRules = (input, analyses, context) => {
             const choices = lists.flat();
             const possible = [...choices, ...ordinary.ordered.concat(ordinary.general).map((point) => point.q)];
             const untested = rows.flatMap((row) => row.untested);
-            const written = qVectorsIn(clause);
             const reported = (q) => possible.some((p) => sameWave(q, p));
             const checkable = (q) => reported(q) || !untested.some((p) => sameWave(q, p));
             if (written.length && !written.some(checkable)) continue;
@@ -792,29 +816,37 @@ const sharedModulationRules = (input, analyses, context) => {
             } else if (!unknown && doubling) {
                 // Any reported boundary point supports it; different ones can account for different axes.
                 const points = candidates.filter(boundary);
-                const axes = [...doublingAxes(withoutPoints(clause))];
-                const misplaced = (doublingPoint.test(clause) && written.length && !written.some(boundary))
-                    || (axesAtPoint.test(clause) && written.length === 1 && !axes.some((axis) => isHalf(written[0][axis])));
+                const axes = [...axesOf(clause)];
+                const misplaced = [...clause.matchAll(doubledAt)].some(([, along, at]) => {
+                    const given = qVectorsIn(at);
+                    return !given.some(boundary) || (along && [...axesOf(`doubling${along}`)].some((axis) => !given.some((q) => isHalf(q[axis]))));
+                });
                 if (!points.length || misplaced || axes.some((axis) => !points.some((q) => isHalf(q[axis])))) {
                     add('superstructure', 'The answer claims a cell doubling, but no reported wave for these sites supports it.');
                 }
             } else if (!unknown && !written.length && (asserted(SUPERSTRUCTURE) || asserted(enlargesCell)) && !candidates.some(short)) {
                 add('superstructure', 'The answer claims a superstructure, but no reported wave for these sites supports it.');
-            } else if (!unknown && !written.length && !alone.size && !candidates.length && claimsWave.test(clause)) {
+            } else if (!unknown && !written.length && !alone.size && !candidates.length && asserted(namedWave)) {
                 add('superstructure', 'The answer claims a wave, but none was reported for these sites.');
             }
             // Positive claims may use any possible name. A denial conflicts
             // only when every name of one pattern contradicts it.
-            const denied = (point) => short(point) && (!written.length || written.some((q) => sameWave(q, point)));
-            const certain = rows.filter((row) => row.lists.some((list) => list.every(denied)))
+            const at = (point) => !written.length || written.some((q) => sameWave(q, point));
+            const contradicts = (point) => at(point) && (/^wave/i.test(denied) || (/^cell/i.test(denied) ? boundary(point) : short(point)));
+            const against = said ? rows.filter((row) => row.lists.some((list) => list.every(contradicts))) : [];
+            if (against.length) {
+                add('no-order', `The answer denies ${said.slice(3)}, but analyze_modulations reported a wave that contradicts it for ${
+                    against.map((row) => `${row.element} on site ${row.site}`).join(', ')}.`);
+            }
+            const certain = said ? [] : rows.filter((row) => row.lists.some((list) => list.every(short)))
                 .map((row) => `${row.element} on site ${row.site} has a pattern that enlarges the cell`);
-            const matchesQ = (item) => !written.length || denied(item.q);
+            const matchesQ = (item) => at(item.q) && short(item.q);
             const evidence = [{ modulation: { ...ordinary, certain, ordered: ordinary.ordered.filter(matchesQ),
                 general: ordinary.general.filter(matchesQ), diffuse: written.length ? [] : ordinary.diffuse } }];
             const long = beside || (!written.length && candidates.some(short)) ? [] : longWaveRule(part, evidence, checkable);
             const conflicts = [...long, ...noOrderRule(part, evidence), ...noCorrelationRule(part, evidence)];
             for (const item of conflicts) findings.set(item.rule, item);
-            if (!unknown && !untested.some(short) && !possible.some(short) && !orderFound([ordinary]).length
+            if (!about && !unknown && !untested.some(short) && !possible.some(short) && !orderFound([ordinary]).length
                 && asserted(CELL_ORDER)) {
                 add('correlated-motion', 'The answer claims order between cells, but no reported pattern supports it.');
             }
@@ -1103,8 +1135,8 @@ export const FACTS = Object.freeze([
         },
         reads: Object.freeze([
             CELL_DOUBLING, SUPERSTRUCTURE, ORDER_CLAIM, LONG_WAVE_WORDS, SAYS_NOTHING, DOUBLED_CELL, ALONG_AXES, DOUBLED_AXIS, ALL_AXES, HALF_TUPLE,
-            CANNOT_HOLD, RUN_NOUN, NO_ORDER, CELL_ORDER, NO_CORRELATION, CORRELATION_SUBJECT, neighbourClaim, notPlain, limited, pointList,
-            doublingPoint, axesAtPoint, claimsWave, orderedNeighbours, enlargesCell, namedWave
+            CANNOT_HOLD, RUN_NOUN, NO_ORDER, CELL_ORDER, NO_CORRELATION, CORRELATION_SUBJECT, neighbourClaim, nextPoint, barePoint, doubledAlong,
+            doubledAt, denial, limited, orderedNeighbours, enlargesCell, namedWave
         ]),
         // The superstructure rule, the long-wave rule, the box rule and the diffuse verdict's three (the user's, 2026-10-24).
         contradicts: modulationRules
