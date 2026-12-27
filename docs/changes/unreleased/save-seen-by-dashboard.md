@@ -9,7 +9,7 @@
   screen, a partials curve disappeared, or one save cleared the Copilot's answers several times. The listing
   asked for last now counts.
 - If **Load** could not list the folder at first and the new structure could not be read, the Copilot also
-  kept its earlier answers. The new save now counts as soon as the folder is listed.
+  kept its earlier answers. The new save now counts once the folder is listed and the structure was read or refused.
 - While the Dashboard page could not be displayed, Bond Geometry did not follow a partials file that was
   rewritten alone, and no analysis page asked again for an answer that had failed. Live Data and
   **Load** now do both.

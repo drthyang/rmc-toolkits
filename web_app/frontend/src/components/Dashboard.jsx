@@ -121,8 +121,8 @@ const ServerWatchdog = ({ file, version, attempt }) => {
 // one of the folder already shown looks for changes, as a Live Data poll does.
 // `listing` is App's of the server folder, which a Load and an opening use; the
 // page asks for its own where App has none, and for its polls.
-// `onServerRead(directory, files, path)` tells App each listing it asked for,
-// without a path, and which model the server read for a listing.
+// `onServerRead(directory, files, path)` tells App which model the server read
+// for a listing, or without a path that it refused one.
 const Dashboard = ({
     directory, localRun, watchFiles = false, wantAssistantData = false, onRunChange, cardMarks = NO_MARKS, dataEpoch = 0,
     loadRequest = 0, listing = null, onServerRead
@@ -173,6 +173,8 @@ const Dashboard = ({
     // flight together, or a request for the folder or run that was open
     // before, never overwrite a newer structure.
     const structureRequestRef = useRef(0);
+    // The last dataEpoch that the structure follows.
+    const epochRef = useRef(dataEpoch);
     // The modelVersion() that the structure on screen was read for; null while it
     // is not the last one asked for, or was not read whole.
     const modelVersionRef = useRef(null);
@@ -254,7 +256,10 @@ const Dashboard = ({
             failedRef.current = { ...failedRef.current, structure: mayRecover(structureErr) && hasModelFile(filesRef.current) };
             setStructureError(structureErr.response?.data?.error
                 || (structureErr.response ? 'No model structure detected' : 'No usable answer from the server about the model structure'));
-            return tellApp();
+            const isNew = tellApp();
+            // The epoch this moves is of the listing just refused: not asked for again.
+            if (isNew === true) epochRef.current += 1;
+            return isNew;
         }
     }, [directory, tellApp]);
 
@@ -299,7 +304,7 @@ const Dashboard = ({
         setError(null);
         try {
             const givenFiles = knownFiles ?? listingRef.current;
-            const loadedFiles = givenFiles ?? await listFolder(directory || '.');
+            const loadedFiles = givenFiles ?? await listFolder(directory || '.', isLatest);
             // Null: a Load that began since brings the listing.
             if (!isLatest() || !loadedFiles) return;
 
@@ -328,7 +333,6 @@ const Dashboard = ({
     // the basis the Copilot's symmetry tools read are the configuration the
     // analysis pages and the Copilot's Flask analyses read. The plots follow the
     // same Loads and polls (checkFolder below).
-    const epochRef = useRef(dataEpoch);
     useEffect(() => {
         if (epochRef.current === dataEpoch) return;
         epochRef.current = dataEpoch;
@@ -499,7 +503,7 @@ const Dashboard = ({
             if (inFlight) return;
             inFlight = true;
             try {
-                const loadedFiles = (isLoad ? listingRef.current : null) ?? await listFolder(directory || '.');
+                const loadedFiles = (isLoad ? listingRef.current : null) ?? await listFolder(directory || '.', () => !cancelled);
                 if (cancelled || !loadedFiles) return;
                 // Else App hears of it with the structure answer.
                 if (modelVersionRef.current === modelVersion(loadedFiles)) onServerRead?.(directory, loadedFiles, structureRef.current?.source);

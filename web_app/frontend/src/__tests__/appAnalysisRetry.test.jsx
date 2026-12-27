@@ -1469,6 +1469,50 @@ describe('App: an analysis request that failed on a server folder', () => {
         expect(drawn('pca/sites')).toEqual(['box']);
     });
 
+    // The app has no listing of its own; the late one is of a check that Live Data, switched off again, ended.
+    it.each([['the app\'s', 1], ['the Dashboard\'s', 2]])('every page follows the model on screen after %s check was dropped', async (_, late) => {
+        const show = twoModels();
+        await load();
+        await openPage('PCA Ellipsoid');
+        const structure = Promise.withResolvers();
+        server.hold = (kind) => (kind === 'structure' ? structure.promise : null);
+        show(true);
+        listingFails();
+        await load();
+        server.files.data = server.files.data.map((file) => (file.name === 'a-00.log' ? { ...file, size: 2 } : file));
+        let listings = 0;
+        server.fail = (kind) => (kind === 'files' && (listings += 1) !== late ? 500 : null);
+        const release = lateListings(1);
+        await liveData();
+        if (late > 1) await check();
+        await liveData();
+        await release(1);
+        await act(async () => { structure.resolve(); });
+        await settle();
+        expect(drawn('pca/sites')).toEqual(['a']);
+        await openPage('Dashboard');
+        expect(drawn('structure')).toEqual(['a']);
+    });
+
+    it('a new save whose model the server refuses is asked for once', async () => {
+        await openPage('PCA Ellipsoid');
+        failing('structure', 400);
+        server.files.data = folder('data', 2);
+        listingFails();
+        const kinds = await askedBy(load);
+        expect(kinds.filter((kind) => kind === 'structure')).toHaveLength(1);
+        expect(drawn('pca/sites')).toEqual(['data2']);
+        // Refused again, and only the log grew: the next save is read as soon as the app sees it.
+        server.files.data = folder('data', 2, 2);
+        listingFails();
+        await load();
+        server.fail = null;
+        server.files.data = folder('data', 3, 2);
+        await liveData();
+        await openPage('Dashboard');
+        expect(drawn('structure')).toEqual(['data3']);
+    });
+
     it('a new save is read once on the Dashboard when its own check answers after the app\'s', async () => {
         await load();
         await openPage('PCA Ellipsoid');

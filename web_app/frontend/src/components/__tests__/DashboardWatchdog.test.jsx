@@ -219,7 +219,7 @@ it('chart, badge and Copilot share one read of the newest log when an older list
     await poll();
     // The app asks later and hears first.
     files = logs('a', rising, 2);
-    await act(async () => { await listFolder('a'); });
+    await act(async () => { await listFolder('a', () => true); });
     axios.get.mockImplementation(answer);
     await act(async () => older.resolve({ data: { files: before } }));
     expect([status(), requests]).toEqual(['Diverging', [path, path]]);

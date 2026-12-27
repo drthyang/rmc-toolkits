@@ -424,7 +424,7 @@ function App() {
     let files = null;
     let failure = null;
     try {
-      files = await listFolder(directory);
+      files = await listFolder(directory, () => open === opensRef.current);
     } catch (error) {
       failure = error?.response?.data?.error;
     }
@@ -470,11 +470,12 @@ function App() {
       if (inFlight) return;
       inFlight = true;
       const open = opensRef.current;
+      // Not once another folder is on screen or listed, nor from before a Load
+      // of this one, whose listing is newer.
+      const isUsed = () => !cancelled && configurationRef.current.directory === currentDirectory && open === opensRef.current;
       try {
-        const files = await listFolder(currentDirectory);
-        // Not once another folder is on screen or listed, nor from before a Load
-        // of this one, whose listing is newer.
-        if (cancelled || configurationRef.current.directory !== currentDirectory || open !== opensRef.current) return;
+        const files = await listFolder(currentDirectory, isUsed);
+        if (!isUsed() || !files) return;
         tellPages(serverConfiguration(configurationRef.current, currentDirectory, files, serverReadRef.current), files, false);
         if (!folderChosen) setStartFolder('present');
       } catch {

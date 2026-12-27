@@ -57,11 +57,12 @@ export const beginListing = (directory) => {
     asked += 1;
     newest = { directory, number: asked, files: newest.directory === directory ? newest.files : null };
 };
-/** Asks for a folder's files: the newest known when the answer is there, null if none is. */
-export const listFolder = async (directory) => {
+/** Asks for a folder's files: the newest known when the answer is there, null if none is or its asker has no use for it (`isUsed`). */
+export const listFolder = async (directory, isUsed) => {
     asked += 1;
     const number = asked;
     const { files } = usable('files')((await axios.get(`${API_BASE_URL}/api/files`, { params: { dir: directory } })).data);
+    if (!isUsed()) return null;
     if (newest.directory !== directory) return files;
     if (number > newest.number) newest = { directory, number, files };
     return newest.files;

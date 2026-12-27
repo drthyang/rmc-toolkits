@@ -1044,13 +1044,15 @@ this page has once the model of it is on screen, not before.
 
 *The order of the listings* (`listFolder()` in `serverReads.js`). App and this page number their
 `/api/files` requests when they ask, and whoever gets an answer goes by the newest listing known: one that
-was asked for earlier and arrives later is not used. An opening or a **Load** takes a number too
+was asked for earlier and arrives later is not used, and one that its asker no longer uses (Live Data was
+switched off, another folder opened) does not become the newest. An opening or a **Load** takes a number too
 (`beginListing()`), so no listing asked for before it is used after it. A **Load** whose own listing is overtaken by
 a check's ends with the check's, which was asked for later and so has every file saved before the **Load**.
 
 *Limit.* Listings cannot show a change that comes and goes between two of them. If a model is saved while a
 folder opens and the earlier file is then put back with its old time, or a second model's log comes and goes,
-a page that read in between keeps what it read, also after a **Load**. The next save of a `.rmc6f`, or opening another
+a page that read in between keeps what it read, also after a **Load**. So does one that read a change which
+only this page's checks listed, while App's failed. The next save of a `.rmc6f`, or opening another
 folder and coming back, brings every page to the file on disk. Nor can a listing show that a model file has
 no Atoms section, which the server passes over: if logs switch the model beside such a file, a page can
 stay on the wrong one until the next save.
