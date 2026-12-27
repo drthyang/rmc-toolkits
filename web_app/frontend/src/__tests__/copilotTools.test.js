@@ -1746,8 +1746,32 @@ describe('answer checks for shared sites', () => {
         [found(x, y, third), 'Cu shows doubling along a and b and a wave at q = (0, 0, 1/3).'],
         [found(x, slow), 'Cu shows doubling along a and a long wave at q = (0, 1/6, 0).'],
         [found(y, [.5,1/3,0]), 'Cu shows doubling along b and a wave at q = (1/2, 1/3, 0).'],
-        [found(x), 'Cu on site 1 has order at q = (½, 0, 0), not at q = (0, ½, 0).']
+        [found(x), 'Cu on site 1 has order at q = (½, 0, 0), not at q = (0, ½, 0).'],
+        [found(x, y), 'Cu shows a cell doubling along a and a wave at q = (0, 1/2, 0).'],
+        [found(x, y, third), 'Cu shows doubling along a and waves at q = (0, 1/2, 0) and q = (0, 0, 1/3).'],
+        [found(x, y, third), 'Cu shows a cell doubling along a and b, and order that triples the cell along c at q = (0, 0, 1/3).'],
+        [found(x, y), 'Cu shows cell doubling along a and b, for instance at q = (1/2, 0, 0).'],
+        [found(z, [0,1/3,0]), 'Cu shows cell doubling with q = (0, 1/3, 0) and q = (0, 0, 1/2).'],
+        [found([0,1/3,0], slow), 'Cu shows a superstructure and a long wave.'],
+        [found(x, y, z), 'Cu shows doubling along a, b, and c.']
     ])('accepts reported waves named together: %#', (rows, sentence) => expect(claims(rows, sentence)).toEqual([]));
+    it.each([
+        'A cell doubling was not found for Ni on site 1.', 'Order at q = (1/2, 0, 0) was not observed for Cu.',
+        'Order at q = (1/2, 0, 0) remains untested for Cu.', 'Order at q = (1/2, 0, 0) is never tested on site 1.',
+        'Order at q = (1/2, 0, 0) could not be judged for Ni.', 'Cu has order at q = (0, 0, 1/2) rather than q = (0, 1/2, 0).',
+        'Cu has order at q = (0, 0, 1/2) instead of q = (0, 1/2, 0).', 'Cu has order at q = (0, 0, 1/2), and no order at q = (0, 1/2, 0).',
+        'Cu shows cell doubling at q = (0, 0, 1/2), and no additional order.', 'Cu shows no order along a.', 'Cu shows no wave with a period of three cells.',
+        'Cu on site 1 shows cell doubling, while on site 2 it shows no order.', 'On site 2 there is one element, but Cu shows no order.',
+        'Ni on site 1 was tested; there is cell doubling along a.', 'There is cell doubling at q = (0, 0, 1/2) and no diffuse order.',
+        'No wave was found for Ni on site 1.'
+    ])('judges plain statements only: %s', (sentence) => {
+        const rows = [...found(z), ['Ni', 1, 'not_found'], ['Cu', 2, 'not_found'], ['Ni', 2, 'found', [x]]];
+        expect(claims(rows, sentence, [{ element: 'Fe', sites: [3] }])).toEqual([]);
+    });
+    it('checks only neighbour order against one-element sites when a sentence names no element', () => {
+        const rows = [['Cu', 1, 'found', [x]]];
+        expect(claims(rows, 'There is cell doubling and short-range order.', [{ element: 'Fe', sites: [2] }])).toEqual(['correlated-motion']);
+    });
     it.each(['not_named', 'too_long', 'not_testable', 'below_limit'])('leaves a claim open that may mean an element with %s', (outcome) => {
         const rows = [['Cu', 1, outcome], ['Ni', 1, 'not_found']];
         expect(claims(rows, 'There is order that enlarges the cell on site 1.')).toEqual([]);
@@ -1769,7 +1793,17 @@ describe('answer checks for shared sites', () => {
         [found(slow), 'Cu shows cell doubling at q = (0, 1/6, 0).', 'superstructure'],
         [found(slow), 'Cu shows order at q = (0, 1/6, 0).', 'long-wave'],
         [[['Cu', 1, 'not_found']], 'Site 2 was not tested, but Cu on site 1 shows cell doubling.', 'superstructure'],
-        [found(x), 'Cu on site 1 shows no order.', 'no-order']
+        [found(x), 'Cu on site 1 shows no order.', 'no-order'],
+        [found(x), 'No wave was found for Cu on site 1.', 'no-order'],
+        [found(x), 'Cu shows no order that enlarges the cell.', 'no-order'],
+        [[['Ni', 1, 'not_found']], 'The displacements of Ni on site 1 follow a wave pattern.', 'superstructure'],
+        [found(z), 'Cu is ordered at q = (0, 0, 1/2), (1/2, 0, 0) and (0, 1/2, 0).', 'superstructure'],
+        [found(x, y), 'Cu shows doubling along a, b, and c.', 'superstructure'],
+        [found(x, slow), 'Cu shows a cell doubling along a and a long wave at q = (1/6, 0, 0).', 'superstructure'],
+        [found(z), 'Cu has order at q = (0, 0, 1/2) and order at q = (0, 1/6, 0).', 'superstructure'],
+        [found(y, [.5,1/3,0]), 'Cu shows doubling along a and a wave at q = (1/2, 1/3, 0).', 'superstructure'],
+        [found([0,1/3,0]), 'Cu has a doubled cell at q = (0, 1/3, 0).', 'superstructure'],
+        [found(x, y), 'Cu shows cell doubling along b at q = (1/2, 0, 0).', 'superstructure']
     ])('still catches a false claim: %#', (rows, sentence, rule) => expect(claims(rows, sentence)).toEqual([rule]));
     it('keeps single-site references across calls', () => {
         expect(verify([ordinary('O'), base], 'O on site 2 shows cell doubling.')).toContain('superstructure');
