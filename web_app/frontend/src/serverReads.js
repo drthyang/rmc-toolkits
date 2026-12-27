@@ -4,11 +4,14 @@
 // The analysis pages' requests to the local server, and when one that failed is
 // asked for again. A page asks through readServer(); the Dashboard, whose check
 // of the open folder (Live Data's, or a Load's) finds the server answering,
-// passes each listing to retryFailedReads(). Its own failed requests keep the
-// same pace (takeCheck), so a lasting failure costs a page no more than it
-// costs the Dashboard.
+// passes each listing to retryFailedReads(); while that page has failed, App
+// passes those of its own check. The Dashboard's failed requests keep the same
+// pace (takeCheck), so a lasting failure costs a page no more than it costs the
+// Dashboard.
 
-import { hasModelFile } from './browserData';
+import axios from 'axios';
+import API_BASE_URL from './api';
+import { fileSignature, hasModelFile } from './browserData';
 import { isDisplayed, onceDisplayed } from './components/pageVisibility';
 import { mayRecover } from './plotDataCache';
 
@@ -45,11 +48,34 @@ export const usable = (kind) => (answer) => {
     throw new Error('No usable answer from the server');
 };
 
+// The open folder's newest listing, by the order in which App and the Dashboard
+// asked: one answer can overtake another.
+let asked = 0;
+let newest = {};
+/** An opening or a Load begins: no listing of the folder asked for before is used any more. */
+export const beginListing = (directory) => {
+    asked += 1;
+    newest = { directory, number: asked, files: newest.directory === directory ? newest.files : null };
+};
+/** Asks for a folder's files: the newest known when the answer is there, null if none is or its asker has no use for it (`isUsed`). */
+export const listFolder = async (directory, isUsed) => {
+    asked += 1;
+    const number = asked;
+    const { files } = usable('files')((await axios.get(`${API_BASE_URL}/api/files`, { params: { dir: directory } })).data);
+    if (!isUsed()) return null;
+    if (newest.directory !== directory) return files;
+    if (number > newest.number) newest = { directory, number, files };
+    return newest.files;
+};
+/** Whether `files` is still the folder's newest listing: a page that failed can answer late for an old one. */
+export const isNewest = (directory, files) => newest.directory !== directory
+    || (newest.files !== null && fileSignature(newest.files) === fileSignature(files));
+
 // The reads a check may still ask again, in the order the pages began them.
 const reads = new Set();
 const watchers = new Set();
 
-/** Follow the Dashboard's checks, including listings without a model. */
+/** Follow the checks passed to retryFailedReads(), including listings without a model. */
 export const watchServerFiles = (onFiles) => {
     watchers.add(onFiles);
     return () => watchers.delete(onFiles);

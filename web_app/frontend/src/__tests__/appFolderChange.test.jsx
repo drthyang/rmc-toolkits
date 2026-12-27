@@ -538,6 +538,48 @@ describe('App: the run after a folder change', () => {
             expect(state.epoch).toBe(1);
         });
 
+        // The Dashboard's word on a listing it got, before any structure answer.
+        const tellListing = (files, directory = 'data') => act(async () => { state.dashboard.onServerRead(directory, files); });
+
+        it('counts a listing of the Dashboard only while App has none, once', async () => {
+            state.files = listing(['box.rmc6f']);
+            await start(false);
+            await click(button('Atomic Density'));
+            const saved = listing(['box.rmc6f', 2]);
+            await tellListing(saved);
+            expect(state.epoch).toBe(0);
+            state.files = new Error('busy');
+            await load('data');
+            await tellListing(saved);
+            await tellListing(saved);
+            state.files = saved;
+            await read('box.rmc6f');
+            await load('data');
+            expect(state.epoch).toBe(1);
+        });
+
+        it('takes no listing of another folder than the one that is open', async () => {
+            state.files = listing(['box.rmc6f']);
+            await start(false);
+            await click(button('Atomic Density'));
+            await load('/runs/two');
+            await tellListing(listing(['box.rmc6f', 2]));
+            expect(state.epoch).toBe(0);
+        });
+
+        it('leaves a save that the Dashboard listed to the next check with Live Data on', async () => {
+            await watch(['box.rmc6f']);
+            const saved = listing(['box.rmc6f', 2]);
+            await tellListing(saved);
+            expect(state.epoch).toBe(0);
+            // A check that crossed it, with the files before.
+            await poll();
+            expect(state.epoch).toBe(0);
+            state.files = saved;
+            await poll();
+            expect(state.epoch).toBe(1);
+        });
+
         it('leaves the Demo for the default folder after listing it', async () => {
             await start(false);
             await click(demoButton());

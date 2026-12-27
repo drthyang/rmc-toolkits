@@ -6,6 +6,7 @@ import axios from 'axios';
 import API_BASE_URL from '../api';
 import {
     chartedRValueFile,
+    configurationSignature,
     DASHBOARD_MAX_POINTS,
     dashboardPlotFiles,
     fileSignature,
@@ -26,7 +27,7 @@ import { useWatchdogEnabled, WatchdogBadge } from '../llm';
 import { ribbonIssues, ribbonProp, ribbonSources } from '../grRibbon';
 import { isSameSave, markUnread } from '../modelFile';
 import { fetchPlotData, followPlotData, hasRetryablePlot, mayRecover } from '../plotDataCache';
-import { FIRST_RETRY, retryFailedReads, takeCheck } from '../serverReads';
+import { FIRST_RETRY, isNewest, listFolder, retryFailedReads, takeCheck } from '../serverReads';
 import { RibbonNote, RibbonToggle } from './GrRibbon';
 import { isIncompleteStructure } from '../structureReport';
 import InteractivePlot from './InteractivePlot';
@@ -82,6 +83,11 @@ const NO_CHOICES = Object.freeze({});
 
 // A plot file's version: what its chart's data is fetched for (InteractivePlot's refreshKey).
 const plotVersion = (file) => `${file.modified ?? ''}:${file.size ?? ''}`;
+// What the server reads a folder's model by (find_run_configuration() in
+// parsers.py): its files' names and the .rmc6f saves, not a log that grows.
+const modelVersion = (files) => [
+    ...files.filter((file) => file.type === 'file').map((file) => file.path).sort(), configurationSignature(files)
+].join('|');
 
 // A server listing has no history. Share the chart's read even when collapsed,
 // without adding data to the files the Dashboard publishes.
@@ -113,11 +119,13 @@ const ServerWatchdog = ({ file, version, attempt }) => {
 // folder's files are parsed. `dataEpoch` is App's Flask-mode configuration
 // epoch: the structure follows it (below). `loadRequest` counts App's Loads:
 // one of the folder already shown looks for changes, as a Live Data poll does.
-// `onServerRead(directory, files, path)` tells App which model the server read,
-// and the listing it was asked for.
+// `listing` is App's of the server folder, which a Load and an opening use; the
+// page asks for its own where App has none, and for its polls.
+// `onServerRead(directory, files, path)` tells App which model the server read
+// for a listing, or without a path that it refused one.
 const Dashboard = ({
     directory, localRun, watchFiles = false, wantAssistantData = false, onRunChange, cardMarks = NO_MARKS, dataEpoch = 0,
-    loadRequest = 0, onServerRead
+    loadRequest = 0, listing = null, onServerRead
 }) => {
     const [files, setFiles] = useState(NO_LISTING);
     // On a folder change the previous listing can render once before it clears.
@@ -165,9 +173,16 @@ const Dashboard = ({
     // flight together, or a request for the folder or run that was open
     // before, never overwrite a newer structure.
     const structureRequestRef = useRef(0);
+    // The last dataEpoch that the structure follows.
+    const epochRef = useRef(dataEpoch);
+    // The modelVersion() that the structure on screen was read for; null while it
+    // is not the last one asked for, or was not read whole.
+    const modelVersionRef = useRef(null);
     // The loads of a server folder are numbered in the same way: an answer that
     // arrives after a newer load began, or after another run was opened, is dropped.
     const dashboardLoadRef = useRef(0);
+    const listingRef = useRef(listing);
+    listingRef.current = listing;
     // What failed and may not the next time, and when a check asks for it again.
     const failedRef = useRef(NOTHING_FAILED);
     const retryRef = useRef(FIRST_RETRY);
@@ -198,6 +213,10 @@ const Dashboard = ({
         structureRef.current = structure;
     }, [structure]);
 
+    // Tells App which model (none: refused) the server read for a listing, unless a later one is known.
+    const tellApp = useCallback((path) => (isNewest(directory || '.', filesRef.current)
+        ? onServerRead?.(directory, filesRef.current, path) : undefined), [directory, onServerRead]);
+
     // The run's structure from Flask: the Model information card, the Detected
     // SG card and its CIF (from the response's average-structure basis, as the
     // browser's structureFromRmc6f gives a picked folder) and, published below,
@@ -207,16 +226,16 @@ const Dashboard = ({
     const loadServerStructure = useCallback(async ({ silent = false } = {}) => {
         structureRequestRef.current += 1;
         const request = structureRequestRef.current;
-        const listing = filesRef.current;
+        const version = modelVersion(filesRef.current);
+        modelVersionRef.current = null;
         try {
             const structureResponse = await axios.get(`${API_BASE_URL}/api/structure`, {
                 params: { dir: directory || '.', maxPoints: DASHBOARD_MAX_POINTS }
             });
-            if (request !== structureRequestRef.current) return;
+            if (request !== structureRequestRef.current) return undefined;
             // A cut-off body arrives as a raw string.
             if (!structureResponse.data?.source) throw new Error('not a structure');
             failedRef.current = { ...failedRef.current, structure: false };
-            onServerRead?.(directory, listing, structureResponse.data.source);
             if (silent && structureRef.current?.source === structureResponse.data.source
                 && isIncompleteStructure(structureResponse.data)) {
                 setStructureStale(true);
@@ -225,16 +244,24 @@ const Dashboard = ({
                 setStructureStale(false);
             }
             setStructureError(null);
+            // Which files the server read is known only if none of another version was listed meanwhile.
+            if (version !== modelVersion(filesRef.current)) return undefined;
+            if (!isIncompleteStructure(structureResponse.data)) modelVersionRef.current = version;
+            return tellApp(structureResponse.data.source);
         } catch (structureErr) {
-            if (request !== structureRequestRef.current) return;
+            if (request !== structureRequestRef.current) return undefined;
             setStructure(null);
             const hadModel = Boolean(structureRef.current);
-            setStructureStale((stale) => silent && hasModelFile(listing) && (stale || hadModel));
+            setStructureStale((stale) => silent && hasModelFile(filesRef.current) && (stale || hadModel));
             failedRef.current = { ...failedRef.current, structure: mayRecover(structureErr) && hasModelFile(filesRef.current) };
             setStructureError(structureErr.response?.data?.error
                 || (structureErr.response ? 'No model structure detected' : 'No usable answer from the server about the model structure'));
+            const isNew = tellApp();
+            // The epoch this moves is of the listing just refused: not asked for again.
+            if (isNew === true) epochRef.current += 1;
+            return isNew;
         }
-    }, [directory, onServerRead]);
+    }, [directory, tellApp]);
 
     // Every plot file's title and Rwp, or null where the request failed.
     const loadTitles = useCallback(async (plotFiles, isLatest) => {
@@ -262,6 +289,7 @@ const Dashboard = ({
         // now, so a folder that cannot be listed does not show another's run.
         if (!silent) {
             structureRequestRef.current += 1;
+            modelVersionRef.current = null;
             serverPlotRequestsRef.current = new Map();
             signatureRef.current = null;
             failedRef.current = NOTHING_FAILED;
@@ -275,14 +303,10 @@ const Dashboard = ({
         }
         setError(null);
         try {
-            let loadedFiles = knownFiles;
-            if (!loadedFiles) {
-                const response = await axios.get(`${API_BASE_URL}/api/files`, {
-                    params: { dir: directory || '.' }
-                });
-                if (!isLatest()) return;
-                loadedFiles = response.data.files || [];
-            }
+            const givenFiles = knownFiles ?? listingRef.current;
+            const loadedFiles = givenFiles ?? await listFolder(directory || '.', isLatest);
+            // Null: a Load that began since brings the listing.
+            if (!isLatest() || !loadedFiles) return;
 
             signatureRef.current = fileSignature(loadedFiles);
             filesRef.current = loadedFiles;
@@ -290,7 +314,11 @@ const Dashboard = ({
             setFiles(loadedFiles);
             setLoading(false);
             await loadTitles(loadedFiles.filter(isDashboardPlotFile), isLatest);
-            if (isLatest()) await loadServerStructure({ silent });
+            // Not for a log that only grew: a save made since the listing would show here alone.
+            if (!isLatest() || modelVersionRef.current === modelVersion(loadedFiles)) return;
+            const isNew = await loadServerStructure({ silent });
+            // A page that is back after a failure: its Load reaches the other pages' reads too.
+            if (!givenFiles && isNew === false) retryFailedReads(loadedFiles, true);
         } catch (err) {
             if (!isLatest()) return;
             setError(err.response?.data?.error || 'Could not list the run folder');
@@ -305,11 +333,12 @@ const Dashboard = ({
     // the basis the Copilot's symmetry tools read are the configuration the
     // analysis pages and the Copilot's Flask analyses read. The plots follow the
     // same Loads and polls (checkFolder below).
-    const epochRef = useRef(dataEpoch);
     useEffect(() => {
         if (epochRef.current === dataEpoch) return;
         epochRef.current = dataEpoch;
         if (localRun || isStaticMode()) return;
+        // Read for App's listing, which this page may not have yet.
+        filesRef.current = listingRef.current ?? filesRef.current;
         loadServerStructure({ silent: true });
     }, [dataEpoch, localRun, loadServerStructure]);
 
@@ -474,11 +503,10 @@ const Dashboard = ({
             if (inFlight) return;
             inFlight = true;
             try {
-                const response = await axios.get(`${API_BASE_URL}/api/files`, {
-                    params: { dir: directory || '.' }
-                });
-                if (cancelled) return;
-                const loadedFiles = response.data.files || [];
+                const loadedFiles = (isLoad ? listingRef.current : null) ?? await listFolder(directory || '.', () => !cancelled);
+                if (cancelled || !loadedFiles) return;
+                // Else App hears of it with the structure answer.
+                if (modelVersionRef.current === modelVersion(loadedFiles)) onServerRead?.(directory, loadedFiles, structureRef.current?.source);
                 // What failed is asked for again though no file changed, and only that:
                 // the analysis pages' requests, then this page's own.
                 retryFailedReads(loadedFiles, isLoad);
@@ -498,7 +526,9 @@ const Dashboard = ({
                 if (titles.length) await loadTitles(titles, () => load === dashboardLoadRef.current);
                 if (structureFailed && load === dashboardLoadRef.current) await loadServerStructure({ silent: true });
             } catch (err) {
-                if (!cancelled) setError(err.response?.data?.error || 'Failed to monitor dashboard files');
+                if (cancelled) return;
+                setError(err.response?.data?.error || 'Failed to monitor dashboard files');
+                setLoading(false);
             } finally {
                 inFlight = false;
             }
@@ -513,7 +543,7 @@ const Dashboard = ({
             cancelled = true;
             window.clearInterval(interval);
         };
-    }, [directory, loadRequest, loadServerDashboard, loadServerStructure, loadTitles, localRun, watchFiles]);
+    }, [directory, loadRequest, loadServerDashboard, loadServerStructure, loadTitles, localRun, onServerRead, watchFiles]);
 
     // Every plot file in the Dashboard's order, hidden ones included (browserData:
     // the Copilot's run module reads the same list).
