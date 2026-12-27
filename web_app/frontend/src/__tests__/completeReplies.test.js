@@ -71,9 +71,9 @@ const live = (kind) => {
 
 describe('a complete reply', () => {
     it.each([
-        ['openai', '7f6f70cec61c2d3d', '1c7de338bd3d0fe2'],
-        ['lmstudio', '7f6f70cec61c2d3d', '2b7ffb4f610e2fe8'],
-        ['ollama', '7640bcde4a7db72e', '8dadca960e62d79e']
+        ['openai', '45909c607d995d78', '7f95db223cf09948'],
+        ['lmstudio', '45909c607d995d78', '40a18372f4f71d88'],
+        ['ollama', '20036003d0c3a004', '2d6197804c150304']
     ])('%s: the requests and the record are what they were', async (kind, sent, recorded) => {
         const bodies = serve(kind, kind === 'ollama' ? ollamaReplies() : openaiReplies());
         const record = await live(kind);
