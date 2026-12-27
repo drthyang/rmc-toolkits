@@ -269,7 +269,7 @@ describe('Dashboard: a plot request that failed', () => {
         }
     });
 
-    it('hands the Copilot a plot recovered while more than 64 others are on their way', async () => {
+    it.each([['shown', false], ['hidden again', true]])('hands the Copilot a plot recovered while more than 64 others are on their way, its chart %s', async (_, hideAgain) => {
         const paths = Array.from({ length: 70 }, (_, i) => `a/box_${String(i).padStart(2, '0')}_FQ1.csv`);
         const [first] = paths;
         state.files = paths.map((path) => ({ name: path.slice(2), path, type: 'file', plotKind: 'xray_sq', modified: 1, size: 9 }));
@@ -283,10 +283,30 @@ describe('Dashboard: a plot request that failed', () => {
         await press(`Hide ${first.slice(2)} chart`);
         await press(`Show ${first.slice(2)} chart`);
         expect(container.textContent).toContain('late fit');
+        if (hideAgain) await press(`Hide ${first.slice(2)} chart`);
         await act(async () => { release.forEach((go) => go()); await vi.advanceTimersByTimeAsync(1); });
         expect(handed(first).plotData?.title).toBe('late fit');
         expect(handed(paths[69]).plotData?.title).toBe(`fit ${paths[69]}`);
         expect(problems()).toEqual([]);
+    });
+
+    it('reads the history once for the Copilot and its chart beside 64 other plots', async () => {
+        const log = 'a/box-00.log';
+        const paths = Array.from({ length: 64 }, (_, i) => `a/box_${String(i).padStart(2, '0')}_FQ1.csv`);
+        state.files = [...paths, log].map((path) => ({
+            name: path.slice(2), path, type: 'file', plotKind: path === log ? 'r_value' : 'xray_sq', modified: 1, size: 9
+        }));
+        state.data = Object.fromEntries([...paths, log].map((path) => [path, plot(path === log ? 'history' : 'fit')]));
+        let release;
+        state.wait = () => (state.asked.at(-1) === log ? new Promise((resolve) => { release = resolve; }) : null);
+        await show(false);
+        await act(async () => { release(); await vi.advanceTimersByTimeAsync(1); });
+        state.wait = null;
+        state.data[log] = 500;
+        await press('Show'); // the list of files
+        await press('Show'); // the history
+        expect(container.querySelector('.r-value-card').textContent).toContain('history');
+        expect(state.asked.filter((path) => path === log)).toHaveLength(1);
     });
 
     it('drops a late answer for the save before, for the chart\'s ribbon too', async () => {

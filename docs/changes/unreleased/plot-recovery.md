@@ -13,4 +13,4 @@ opens and reads it again, or when its chart is hidden and shown again.
   the log of the first gave the chart the second run's heading at once, but kept the first run's curve until
   the answer came, and for good when that request failed.
 - In a folder with more than 64 plots, a plot that recovered while the others were still loading is handed to
-  the Copilot too, and open charts are no longer read again when another plot is retried.
+  the Copilot too.

@@ -635,10 +635,19 @@ const Dashboard = ({
         const asked = serverPlotTargets.filter(({ file, version }) => requested.get(file.path) !== version);
         if (!asked.length) return;
         asked.forEach(({ file, version }) => requested.set(file.path, version));
-        Promise.all(asked.map(({ file, version }) => fetchPlotData(file.path, version).then(
+        const round = Promise.all(asked.map(({ file, version }) => fetchPlotData(file.path, version).then(
             (plotData) => ({ path: file.path, version, entry: { plotData } }),
             (failure) => ({ path: file.path, version, entry: { parseError: failure.message || 'Could not load the plot data' } })
-        ))).then((answers) => {
+        )));
+        // A chart may recover a failed plot while others are on their way. Not
+        // the log: following it would make Live Data retry it (plotDataCache).
+        const recovered = new Map();
+        const stops = asked.filter(({ file }) => file.plotKind !== 'r_value').map(({ file: { path }, version }) => (
+            followPlotData(path, version, { listenOnly: true, onData: (plotData) => recovered.set(path, { plotData }) })
+        ));
+        round.then((results) => {
+            stops.forEach((stop) => stop());
+            const answers = results.map((answer) => ({ ...answer, entry: recovered.get(answer.path) ?? answer.entry }));
             const current = answers.filter(({ path, version }) => (
                 requested === serverPlotRequestsRef.current && requested.get(path) === version
             ));
@@ -932,8 +941,9 @@ const Dashboard = ({
                     </div>
                 </div>
                 {showRValue && (
-                    // Another run is another chart: it never starts with the curve of the run before.
-                    <React.Fragment key={rValueGroupKey(rValueFile.path)}>
+                    // On the server another run is another chart: it never starts with the curve
+                    // of the run before. A picked folder's chart has its data at once.
+                    <React.Fragment key={serverHistory ? rValueGroupKey(rValueFile.path) : 'picked'}>
                         {renderPlotBody(
                             rValueFile, 'wide', cardMarks['chi2-history'] || null, rValueVersion ?? plotVersion(rValueFile)
                         )}
