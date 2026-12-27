@@ -2616,11 +2616,23 @@ carries neither the orthorhombic cell doubling nor a cluster distortion beyond i
 
 **Cost.** On sites with one species, one 3-D transform per site and component, and per element the null's eigenvalues (a 3m × 3m
 matrix) and the diffuse regression: 0.02 s (numpy) and 0.1 s (port; 0.05 s before F1 and 4.4) for
-52 sites on a 10³ grid. On shared sites the permutation work per round scales with
-$5000ES$ times the number of occupied atoms times the number of judged points, with early
-exit for a failed test. A 10³ box with two ordered elements on four shared sites took about
-31 seconds in Python and 211 seconds in the browser engine under Node. A calculation this
-large can exceed the default 120-second call timeout.
+52 sites on a 10³ grid.
+
+On a shared site with $n$ occupied cells out of $N$, each shuffle sorts $n$ hashed keys
+and transforms $3+K$ real fields for a fit of rank $K$. These are the three residual
+components and the squared length times each fit row, with the constant row scaled to one.
+The values at zero, $q$ and $2q$ give the projections and the weighted scatter. For fixed
+rank, the transforms cost $O(N\log N)$ in Python and $O(N(N_a+N_b+N_c))$ for the separable
+direct transforms in the browser, which pack two fields together. A round uses up to
+$5000ES-1$ shuffles. Building columns and comparing alternative names still scan atoms
+for each point outside the shuffle loop. Columns are temporary, so working storage grows
+linearly with grid size for fixed rank and box proportions.
+
+For one ordered element occupying half a site ($ES=2$), measured times were 0.76 s
+in Python and 1.44 s under Node at 10³, then 9.05 s and 26.71 s at 20³. Peak memory
+above imports at 20³ was 101 MB and 189 MB respectively. With both elements ordered
+at 10³, one shared site took 1.61 s and 2.92 s, four took 23.61 s and 40.91 s.
+Larger families and several rounds can still exceed the 120-second call timeout.
 
 ---
 

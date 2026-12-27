@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Wave fits and residual permutations on one element's occupied cells."""
+from functools import cache
+
 import numpy as np
 from scipy.special import gammaln
 
@@ -28,12 +30,14 @@ def _remove(values, fit):
     return values - (values @ fit.T) @ fit
 
 
-def _columns(pairs, fit):
+def _columns(pairs, fit, direction=None):
     """Rotate each residual cosine/sine pair to its principal axes, then normalise."""
     left = _remove(pairs, fit)
     gram = left @ left.swapaxes(-1, -2)
     values, axes = np.linalg.eigh(gram)
     keep = values > 1e-6 * pairs.shape[-1]
+    if direction is not None:
+        direction[:] = axes[..., 1] * ~keep[..., :1]
     return (axes.swapaxes(-1, -2) @ left) * (keep / np.sqrt(np.maximum(values, 1e-30)))[..., None]
 
 
@@ -42,7 +46,10 @@ def _score(columns, motion, scatter):
     sine, cosine = columns.swapaxes(0, 1)
     first, second = motion @ cosine.T, motion @ sine.T
     cc, ss, cs = scatter @ (cosine**2).T, scatter @ (sine**2).T, scatter @ (cosine*sine).T
-    two = np.any(sine, axis=1)
+    return _statistic(first, second, cc, ss, cs, np.any(sine, axis=1))
+
+
+def _statistic(first, second, cc, ss, cs, two):
     power = (first**2).sum(-2)
     ratio = power / np.maximum(cc, 1e-300)
     numerator = (second**2).sum(-2)*cc + power*ss - 2*(first*second).sum(-2)*cs
@@ -51,19 +58,46 @@ def _score(columns, motion, scatter):
     return (np.cbrt(ratio / (1 + two)) - 1 + correction) / np.sqrt(correction)
 
 
-def _passes(columns, residual, fit, trials):
-    """The sixth largest shuffled maximum is the last one that can defeat a wave."""
-    actual = _score(columns, residual, (residual**2).sum(0))
+def _passes(residual, orthogonal, trials, grid, cells, shape, actual, fit, direction, projection):
+    """Transform shuffled motion and the weighted fit on the occupied grid."""
+    n, volume = len(cells), int(np.prod(shape))
+    occupied = np.ravel_multi_index(cells.T, shape)
+    # Fold q and 2q onto the stored half of the real transform.
+    points = np.rint(np.stack((grid, 2*grid)) * shape).astype(int) % shape
+    signs = np.where(points[..., 2] > shape[2]//2, 1, -1)
+    at, twice = np.ravel_multi_index(np.moveaxis(-points * signs[..., None] % shape, -1, 0),
+                                     (*shape[:2], shape[2]//2+1))
+    a, b = projection.transpose(1, 2, 0)
+    two = ~direction.any(1)
+    c, s = direction[~two].T
     threshold = actual - TOL * abs(actual)
-    maxima = []
+    maxima = np.empty(trials-1)
+    batch = min(256, max(1, 600000 // (volume * (3+len(fit)))))
     start = 0
     while start < trials-1:
-        end = min(start + (32 if not start else 256), trials-1)
-        n = residual.shape[1]
+        end = min(start + (batch if start else min(32, batch)), trials-1)
         order = shuffle_permutation(n, np.arange(start, end)[:, None], n, len(fit))
-        shuffled = _remove(residual.T[order].swapaxes(1, 2), fit)
-        maxima.extend(_score(columns, shuffled, (shuffled**2).sum(1)).max(1))
-        if np.count_nonzero(maxima >= threshold.max()) >= MAX_COUNT:
+        shuffled = _remove(residual.T[order].swapaxes(1, 2), orthogonal)
+        weights = (shuffled**2).sum(1)
+        fields = np.zeros((end-start, 3+len(fit), volume))
+        fields[:, :3, occupied] = shuffled
+        fields[:, 3:, occupied] = weights[:, None] * fit
+        spectrum = np.fft.rfftn(fields.reshape(end-start, -1, *shape), axes=(2, 3, 4)).reshape(end-start, len(fit)+3, -1)
+        motion = spectrum[:, :3, at]
+        first, second = motion.real, motion.imag * signs[0]
+        harmonic, total = spectrum[:, 3, twice], weights.sum(1)[:, None]
+        # Subtract the fitted parts of both columns in the weighted Gram matrix.
+        gram = (weights[:, None]*fit) @ fit.T
+        weighted = spectrum[:, 3:, at]
+        x, y = weighted.real - (gram @ a)/2, weighted.imag*signs[0] - (gram @ b)/2
+        cc = (total+harmonic.real)/2 - 2*(a*x).sum(1)
+        ss = (total-harmonic.real)/2 - 2*(b*y).sum(1)
+        cs = harmonic.imag*signs[1]/2 - (a*y + b*x).sum(1)
+        # Only rank one needs a rotation. The full trace is basis invariant.
+        first[..., ~two] = first[..., ~two]*c + second[..., ~two]*s
+        cc[:, ~two] = cc[:, ~two]*c*c + ss[:, ~two]*s*s + 2*cs[:, ~two]*c*s
+        maxima[start:end] = _statistic(first, second, cc, ss, cs, two).max(1)
+        if np.count_nonzero(maxima[:end] >= threshold.max()) >= MAX_COUNT:
             return None, []
         start = end
     counts = 1 + len(maxima) - np.searchsorted(np.sort(maxima), threshold)
@@ -125,35 +159,53 @@ def occupied_waves(cells, offsets, grid, family, long_wave):
     motion = (offsets[order] - offsets[order].mean(0)).T
     if (motion**2).sum() < n * MIN_RMS**2:
         return answer
-    phase = grid @ cells[order].T
-    enough = _arrangements(phase) >= np.log(family / TAIL) - TOL
-    pairs = np.stack((np.cos(2*np.pi*phase), np.sin(2*np.pi*phase)), axis=1)
+    cells = cells[order]
+    shape = np.rint(1 / np.min(np.where(grid > 0, grid, 1), axis=0, initial=1)).astype(int)
     doubled = np.all((grid == 0) | (grid == .5), axis=1)
-    pairs[doubled, 1] = 0
     mean = np.ones((1, n))
+    enough = np.empty_like(doubled)
+
+    def pair(indices, count=False):
+        phase = grid[indices] @ cells.T
+        if count:
+            enough[indices] = _arrangements(phase) >= np.log(family / TAIL) - TOL
+        return np.stack((np.cos(2*np.pi*phase), np.where(doubled[indices, None], 0, np.sin(2*np.pi*phase))), axis=-2)
 
     def model(indices):
-        return _span(np.vstack([mean, *pairs[list(indices)]]))
+        return _span(np.vstack([mean, *map(pair, indices)]))
 
+    @cache
     def compare(indices):
         fit = model(indices)
-        columns = _columns(pairs, fit)
-        leverage = (columns**2).sum(1).max(1)
+        # Put the constant first so its weighted transform also supplies |motion|².
+        basis = np.vstack((mean, _span(_remove(fit, mean/np.sqrt(n))))) if indices else mean
+        residual = _remove(motion, fit)
+        leverage, power, actual = np.empty((3, len(grid)))
+        direction = np.empty((len(grid), 2))
+        projection = np.empty((*direction.shape, len(basis)))
+        block = max(1, 256000 // n)
+        for start in range(0, len(grid), block):
+            rows = slice(start, start+block)
+            pairs = pair(rows, not indices)
+            columns = _columns(pairs, fit, direction[rows])
+            leverage[rows] = (columns**2).sum(1).max(1)
+            power[rows] = ((columns @ motion.T)**2).sum((1, 2))
+            projection[rows] = pairs @ basis.T
+            projection[rows, :, 0] /= n
+            actual[rows] = _score(columns, residual, (residual**2).sum(0))
         judged = enough & (leverage > 0) & (leverage <= MAX_SHARE)
-        power = ((columns @ motion.T)**2).sum((1, 2))
-        return fit, columns, judged, power
+        return fit, leverage, judged, power, (residual, actual[judged], basis, direction[judged], projection[judged])
 
     selected = {}
     for step in range(6):
-        fit, columns, judged, power = compare(selected)
+        fit, _, judged, power, (residual, *test) = compare(tuple(selected))
         if not step:
             answer.update(notJudged=int((~judged).sum()), untested=grid[~judged].tolist())
             if not judged.any():
                 return dict(answer, outcome="not_testable")
-        residual = _remove(motion, fit)
         if not judged.any() or (residual**2).sum() < n * MIN_RMS**2:
             break
-        probability, passed = _passes(columns[judged], residual, fit, TRIALS * family)
+        probability, passed = _passes(residual, fit, TRIALS * family, grid[judged], cells, shape, *test)
         if probability is None:
             break
         answer["pAnyWave"] = answer["pAnyWave"] or probability
@@ -163,13 +215,13 @@ def occupied_waves(cells, offsets, grid, family, long_wave):
         for other in np.argsort(-power, kind="stable"):
             if power[other] <= power[chosen]*(1+TOL):
                 break
-            if not judged[other] and _difference(motion, model(selected), pairs[other]) >= DISTINCT:
+            if not judged[other] and _difference(motion, model(selected), pair(other)) >= DISTINCT:
                 del selected[chosen]
                 selected[other] = None
                 break
     answer["moreMayExist"] = len(selected) == 6
     while len(selected) > 1:
-        strength = {k: _difference(motion, model([j for j in selected if j != k]), pairs[k]) for k in selected}
+        strength = {k: _difference(motion, model([j for j in selected if j != k]), pair(k)) for k in selected}
         weakest = min(strength, key=strength.get)
         if strength[weakest] >= DISTINCT:
             break
@@ -178,9 +230,10 @@ def occupied_waves(cells, offsets, grid, family, long_wave):
     reported = [k for k in selected if selected[k] is not None]
     listed, leaders = set(), []
     for k in reported:
-        fit, columns, _, power = compare([j for j in selected if j != k])
-        names = [j for j in np.flatnonzero(columns.any((1, 2)))
-                 if j == k or _difference(motion, _span(np.vstack((fit, pairs[j]))), pairs[k]) < DISTINCT]
+        fit, leverage, _, power, _ = compare(tuple(j for j in selected if j != k))
+        target = pair(k)
+        names = [j for j in np.flatnonzero(leverage)
+                 if j == k or _difference(motion, _span(np.vstack((fit, pair(j)))), target) < DISTINCT]
         names.sort(key=lambda j: (-round(power[j]/power[k], 9), j != k))
         listed.update(names)
         leaders.append(names[0])
@@ -191,13 +244,13 @@ def occupied_waves(cells, offsets, grid, family, long_wave):
         answer["outcome"] = "long_wave" if all(long_wave(grid[j]) for j in listed) else "found"
         if len(set(leaders)) < len(leaders):
             leaders = reported
-        bars = {k: compare([j for j in leaders if j != k])[3][k] for k in leaders}
+        bars = {k: compare(tuple(j for j in leaders if j != k))[3][k] for k in leaders}
         weakest = min(bars, key=bars.get)
-        _, _, judged, power = compare(leaders)
+        _, _, judged, power, _ = compare(tuple(leaders))
         stronger = [j for j in np.argsort(-power, kind="stable") if not judged[j] and j not in listed and power[j] > bars[weakest]*(1+TOL)]
         if stronger:
             answer["strongerNotJudged"] = dict(names=grid[stronger].tolist(), than=grid[weakest].tolist())
         elif not untold and all(len(w["wavevectors"]) == 1 for w in waves):
             widths = [1 if doubled[k] else 2 for k in reported]
-            _amplitudes(waves, np.vstack([mean, *(pairs[k, :m] for k, m in zip(reported, widths))]), motion, widths)
+            _amplitudes(waves, np.vstack([mean, *(pair(k)[:m] for k, m in zip(reported, widths))]), motion, widths)
     return answer

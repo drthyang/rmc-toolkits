@@ -21,7 +21,7 @@ import { coordinationSummaryOf } from '../workers/triplets';
 import { detectMethod, detectDescription } from '../siteFillingText';
 import { checkText, toolDescription } from '../llm/copilot/method';
 import { buildClarifier } from '../llm/copilot/clarify';
-import { toolMessage, toolResult } from '../llm/copilot/tools';
+import { executeToolCall, toolMessage, toolResult } from '../llm/copilot/tools';
 import { createVerification } from '../llm/copilot/verification';
 import { MODAL_COORDINATION_SHARE, shellCatalogue } from '../llm/context/shells';
 import { buildCase, buildConfiguration, DEV_CASES } from '../../validation/cases';
@@ -1660,4 +1660,27 @@ it('keeps both elements of four ordered sites in the result budget', () => {
     const { checks, data } = summarizeModulations({ ...payload, sharedSites });
     expect(data.shared_sites).toHaveLength(8);
     expect(JSON.stringify({ ref: 'r1', checks, data }).length).toBeLessThan(MODULATION_RESULT_BUDGET);
+});
+
+it('delivers every shared-site verdict and testing limit when the data are shortened', async () => {
+    const elements = ['Cu', 'Ni', 'Fe', 'Co', 'Zn'];
+    // One layer per element, so points along a alone are untestable.
+    const cells = Array.from({ length: 180 }, (_, i) => [Math.floor(i/36), Math.floor(i/6)%6, i%6]);
+    const elementCounts = Object.fromEntries(elements.map((el) => [el, 36]));
+    const sites = Array.from({ length: 4 }, (_, i) => ({
+        mixed: true, referenceNumber: i+1, cells, elementCounts, atomElements: cells.map(([x]) => elements[x]),
+        displacements: cells.map((_, j) => [0, 1, 2].map((k) => .05*Math.sin((j+k+1)**2+i)))
+    }));
+    const payload = displacementModulations({ supercell: [5, 6, 6], latticeVectors: [[20,0,0], [0,24,0], [0,0,24]], sites });
+    const request = async () => payload;
+    const tool = buildCopilotTools({ request, elements }).find((entry) => entry.name === 'analyze_modulations');
+    const result = await executeToolCall(tool, '{}', {});
+    const { content, data } = toolMessage(result, { budget: tool.resultBudget, ref: 'r1' });
+    const delivered = JSON.parse(content).checks;
+    expect(delivered).toEqual(summarizeModulations(payload).checks);
+    for (const { element, site } of payload.sharedSites) {
+        expect(delivered.some(({ text }) => text.includes(`tested one by one for ${element} on site ${site}:`))).toBe(true);
+    }
+    expect(result.data.shared_sites).toHaveLength(20);
+    expect(data.truncated).toBe(true);
 });
