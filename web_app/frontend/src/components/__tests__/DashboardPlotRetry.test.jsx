@@ -245,6 +245,71 @@ describe('Dashboard: a plot request that failed', () => {
         expect(container.textContent).toContain('No input file');
     });
 
+    const press = (label) => act(async () => {
+        [...container.querySelectorAll('button')].find((button) => (button.getAttribute('aria-label') ?? button.textContent) === label).click();
+        await vi.advanceTimersByTimeAsync(1);
+    });
+
+    it.each([['before its answer', null], ['when its request fails', 500]])('never draws one run\'s history under another run\'s name: %s', async (_, answer) => {
+        state.files = ['box-00.log', 'can-00.log'].map((name) => ({ name, path: `a/${name}`, type: 'file', plotKind: 'r_value', modified: 1, size: 9 }));
+        state.data = { 'a/box-00.log': plot('box history'), 'a/can-00.log': answer ?? plot('can history') };
+        await show(false, 'a', false);
+        await press('Show'); // the list of files
+        await press('Show'); // the history
+        const card = () => container.querySelector('.r-value-card').textContent;
+        expect(card()).toContain('box history');
+        let release;
+        if (!answer) state.wait = () => new Promise((resolve) => { release = resolve; });
+        await press('Hide box-00.log chart');
+        expect(card()).toContain('can-00.log');
+        expect(card()).not.toContain('box history');
+        if (!answer) {
+            await act(async () => { release(); await vi.advanceTimersByTimeAsync(1); });
+            expect(card()).toContain('can history');
+        }
+    });
+
+    it('hands the Copilot a plot recovered while more than 64 others are on their way', async () => {
+        const paths = Array.from({ length: 70 }, (_, i) => `a/box_${String(i).padStart(2, '0')}_FQ1.csv`);
+        const [first] = paths;
+        state.files = paths.map((path) => ({ name: path.slice(2), path, type: 'file', plotKind: 'xray_sq', modified: 1, size: 9 }));
+        state.data = Object.fromEntries(paths.map((path) => [path, plot(`fit ${path}`)]));
+        state.data[first] = 500;
+        const release = [];
+        state.wait = () => (state.asked.at(-1) === first ? null : new Promise((resolve) => { release.push(resolve); }));
+        await show(false);
+        state.data[first] = plot('late fit');
+        await press('Show');
+        await press(`Hide ${first.slice(2)} chart`);
+        await press(`Show ${first.slice(2)} chart`);
+        expect(container.textContent).toContain('late fit');
+        await act(async () => { release.forEach((go) => go()); await vi.advanceTimersByTimeAsync(1); });
+        expect(handed(first).plotData?.title).toBe('late fit');
+        expect(handed(paths[69]).plotData?.title).toBe(`fit ${paths[69]}`);
+        expect(problems()).toEqual([]);
+    });
+
+    it('drops a late answer for the save before, for the chart\'s ribbon too', async () => {
+        const withCaption = (reason) => ({ ...plot(reason), uncertainty: { status: 'failed', reason } });
+        const release = [];
+        state.wait = () => (state.asked.at(-1) === PDF ? new Promise((resolve) => { release.push(resolve); }) : null);
+        state.data[PDF] = withCaption('old reason');
+        await show(true, 'a', false);
+        state.files = state.files.map((file) => (file.path === PDF ? { ...file, modified: 2 } : file));
+        await polls['a poll']();
+        expect(release).toHaveLength(2);
+        const land = (index, reason) => act(async () => {
+            state.data[PDF] = withCaption(reason);
+            release[index]();
+            await vi.advanceTimersByTimeAsync(1);
+        });
+        await land(1, 'new reason');
+        expect(container.textContent).toContain('New reason');
+        await land(0, 'old reason');
+        expect(container.textContent).toContain('New reason');
+        expect(container.textContent).not.toContain('Old reason');
+    });
+
     it('is not asked for again when the server refused the file, until it changes', async () => {
         state.data[FIT] = 400;
         await show(true);

@@ -931,8 +931,13 @@ const Dashboard = ({
                         </Pill>
                     </div>
                 </div>
-                {showRValue && renderPlotBody(
-                    rValueFile, 'wide', cardMarks['chi2-history'] || null, rValueVersion ?? plotVersion(rValueFile)
+                {showRValue && (
+                    // Another run is another chart: it never starts with the curve of the run before.
+                    <React.Fragment key={rValueGroupKey(rValueFile.path)}>
+                        {renderPlotBody(
+                            rValueFile, 'wide', cardMarks['chi2-history'] || null, rValueVersion ?? plotVersion(rValueFile)
+                        )}
+                    </React.Fragment>
                 )}
                 {renderDashboardError(`r-value:${rValueFile.parseError}`, errorLine, errorDetails)}
             </Card>

@@ -18,7 +18,8 @@ import axios from 'axios';
 import API_BASE_URL from './api';
 import { plotPayloadError } from './plotDomain';
 
-// Open reads can exceed this limit. Only settled entries can be evicted.
+// Open reads and plots still followed can exceed this limit. Only a settled
+// entry that nothing follows can be evicted.
 const MAX_ENTRIES = 64;
 
 const entries = new Map();
@@ -100,7 +101,7 @@ export const fetchPlotData = (path, version) => {
         entry.settled = true;
         if (entries.size <= MAX_ENTRIES) return;
         for (const [key, candidate] of entries) {
-            if (candidate.settled) {
+            if (candidate.settled && !readers.has(key)) {
                 entries.delete(key);
                 break;
             }
