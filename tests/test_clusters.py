@@ -9,6 +9,7 @@ import json
 import sys
 import tempfile
 import unittest
+from itertools import permutations
 from pathlib import Path
 from unittest.mock import patch
 
@@ -17,6 +18,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from cluster_configs import (  # noqa: E402
+    _atom_line,
+    _rmc6f,
     alloy_config_text,
     chains_config_text,
     cluster_config_text,
@@ -564,6 +567,71 @@ class SharedSiteTests(unittest.TestCase):
     def analyse(self, case, window=(2, 2.8), element="Mo", **options):
         return cluster_distortion(_load_text(shared_config_text(case, **options)), element, window)
 
+    def split_pairs(self, together, lone, other=0, contact=False):
+        # Five neighbouring places. Eight full cells establish their bonds.
+        patterns = sorted(set(permutations(["Ni", "Ni", "Ti", "Zr", "Va"])))
+        neighbours = [patterns[0]] * together + patterns[1:lone + 1] + [("Zr",) * 5] * other + [("Mo",) * 5] * 8
+        points = np.array([[4, 5, 5], [6.4, 5, 5], [1.6, 5, 5], [4, 2.6, 5], [4, 7.4, 5],
+                           [4, 5, 2.6], [4, 5, 7.4]])
+        rng = np.random.default_rng(5)
+        shape = (len(neighbours), 1, 1)
+        lines = []
+        for i, names in enumerate(neighbours):
+            cell = (i, 0, 0)
+            xyz = points + rng.normal(0, .05, points.shape)
+            xyz[:2, 2] += .20 * (-1) ** i
+            if together <= i < together + lone:
+                xyz[1, 0] += .6  # broken edges outside the analysed set
+            if contact and i == together:
+                xyz[:2, 0] += 7.6  # lone pair approaches the next pair
+            for ref, (name, pos) in enumerate(zip(("Mo", "Mo", *names), xyz), 1):
+                lines.append(_atom_line(len(lines) + 1, name, (pos / 10 + cell) / shape, ref, cell))
+        return cluster_distortion(_load_text(_rmc6f(lines, shape, 10)), "Mo", (2, 2.8))
+
+    def test_lone_pairs_do_not_dilute_split_sites_or_add_outliers(self):
+        control = self.split_pairs(80, 0)
+        result = self.split_pairs(80, 44)
+        for box in (control, result):
+            self.assertEqual(box["verdict"]["splitMemberSites"]["sites"], [1, 2])
+            self.assertEqual(box["kind"]["clusters"], 80)
+            self.assertEqual(box["kind"]["templates"], 1)
+        baseline = control["verdict"]["splitMemberSites"]["evidence"]
+        for a, b in zip(baseline, result["verdict"]["splitMemberSites"]["evidence"]):
+            self.assertAlmostEqual(a["observed"], b["observed"])
+        self.assertEqual(result["outliers"], control["outliers"])
+
+    def test_lone_pairs_do_not_add_contacts(self):
+        self.assertEqual(self.split_pairs(80, 44, contact=True)["outliers"]["extraContacts"], 0)
+
+    def test_kind_rank_uses_testable_pairs(self):
+        result = self.split_pairs(22, 8, other=25)
+        self.assertEqual(result["kind"]["neighbours"], {"Zr": 5})
+
+    def test_lone_pairs_do_not_qualify_a_kind(self):
+        result = self.split_pairs(18, 7)
+        self.assertEqual(result["kinds"][0]["clusters"], 25)
+        self.assertEqual(result["verdict"]["breathing"]["because"], "too_few_clusters")
+        self.assertNotIn("kind", result)
+
+    def test_lone_pairs_count_only_in_total(self):
+        result = self.split_pairs(22, 8, other=17)
+        self.assertEqual(sum(k["clusters"] for k in result["kinds"]), 55)
+        self.assertEqual(result["kind"]["clusters"], 22)
+
+    def test_hidden_atom_is_not_a_network(self):
+        lines = [_atom_line(i, name, [.3, .5, .5], 1, (0, 0, 0)) for i, name in enumerate(("Mo", "Ti"), 1)]
+        result = cluster_distortion(_load_text(_rmc6f(lines, (1, 1, 1), 10)), "Mo", (2, 2.8))
+        self.assertFalse(result["extended"])
+        self.assertEqual(result["verdict"]["breathing"]["because"], "no_clusters")
+
+    def test_hidden_stray_has_no_joint_cells(self):
+        lines = [_atom_line(i, name, [x, .5, .5], ref, (0, 0, 0))
+                 for i, (name, x, ref) in enumerate([("Mo", .8, 1), ("Ti", .4, 1), ("Mo", .52, 2)], 1)]
+        sites = _load_text(_rmc6f(lines, (1, 1, 1), 20))
+        with np.errstate(divide="raise", invalid="raise"):
+            result = cluster_distortion(sites, "Mo", (2, 2.8))
+        self.assertEqual(result["singleAtoms"], 1)
+
     def test_empty_and_rare_windows(self):
         empty = self.analyse("pairs", (1, 1.8))
         self.assertEqual(empty["verdict"]["window"]["extendedNetwork"]["because"], "no_clusters")
@@ -647,7 +715,7 @@ class SharedSiteTests(unittest.TestCase):
         self.assertIsNone(small["verdict"]["staticDistortion"]["answer"])
         self.assertNotIn("ideal", small)
         self.assertIn("meanEdge", small["observed"])
-        large = self.analyse("unique", groups=(8,))
+        large = self.analyse("unique", groups=(8, 6, 6))
         self.assertIn("ideal", large)
         for group in large["templates"]:
             self.assertEqual("edgeSe" in group, group["clusters"] == 8)
@@ -672,12 +740,22 @@ class SharedSiteTests(unittest.TestCase):
         self.assertEqual(result["kind"]["clusters"], 100)
         self.assertTrue(result["verdict"]["staticDistortion"]["answer"])
 
+    def test_average_uses_one_largest_group(self):
+        for case, sizes in (("unique", (9, 11, 8)), ("tetrahedron", ())):
+            first, shifted = [self.analyse(case, groups=sizes, shifted=s) for s in (False, True)]
+            largest = max(first["templates"], key=lambda group: group["clusters"])
+            ladder = sorted(largest["idealEdges"])
+            spread, error = ladder[-1] - ladder[0], np.median(largest["edgeSe"])
+            self.assertEqual(first["ideal"], dict(ladder=ladder, spread=spread, edgeSe=error, spreadOverSe=spread / error))
+            for key in first["ideal"]:
+                np.testing.assert_allclose(first["ideal"][key], shifted["ideal"][key], atol=1e-10)
+
     def test_exchangeable_minimum(self):
         small = self.analyse("unique", groups=(19,))
         for question in ("distorted", "breathing", "rigid"):
             self.assertIsNone(small["verdict"][question]["answer"])
         large = self.analyse("unique", groups=(20,))
-        self.assertEqual(large["kind"]["clusters"], 28)
+        self.assertEqual(large["kind"]["clusters"], 20)
         for key in ("observed", "nullMean"):
             self.assertAlmostEqual(large[key]["meanEdge"], 2.4, delta=.03)
 
@@ -743,8 +821,9 @@ class SharedSiteTests(unittest.TestCase):
 
     def test_unshufflable(self):
         result = self.analyse("unique")
-        self.assertEqual(result["kind"]["templates"], 28)
-        self.assertIsNone(result["verdict"]["breathing"]["answer"])
+        self.assertEqual(result["kinds"][0]["clusters"], 28)
+        self.assertNotIn("kind", result)
+        self.assertEqual(result["templates"], [])
 
     def test_order(self):
         first, second = [self.analyse("ends", shifted=shift) for shift in (False, True)]

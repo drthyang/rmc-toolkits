@@ -1993,7 +1993,8 @@ A missing row alone, a site of `Va` alone and sharing among other elements leave
    and $10^{-9}$ Å tolerance. Zero joint cells give no bond. Follow a bond supported by 1–7 cells,
    but only count a cluster containing it. Every internal bond needs at least 8 joint cells for analysis.
 
-   **Image search** (`_stray_shifts`, `strayShifts`). Set aside displacements longer than
+   **Image search** (`_stray_shifts`, `strayShifts`). If rows share a site and wrapped cell,
+   the last row supplies the occupant for both the search and the walk. Set aside displacements longer than
    $\max(r_\max,1\,\text{Å})$ for the search only. If the largest remaining displacement is $r$
    (zero if none), the two remaining means can move a bond vector by at most $2r$. Search out
    to $r_\max+2r$ around the site means. For each wrapped offset pairing a stray with another
@@ -2003,8 +2004,9 @@ A missing row alone, a site of `Va` alone and sharing among other elements leave
    the candidates in shift order and test the full mean vector, including every stray.
 2. Walk from each unvisited atom, following bonds to present atoms of the element. Identify an
    atom by site and wrapped cell, and carry its unwrapped cell offset along the path. Reaching it
-   at another offset marks the component as a network. Report an extended network if these
-   components hold at least half the element's atoms. Otherwise analyse the finite components.
+   at another offset marks the component as a network. Report an extended network if at least
+   one atom belongs to such a component and together they hold at least half the visible atoms
+   of the element. Otherwise analyse the finite components.
    Count single atoms separately. Keep the number of atoms in network components even when
    they form a minority.
 3. A different occupant at a bonded place is a neighbour. A missing row and `Va` both mean an empty
@@ -2015,27 +2017,30 @@ A missing row alone, a site of `Va` alone and sharing among other elements leave
    at that offset, the distance to a foreign neighbour is unknown. A foreign atom on a site where
    the requested element never sits is invisible to this analysis.
 4. A kind has equal member and edge counts and the same multiset of neighbour names. List all
-   kinds by decreasing count. For analysis rank only eligible clusters. Prefer a kind with no
-   foreign or empty places next to it if it has at least 20 eligible clusters. Otherwise take the
-   most frequent kind with at least 20, naming its neighbours. Break ties by fewer members, fewer
-   edges, then the sorted list of neighbour names in lexical order. An empty window gives
-   `no_clusters` and advice to widen it. If finite clusters exist but no kind qualifies, return
-   `too_few_clusters` and counts only. If a kind reaches 20 before the eligibility test, the
-   summary explains the eight-cell requirement. Count ineligible clusters even for the selected
-   kind. The counting note combines the remaining clusters by size, calling those of the
-   analysed size “other”. It lists up to three sizes including singles, reports how many more
-   there are and names network atoms last.
-5. Within the selected kind, group by member sites and relative offsets, edges and the occupant
-   of **each** neighbouring place relative to the first member, modulo the box. Order the walk
-   by site position then displacement for reproducible shuffles. Each member's mean and residuals
-   come from its group alone. Only groups of at least two contribute to the observed statistics
-   and both shuffle nulls. Together they must supply at least 20 clusters, otherwise shape and
-   breathing are untested and the summary omits the local rows. The split test still pools
-   centred residuals by site for the entire analysed set. Extra contacts use all atoms of the
-   element and exclude all present cluster bonds.
+   kinds by decreasing count. Within each kind, group clusters by member sites and relative
+   offsets, edges and the occupant of **each** neighbouring place relative to the first member,
+   modulo the box. The walk orders atoms by site position then displacement.
+   A cluster **can be tested** if every internal bond has at least 8 joint cells and at least
+   one other cluster belongs to its group. A cluster alone in its group is only counted.
+5. Rank kinds by the number of testable clusters. Require at least 20 and prefer a qualifying
+   kind without foreign or empty neighbours. Break ties by fewer members, fewer edges, then
+   the sorted list of neighbour names in lexical order. With no joint bond, return `no_clusters`
+   even when the site means lie in the window. If bonds exist but no finite kind qualifies and
+   the network rule does not apply, return `too_few_clusters`.
+6. Only the selected kind's testable clusters enter `kind.clusters`, the templates, observed
+   statistics, both shuffle nulls and outliers. Centre each member's displacements within its
+   group and pool those residuals by site for the split test. The summary returns facts only
+   when the analysed clusters make up at least half of **all** finite clusters, including
+   those only counted. Single atoms and network atoms are outside this denominator.
+
+The counting note subtracts the analysed clusters and combines the rest by size, calling
+those of the analysed size “other”. It names the two most frequent sizes (smaller first on
+ties) and a third if it is the only size left. Otherwise it totals the **clusters** of the
+remaining sizes. Single atoms and atoms in networks are always named when present. Without
+an analysed kind the same counts follow the reason, starting with “Counted”.
 
 The engine adds `neighbours` to the kinds and returns `singleAtoms`, `networkAtoms` and
-`bondLengthsForeign`. The summary gives `kinds` (members, edges, neighbours, count),
+`bondLengthsForeign` in element-name order. The summary gives `kinds` (members, edges, neighbours, count),
 `single_atoms`, `network_atoms` when nonzero and `bond_lengths_foreign` (count, mean to four
 decimals and sd to three). The engine retains full precision and every kind, with count
 named `clusters`. The summary lists the ten most frequent kinds, replacing the tenth with
@@ -2100,18 +2105,21 @@ displacement spreads along it; `ideal` gives the sorted bonds averaged over temp
 spread, the median sampling error and the largest spread / error. Six independent normal bonds span
 ~2.5σ on average and exceed 5σ in under 1 % of cases.
 
-When the element shares a site, only groups with at least eight clusters contribute average
-edges, spreads or errors. For a group of $n$ clusters use the sample variance of each member's
-projected displacements, with divisor $n-1$. The squared edge error is the sum of the two
-sample variances divided by $n$. If no group qualifies, omit `ideal` and the average-structure
-summary. The static finding is null (`undefined_statistic`) and has no evidence.
+When the element shares a site, use the largest shuffle group alone for every field of
+`ideal`. Ties go to the first group in the geometric walk above. Selecting by size avoids
+testing many groups and keeping the most extreme spread. For a group of $n$ clusters use the
+sample variance of each member's projected displacements, with divisor $n-1$. The squared
+edge error is the sum of the two sample variances divided by $n$. If the largest group has
+fewer than 8 clusters, omit `ideal` and the average-structure rows and report “Average shape: not tested.”
+The static finding is null (`undefined_statistic`) and has no evidence.
 
 **Outliers.** `brokenEdgeFraction` — bonds of the analysed clusters whose length in the configuration
 lies outside the window; `extraContacts` — pairs of the element within the window (the triplets
 engine's linked-cell count over every atom of the element, positions rebuilt as
 $(\mathbf f_s + \text{cell})/N + \mathbf u A^{-1}$) minus the template bonds inside it, those of
 clusters missing an atom included: atoms crossing the gap between clusters; per atom, $2\times$ that
-over the element's atom count.
+over the element's atom count. On shared sites the contact search, the bonds subtracted
+and the atom count all use only the atoms in the analysed clusters.
 
 **Synthetic checks** (`tests/test_clusters.py`, 6×6×6 cells of an Nb₄ tetrahedron, a Ga₂ dimer and a
 Se): independent noise — every \|z\| < 3, against both nulls; one random vertex per cluster pushed
@@ -2157,11 +2165,11 @@ new renderer gave the same data and checks for every one.
 | `lessDistorted` | ladder width against the shape null (below) | true `below_null`; null for one edge (`single_edge`, a dimer) |
 | `breathing` | breathing sd against independent atoms | true `above_null`; false `below_null` (the size stiffer) or `within_null` |
 | `rigid` | ladder width (below) and breathing sd (below) | true when no split member sites and the width is below without a pattern (`less_distorted`) or the breathing is below (`stiffer_bonds`); false `split_sites`, `pattern` or `within_null` |
-| `staticDistortion` | the average cluster's edge spread (null 0) in sampling errors (`idealSpread`: z = the largest spread/error over the templates) | true at z ≥ 5 |
+| `staticDistortion` | the average cluster's edge spread (null 0) in sampling errors (`idealSpread`: z = spread/error for the largest group on shared sites, otherwise the largest spread/error over the templates) | true at z ≥ 5 |
 | `splitMemberSites` | each member site's PC1 excess kurtosis (`split_site_evidence`, Step 20) | true when at least half of the analysed kind's member sites are split; `sites` lists every split one, `memberSites` the member sites |
 | `trigonalLean` | T2 trigonality against the shape null | true when \|z\| ≥ 3 and \|Δ\| ≥ 0.02: `leans_trigonal` below the null (C₃ᵥ), `leans_one_edge` above; null for other clusters (`not_tetrahedra`) |
 | `favouredAxes` | every long- and short-axis family against the shape null (above) | true when any family clears; `families` gives each its own answer |
-| `window.extendedNetwork`, `.mixedSizes`, `.bondsOutsideWindow`, `.contactsBetweenClusters` | the network; the other kinds' share of clusters; bonds outside the window; contacts between clusters per atom | an extended network; a share > 0.1; > 0.05; > 0.05 (`above_bar`) |
+| `window.extendedNetwork`, `.mixedSizes`, `.bondsOutsideWindow`, `.contactsBetweenClusters` | the network; the share of clusters outside the analysed set; bonds outside the window; contacts between clusters per atom | an extended network; a share > 0.1; > 0.05; > 0.05 (`above_bar`) |
 
 When no kind is analysed every shape finding is null, with `because` set to `extended_network`,
 `no_clusters` or `too_few_clusters`, and `window.extendedNetwork` says which (true or false). The split member sites

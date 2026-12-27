@@ -53,8 +53,8 @@ in groups of two or more with matching member and neighbour places.
 The average-structure geometry is reported too (``ideal``): the template's own
 edges and each edge's sampling error from the two sites' displacement spreads
 along it -- a static distortion shows there, not in the shuffle test, which
-keeps the site means fixed. When the element shares a site, only groups
-of at least eight contribute to this average.
+keeps the site means fixed. When the element shares a site, use the largest
+group alone, provided it has at least eight clusters.
 
 Outliers: ``brokenEdgeFraction`` (template edges whose length in the
 configuration falls outside the window) and ``extraContacts`` (pairs of the
@@ -285,16 +285,15 @@ def _joint_bonds(sites, members, element, window, row_of, grid):
     frac = _cell_positions(sites)
     positions = _rows_times(frac, unit)
     adjacency = {s: [] for s in members}
-    inside = 0
     cells = {s: grid[occupied[s]] for s in members}
-    lengths = np.linalg.norm(displacement, axis=1)
-    rows = np.flatnonzero(names == element)
-    large = rows[lengths[rows] > max(hi, _STRAY_DISTANCE)]
+    rows = row_of[occupied]
+    lengths = np.linalg.norm(displacement[rows], axis=1)
+    large = lengths > max(hi, _STRAY_DISTANCE)
     strays = {s: [] for s in members}
-    for row in large:
+    for row in rows[large]:
         strays[sites.site_index[row]].append((sites.cell_indices[row], displacement[row]))
     lengths[large] = 0
-    bound = hi + 2 * lengths[rows].max()
+    bound = hi + 2 * lengths.max(initial=0)
     shifts = _image_shifts(unit, bound)
     translations = _rows_times(shifts, unit)
     for s in members:
@@ -315,16 +314,15 @@ def _joint_bonds(sites, members, element, window, row_of, grid):
                 vectors = spans[k] + displacement[row_of[t, targets[both]]] - displacement[row_of[s, both]]
                 if _in_window(np.linalg.norm(vectors.mean(axis=0)), lo, hi):
                     adjacency[s].append((t, shift, targets, len(vectors) < MIN_JOINT_CELLS))
-                    inside += int(_in_window(np.linalg.norm(vectors, axis=1), lo, hi).sum())
 
-    return occupied, positions, adjacency, inside // 2
+    return occupied, positions, adjacency
 
 
 def _occupied_templates(sites, members, element, window, row_of, grid, result):
     """Keep wrapped identities and unwrapped offsets, then group equivalent walks for shuffling."""
-    occupied, positions, adjacency, inside = _joint_bonds(sites, members, element, window, row_of, grid)
+    occupied, positions, adjacency = _joint_bonds(sites, members, element, window, row_of, grid)
     names, displacement = sites.atom_elements, sites.displacements
-    counts, eligible = Counter(), Counter()
+    counts = Counter()
     groups = defaultdict(list)
     foreign = defaultdict(list)
     singles = winding = 0
@@ -368,7 +366,6 @@ def _occupied_templates(sites, members, element, window, row_of, grid, result):
         counts[kind] += 1
         if weak:
             continue
-        eligible[kind] += 1
         order = sorted(queue, key=lambda p: (*positions[p[0]], *offsets[p]))
         index = {p: i for i, p in enumerate(order)}
         origin = order[0]
@@ -382,13 +379,18 @@ def _occupied_templates(sites, members, element, window, row_of, grid, result):
         return dict(members=key[0], edges=key[1], neighbours=dict(Counter(key[2])), clusters=number)
 
     result.update(
-        extended=2 * winding >= len(atoms), isolatedSites=sum(not adjacency[s] for s in members),
+        extended=winding > 0 and 2 * winding >= len(atoms), isolatedSites=sum(not adjacency[s] for s in members),
         singleAtoms=singles, networkAtoms=winding, bondLengthsForeign={
             name: dict(count=len(values), mean=float(np.mean(values)), sd=float(np.std(values)))
             for name, values in sorted(foreign.items())
         },
         kinds=[describe(k, counts[k]) for k in sorted(counts, key=lambda k: (-counts[k], k))],
     )
+    # A group of one cannot supply a shuffle partner, even for a well-supported bond.
+    groups = {key: rows for key, rows in groups.items() if len(rows) > 1}
+    eligible = Counter()
+    for (kind, *_), rows in groups.items():
+        eligible[kind] += len(rows)
     candidates = [k for k in eligible if eligible[k] >= MIN_KIND_COUNT]
     templates = []
     if candidates and not result["extended"]:
@@ -398,7 +400,7 @@ def _occupied_templates(sites, members, element, window, row_of, grid, result):
                 refs, offsets = zip(*places)
                 templates.append(_Template(list(refs), np.array(offsets), list(edges), np.array(rows).T))
         result["kind"] = dict(describe(chosen, eligible[chosen]), templates=len(templates))
-    return templates, inside
+    return templates
 
 
 def _edge_vectors(positions: np.ndarray, edges) -> np.ndarray:
@@ -539,9 +541,8 @@ def cluster_distortion(
         "kinds": [],
         "parseWarning": sites.parse_warning,
     }
-    template_bonds_inside = 0
     if shared:
-        templates, template_bonds_inside = _occupied_templates(sites, members, element, (lo, hi), row_of, cell_grid, result)
+        templates = _occupied_templates(sites, members, element, (lo, hi), row_of, cell_grid, result)
     else:
         templates, extended, isolated = _templates(sites, members, (lo, hi))
         result.update(extended=bool(extended), isolatedSites=int(isolated))
@@ -611,12 +612,9 @@ def cluster_distortion(
         for _, template, rows, _ in chosen
     ])
 
-    # Outliers use the whole kind. Compare only clusters that can exchange members.
-    exchangeable = [entry for entry in chosen if not shared or entry[2].shape[1] >= 2]
-
-    def positions(groups, shuffle: int | None) -> np.ndarray:
+    def positions(shuffle: int | None) -> np.ndarray:
         blocks = []
-        for t_index, template, rows, base in groups:
+        for t_index, template, rows, base in chosen:
             n = rows.shape[1]
             picked = []
             for m in range(len(template.sites)):
@@ -625,14 +623,8 @@ def cluster_distortion(
             blocks.append(np.stack(picked, axis=1))
         return np.concatenate(blocks, axis=0)
 
-    all_positions = positions(chosen, None)
-    inside = _in_window(np.linalg.norm(_edge_vectors(all_positions, edges), axis=2), lo, hi)
-    observed_positions = all_positions
-    if len(exchangeable) != len(chosen):
-        sizes = np.array([rows.shape[1] for _, _, rows, _ in chosen])
-        mask = np.repeat(sizes >= 2, sizes)
-        observed_positions, edges = all_positions[mask], edges[mask]
-    tested = not shared or len(observed_positions) >= MIN_KIND_COUNT
+    observed_positions = positions(None)
+    inside = _in_window(np.linalg.norm(_edge_vectors(observed_positions, edges), axis=2), lo, hi)
 
     # Each cluster's breathing: its least-squares scale about the template
     # centroid, eps_c = sum_m d_mc . r_m / sum_m |r_m|^2 (r_m = base_m - centroid),
@@ -643,7 +635,7 @@ def cluster_distortion(
     # its radial component is scaled back by 1 / sqrt(1 - beta_m). Without it
     # the shuffled shapes came out ~6 % too regular for independent atoms.
     breathing = []
-    for _, template, rows, base in exchangeable:
+    for _, template, rows, base in chosen:
         radial = base - base.mean(axis=0)
         displaced = np.stack([displacement[rows[m]] for m in range(len(template.sites))], axis=1)  # (C, M, 3)
         lengths2 = (radial ** 2).sum(axis=1)
@@ -662,7 +654,7 @@ def cluster_distortion(
         clusters (the same permutations as the independent-atom null), with
         the breathing their combination happens to carry taken out again."""
         blocks = []
-        for (t_index, template, rows, base), (radial, scale, residual) in zip(exchangeable, breathing):
+        for (t_index, template, rows, base), (radial, scale, residual) in zip(chosen, breathing):
             n = rows.shape[1]
             mixed = np.stack([
                 residual[shuffle_permutation(n, shuffle, t_index, m, seed), m] for m in range(len(template.sites))
@@ -671,12 +663,11 @@ def cluster_distortion(
             blocks.append(base[None, :, :] + mixed + (scale - stray)[:, None, None] * radial[None, :, :])
         return np.concatenate(blocks, axis=0)
 
-    observed = _statistics(observed_positions, edges, families) if tested else {}
-    rounds = range(shuffles) if tested else ()
-    nulls = [_statistics(positions(exchangeable, k), edges, families) for k in rounds]
+    observed = _statistics(observed_positions, edges, families)
+    nulls = [_statistics(positions(k), edges, families) for k in range(shuffles)]
     null_mean, null_sd, z = _null_summary(observed, nulls)
     shape_mean, shape_sd, shape_z = _null_summary(
-        observed, [_statistics(shape_positions(k), edges, families) for k in rounds]
+        observed, [_statistics(shape_positions(k), edges, families) for k in range(shuffles)]
     )
     # The shape null holds each cluster's size by construction: its size
     # statistics are no test, and are left out.
@@ -689,8 +680,10 @@ def cluster_distortion(
     })
 
     averages = [result["templates"][t] for t, *_ in chosen]
-    averages = [group for group in averages if "edgeSe" in group]
-    if averages:
+    if shared:
+        # Ties keep the first group in the geometric walk, independent of site numbers.
+        averages = [max(averages, key=lambda group: group["clusters"])]
+    if "edgeSe" in averages[0]:
         ideal_sorted = np.mean([np.sort(group["idealEdges"]) for group in averages], axis=0)
         spreads = [np.ptp(group["idealEdges"]) for group in averages]
         errors = [float(np.median(group["edgeSe"])) for group in averages]
@@ -702,9 +695,13 @@ def cluster_distortion(
         }
 
     # Outliers: template edges outside the window, and contacts in the window
-    # that are not template bonds (counted over the whole element).
+    # that are not template bonds. On shared sites both use only the analysed clusters.
     lattice = np.asarray(sites.lattice_vectors, dtype=float)
-    element_rows = np.flatnonzero(sites.atom_elements == element if shared else np.isin(sites.site_index, members))
+    element_rows = (
+        np.concatenate([rows.ravel() for _, _, rows, _ in chosen]) if shared
+        else np.flatnonzero(np.isin(sites.site_index, members))
+    )
+    template_bonds_inside = int(inside.sum()) if shared else 0
     fractional = np.mod(
         (frac[sites.site_index[element_rows]] + sites.cell_indices[element_rows]) / supercell
         + _rows_times(sites.displacements[element_rows], np.linalg.inv(lattice)),
@@ -734,9 +731,8 @@ def cluster_distortion(
     # their site rows decide which are split (one rule, is_split_site).
     member_references = sorted({int(sites.reference_numbers[s]) for _, template, _, _ in chosen for s in template.sites})
     if shared:
-        selected = np.concatenate([rows.ravel() for _, _, rows, _ in chosen])
-        indices = sites.site_index[selected]
-        sites = replace(sites, displacements=displacement[selected], site_index=indices,
+        indices = sites.site_index[element_rows]
+        sites = replace(sites, displacements=displacement[element_rows], site_index=indices,
                         counts=np.bincount(indices, minlength=len(sites.counts)))
     rows = {row["referenceNumber"]: row for row in site_ellipsoids(sites)}
     result["verdict"] = cluster_verdict(result, [rows[reference] for reference in member_references])
@@ -1063,7 +1059,7 @@ def cluster_verdict(result: dict, member_rows: list[dict]) -> dict:
         rigid = (False, "within_null")
 
     # The average cluster: its edge spread (null 0, a regular cluster) in
-    # sampling errors -- the largest spread / error over the templates.
+    # sampling errors.
     static = _finding(None, "undefined_statistic")
     if "ideal" in result:
         ideal = result["ideal"]

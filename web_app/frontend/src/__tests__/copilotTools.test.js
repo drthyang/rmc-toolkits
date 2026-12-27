@@ -743,20 +743,54 @@ describe('Copilot summarizers', () => {
         expect(counts([{ ...pair, neighbours: { Va: 1 } }])).toContain('each next to 1 empty place,');
         expect(counts([pair, { ...neighbouring, clusters: 1 }])).toContain('1 other cluster of 2 Mo atoms is only counted.');
         expect(counts([pair, ...[4, 3, 2, 1].map((n) => ({ ...neighbouring, members: 2 + n, clusters: n, neighbours: { Zr: n } }))]))
-            .toContain('and 1 more');
+            .toContain('4 clusters of 6 Mo atoms, 3 clusters of 5 Mo atoms and 3 clusters of other sizes');
     });
 
-    it('renders selection, counts only and unavailable shuffles from the shared-site boxes', () => {
+    it('renders selection and counts only from the shared-site boxes', () => {
         const summary = (name) => summarizeClusters(clustersFixture.cases.find((entry) => entry.name === name).expected[0]);
         expect(summary('third-place').checks[0].text).toBe(
             '26 clusters of 3 Mo atoms were analysed; 190 clusters of 2 Mo atoms are only counted.');
-        expect(summary('rare-pairs').checks[0].text).toBe('No kind of Mo cluster occurs 20 times: counts only.');
+        expect(summary('rare-pairs').checks.map((c) => c.text)).toEqual([
+            'No kind of Mo cluster has 20 clusters that can be tested: counts only.',
+            'Counted: 7 clusters of 2 Mo atoms and 118 single Mo atoms.'
+        ]);
         expect(summary('rare-pairs').data.local).toBeUndefined();
-        expect(summary('unique').checks.map((c) => c.text)).toContain('Breathing: not tested.');
-        expect(summary('unique').facts.cluster.breathing).toBeNull();
+        expect(summary('unique').checks[1].text).toBe('Counted: 28 clusters of 2 Mo atoms and 8 clusters of 7 Mo atoms.');
+        expect(summary('unique').facts).toBeUndefined();
     });
 
     const sharedBox = (name) => clustersFixture.cases.find((box) => box.name === name).expected[0];
+
+    it('names singles, network atoms and the third size, or totals further clusters by count', () => {
+        const box = sharedBox('weak-pairs');
+        const kinds = [5, 3, 8, 2, 4].map((members, i) => ({ members, edges: members - 1, clusters: i + 1, neighbours: {} }));
+        const counted = (rows) => summarizeClusters({ ...box, kinds: rows, singleAtoms: 6, networkAtoms: 11 }).checks.at(-1).text;
+        expect(counted(kinds.slice(0, 3))).toBe('Counted: 3 clusters of 8 Mo atoms, 2 clusters of 3 Mo atoms, '
+            + '1 cluster of 5 Mo atoms, 6 single Mo atoms and 11 Mo atoms in an extended network.');
+        expect(counted(kinds)).toBe('Counted: 5 clusters of 4 Mo atoms, 4 clusters of 2 Mo atoms, '
+            + '6 clusters of other sizes, 6 single Mo atoms and 11 Mo atoms in an extended network.');
+    });
+
+    it('accounts for every atom in the shared boxes, including the sizes behind a combined count', () => {
+        for (const { text, expected } of clustersFixture.cases) for (const box of expected) {
+            if (box.singleAtoms == null) continue;
+            const note = summarizeClusters(box).checks.find((c) => /were analysed|^Counted:/.test(c.text))?.text;
+            expect(note).toBeDefined();
+            const remaining = new Map();
+            for (const k of box.kinds) remaining.set(k.members, (remaining.get(k.members) ?? 0) + k.clusters);
+            let atoms = 0;
+            for (const [, count, size] of note.matchAll(/(\d+) (?:other )?clusters? of (\d+)/g)) {
+                atoms += count * size;
+                remaining.set(+size, remaining.get(+size) - Number(count));
+            }
+            const other = Number(note.match(/(\d+) clusters of other sizes/)?.[1] ?? 0);
+            expect([...remaining.values()].reduce((a, b) => a + b, 0)).toBe(other);
+            for (const [size, count] of remaining) atoms += size * count;
+            atoms += Number(note.match(/(\d+) single /)?.[1] ?? 0);
+            atoms += Number(note.match(/(\d+) \w+ atoms? in an extended network/)?.[1] ?? 0);
+            expect(atoms).toBe(text.split('\n').filter((line) => line.trim().split(/\s+/)[1] === box.element).length);
+        }
+    });
 
     it('combines counted sizes in the note and preserves every kind in the data', () => {
         const kind = { members: 3, edges: 3, clusters: 25, neighbours: { Ni: 1, Zr: 1 } };
@@ -776,18 +810,19 @@ describe('Copilot summarizers', () => {
         expect(summarizeClusters(sharedBox('third-place')).data).not.toHaveProperty('network_atoms');
     });
 
-    it('explains why 21 pairs with seven joint cells are only counted', () => {
-        expect(summarizeClusters(sharedBox('weak-pairs')).checks[0].text).toBe(
-            'No kind of Mo cluster occurs 20 times with every bond seen in at least 8 cells: counts only.');
+    it('only counts 21 pairs with seven joint cells', () => {
+        expect(summarizeClusters(sharedBox('weak-pairs')).checks.map((c) => c.text)).toEqual([
+            'No kind of Mo cluster has 20 clusters that can be tested: counts only.',
+            'Counted: 21 clusters of 2 Mo atoms and 60 single Mo atoms.'
+        ]);
     });
 
-    it('omits unsampled averages and reports both unavailable tests', () => {
-        const result = summarizeClusters(sharedBox('unique'));
+    it('reports an untested average when all groups have fewer than eight clusters', () => {
+        const result = summarizeClusters(sharedBox('small-groups'));
         expect(result.data.average_structure).toBeUndefined();
-        expect(result.data.local).toBeUndefined();
+        expect(result.data.local).toBeDefined();
         expect(result.facts.cluster.static).toBeNull();
-        expect(result.checks.map((c) => c.text)).toContain('Shape: not tested.');
-        expect(result.checks.map((c) => c.text)).toContain('Breathing: not tested.');
+        expect(result.checks.map((c) => c.text)).toContain('Average shape: not tested.');
     });
 
     it('rounds foreign lengths in the tool only', () => {
@@ -807,11 +842,42 @@ describe('Copilot summarizers', () => {
         expect(summarizeClusters({ ...box, kinds: [...kinds, { ...kinds[0], clusters: 1, neighbours: { Ni: 1 } }] }).facts).toBeUndefined();
     });
 
-    it('retains the empty-window advice on a shared site', () => {
-        const parsed = siteDisplacementsFromRmc6f(clustersFixture.cases.find((box) => box.name === 'shared-pairs').text);
-        const empty = summarizeClusters(clusterDistortion(parsed, 'Mo', [1, 1.8]));
-        expect(empty.checks[0].text).toBe('No two Mo sites of the average structure lie 1–1.8 Å apart: no clusters. '
-            + 'Widen the window (find_gr_peaks gives the Mo-Mo first shell).');
+    it('counts lone pairs outside the analysed number and the half rule', () => {
+        const parsed = siteDisplacementsFromRmc6f(clustersFixture.cases.find((box) => box.name === 'twenty').text);
+        // Add two matching pairs and 17 triples to the 20 matching pairs, eight lone pairs and eight full cells.
+        parsed.supercell[0] = 5;
+        parsed.latticeVectors[0][0] = 50;
+        parsed.sites.forEach((site, s) => {
+            for (let i = 0; i < 19; i++) {
+                site.cells.push([3 + Math.floor(i / 12), Math.floor(i / 4) % 3, i % 4]);
+                site.displacements.push(site.displacements[i]);
+                site.atomElements.push(i < 2 ? site.atomElements[i] : s < 3 ? 'Mo' : 'Zr');
+            }
+        });
+        const summary = summarizeClusters(clusterDistortion(parsed, 'Mo', [2, 2.8]));
+        expect(summary.checks[0].text).toMatch(/^22 clusters .*were analysed; 17 clusters of 3 Mo atoms, 8 other clusters of 2 Mo atoms and 8 clusters of 7 Mo atoms are only counted\.$/);
+        expect(summary.facts).toBeUndefined();
+    });
+
+    it('explains the absence of joint occupations in V–Ti pairs', () => {
+        const parsed = siteDisplacementsFromRmc6f(`(Version 6f format configuration file)
+Number of atoms: 4
+Supercell dimensions: 2 1 1
+Lattice vectors (Ang):
+20 0 0
+0 10 0
+0 0 10
+Atoms:
+1 V [1] 0.15 0.5 0.5 1 0 0 0
+2 Ti [1] 0.27 0.5 0.5 2 0 0 0
+3 Ti [1] 0.65 0.5 0.5 1 1 0 0
+4 V [1] 0.77 0.5 0.5 2 1 0 0`);
+        const payload = clusterDistortion(parsed, 'V', [2.2, 2.8]);
+        expect(payload.verdict.distorted.because).toBe('no_clusters');
+        const empty = summarizeClusters(payload);
+        expect(empty.checks[0].text).toBe('No two V places that both hold V in some cell lie 2.2–2.8 Å apart on average: '
+            + 'no clusters. If you expected clusters, check the window.');
+        expect(empty.checks[1].text).toBe('Counted: 2 single V atoms.');
         expect(empty.data.local).toBeUndefined();
         expect(empty.facts).toBeUndefined();
     });
