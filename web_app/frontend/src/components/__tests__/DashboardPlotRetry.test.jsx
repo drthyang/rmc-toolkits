@@ -30,6 +30,8 @@ vi.mock('axios', () => ({
 }));
 vi.mock('../../browserData', async (importOriginal) => ({ ...(await importOriginal()), isStaticMode: () => false }));
 vi.mock('../ModelSummary', () => ({ default: () => null }));
+const saveSvgFigure = vi.hoisted(() => vi.fn());
+vi.mock('../../figureExport', async (importOriginal) => ({ ...(await importOriginal()), saveSvgFigure }));
 vi.mock('../../llm', async (importOriginal) => ({ ...(await importOriginal()), WatchdogBadge: () => null }));
 
 const { default: Dashboard } = await import('../Dashboard');
@@ -267,6 +269,52 @@ describe('Dashboard: a plot request that failed', () => {
             await act(async () => { release(); await vi.advanceTimersByTimeAsync(1); });
             expect(card()).toContain('can history');
         }
+    });
+
+    const twoRuns = async () => {
+        state.files = ['box-00.log', 'can-00.log'].map((name) => ({ name, path: `a/${name}`, type: 'file', plotKind: 'r_value', modified: 1, size: 9 }));
+        const far = plot('can history');
+        far.series[0].y = [10, 11, 10];
+        state.data = { 'a/box-00.log': plot('box history'), 'a/can-00.log': far };
+        await show(false, 'a', false);
+        await press('Show'); // the list of files
+        await press('Show'); // the history
+        return container.querySelector('.r-value-card');
+    };
+
+    it('clears a failed save of the history with the next save that works, also for another run', async () => {
+        const card = await twoRuns();
+        const save = async () => {
+            await act(async () => { card.querySelector('.ui-save__trigger').click(); });
+            await act(async () => { card.querySelector('.ui-menu__item').click(); await vi.advanceTimersByTimeAsync(1); });
+        };
+        saveSvgFigure.mockRejectedValueOnce(new Error('PNG failed'));
+        await save();
+        expect(problems()).toEqual(['PNG failed']);
+        await press('Hide box-00.log chart');
+        expect(card.textContent).toContain('can history');
+        await save();
+        expect(saveSvgFigure).toHaveBeenCalledTimes(2);
+        expect(problems()).toEqual([]);
+    });
+
+    it('shows the whole history of another run after a zoom into the first', async () => {
+        const card = await twoRuns();
+        // jsdom has no SVG geometry: client pixels are user units here.
+        vi.stubGlobal('DOMPoint', class {
+            constructor(x, y) { this.x = x; this.y = y; }
+            matrixTransform() { return { x: this.x, y: this.y }; }
+        });
+        const svg = card.querySelector('svg');
+        svg.getScreenCTM = () => ({ inverse: () => ({}) });
+        for (const [type, clientX, clientY] of [['pointerdown', 200, 60], ['pointermove', 600, 220], ['pointerup', 600, 220]]) {
+            await act(async () => { svg.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', clientX, clientY })); });
+        }
+        expect(card.textContent).toContain('Reset zoom');
+        await press('Hide box-00.log chart');
+        expect(card.textContent).toContain('can history');
+        expect(card.textContent).not.toContain('Reset zoom');
+        vi.unstubAllGlobals();
     });
 
     it('keeps the history when the first log of the same run is hidden, also when the next request fails', async () => {

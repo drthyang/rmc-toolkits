@@ -11,4 +11,5 @@ opens and reads it again, or when its chart is hidden and shown again.
   its chart.
 - **The χ² chart no longer shows one run's curve under another run's name.** In a folder with two runs, hiding
   the log of the first gave the chart the second run's heading at once, but kept the first run's curve until
-  the answer came, and for good when that request failed.
+  the answer came, and for good when that request failed. A zoom into the first
+  run's curve is reset too; its height could leave the second run's chart empty.

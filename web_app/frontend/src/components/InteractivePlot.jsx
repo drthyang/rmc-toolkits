@@ -281,6 +281,7 @@ const InteractivePlot = ({ file, variant, plotData, refreshKey, attempt = 0, leg
                 if (loadedPathRef.current !== file.path) {
                     setHidden(new Set());
                     setXDomain(null);
+                    setYDomain(null);
                     setHover(null);
                     setDrag(null);
                     loadedPathRef.current = file.path;
@@ -901,7 +902,7 @@ const InteractivePlot = ({ file, variant, plotData, refreshKey, attempt = 0, leg
                     Reset zoom
                 </Pill>
             )}
-            <SaveMenu onSave={saveFigure} options={CHART_SAVE_OPTIONS} label="Save" name={effectivePlot?.title || file.name} align="right" />
+            <SaveMenu onSave={saveFigure} options={CHART_SAVE_OPTIONS} label="Save" name={effectivePlot?.title || file.name} align="right" issueKey={clipId} />
         </div>
     );
     const actionsElsewhere = actionsTarget !== undefined;
