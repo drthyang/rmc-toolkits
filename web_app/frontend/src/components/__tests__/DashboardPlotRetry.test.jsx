@@ -282,6 +282,22 @@ describe('Dashboard: a plot request that failed', () => {
         return container.querySelector('.r-value-card');
     };
 
+    it.each(['a curve', 'a failure'])('never shows %s of one run under another run\'s name right after a retry', async (kind) => {
+        state.files = [...files(), ...['box-00.log', 'can-00.log'].map((name) => ({ name, path: `a/${name}`, type: 'file', plotKind: 'r_value', modified: 1, size: 9 }))];
+        state.data = { ...state.data, [FIT]: 500, 'a/box-00.log': kind === 'a curve' ? plot('box history') : 500, 'a/can-00.log': plot('can history') };
+        await show(true, 'a', false);
+        await press('Show'); // the list of files
+        await press('Show'); // the history
+        const card = container.querySelector('.r-value-card');
+        const shown = kind === 'a curve' ? 'box history' : 'busy';
+        expect(card.textContent).toContain(shown);
+        await polls['a poll']();
+        state.wait = () => new Promise(() => {});
+        await press('Hide box-00.log chart');
+        expect(card.textContent).toContain('can-00.log');
+        expect(card.textContent).not.toContain(shown);
+    });
+
     it('clears a failed save of the history with the next save that works, also for another run', async () => {
         const card = await twoRuns();
         const save = async () => {
