@@ -5,14 +5,18 @@ import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
 try:
     import modulation_configs as configs
+    from calibrate_site_waves import grid
 except ImportError:
     from tests import modulation_configs as configs
-from rmc_toolkits.modulations import displacement_modulations
+    from tests.calibrate_site_waves import grid
+from rmc_toolkits import site_waves as waves
+from rmc_toolkits.modulations import displacement_modulations, is_long_wave
 from rmc_toolkits.pca_kde import load_site_displacements
 
 BOXES = json.loads(Path(__file__).with_name("fixtures").joinpath("site_waves.json").read_text())
@@ -85,6 +89,79 @@ def shared(name):
 
 
 class SiteWaves(unittest.TestCase):
+    def test_repeated_cells(self):
+        cells, points = grid((4,)*3)
+        rows = np.arange(96)
+        cells = cells[rows[rows % 7 != 0] % 64]
+        motion = .04 * np.sin(np.arange(len(cells))[:, None]**2 + [2, 5, 9])
+        motion[:, 2] += .13 * (-1)**cells[:, 2]
+        passes, statistic = waves._passes, waves._statistic
+        ranks = []
+
+        def compare(residual, fit, trials, q, occupied, *args):
+            # Check the first batch of every fit against explicit columns per atom.
+            n, rank = len(occupied), len(fit)
+            ranks.append(rank)
+            order = waves.shuffle_permutation(n, np.arange(32)[:, None], n, rank)
+            shuffled = waves._remove(residual.T[order].swapaxes(1, 2), fit)
+            phase = 2*np.pi * (q @ occupied.T)
+            pairs = np.stack([np.cos(phase), np.sin(phase)], axis=1)
+            pairs[np.all((q == 0) | (q == .5), axis=1), 1] = 0
+            direct = waves._score(waves._columns(pairs, fit), shuffled, (shuffled**2).sum(1))
+            actual = []
+
+            def record(*values):
+                scores = statistic(*values)
+                if not actual:
+                    actual.append(scores)
+                return scores
+
+            with patch.object(waves, "_statistic", record):
+                answer = passes(residual, fit, trials, q, occupied, *args)
+            with self.subTest(rank=rank):
+                np.testing.assert_allclose(actual[0], direct, atol=1e-11, rtol=1e-11)
+            return answer
+
+        budget = waves.ShuffleBudget()
+        with patch.object(waves, "_passes", compare):
+            row = waves.occupied_waves(cells, motion, points, 2, is_long_wave, budget)
+        self.assertEqual(ranks, [1, 2])
+        self.assertEqual(waves.SHUFFLE_WORK_LIMIT - budget.remaining, 64*12*(2*9999 + 3*10))
+        self.assertEqual((row["pAnyWave"], row["waves"][0]["wavevectors"]), (.0001, [C]))
+
+    def test_tie_groups(self):
+        # Adjacent pairs are close, but the endpoints are not.
+        power = [1 - 1.5e-9, 1 - .75e-9, 1]
+        self.assertEqual(waves._ranked(range(3), power), [1, 2, 0])
+        self.assertEqual(waves._ranked(range(3), power[::-1], weakest=True), [1, 2, 0])
+
+    def test_corner(self):
+        cells = grid((4,)*3)[0]
+        motion = np.zeros((64, 3))
+        motion[:, 2] = .08 * (-1)**cells[:, 2]
+        row = waves.occupied_waves(np.vstack((cells, [7, 7, 7])), np.vstack((motion, [.8, 0, 0])),
+                                   grid((8,)*3)[1], 2, is_long_wave)
+        self.assertEqual((row["pAnyWave"], row["notJudged"]), (.0001, 3))
+        self.assertEqual(row["waves"][0]["wavevectors"], [C, [0, 0, .375], [0, .125, .5], [.125, 0, .5]])
+
+    def test_fitted_name_leads_a_tie(self):
+        # Only the doubling can be tested. All four names give the same fit.
+        cells = np.vstack((grid((4, 4, 2))[0], [7, 7, 7]))
+        row = waves.occupied_waves(cells, [0, 0, .08] * (-1.)**cells, grid((8,)*3)[1], 2, is_long_wave)
+        wave, = row["waves"]
+        self.assertTrue(wave["firstJudged"])
+        self.assertEqual(wave["wavevectors"], [[0, 0, k/8] for k in (4, 1, 2, 3)])
+
+    def test_symmetric_waves(self):
+        cells, points = grid((4,)*3)
+        motion = [.08, 0, .08] * (-1.)**cells
+        row = waves.occupied_waves(cells, motion, points, 2, is_long_wave)
+        self.assertEqual([w["wavevectors"] for w in row["waves"]], [[C], [A]])
+
+    def test_shared_vacancies(self):
+        with self.assertRaisesRegex(ValueError, "^no site holds Va; elements: Cu$"):
+            displacement_modulations(parse(wave_text("minority", "Va")), "Va")
+
     def test_work_limit(self):
         # Cu passes after 9999 draws. The sixth exceedances then come on
         # draw 23 with rank two (Cu), and draw 10 with rank one (Ni).

@@ -445,11 +445,16 @@ const disorderRule = (reading, facts) => {
             });
             if (!untested.length) continue;
             const which = untested.slice(0, 3).map((site) => `site ${site.ref} (${site.element}, ${site.split ? 'split' : 'flat-topped'})`).join(', ');
-            const missing = [...new Set(untested.map((site) => site.element))];
+            const attempted = untested.filter(({ ref, element }) => calls.some((call) => call.shared?.some((row) =>
+                row.element === element && row.site === ref)));
+            const missing = [...new Set(untested.filter((site) => !attempted.includes(site)).map((site) => site.element))];
             const scope = bySite ? ' at the named site' : '';
+            const reasons = [];
+            if (attempted.length) reasons.push('ran but could not test ' + attempted.map((site) => `${site.element} on site ${site.ref}`).join(', '));
+            if (missing.length) reasons.push(`has not run for ${missing.join(', ')}${scope}`);
             return [{
                 rule: 'disorder',
-                text: `The answer calls ${which} disorder, but analyze_modulations has not run for ${missing.join(', ')}${scope} in this question: ordered `
+                text: `The answer calls ${which} disorder, but analyze_modulations ${reasons.join(' and ')} in this question: ordered `
                     + 'antiphase displacements (a superstructure) give a site the same split cloud as random disorder, and only the '
                     + 'correlation between cells tells them apart.'
             }];
@@ -500,7 +505,7 @@ const superstructureRule = (reading, facts) => {
 const isLongWaveQ = (q, bound) => q.some((value) => value !== 0) && q.every((value) => Math.abs(value) <= bound + 1e-9);
 const qText = (q) => `(${q.map((value) => (Math.abs(value - 0.5) < 1e-9 ? '½' : String(Number(value.toFixed(3))))).join(', ')})`;
 
-const longWaveRule = (reading, facts) => {
+const longWaveRule = (reading, facts, include = () => true) => {
     const analyses = facts.map((fact) => fact.modulation).filter((fact) => fact && Number.isFinite(fact.long_wave_q));
     if (!analyses.length) return [];
     const bound = Math.max(...analyses.map((fact) => fact.long_wave_q));
@@ -510,7 +515,7 @@ const longWaveRule = (reading, facts) => {
             if (!claims.length) continue;
             // A clause that also denies order is about the long wave, not a claim of it.
             if ([...clause.matchAll(ORDER_CLAIM)].length > claims.length) continue;
-            const wave = qVectorsIn(clause).find((q) => isLongWaveQ(q, bound));
+            const wave = qVectorsIn(clause).find((q) => isLongWaveQ(q, bound) && include(q));
             if (!wave && !LONG_WAVE_WORDS.test(clause)) continue;
             const at = wave ? `order at q = ${qText(wave)}, a box-scale wavevector (every |q_i| ≤ ${bound}: a long wave)` : 'order at a long (box-scale) wave';
             return [{
@@ -694,8 +699,11 @@ const sameWave = (q, point) => [1, -1].some((sense) => q.every((value, i) => {
 }));
 const namedWave = /(^|[^\w-])(wave(?: pattern)?)\b/gi;
 const neighbourClaim = /\b(?:neighbou?ring|adjacent) cells\b|\b(?:diffuse|short[- ]range) order\b/i;
+const unassessed = /^\s+(?:(?:is|was|has|can|could) ?not (?:be |been )?(?:tested|assessed|checked|examined|determined|known)|(?:is|was) unknown)\b/i;
+const orderedNeighbours = /\b(neighbou?ring|adjacent) cells (?:are|were) ordered\b/gi;
 const enlargesCell = /(^|[^\w-])(order (?:that |which )?enlarges the (?:unit )?cell)\b/gi;
-const sharedModulationRules = (reading, analyses, context) => {
+const sharedModulationRules = (input, analyses, context) => {
+    const reading = { ...input, sentences: input.sentences.map((sentence) => sentence.replace(/\band along\b/gi, 'and')) };
     const shared = analyses.flatMap((a) => a.shared ?? []);
     const single = analyses.flatMap((a) => a.single ?? a.elements.map((element) => ({ element, sites: [] })));
     const elements = [...new Set([...shared, ...single].map((row) => row.element).concat(context?.elements ?? []))];
@@ -721,6 +729,10 @@ const sharedModulationRules = (reading, analyses, context) => {
                 diffuse: points('diffuse'), long_wave_q: bound };
             if (neighbourClaim.test(clause) || !rows.length) {
                 if (alone.size) {
+                    // Ignore only the statement about testing, keeping other claims in the clause.
+                    if (neighbourClaim.test(clause)) part.sentences = [clause
+                        .replace(CELL_ORDER, (match, lead, subject, index) => unassessed.test(clause.slice(index + match.length)) ? lead : match)
+                        .replace(orderedNeighbours, 'order between $1 cells')];
                     for (const item of ordinaryRules(part, [{ modulation: ordinary }], context)) findings.set(item.rule, item);
                 }
                 continue;
@@ -731,34 +743,40 @@ const sharedModulationRules = (reading, analyses, context) => {
             const untested = rows.flatMap((row) => row.untested);
             const unknown = rows.some((row) => row.untold);
             const written = qVectorsIn(clause);
+            const checkable = (q) => possible.some((p) => sameWave(q, p)) || !untested.some((p) => sameWave(q, p));
+            if (written.length && !written.some(checkable)) continue;
             const asserted = (pattern) => positiveMatches(clause, pattern).length > 0;
             const doubling = asserted(CELL_DOUBLING) || asserted(DOUBLED_CELL);
             const claimsOrder = asserted(ORDER_CLAIM) || doubling;
-            const q = written.length === 1 ? written[0] : null;
-            if (q && untested.some((point) => sameWave(q, point)) && !possible.some((point) => sameWave(q, point))) continue;
-            if (q && !unknown && asserted(namedWave) && !claimsOrder && !possible.some((point) => sameWave(q, point))) {
-                add('superstructure', `The answer claims a wave at q = ${qText(q)}, but that point is outside the reported lists.`);
-            }
-            const axes = doublingAxes(clause);
-            const matches = (point) => (!q || sameWave(q, point)) && (doubling
-                ? boundary(point) && [...axes].every((axis) => isHalf(point[axis])) : short(point));
-            const specific = q && claimsOrder && short(q);
-            if (!unknown && (specific || doubling || asserted(SUPERSTRUCTURE) || asserted(enlargesCell))
-                && !possible.some(matches) && !untested.some(matches)) {
-                const claim = q ? `order at q = ${qText(q)}` : doubling ? 'a cell doubling' : 'a superstructure';
-                add('superstructure', `The answer claims ${claim}, but no reported wave for these sites supports it.`);
+            const candidates = possible.concat(untested);
+            const unsupported = written.filter((q) => {
+                if (!checkable(q)) return false;
+                if (doubling) return !possible.some((point) => boundary(point) && sameWave(q, point));
+                return (claimsOrder ? short(q) : asserted(namedWave)) && !possible.some((point) => sameWave(q, point));
+            });
+            if (!unknown && unsupported.length) {
+                const claim = claimsOrder ? 'order' : 'a wave';
+                const names = unsupported.map(qText).join(' and ');
+                add('superstructure', `The answer claims ${claim} at q = ${names}, but no reported wave for these sites supports it.`);
+            } else if (!unknown && doubling) {
+                // Different boundary points can account for different axes.
+                const points = (written.length ? written : candidates).filter(boundary);
+                if (!points.length || [...doublingAxes(clause)].some((axis) => !points.some((q) => isHalf(q[axis])))) {
+                    add('superstructure', 'The answer claims a cell doubling, but no reported wave for these sites supports it.');
+                }
+            } else if (!unknown && !written.length && (asserted(SUPERSTRUCTURE) || asserted(enlargesCell)) && !candidates.some(short)) {
+                add('superstructure', 'The answer claims a superstructure, but no reported wave for these sites supports it.');
             }
             // Positive claims may use any possible name. A denial conflicts
             // only when every name of one pattern contradicts it.
-            const denied = (point) => short(point) && (!q || sameWave(q, point));
+            const denied = (point) => short(point) && (!written.length || written.some((q) => sameWave(q, point)));
             const certain = rows.filter((row) => row.lists.some((list) => list.every(denied)))
                 .map((row) => `${row.element} on site ${row.site} has a pattern that enlarges the cell`);
-            const matchesQ = (item) => !q || denied(item.q);
+            const matchesQ = (item) => !written.length || denied(item.q);
             const evidence = [{ modulation: { ...ordinary, certain, ordered: ordinary.ordered.filter(matchesQ),
-                general: ordinary.general.filter(matchesQ), diffuse: q ? [] : ordinary.diffuse } }];
-            for (const rule of [longWaveRule, noOrderRule, noCorrelationRule]) {
-                for (const item of rule(part, evidence)) findings.set(item.rule, item);
-            }
+                general: ordinary.general.filter(matchesQ), diffuse: written.length ? [] : ordinary.diffuse } }];
+            const conflicts = [...longWaveRule(part, evidence, checkable), ...noOrderRule(part, evidence), ...noCorrelationRule(part, evidence)];
+            for (const item of conflicts) findings.set(item.rule, item);
             if (!unknown && !untested.some(short) && !possible.some(short) && !orderFound([ordinary]).length
                 && asserted(CELL_ORDER)) {
                 add('correlated-motion', 'The answer claims order between cells, but no reported pattern supports it.');
@@ -1048,7 +1066,7 @@ export const FACTS = Object.freeze([
         },
         reads: Object.freeze([
             CELL_DOUBLING, SUPERSTRUCTURE, ORDER_CLAIM, LONG_WAVE_WORDS, SAYS_NOTHING, DOUBLED_CELL, ALONG_AXES, DOUBLED_AXIS, ALL_AXES, HALF_TUPLE,
-            CANNOT_HOLD, RUN_NOUN, NO_ORDER, CELL_ORDER, NO_CORRELATION, CORRELATION_SUBJECT, neighbourClaim, enlargesCell, namedWave
+            CANNOT_HOLD, RUN_NOUN, NO_ORDER, CELL_ORDER, NO_CORRELATION, CORRELATION_SUBJECT, neighbourClaim, unassessed, orderedNeighbours, enlargesCell, namedWave
         ]),
         // The superstructure rule, the long-wave rule, the box rule and the diffuse verdict's three (the user's, 2026-10-24).
         contradicts: modulationRules

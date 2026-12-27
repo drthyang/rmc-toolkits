@@ -71,6 +71,7 @@ def _passes(residual, orthogonal, trials, grid, cells, shape, budget, actual, fi
     """Transform shuffled motion and the weighted fit on the occupied grid."""
     n, volume = len(cells), int(np.prod(shape))
     occupied = np.ravel_multi_index(cells.T, shape)
+    repeated = np.unique(occupied).size != n
     # Fold q and 2q onto the stored half of the real transform.
     points = np.rint(np.stack((grid, 2*grid)) * shape).astype(int) % shape
     signs = np.where(points[..., 2] > shape[2]//2, 1, -1)
@@ -92,14 +93,20 @@ def _passes(residual, orthogonal, trials, grid, cells, shape, budget, actual, fi
         shuffled = _remove(residual.T[order].swapaxes(1, 2), orthogonal)
         weights = (shuffled**2).sum(1)
         fields = np.zeros((end-start, 3+len(fit), volume))
-        fields[:, :3, occupied] = shuffled
-        fields[:, 3:, occupied] = weights[:, None] * fit
+        weighted_fit = weights[:, None] * fit
+        if repeated:
+            # Sum atom contributions, including their separate squared lengths.
+            np.add.at(fields[:, :3], (..., occupied), shuffled)
+            np.add.at(fields[:, 3:], (..., occupied), weighted_fit)
+        else:
+            fields[:, :3, occupied] = shuffled
+            fields[:, 3:, occupied] = weighted_fit
         spectrum = np.fft.rfftn(fields.reshape(end-start, -1, *shape), axes=(2, 3, 4)).reshape(end-start, len(fit)+3, -1)
         motion = spectrum[:, :3, at]
         first, second = motion.real, motion.imag * signs[0]
         harmonic, total = spectrum[:, 3, twice], weights.sum(1)[:, None]
         # Subtract the fitted parts of both columns in the weighted Gram matrix.
-        gram = (weights[:, None]*fit) @ fit.T
+        gram = weighted_fit @ fit.T
         weighted = spectrum[:, 3:, at]
         x, y = weighted.real - (gram @ a)/2, weighted.imag*signs[0] - (gram @ b)/2
         cc = (total+harmonic.real)/2 - 2*(a*x).sum(1)
@@ -122,6 +129,23 @@ def _passes(residual, orthogonal, trials, grid, cells, shape, budget, actual, fi
         return None, []
     counts = 1 + len(maxima) - np.searchsorted(np.sort(maxima), threshold)
     return float(counts.min()/trials), counts <= MAX_COUNT
+
+
+def _ranked(indices, values, *, weakest=False, preferred=None):
+    """Order by value. Within a tie: the preferred point, then grid order."""
+    order = sorted(indices, key=values.__getitem__, reverse=not weakest)
+    start = 0
+    while start < len(order):
+        first = values[order[start]]
+        end = start + 1
+        while end < len(order):
+            value = values[order[end]]
+            if value != first and (not np.isfinite(first) or abs(value-first) > TOL*abs(first)):
+                break
+            end += 1
+        order[start:end] = sorted(order[start:end], key=lambda i: (i != preferred, i))
+        start = end
+    return order
 
 
 def _span(matrix):
@@ -238,22 +262,21 @@ def occupied_waves(cells, offsets, grid, family, long_wave, budget=None):
             break
         answer["pAnyWave"] = answer["pAnyWave"] or probability
         candidates = np.flatnonzero(judged)[passed]
-        chosen = candidates[np.flatnonzero(power[candidates] >= power[candidates].max()*(1-TOL))[0]]
+        chosen = _ranked(candidates, power)[0]
         selected[chosen] = judged
-        for other in np.argsort(-power, kind="stable"):
-            if power[other] <= power[chosen]*(1+TOL):
-                break
-            if not judged[other] and _difference(motion, model(selected), pair(other)) >= DISTINCT:
+        stronger = np.flatnonzero(~judged & (power > power[chosen]*(1+TOL)))
+        for other in _ranked(stronger, power):
+            if _difference(motion, model(selected), pair(other)) >= DISTINCT:
                 del selected[chosen]
                 selected[other] = None
                 break
     answer["moreMayExist"] = len(selected) == 6
     while len(selected) > 1:
         strength = {k: _difference(motion, model([j for j in selected if j != k]), pair(k)) for k in selected}
-        weakest = min(strength, key=strength.get)
-        if strength[weakest] >= DISTINCT:
+        needless = _ranked((k for k in selected if strength[k] < DISTINCT), strength, weakest=True)
+        if not needless:
             break
-        del selected[weakest]
+        del selected[needless[0]]
     # Each reported mode retains the eligibility mask from the round that selected it.
     reported = [k for k in selected if selected[k] is not None]
     listed, leaders = set(), []
@@ -262,7 +285,7 @@ def occupied_waves(cells, offsets, grid, family, long_wave, budget=None):
         target = pair(k)
         names = [j for j in np.flatnonzero(leverage)
                  if j == k or _difference(motion, _span(np.vstack((fit, pair(j)))), target) < DISTINCT]
-        names.sort(key=lambda j: (-round(power[j]/power[k], 9), j != k))
+        names = _ranked(names, power, preferred=k)
         listed.update(names)
         leaders.append(names[0])
         waves.append(dict(wavevectors=grid[names].tolist(), firstJudged=bool(selected[k][names[0]]), amplitudeA=None))
@@ -273,9 +296,10 @@ def occupied_waves(cells, offsets, grid, family, long_wave, budget=None):
         if len(set(leaders)) < len(leaders):
             leaders = reported
         bars = {k: compare(tuple(j for j in leaders if j != k))[3][k] for k in leaders}
-        weakest = min(bars, key=bars.get)
+        weakest = _ranked(leaders, bars, weakest=True)[0]
         _, _, judged, power, _ = compare(tuple(leaders))
-        stronger = [j for j in np.argsort(-power, kind="stable") if not judged[j] and j not in listed and power[j] > bars[weakest]*(1+TOL)]
+        candidates = np.flatnonzero(~judged & (power > bars[weakest]*(1+TOL)))
+        stronger = _ranked((j for j in candidates if j not in listed), power)
         if stronger:
             answer["strongerNotJudged"] = dict(names=grid[stronger].tolist(), than=grid[weakest].tolist())
         elif not untold and all(len(w["wavevectors"]) == 1 for w in waves):

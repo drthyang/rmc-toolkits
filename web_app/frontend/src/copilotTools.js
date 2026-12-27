@@ -1866,6 +1866,7 @@ const shownAmplitude = (a) => a && {
     error: roundFixed(a.error, 6)
 };
 const addSharedSites = (rows, data, checks, facts, requested) => {
+    const start = checks.length;
     const unfinished = new Map();
     const note = (text) => checks.push({ level: 'note', text });
     const named = 'On a shared site, each element is tested on its own atoms, from their own mean position. The mean positions of the elements are not compared.';
@@ -1887,6 +1888,10 @@ const addSharedSites = (rows, data, checks, facts, requested) => {
         note(`${sitePrefix({ element, siteRefs })} was not tested for a wave: the calculation would take too long.`);
     }
     if (unfinished.size && !requested) note('Ask for one element alone.');
+    const hasSize = rows.some((row) => row.waves.some((wave) => wave.amplitudeA?.size != null));
+    if (hasSize) {
+        note('A size without a direction is the peak on a line or ≈1.4× a circle’s radius.');
+    }
     if (rows.some((row) => row.pAnyWave)) note('Neighbouring atoms that move together can look the same. A few atoms that jump, or move far more than the rest, can give a wrong wavevector or a wave that is not there.');
     if (data.elements.length) note('Shared sites and sites with one element are tested separately, by different tests. No wave found on one does not contradict a wave on another.');
     note('Order between neighbouring cells is not tested on shared sites.');
@@ -1901,7 +1906,10 @@ const addSharedSites = (rows, data, checks, facts, requested) => {
         ...(row.stronger_not_judged ? [[row.stronger_not_judged, 'names']] : [])
     ]);
     const length = ([parent, key]) => parent[key].length;
-    while (lists.length && JSON.stringify({ checks, data }).length > MODULATION_RESULT_BUDGET - 30) {
+    const overBudget = () => JSON.stringify({ checks, data }).length > MODULATION_RESULT_BUDGET - 30;
+    // Share one note header when a size explanation would crowd out data.
+    if (hasSize && overBudget()) note(checks.splice(start).map((check) => check.text).join(' '));
+    while (lists.length && overBudget()) {
         const longest = lists.reduce((a,b) => length(a) > length(b) ? a : b);
         if (length(longest) <= 3) break;
         shortenList(...longest, Math.max(3, Math.floor(length(longest) / 2)));

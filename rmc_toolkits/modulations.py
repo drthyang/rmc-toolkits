@@ -512,7 +512,8 @@ def displacement_modulations(sites: SiteDisplacements, element: str | None = Non
     if element is not None:
         element = element.strip().capitalize()
         if element not in labels and not (shared and element in sites.species and element != "Va"):
-            raise ValueError(f"no site holds {element}; elements: {', '.join(sites.species)}")
+            available = [name for name in sites.species if name != "Va" or name in labels]
+            raise ValueError(f"no site holds {element}; elements: {', '.join(available)}")
         elements = [element] if element in labels else []
     else:
         elements = every

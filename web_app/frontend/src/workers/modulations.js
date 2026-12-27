@@ -506,7 +506,7 @@ export const displacementModulations = (parsed, element = null, { top = TOP_MODE
     if (element != null) {
         const symbol = capitalize(String(element).trim());
         if (!labels.includes(symbol) && !species.includes(symbol)) {
-            const species = siteSpecies(sites);
+            const species = siteSpecies(sites).filter((name) => name !== 'Va' || labels.includes(name));
             throw new Error(`no site holds ${symbol}; elements: ${species.join(', ')}`);
         }
         elements = labels.includes(symbol) ? [symbol] : [];
@@ -968,6 +968,24 @@ const statistic = (ax, ay, az, bx, by, bz, aa, ab, bb, two) => {
     const rank = two ? 2 : 1, correction = 2 / (27*rank);
     return (Math.cbrt(Math.max(0, ratio)/rank) - 1 + correction) / Math.sqrt(correction);
 };
+// Compare exactly first. Near ties use the group's first value, never a
+// chain of pairwise comparisons. Inside a group: the preferred point, then grid order.
+const rankWaves = (rows, weakest = false, preferred = null) => {
+    rows.sort((a, b) => weakest ? a.power-b.power : b.power-a.power);
+    for (let start = 0; start < rows.length;) {
+        const first = rows[start].power;
+        let end = start+1;
+        while (end < rows.length && (rows[end].power === first || (Number.isFinite(first)
+            && Math.abs(rows[end].power-first) <= PERCENTILE_RTOL*Math.abs(first)))) end++;
+        if (end > start+1) {
+            const group = rows.slice(start, end).sort((a, b) => Number(b.mode === preferred)-Number(a.mode === preferred)
+                || a.mode.index-b.mode.index);
+            group.forEach((row, i) => { rows[start+i] = row; });
+        }
+        start = end;
+    }
+    return rows;
+};
 const passes = (judged, residual, fit, trials, occupied, dims, budget) => {
     const n = occupied.length, width = fit.length, volume = dims[0]*dims[1]*dims[2];
     const cost = volume * (dims[0]+dims[1]+dims[2]) * Math.ceil((3+width)/2);
@@ -975,6 +993,7 @@ const passes = (judged, residual, fit, trials, occupied, dims, budget) => {
     const fields = Array.from({ length: 2*Math.ceil((3+width)/2) }, () => new Float64Array(volume));
     const [x, y, z, w] = fields, gram = new Float64Array(width*width);
     const order = new Float64Array(n), row = new Float64Array(n), rest = new Float64Array(n);
+    const weights = new Float64Array(n);
     const thresholds = judged.map(({ score }) => score - PERCENTILE_RTOL * Math.abs(score));
     const counts = judged.map(() => 1), best = thresholds.indexOf(Math.max(...thresholds));
     for (let trial = 0; trial < trials-1; trial++) {
@@ -984,22 +1003,23 @@ const passes = (judged, residual, fit, trials, occupied, dims, budget) => {
         }
         budget.remaining -= cost;
         const permutation = shufflePermutation(n, trial, n, width, undefined, order);
+        weights.fill(0);
         for (let k = 0; k < fields.length; k++) fields[k].fill(0);
         for (let k = 0; k < 3; k++) {
             for (let i = 0; i < n; i++) row[i] = residual[k][permutation[i]];
             rest.set(row);
             subtractFit(row, fit, rest);
             for (let i = 0; i < n; i++) {
-                fields[k][occupied[i]] = rest[i];
-                w[occupied[i]] += rest[i]*rest[i];
+                fields[k][occupied[i]] += rest[i];
+                weights[i] += rest[i]*rest[i];
             }
         }
         // Use 1 for the constant column. Its weighted transform is also that of |motion|².
         gram.fill(0);
         for (let k = 0; k < width; k++) for (let i = 0; i < n; i++) {
-            const p = occupied[i];
-            if (k) fields[k+3][p] = w[p]*fit[k][i];
-            for (let l = 0; l < width; l++) gram[k*width+l] += fields[k+3][p]*(l ? fit[l][i] : 1);
+            const weighted = weights[i]*(k ? fit[k][i] : 1);
+            fields[k+3][occupied[i]] += weighted;
+            for (let l = 0; l < width; l++) gram[k*width+l] += weighted*(l ? fit[l][i] : 1);
         }
         for (let k = 0; k < fields.length; k+=2) for (let j = 0; j < 3; j++) axes[j](fields[k], fields[k+1]);
         let maximum = -Infinity;
@@ -1030,7 +1050,7 @@ const passes = (judged, residual, fit, trials, occupied, dims, budget) => {
         for (let i = 0; i < counts.length; i++) if (maximum >= thresholds[i]) counts[i]++;
         if (counts[best] > MAX_COUNT) return null;
     }
-    return { probability: counts[best]/trials, chosen: judged.find((_, i) => counts[i] <= MAX_COUNT) };
+    return { probability: counts[best]/trials, chosen: rankWaves(judged.filter((_, i) => counts[i] <= MAX_COUNT))[0] };
 };
 const difference = (motion, fit, pair, omit = true) => {
     const columns = waveColumns(pair, fit);
@@ -1140,14 +1160,14 @@ const occupiedWaves = (site, element, grid, family, linear, unravel, dims, budge
             const [a, b] = judged && residual ? pair.map((row) => basis.map((unit, k) => dot(row, unit)*(k ? 1 : 1/Math.sqrt(n)))) : [];
             return { mode, rank: columns.length, ...axis, a, b, judged, power: explained(columns, grouped ? values : motion),
                 score: judged && residual && waveScore(columns, values, weights) };
-        }).sort((a, b) => Math.abs(a.power-b.power) <= PERCENTILE_RTOL*Math.max(a.power,b.power) ? 0 : b.power-a.power);
+        });
     };
     // Save eligibility from the selecting round. A null mask marks an unnamed fit.
     const selected = new Map();
     for (let step = 0; step < 6; step++) {
         const fit = model([...selected.keys()]), residual = removeFit(motion, fit);
         if (sumSquares(residual) < n*MIN_RMS**2) break;
-        const ranked = compare(fit, residual), judged = ranked.filter((r) => r.judged);
+        const rows = compare(fit, residual), judged = rows.filter((r) => r.judged);
         const tested = new Set(judged.map((r) => r.mode));
         if (!step) {
             answer.untested = modes.filter((m) => !tested.has(m)).map((m) => m.q);
@@ -1160,25 +1180,23 @@ const occupiedWaves = (site, element, grid, family, linear, unravel, dims, budge
         answer.pAnyWave ??= passed.probability;
         const { mode, power } = passed.chosen;
         const joint = span(fit.concat(mode.pair));
-        const other = ranked.find((r) => !r.judged && r.power > power*(1+PERCENTILE_RTOL)
-            && difference(motion, joint, r.mode.pair) >= DISTINCT);
+        const stronger = rows.filter((r) => !r.judged && r.power > power*(1+PERCENTILE_RTOL));
+        const other = rankWaves(stronger).find((r) => difference(motion, joint, r.mode.pair) >= DISTINCT);
         selected.set(other?.mode ?? mode, other ? null : tested);
     }
     answer.moreMayExist = selected.size === 6;
     while (selected.size > 1) {
         const all = [...selected.keys()];
-        const weakest = all.map((m) => ({ m, score: difference(motion, model(all, m), m.pair) })).sort((a,b) => a.score-b.score)[0];
-        if (weakest.score >= DISTINCT) break;
-        selected.delete(weakest.m);
+        const strengths = all.map((mode) => ({ mode, power: difference(motion, model(all, mode), mode.pair) }));
+        const [weakest] = rankWaves(strengths.filter((r) => r.power < DISTINCT), true);
+        if (!weakest) break;
+        selected.delete(weakest.mode);
     }
     const all = [...selected.keys()], reported = all.filter((m) => selected.get(m)), listed = new Set();
     let leaders = reported.map((m) => {
-        const fit = model(all, m), ranked = compare(fit), target = m.pair;
-        const names = ranked.filter(({ mode, rank }) => mode === m || (rank
-            && difference(motion, span(fit.concat(mode.pair)), target) < DISTINCT));
-        const scale = names.find((r) => r.mode === m).power;
-        const rank = (r) => Math.round(1e9*r.power/scale);
-        names.sort((a,b) => rank(b)-rank(a) || Number(b.mode === m)-Number(a.mode === m) || modes.indexOf(a.mode)-modes.indexOf(b.mode));
+        const fit = model(all, m), target = m.pair;
+        const names = rankWaves(compare(fit).filter(({ mode, rank }) => mode === m || (rank
+            && difference(motion, span(fit.concat(mode.pair)), target) < DISTINCT)), false, m);
         names.forEach(({ mode }) => listed.add(mode));
         waves.push({ wavevectors: names.map((r) => r.mode.q), firstJudged: selected.get(m).has(names[0].mode), amplitudeA: null });
         return names[0].mode;
@@ -1187,11 +1205,11 @@ const occupiedWaves = (site, element, grid, family, linear, unravel, dims, budge
     if (!reported.length) return { ...answer, outcome: answer.wavevectorNotTold ? 'not_named' : 'not_found' };
     answer.outcome = [...listed].every((m) => isLongWave(m.q)) ? 'long_wave' : 'found';
     if (new Set(leaders).size < leaders.length) leaders = reported;
-    const bars = leaders.map((m) => explained(waveColumns(m.pair, model(leaders, m)), motion));
-    const bar = Math.min(...bars);
-    const names = compare(model(leaders)).filter((r) => !r.judged && !listed.has(r.mode)
-        && r.power > bar*(1+PERCENTILE_RTOL)).map((r) => r.mode.q);
-    if (names.length) answer.strongerNotJudged = { names, than: leaders[bars.indexOf(bar)].q };
+    const bars = leaders.map((mode) => ({ mode, power: explained(waveColumns(mode.pair, model(leaders, mode)), motion) }));
+    const [bar] = rankWaves(bars, true);
+    const names = rankWaves(compare(model(leaders)).filter((r) => !r.judged && !listed.has(r.mode)
+        && r.power > bar.power*(1+PERCENTILE_RTOL))).map((r) => r.mode.q);
+    if (names.length) answer.strongerNotJudged = { names, than: bar.mode.q };
     else if (!answer.wavevectorNotTold && waves.every((w) => w.wavevectors.length === 1)) amplitudes(waves, reported, mean, motion);
     return answer;
 };

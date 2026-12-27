@@ -453,6 +453,44 @@ describe('diffuse order between cells (plan item 4.4; diffuse_order is the refer
 
 describe('site selection before the wave test', () => {
     const text = (name) => fixture.cases.find((box) => box.name === name).text;
+    const cube = Array.from({ length: 64 }, (_, i) => [i >> 4, (i >> 2)%4, i%4]);
+    const shared = (cells, motion, d = 4, workLimit) => {
+        const site = { cells: [...cells, [0,0,d-1]], displacements: [...motion, [0,0,0]], mixed: true, referenceNumber: 1,
+            atomElements: [...cells.map(() => 'Cu'), 'Ni'], elementCounts: { Cu: cells.length, Ni: 1 } };
+        const parsed = { supercell: [d,d,d], latticeVectors: [[d,0,0],[0,d,0],[0,0,d]], sites: [site] };
+        return displacementModulations(parsed, 'Cu', { workLimit }).sharedSites[0];
+    };
+    it('matches the per-atom shuffle test with repeated cells in both fits', () => {
+        const cells = Array.from({ length: 96 }, (_, i) => cube[i%64]).filter((_, i) => i%7);
+        const motion = cells.map((cell, i) => [2,5,9].map((k, j) => .04*Math.sin(i*i+k) + (j === 2 ? .13*(-1)**cell[2] : 0)));
+        // Rank one passes after 9999 draws, rank two stops on draw ten.
+        const limit = 64*12*(2*9999 + 3*10);
+        expect(shared(cells, motion, 4, limit-1).outcome).toBe('too_long');
+        const row = shared(cells, motion, 4, limit);
+        expect(row).toMatchObject({ outcome: 'found', pAnyWave: .0001, waves: [{ wavevectors: [[0,0,.5]] }] });
+        expectClose(row.waves[0].amplitudeA, { vector: [.003840057749,-.004075492469,.131620049164], error: .003311552792 }, 'amplitude');
+    });
+    it('keeps tied names in grid order for a corner and one distant atom', () => {
+        const motion = cube.map(([, , z]) => [0,0,.08*(-1)**z]);
+        const row = shared([...cube, [7,7,7]], [...motion, [.8,0,0]], 8);
+        expect(row).toMatchObject({ pAnyWave: .0001, notJudged: 3,
+            waves: [{ wavevectors: [[0,0,.5],[0,0,.375],[0,.125,.5],[.125,0,.5]] }] });
+    });
+    it('names the fitted wavevector first among equally good names', () => {
+        const cells = [...cube.filter((cell) => cell[2] < 2), [7,7,7]];
+        const row = shared(cells, cells.map((cell) => [0,0,.08*(-1)**cell[2]]), 8);
+        expect(row.waves).toMatchObject([{ firstJudged: true, wavevectors: [[0,0,.5],[0,0,.125],[0,0,.25],[0,0,.375]] }]);
+    });
+    it('uses grid order for symmetric waves and groups near ties from the largest power', () => {
+        const ordered = (sizes) => shared(cube, cube.map((cell) => cell.map((v,k) => sizes[k]*(-1)**v)))
+            .waves.map((wave) => wave.wavevectors[0]);
+        expect(ordered([.08,0,.08])).toEqual([[0,0,.5],[.5,0,0]]);
+        expect(ordered([1,1-.75e-9,1-1.5e-9].map((v) => .08*Math.sqrt(v)))).toEqual([[0,.5,0],[.5,0,0],[0,0,.5]]);
+    });
+    it('does not offer vacancies confined to shared sites', () => {
+        expect(() => displacementModulations(siteDisplacementsFromRmc6f(text('vacancies')), 'Va'))
+            .toThrow(/^no site holds Va; elements: Cu$/);
+    });
     it('charges through the sixth exceedance and clears an unfinished second round', () => {
         const parsed = siteDisplacementsFromRmc6f(text('minority'));
         const expected = displacementModulations(parsed).sharedSites;

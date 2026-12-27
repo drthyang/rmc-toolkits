@@ -1543,6 +1543,29 @@ describe('waves on shared sites', () => {
         expect(tools.analyze_modulations.description).toContain("On a site shared by several elements, each element's own atoms are followed.");
         expect(text(summarizeModulations(box('opposite'))).split(warning)).toHaveLength(2);
     });
+    it('explains directionless sizes once within the result budget', () => {
+        const payload = box('circle');
+        // One long and seven shorter waves fit before the size explanation.
+        const [circle] = payload.sharedSites;
+        const short = { ...circle, outcome: 'found', waves: [{ ...circle.waves[0], wavevectors: [[1/3,0,0]] }] };
+        const sharedSites = Array.from({ length: 8 }, (_, i) => ({ ...(i ? short : circle), site: i+1 }));
+        const result = summarizeModulations({ ...payload, sharedSites });
+        const message = toolMessage(result, { budget: MODULATION_RESULT_BUDGET, ref: 'r1' });
+        expect(message.content.match(/A size without a direction/g)).toHaveLength(1);
+        expect(message.content).toContain('peak on a line or ≈1.4× a circle’s radius');
+        expect(message.data.shared_sites).toHaveLength(8);
+        expect(message.content.length).toBeLessThanOrEqual(MODULATION_RESULT_BUDGET);
+    });
+    it('keeps the Fourier rows when a shared size fills the remaining space', () => {
+        const payload = box('second_site');
+        const elements = ['Cu', 'O'].map((element, i) => ({ ...payload.elements[0], element, sites: 40,
+            siteRefs: Array.from({ length: 40 }, (_, j) => 2 + 40*i + j) }));
+        const result = summarizeModulations({ ...payload, elements, sharedSites: [box('circle').sharedSites[0]] });
+        const message = toolMessage(result, { budget: MODULATION_RESULT_BUDGET, ref: 'r1' });
+        expect(message.data.elements).toEqual(result.data.elements);
+        expect(message.data.shared_sites).toEqual(result.data.shared_sites);
+        expect(message.content.length).toBeLessThanOrEqual(MODULATION_RESULT_BUDGET);
+    });
     it('names alternatives and marks an unjudged leader', () => {
         expect(say({ waves: [wave(a,ac,c)] })).toContain('most like q = (½, 0, 0); (½, 0, ½) and (0, 0, ½) cannot be ruled out. No amplitude is given, because the wavevector is not certain.');
         expect(say({ waves: [{ ...wave([.5,1/3,0],a), firstJudged: false }] })).toContain('most like q = (½, ⅓, 0) (this wavevector itself could not be judged); (½, 0, 0) cannot be ruled out.');
@@ -1641,14 +1664,15 @@ describe('answer checks for shared sites', () => {
         const result = rulesFor({ ...miss, outcome }, 'Site 1 is disordered.');
         expect(result).toEqual(['below_limit','not_testable'].includes(outcome) ? ['disorder'] : []);
     });
-    const verify = (payloads, sentence, supercell = [6,6,6]) => {
+    const audit = (payloads, sentence, supercell = [6,6,6]) => {
         const context = { structure: { supercell, elements: { Cu: 1, Ni: 1, O: 1 } } };
         const check = createVerification({ context, offered: [] });
         const record = (name, facts) => check.record({ name, ...toolResult({ facts }) }, () => ({ data: null }));
         record('list_sites', { sites: [{ ref: 1, element: 'Cu', elements: ['Cu','Ni'], split: true, flat: false }] });
         for (const payload of payloads) record('analyze_modulations', summarizeModulations(payload).facts);
-        return check.judge(sentence).done.audit.map((finding) => finding.rule);
+        return check.judge(sentence).done.audit;
     };
+    const verify = (...args) => audit(...args).map((finding) => finding.rule);
     const skipped = (outcome) => ({ ...base.sharedSites[0], outcome, waves: [], pAnyWave: null });
     it.each(['not_testable','not_named','too_long'])('keeps the box check with %s', (outcome) => {
         const payload = { ...base, sharedSites: [skipped(outcome)] };
@@ -1665,6 +1689,45 @@ describe('answer checks for shared sites', () => {
         const payload = modulationsFixture.cases.find((item) => item.name === 'first_site').expected[0];
         return { ...payload, elements: [{ ...payload.elements[0], element }], sharedSites: [] };
     };
+    const firstSite = modulationsFixture.cases.find((item) => item.name === 'first_site').expected[0];
+    it.each(['is not tested', 'was not assessed', 'has not been tested', 'cannot be tested', 'could not be determined', 'is unknown', 'is not known'])(
+        'does not infer order from a neighbour test that %s', (phrase) => {
+            expect(verify([firstSite], `Order between neighbouring cells ${phrase} on shared sites.`)).toEqual([]);
+        });
+    it.each(['Order between neighbouring cells is found; site 2 was not tested.', 'Neighbouring cells are ordered.'])(
+        'checks an assertion of neighbour order: %s', (claim) => {
+            expect(verify([firstSite], claim)).toContain('correlated-motion');
+        });
+    const alongA = names([.5,0,0]), alongB = names([0,.5,0]);
+    const both = { waves: [...alongA.waves, ...alongB.waves] };
+    it.each(['Cu on site 1 shows cell doubling at q = (1/2, 0, 0) and q = (0, 1/2, 0).',
+        'Cu on site 1 shows doubling along a and along b.', 'The cell doubles along a and b.'])(
+        'accepts separate waves supporting each doubling: %s', (claim) => {
+            expect(rulesFor(both, claim)).toEqual([]);
+            expect(rulesFor(alongA, claim)).toContain('superstructure');
+        });
+    it('keeps the stated axes and the box constraint when there are several directions', () => {
+        expect(rulesFor(both, 'Cu shows cell doubling along b at q = (1/2, 0, 0).')).toContain('superstructure');
+        expect(verify([base], 'Cu shows doubling along a and along b.', [6,5,6])).toContain('cell-doubling');
+    });
+    it('leaves just the untested point unchecked in a list', () => {
+        const patch = { ...alongA, untested: [long], notJudged: 1 };
+        expect(rulesFor(patch, 'Cu has order at q = (1/2, 0, 0) and q = (0, 1/6, 0).')).toEqual([]);
+        expect(rulesFor(patch, 'Cu has order at q = (1/3, 0, 0) and q = (0, 1/6, 0).')).toEqual(['superstructure']);
+    });
+    it.each(['1/3', '1/2'])('checks both names when the first component is %s', (first) => {
+        const payload = { ...base, sharedSites: [{ ...base.sharedSites[0], ...alongA }] };
+        const claim = `Cu on site 1 has order at q = (${first}, 0, 0) and q = (0, 1/3, 0).`;
+        const [finding] = audit([payload], claim);
+        expect(finding?.rule).toBe('superstructure');
+        expect(finding.text).toContain('(0, 0.333, 0)');
+        if (first === '1/3') expect(finding.text).toContain('(0.333, 0, 0)');
+        else expect(finding.text).not.toContain('(½, 0, 0)');
+    });
+    it.each(['too_long', 'not_testable'])('reports a completed call that returned %s', (outcome) => {
+        const [finding] = audit([{ ...base, sharedSites: [skipped(outcome)] }], 'Site 1 is disordered.');
+        expect(finding.text).toContain('analyze_modulations ran but could not test Cu on site 1');
+    });
     it('keeps single-site references across calls', () => {
         expect(verify([ordinary('O'), base], 'O on site 2 shows cell doubling.')).toContain('superstructure');
         expect(verify([ordinary('O'), base], 'Cu on site 1 shows cell doubling.')).toEqual([]);

@@ -2244,7 +2244,8 @@ its result are unchanged. Otherwise the following two analyses run separately.
   keeps the moving-site count in `sites` and lists only those sites in `siteRefs`.
   The summary uses those numbers for `sites` and names the sites before the findings.
 - On each shared site, take each real element's occupied cells separately. Subtract the mean
-  Cartesian position of just those atoms on that site. Empty places contribute no rows.
+  Cartesian position of just those atoms on that site. Atoms sharing a site number and cell
+  each contribute one observation, including in the shuffle. Empty places contribute no rows.
   A single atom fixes its own mean and leaves no independent displacement. It gives
   `not_testable` before the RMS check.
   The test never compares element means, combines different shared sites, or tests correlations
@@ -2284,8 +2285,8 @@ limit $\alpha/(ES)$. The following steps apply to one element and site.
    then by wrapped cell, comparing $z,y,x$ in that order. No site number or input row number
    enters the seed. Keep the first passing maximum's probability throughout. It refers to
    a pattern anywhere on the grid, never to the selected name.
-5. Of the points that pass, choose the one explaining the most motion (ties within $10^{-9}$
-   relative go in grid order). If an unjudged point explains more and remains necessary
+5. Of the points that pass, choose the one explaining the most motion.
+   If an unjudged point explains more and remains necessary
    after fitting the chosen point by the difference test below, fit the strongest such
    point instead and leave its name unreported. Repeat on the residuals. Stop at the first
    failed test, below 0.0001 Å RMS, or after six fits including unnamed ones. At six, warn that
@@ -2303,6 +2304,12 @@ limit $\alpha/(ES)$. The following steps apply to one element and site.
    all lists that explains more additional motion than that bar ($10^{-9}$ relative tolerance).
    The comparison names the point setting the bar.
 
+**Ties.** For every ranking in steps 5–7, first sort by the exact value, largest first
+(or smallest first when dropping a wave or setting the bar). Start a group at the next
+unused value $v$ and include successive values within $10^{-9}|v|$ of $v$. Use increasing
+grid index inside the group, after $A$ itself in step 6. Comparing to the first value
+prevents a chain of near ties from joining widely separated values.
+
 **Difference test.** Test the extra columns of $A$ after fitting the other waves and any
 replacement. Use the same $z$, with the scatter in $V$ now taken from each atom's residual
 in the joint fit divided by $1-h_i$ before squaring, where $h_i$ is joint leverage
@@ -2316,7 +2323,9 @@ The 3 is a rule of thumb, not a chance limit.
 stronger unjudged pattern and a full-rank joint fit including the mean. A wave
 $C\cos(2\pi q\cdot c)+S\sin(2\pi q\cdot c)$ has size
 $a=\sqrt{|C|^2+|S|^2}$. For motion along one direction this is the peak of the continuous
-wave. No atom need reach it. Circular motion of radius 0.100 Å gives 0.141 Å.
+wave. No atom need reach it. For circular motion the size is $\sqrt{2}$ times the radius,
+so a radius of 0.100 Å gives 0.141 Å. The summary explains this once when it gives a size
+without a direction.
 For doubling $S=0$ and the result includes the signed Cartesian vector $C$.
 With $P$ the pseudoinverse of the joint design and $e_i$ the joint residual,
 the squared error is $\sum_i[(P_{Ci}C+P_{Si}S)\cdot e_i/a]^2/\max(1-h_i,10^{-9})$.
@@ -2339,8 +2348,9 @@ lengths rule out doubling along those axes independently of any wave test.
 The summary rounds amplitudes to six decimal places, displays three in prose, and shortens
 long name lists for the character budget, recording `wavevectors_omitted` or `names_omitted`
 beside a shortened list. The answer checks use the full lists, matching a
-specific $q$ up to sign and reciprocal lattice translations. A short candidate can support
-cell enlargement and a zone-boundary candidate can support doubling. A denial at a specific $q$ conflicts only with a wave assigned unambiguously there. Untold patterns and
+specific $q$ up to sign and reciprocal lattice translations. Each named point is checked
+separately. A short candidate can support cell enlargement. Different zone-boundary points
+can support doubling along different axes in the same sentence. A denial at a specific $q$ conflicts only with a wave assigned unambiguously there. Untold patterns and
 untested points cannot settle a claim.
 
 **Limits and calibration.** Atoms moving together without a wave, including ordinary thermal
@@ -2625,9 +2635,11 @@ carries neither the orthorhombic cell doubling nor a cluster distortion beyond i
 matrix) and the diffuse regression: 0.02 s (numpy) and 0.1 s (port; 0.05 s before F1 and 4.4) for
 52 sites on a 10³ grid.
 
-On a shared site with $n$ occupied cells out of $N$, each shuffle sorts $n$ hashed keys
+For $n$ atoms of one element on a shared site in $N$ cells, each shuffle sorts $n$ hashed keys
 and transforms $3+K$ real fields for a fit of rank $K$. These are the three residual
 components and the squared length times each fit row, with the constant row scaled to one.
+Each field sums contributions at the same cell. In particular, sum the individual squared
+lengths, and use each atom's weight once in the fit's Gram matrix.
 The values at zero, $q$ and $2q$ give the projections and the weighted scatter. For fixed
 rank, the transforms cost $O(N\log N)$ in Python and $O(N(N_a+N_b+N_c))$ for the separable
 direct transforms in the browser, which pack two fields together. A round uses up to
@@ -2646,7 +2658,8 @@ and rank one this allows 500,000 shuffles. This deterministic estimate targets a
 a minute under Node, leaving room for the Fourier calculation and fitting in the
 120-second call. Other work and machine speed still affect elapsed time.
 
-Process elements in name order and their sites in reference order. If a round runs out
+Process elements in name order and their sites in increasing site-number order, independent
+of where their atoms appear in the file. If a round runs out
 of work units before a decision, discard that question's partial results. It and every
 later question give `too_long`, with no probability or waves. Earlier answers and the
 whole Fourier part remain available. A call for all elements may leave more sites
