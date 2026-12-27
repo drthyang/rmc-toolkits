@@ -10,7 +10,9 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ModelSummary from '../ModelSummary';
-import { MAX_SYMMETRY_SITES } from '../../symmetryModel';
+import { bcc, fillingBox } from '../../__tests__/fixtures/fillingBox';
+import { fillingHelp, fillingNotes } from '../../siteFillingText';
+import { describeSymmetry, MAX_SYMMETRY_SITES } from '../../symmetryModel';
 
 const decode = (html) => html
     .replace(/&#x27;/g, "'")
@@ -35,6 +37,15 @@ const tooManySites = () => {
 };
 
 describe('Detected SG card', () => {
+    it('shows the filling limit and the mixed sites beside the ladder', () => {
+        const structure = fillingBox(bcc, [{ Cu: 125 }, { Cu: 50 }]);
+        const text = decode(renderToStaticMarkup(<ModelSummary structure={structure} />));
+        expect(text).toContain(fillingHelp);
+        const notes = fillingNotes(describeSymmetry(structure));
+        expect(notes).toHaveLength(2);
+        for (const note of notes) expect(text).toContain(note);
+    });
+
     it('shows why a structure was not analysed instead of a NaN fit', () => {
         const html = decode(renderToStaticMarkup(<ModelSummary structure={tooManySites()} />));
         expect(html).not.toMatch(/NaN/);

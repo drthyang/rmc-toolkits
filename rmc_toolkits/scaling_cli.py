@@ -61,16 +61,22 @@ from .parsers import (
 )
 from .scaling import (
     MIN_AUTO_WINDOW,
+    PLAIN_FIT_TOLERANCE,
     R0_WINDOW_MARGIN,
     RHO0_SEED,
+    SCALE_PULL_WARN,
     ScalingConfig,
     ScalingResult,
     auto_enforcement_cutoff,
     autoscale,
+    crop_sq,
     detect_first_peak_onset,
     diagnostics_summary,
     estimate_rho0,
+    plain_fit_scale,
+    rows_below_filter_cutoff,
     scale_pipeline,
+    scale_pull_estimate,
     validate_enforcement,
 )
 from .scattering import faber_ziman, number_density_from_mass_density
@@ -785,6 +791,51 @@ def _write_outputs(
     )
 
 
+def _scale_warnings(
+    a: float,
+    pull: Optional[float],
+    plain: Optional[float],
+    lorch: bool,
+    density_estimated: bool = False,
+) -> "list[str]":
+    """What the report says about a fitted scale that may be off; no number changes.
+
+    When the robust and the plain fit disagree only that is said: the size of
+    the pull assumes a fit whose low-r rows count.
+    """
+    if plain is not None and abs(a / plain - 1.0) >= PLAIN_FIT_TOLERANCE:
+        # A --no-robust run would also estimate its own density.
+        source = "plain fit at the same density" if density_estimated else "--no-robust"
+        return [
+            f"with --lorch the robust and the plain fit disagree: a = {a:.4g} (used) "
+            f"and {plain:.4g} ({source}). At least one of them is off: check the scale "
+            "another way before you use it"
+        ]
+    if pull is None or pull < SCALE_PULL_WARN:
+        return []
+    size = "20% or more" if pull >= 0.2 else f"about {pull:.0%}"
+    advice = "" if lorch else ". Compare with --lorch"
+    return [
+        f"noise or cut-off ripples probably pull this scale down by {size} "
+        f"(a rough estimate; the scale is not corrected){advice}"
+    ]
+
+
+def _window_warning(result: ScalingResult) -> "list[str]":
+    """A hand-set low-r window with fitted rows where the Fourier filter acts."""
+    below, rows = rows_below_filter_cutoff(result)
+    if below == 0:
+        return []
+    some = "all" if below == rows.size else "some"
+    cutoff = result.provenance["config"]["r_cutoff"]
+    larger = " (this needs a larger --rmax)" if result.r[-1] <= cutoff + 1e-9 else ""
+    return [
+        f"{some} of the low-r points in the fit ({rows[0]:g} to {rows[-1]:g} A) lie below "
+        f"r_cutoff = {cutoff:g} A, where the Fourier filter hides the misfit: the scale can "
+        f"be far off. Start the window above r_cutoff{larger}"
+    ]
+
+
 def _print_report(
     result: ScalingResult,
     summary: "dict[str, Any]",
@@ -795,6 +846,7 @@ def _print_report(
     n_points: int,
     enforcement_note: Optional[str] = None,
     config: Optional[ScalingConfig] = None,
+    scale_warnings: Sequence[str] = (),
 ) -> None:
     mode = "manual (fixed a, b)" if manual else f"auto ({summary.get('c1_mode', 'fit')})"
     print(f"Auto StoG (rmc-toolkits {__version__})")
@@ -831,6 +883,8 @@ def _print_report(
             "recoverable from this data alone (missing low-Q information); "
             "validate the scale externally"
         )
+    for warning in scale_warnings:
+        print(f"  WARNING   : {warning}")
     if summary.get("rmax_beyond_alias_limit"):
         print(
             f"  WARNING   : rmax = {config.rmax if config is not None else float('nan'):g} A "
@@ -1058,6 +1112,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         summary["c1_mode"] = result.provenance.get("c1_mode_effective", "manual")
         if not manual and config.amplitude_criterion == "fz":
             summary["c1_mode"] += ", FZ-limit amplitude"
+        scale_warnings: "list[str]" = []
+        if not manual and config.amplitude_criterion == "density":
+            scale_warnings = _window_warning(result)
+            pull = None
+            # A density estimated from the same data has its own, unseen error.
+            if rho0_estimate is None:
+                pull = scale_pull_estimate(result, config, crop_sq(q, sq, config, sigma)[2])
+            if pull is not None:
+                summary["scale_pull_estimate"] = pull
+            if not scale_warnings:
+                scale_warnings = _scale_warnings(
+                    result.a,
+                    pull,
+                    plain_fit_scale(q, sq, config, sigma),
+                    config.lorch,
+                    density_estimated=rho0_estimate is not None,
+                )
         payload = {
             "tool": "rmc-autoscale",
             "rmc_toolkits_version": __version__,
@@ -1076,6 +1147,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "outputs": {key: str(path) for key, path in targets.items()},
             "rho0_estimate": rho0_estimate,
             "diagnostics": summary,
+            "scale_warnings": scale_warnings,
             "provenance": result.provenance,
         }
 
@@ -1086,6 +1158,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             n_points=int(result.provenance["n_q_points"]),
             enforcement_note=auto_note,
             config=config,
+            scale_warnings=scale_warnings,
         )
         return 0
     except CliError as exc:

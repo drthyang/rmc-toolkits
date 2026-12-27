@@ -18,6 +18,7 @@ import distortionFixture from './fixtures/distortion_fixture.json';
 import { CLUSTER_BECAUSE, clusterDistortion } from '../workers/clusters';
 import { MODULATION_BECAUSE, SIGMA_MAX } from '../workers/modulations';
 import { coordinationSummaryOf } from '../workers/triplets';
+import { detectMethod, detectDescription } from '../siteFillingText';
 import { checkText, toolDescription } from '../llm/copilot/method';
 import { buildClarifier } from '../llm/copilot/clarify';
 import { toolResult } from '../llm/copilot/tools';
@@ -1162,7 +1163,8 @@ describe('the engine tools\' method advice: what arm C reads without it', () => 
         expect(toolDescription(tools.compute_bond_angles, 'full')).toMatch(/tetrahedron\. Use the whole first coordination shell \(find_gr_peaks' first_shell\.window_A\): /);
         expect(toolDescription(tools.analyze_clusters, 'full'))
             .toContain('in the average structure (take the window from find_gr_peaks: first_shell.window_A of that element pair). Every cluster');
-        expect(toolDescription(tools.detect_symmetry, 'full')).toMatch(/Wyckoff orbits\. Compare tolerances to see which symmetry the local distortion breaks\. Does not change the card\.$/);
+        const [{ after, text }] = detectMethod;
+        expect(toolDescription(tools.detect_symmetry, 'full')).toBe(detectDescription.replace(after, after + text));
         // The refusal stays stated in arm C: on window_confirmed.
         expect(tools.compute_bond_angles.parameters.properties.window_confirmed.description).toMatch(/A window that cuts the coordination shell is refused unless it is set\./);
         // polyhedral_distortion: what it computes alone in arm C; where the

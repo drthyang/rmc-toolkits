@@ -82,16 +82,15 @@ export function geometricMedian(points, { iterations = 200, tolerance = 1e-12 } 
 export function symmetryShifts(structure, parentTol = 0.2) {
   const analysis = analyseSymmetry(structure, parentTol);
   if (!analysis || analysis.skipped) return analysis;
-  const { A, sg, found } = analysis;
-  const parent = { spaceGroup: sg.spaceGroup, spaceGroupNumber: sg.spaceGroupNumber ?? null, pointGroup: sg.pointGroup, tolerance: parentTol };
+  const { A, sg, basis, found } = analysis;
+  const parent = { ...analysis.fillings, spaceGroup: sg.spaceGroup, spaceGroupNumber: sg.spaceGroupNumber ?? null, pointGroup: sg.pointGroup, tolerance: parentTol };
   if (!sg.ops?.length || !found.length) return { parent, sites: [], origin: [0, 0, 0] };
-  const basis = structure.basis;
   const raw = [];
   found.forEach((orbit, orbitIndex) => {
     const members = orbit.index.map((k) => ({
       pos: basis[k].mean ?? basis[k].frac,
       cov: basis[k].covFrac ?? ZERO3(),
-      weight: basis[k].count ?? 1,
+      weight: basis[k].count,
     }));
     const { x } = averageOrbit(sg.ops, members, A, parentTol);
     members.forEach((member, j) => {

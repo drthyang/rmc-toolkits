@@ -226,18 +226,17 @@ through `useCopilotRun.js` in the app and `openRunFolder.js` in the validation h
 **The visibility toggle is asymmetric.** The Dashboard and the run module share the plot list
 (`dashboardPlotFiles`: every file passing `isDashboardPlotFile`, in `compareDashboardPlotFiles`
 order) and the χ² history (`chartedRValueFile`: the r_value logs not in `hiddenPlotPaths`). The
-Copilot is handed the *unfiltered* list as `plotFiles` but the history of the visible logs as
-`rValueFile`. Consequence: **hiding a plot on the Dashboard does not remove it from `datasets` or
-`pair_correlations`, but hiding an R-value log silently removes it from `convergence` (its terms and
-total in `last_10pct` too) and from the watchdog.**
+Copilot gets the *unfiltered* list as `plotFiles`, so hiding a plot leaves `datasets` and
+`pair_correlations` intact. The visible logs select the run for `rValueFile`, `convergence` and
+the watchdog. In a picked folder or the Demo, hiding a log also removes its rows from the history.
 
 **Flask mode: the plot data comes from `/api/plot/data`.** A picked folder's files are parsed up front
 (`parseDashboardPlotFile`), so they carry `plotData`. A server folder's charts fetch their own data,
 so once the Copilot is open the Dashboard fetches every plot file's payload too, hidden ones included,
-and attaches `plotData` (or `parseError`) to the files it publishes. Both go through
-[`plotDataCache.js`](../../web_app/frontend/src/plotDataCache.js): one request per file and version,
-whoever asks first, with masked points (JSON `null`) back to `NaN`. The χ² history is fetched once,
-for the charted log: the server concatenates every log of its run (`related_r_value_logs`), so only
+and attaches `plotData` (or `parseError`) to the files it publishes. The charts, Copilot and
+watchdog share each read through [`plotDataCache.js`](../../web_app/frontend/src/plotDataCache.js).
+Masked points (JSON `null`) become `NaN` again. Only the charted log is requested for χ².
+For that log, the server concatenates every log of its run (`related_r_value_logs`), so only
 that log carries `plotData` and `chartedRValueFile` takes the one history as it is. Hidden logs are
 therefore still in a server folder's `convergence`, as they are in its chart. For the same files the
 run module then gives the browser path's tools and run context, and `flaskCopilotRun.test.jsx` checks
@@ -422,8 +421,12 @@ site lists. The ladder itself is always computed up to a maximum tolerance of **
   On the demo (1000 copies, $u \approx 0.23$ Å) it is 0.031 Å — exactly where F-43m first holds, so
   the P1 → Cm → Cmm2 → P-42₁m rungs below it are not evidence of a distortion. The folded average also
   cannot show order that enlarges the cell (the system prompt says so).
-- `sites` — one entry per Wyckoff orbit:
-  `{element, multiplicity, wyckoff?, site_sym?, frac?, mean_disp_A?, max_disp_A?}`, where
+- `position_only_group` gives the position-only symbol when the filling test lowers the group and
+  two sites of one name can be shown to differ (run-dashboard.md, Step 12).
+- `sites` has one entry per Wyckoff orbit
+  `{element, multiplicity, filling?, wyckoff?, site_sym?, frac?, mean_disp_A?, max_disp_A?}`.
+  - `filling` gives pooled fractions per real element and `empty` for both missing copies and
+    listed `Va` atoms. Only mixed or vacancy-bearing orbits carry it (run-dashboard.md, Step 14).
   - `multiplicity` = `orbit.size`, the number of basis sites in the orbit;
   - `wyckoff` = the naming-cell multiplicity and letter
     (`` `${orbit.wyckoffMultiplicity ?? orbit.size}${orbit.wyckoff}` ``, e.g. `"16e"`), present only
@@ -1302,40 +1305,48 @@ overrides them — `useWatchdog` calls `significantChange(prev, next)` with no t
 
 ### Step 15 — Watchdog scheduling and badge semantics
 
-[`llm/watchdog/useWatchdog.js`](../../web_app/frontend/src/llm/watchdog/useWatchdog.js) runs only when
-`settings.watchdogEnabled` is true (default **false** — the badge renders nothing otherwise) and the
-history has ≥2 points.
+[`llm/watchdog/useWatchdog.js`](../../web_app/frontend/src/llm/watchdog/useWatchdog.js) judges the
+history when `settings.watchdogEnabled` is true (default **false**) and the history has ≥2 points.
+For a server folder the enabled badge shares the chart's
+`/api/plot/data` request (Step 1), even with the chart collapsed and the Copilot closed.
+A picked folder and the Demo supply the parsed history directly.
 
-- **`'off'` is a distinct status from `'unknown'`.** When the watchdog is disabled or the history has
-  fewer than 2 points the hook returns the literal `{status: 'off', source: 'heuristic', note: null,
-  lastCheckedAt: null}` — that is what the badge renders against. `'unknown'` is what
-  `classifyRun()` returns for a history too short to judge and is only ever seen as the hook's *initial*
-  state.
-- **No timers of its own.** It observes the `rValueFile` prop, which the existing 3-second Live Data poll
-  already refreshes. The effect is keyed off *content* — its dependency array is
-  `[enabled, nSteps, lastValue, baseUrl, model, apiKey, watchdogIntervalMin, column]` — not object identity,
-  because Live Data produces a fresh object on every poll. **Blind spot:** a history whose *length and
-  final value* are unchanged but whose interior changed does not re-classify. During Live Data this is a
-  real (if brief) staleness window.
+- **`'off'` hides the badge.** This applies while disabled or without two points.
+  `'unknown'` displays Watching when the history cannot be judged.
+- **Opening a run.** A log with neither `plotData` nor `parseError` clears the note and
+  record of the last request. A picked folder's files must match its `runId`.
+  With only one visible server run, the badge and note stay through a failed model re-read.
+  With several visible runs and a model file, the badge waits for the model to select one.
+  A failed first read uses the charted run. A failed re-read of a known model hides the
+  badge while the choice still depends on that file.
+- **Live Data.** While enabled, the badge keeps the same run's verdict during a log save.
+  After a save while disabled, it waits for the current history. The previous request
+  still counts towards the interval. If any reader recovers a failed history, the other
+  readers take that answer for the same path and version.
+- **Rewrites.** The badge judges each history it receives, even if only inner rows changed.
+  A change of verdict makes a note due. With the same verdict, the interval must have
+  elapsed and the summary must pass `significantChange()` against the last attempt.
+  Live Data can miss a rewrite that preserves the file's size and modification time.
 - **The badge says what it judged.** With the logs' χ² terms (2026-10-24) it judges every term and
   their total (`classifyRun`, Step 14) and reads `Improving`, its tooltip "every χ² term of the .log and
   their total: converged only when none still falls beyond its noise over the last tenth"; for a log that
   names no columns it judges the last column alone and names it, `X_ray_(R)1: Improving`, its tooltip
   "χ² of X_ray_(R)1 only, not the total" (`WatchdogBadge.jsx`, `useWatchdog`'s `allTerms` and `column`).
-- **The badge status is always the heuristic.** `classifyRun()` runs on every change and sets the
-  badge for free. The LLM's parsed `status` is discarded; only `parsed.note` (or, if the format was
+- **The badge status is always the heuristic.** `classifyRun()` sets the verdict. The hook discards
+  the LLM's parsed `status`. Only `parsed.note` (or, if the format was
   ignored, the first 200 characters of the raw reply) becomes the tooltip, with `source` flipping to
-  `'llm'`. When the heuristic status *flips*, the existing LLM note is cleared to `null` and `source`
-  reverts to `'heuristic'` until the next model reply lands.
+  `'llm'`. A verdict change discards the previous note. A pending reply is used only for
+  its verdict. When the request settles, the hook checks the current verdict again.
 - **The LLM branch needs a configured endpoint.** Beyond `watchdogEnabled`, it requires both `baseUrl`
   **and** `model` to be non-empty, plus no request already in flight.
-- **Throttle.** A model call is made only when the heuristic status *changed* since the last call, **or**
-  when `watchdogIntervalMin` (default **5** minutes) has elapsed *and* `significantChange()` is true. A
-  single in-flight guard prevents overlap, and the attempt timestamp is recorded even on failure so a
-  dead server is retried on the throttle schedule rather than every poll.
-- **Failures are silent by design** — an unreachable server leaves the heuristic badge in place. The
-  in-flight request is aborted **only on unmount** (`useEffect(() => () => abortRef.current?.abort(), [])`);
-  nothing cancels it when the settings change mid-request.
+- **Throttle.** A new run, address or model gets a first call. The first run counts at once.
+  Another run must stay charted for 100 ms. A later call is due when the verdict changes,
+  or when `watchdogIntervalMin` (default **5** minutes) has elapsed *and*
+  `significantChange()` is true. Even a failed attempt counts towards the interval.
+- **A failed note request** leaves the verdict and any note for it in place.
+  Opening a run, changing the run, address, model or key, or unmounting the badge
+  cancels the pending request. The hook waits
+  two seconds after the last edit of the address, model, key or interval before asking.
 
 ---
 
@@ -1471,8 +1482,8 @@ not answer as asked". A tool is offered only when its inputs exist.
 | `analyze_displacement_directions(site_ref \| element, frequency?)` | same | worker `orientation` / `/api/pca/orientation`, `geometry: false` | used / rejected points; peak enhancement, count, expected and calibrated `peakSignificance`; peak direction as a Cartesian unit vector, as `[u v w]` (direct lattice, $M^{-T}d$ scaled to max \|component\| = 1, sign kept, since the map is not antipodally folded) and as angles to a, b, c, with the peak cell's radius `radius_deg` (the engine's `peakCellRadiusDeg`: the largest angle from the cell's centre to its corners, so the direction is named only to within it; 37.4° at ν = 1, 19.3–20.9° at ν = 2; plan item 2.5); `mapSignificance`; antipodal asymmetry, its z and flag; orientation-tensor eigenvalues, anisotropy and its Bingham significance; the principal axis `[u v w]` (`crystalOrientationRows`); `peak.tier`, the peak's tier (`directionTier`, the displacement-anisotropy interview, 2026-10-24: **finding** at ≥ 3σ unrounded, ≥ 1.2× isotropic (`DIRECTION_FINDING_ENHANCEMENT`) and held at the neighbouring resolution; **hint** at ≥ 3σ under 1.2×, at 2.5–3σ (`DIRECTION_HINT_SIGMA`), or not held; **none** below 2.5σ); `neighbour` `{frequency, significance_sigma, enhancement, radius_deg, apart_deg, holds}`, the engine's peak at the neighbouring resolution (`neighbourFrequency`: ν − 1, ν + 1 at ν = 1), asked only for a candidate (≥ 3σ, ≥ 1.2×: `directionCandidate`) at the engine's own resolution (no `frequency`, or the recommended one); a call at Auto ± 1 (the one the displacement-anisotropy skill asks for) reads the Auto ν itself as the other of the pair. The peak *holds* there when its own peak test passes (≥ 3σ, Šidák over its own cells) and the two peak directions, taken as axes, lie within the sum of the two cells' radii (`directionHolds`): every direction a cell takes lies within its radius, and an axis rather than a sense because a two-well site puts its peak on either well from one tiling to the next (dev-jahn-teller's F, 148° apart at ν = 1 and 2). ν − 1 because the engine's resolution is the finest whose cells keep ≥ 12 points each: ν + 1 would go below its own floor. At a `frequency` neither the Auto ν nor beside it a candidate is a hint (`not_auto`) | warn: < 100 vectors; ok: a finding, "Preferred direction (a finding): [u v w] ± R°, the cell radius at ν = n; … it holds: at ν = n − 1 the peak is xσ, y° from it as an axis (the two cells' radii z°)" — and, where the cell is wider than `LOW_INDEX_CONE_DEG` (15°; `directionResolved`, every cell at ν ≤ 2), "not resolved finer than R° (over 15°), so it names no <100>, <110> or <111> family"; note: a hint, "A hint of a direction, not a finding: …" with why (2.5–3σ, under 1.2×, not held, not at the engine's resolution); note: below 2.5σ, "No preferred direction: … nothing to report" (until 2026-10-24: ok at peak ≥ 3σ, note below); note: map test undefined; ok: map ≥ 3σ, said as *anisotropic* and, without a finding, "not a preferred direction, which needs a finding of the peak test" (with an unresolved finding, the peak "places the preferred direction only to within its cell") (any anisotropic Gaussian ellipsoid passes the map test: the validation's thermal-only O, peak 2.3σ, map 7.2σ; review L3); note: tied peak cells; note: significant ± asymmetry; warn: parse warning; note: an element pooled over > 1 site (the site count from the basis) — where their local axes differ, as for the four vertices of a tetrahedral cluster, a per-site preference cancels, so an isotropic pooled map is not evidence against a per-site or cluster distortion |
 | `compute_bond_angles(end1, apex, end2, r12_min, r12_max, r23_min?, r23_max?, bin_width = 1)` | same | worker `triplets` / `/api/triplets` (`APP_MAX_ANGLES` applies) | angle count, central atoms, mean ± sd; ≤ 3 modes (local maxima of a 5-bin running mean of the counts, each with the share of angles within ± 7.5°); the distribution in 18 bins of 10° (the engine's bins shared by overlap), raw and sin θ-corrected ($S_j = (N_j/N)\,/\,[(\cos\theta_j - \cos\theta_{j+1})/2]$, 1 for random directions); for an A–B–A triplet in one window that holds the whole shell (its CN the shell's within the CN margin; with no shell to compare, not cut by the counts) and a mean coordination within half an atom of 6 (`cnMatches`), the share and mean angle below and above 135° against an ideal octahedron (80 % cis at 90°, 20 % trans at 180°), of 4, the share within 15° of 109.47°; mean bond length, its sd from the engine's 40-bin length histogram, and unique bonds per window; coordination histogram, mean, modal count, `modal_share` and `unbonded_share` (the engine's `coordinationSummary`, information since 2026-10-19); `shell_ab` (and `shell_bc` for a B–C window of its own), each window against the run's first shell of its pair (`window()`): the shell's `window_A` and `cn`, the window's `cn_in_window` from the partial g(r), what it `holds`, absent where the run reads no shell for the pair; `facts.coordination.whole_shell` is that whole-shell reading | fail: 0 angles ("widen the window": find_gr_peaks' first_shell.window_A); a window that cuts its shell by the one cut rule (`windowCut`, the Workbench's; approved by the user, 2026-10-19), for each of its `shellWindows` (A–B, and B–C with a window of its own): it meets the shell and holds fewer partner atoms than the whole shell by ≥ max(0.5, 15 % of its CN), named by path ("it holds 3.75 Se per Ta (shell_ab.cn_in_window) of the shell's 6 (shell_ab.cn, in shell_ab.window_A)"), whatever the counts; only with no shell to compare (no partials, no closed shell, no density, a window apart from the first shell), the counts: > 50 % of central atoms with no A–B bond, else < 60 % with the most common A–B bond count (`countsCut`, the rule until 2026-10-19) — **refused** (fail) unless `window_confirmed`, the modes, mean, sd and histograms withheld (the coordination-shells skill's firm rule), else a warn "kept: the user chose this window"; no note for a count spread under a passing margin (on the dev windows a whole shell running into the next, or a window within 15 % of its shell's CN); note: raw counts deplete 180° (with the octahedron split); warn: parse warning; ok otherwise. Refused before running: min ≥ max, an r23 bound without its pair |
 | `polyhedral_distortion(centre, ligand, r_min, r_max, window_confirmed?)` | a browser-loaded run or Flask mode | worker `distortion` / `/api/distortion` (Step 21; `rMax` ≤ 8 Å, `APP_MAX_BONDS` = 10⁶) | `pair`; `window_A`; the coordination counts, mean, modal count, `modal_share` and `unbonded_share` (the engine's `coordinationSummary`, as `compute_bond_angles`); `shell`, the window against the run's first shell of the pair (`window()`, absent where the run reads none); `measured` (the most common count n among centres with a ligand, its `shape` — octahedron, tetrahedron or "n-coordinated (no ideal polyhedron)" —, centres, polyhedra, skipped); `configuration`: `bond_length_A` (mean, sd), `distortion_index` and, for octahedra and tetrahedra, `quadratic_elongation` and `angle_variance_deg2` (mean, sd, p10, median, p90; DI and σ²θ to 3 s.f., ⟨λ⟩ to 4 decimals, spreads to 2 s.f.), and for octahedra `trans_angle_deg` (mean, sd, 0.1°); `average_structure`: `polyhedra`, the same indices as mean and sd over its polyhedra of count n, `bond_ladder_A` (their sorted bond lengths averaged position by position, 0.001 Å), or `note` (no basis, no site holding mostly the centre, no site of count n). No facts | fail: a window that cuts its shell by `compute_bond_angles`' rule (`windowCut`, its one `shellWindows` entry: the CN margin where the window meets the run's shell, else the engine's counts), **refused** unless `window_confirmed` — the counts and the shell reading kept, `measured`, `configuration` and `average_structure` withheld — else a warn "kept: the user chose this window"; ok: how many centres have n ligands and how many are left out; note: n is neither 4 nor 6 (DI alone); warn: flat polyhedra without ⟨λ⟩; warn: parse warning. Refused before running: min ≥ max. The engine's own refusals (an unknown element, no polyhedra) reach the model as the call's error |
-| `detect_symmetry(tolerance_A ∈ [0.001, 1])` | the structure has a `basis` (a browser-loaded run's `structureFromRmc6f`, or a server folder's `/api/structure`, `structure_basis.py`; not a coords-only file) | `describeSymmetry` (the Detected SG card's finder), *not* changing the card | group, number (only when certain), point group and its facts (`point_group_facts`, as in the context), n ops, max residual, every orbit with `orbitLabel` Wyckoff label, site symmetry and representative fractional coordinates (4 decimals) | ok: group holds; note: the point group's facts ("take inversion, chirality and polarity from this"); note: undetermined; note: "≥" lower bound; warn: not analysed (caps); fail: no basis |
-| `measure_symmetry_lowering(parent_tolerance_A = 0.2, tolerance_A = 1.25 × noise floor)` | the structure has a `basis` | `symmetryShifts` (`symmetryShift.js`): the parent group at `parent_tolerance_A` (`analyseSymmetry`), each orbit averaged over its operations (`averageOrbit`), each member's ideal position the nearest image of that average; a member's shift = its mean − its ideal position, the common part the least-squares origin leaves removed by the geometric median of all members' shifts (Weiszfeld: the parent on the majority of the atoms, the description that moves the fewest); the lower group by `describeSymmetry` at `tolerance_A` | the parent and lower groups (the lower with its point-group facts), the noise floor, up to 12 sites (largest first) with `shift_A`, `direction_uvw`, `nearest_low_index` (within 15°, `LOW_INDEX_CONE_DEG`), `se_A` (the mean's sampling error along the shift) and `above_noise_floor`; `facts.lowering` = `{parent, lower, shifted: [{element, shift_A, direction_uvw}]}` | ok: each element whose largest shift exceeds the noise floor ("Ta shifted 0.065 Å along [0 0 1] (3.7° off) from the Pm-3m positions … a coherent shift every copy shares"); note: the parent → lower change in inversion and polarity; ok: no site above the noise floor; note: the lower tolerance still gives the parent group; warn: not analysed; fail: no basis, or no parent operation (review L4: the shift had to be worked out by hand from the orbit positions) |
+| `detect_symmetry(tolerance_A ∈ [0.001, 1])` | the structure has a `basis` (a browser-loaded run's `structureFromRmc6f`, or a server folder's `/api/structure`, `structure_basis.py`; not a coords-only file) | `describeSymmetry` (the Detected SG card's finder), *not* changing the card | group, number (only when certain), point group and its facts (`point_group_facts`, as in the context), n ops, max residual, every orbit with `orbitLabel` Wyckoff label, site symmetry and representative fractional coordinates (4 decimals), optional `filling` per orbit including vacancies as `empty`, optional `position_only_group` when fillings lower symmetry (also in the run context) | ok: group holds; notes on mixed or partly vacant orbits and any lowering by fillings; note: the point group's facts ("take inversion, chirality and polarity from this"); note: undetermined; note: "≥" lower bound; warn: not analysed (caps); fail: no basis |
+| `measure_symmetry_lowering(parent_tolerance_A = 0.2, tolerance_A = 1.25 × noise floor)` | the structure has a `basis` | `symmetryShifts` (`symmetryShift.js`): the parent group at `parent_tolerance_A` (`analyseSymmetry`), each orbit averaged over its operations (`averageOrbit`), each member's ideal position the nearest image of that average; a member's shift = its mean − its ideal position, the common part the least-squares origin leaves removed by the geometric median of all members' shifts (Weiszfeld: the parent on the majority of the atoms, the description that moves the fewest); the lower group by `describeSymmetry` at `tolerance_A` | the parent and lower groups (the lower with its point-group facts), the noise floor, up to 12 sites (largest first) with `shift_A`, `direction_uvw`, `nearest_low_index` (within 15°, `LOW_INDEX_CONE_DEG`), `se_A` (the mean's sampling error along the shift) and `above_noise_floor`; `facts.lowering` = `{parent, lower, shifted: [{element, shift_A, direction_uvw}]}` | ok: each element whose largest shift exceeds the noise floor ("Ta shifted 0.065 Å along [0 0 1] (3.7° off) from the Pm-3m positions … a coherent shift every copy shares"); note when fillings limit the parent group; note: the parent → lower change in inversion and polarity; ok: no site above the noise floor; note: the lower tolerance still gives the parent group; warn: not analysed; fail: no basis, or no parent operation (review L4: the shift had to be worked out by hand from the orbit positions) |
 | `compare_fit(dataset, n_ranges = 6)` | a fit file with a model and a measured column (`xpdf`, `npdf`, `xray_sq`, `neutron_sq`, `bragg`; repeated kinds keyed `npdf_2`, …) | `fitTool` in `runTools.js` (roles by label `/exp\|obs/` vs `/calc\|rmc\|fit/`, else column order — `rwpColumns`, duplicated) | the dataset's $R$ (Step 10) over its range; per equal-width range of r or Q: $R$ there and its share of $\sum (y^\mathrm{calc}-y^\mathrm{expt})^2$; the 5 largest local extrema of the 5-point mean residual (position, model − data, relative to the data's rms). For an X-ray G(r) (`xpdf`, RMCProfile's transform of F(Q); since 2026-10-24) its σ(r): the file's own σ column, else the one propagated from F(Q)'s σ (`plotData.uncertainty`, [run-dashboard.md, The G(r) error ribbon](run-dashboard.md#the-gr-error-ribbon-fourier-transform-error-propagation)) — each feature's `relative_to_sigma` (signed) and `above_noise` (≥ `ABOVE_NOISE_SIGMA` = 3 σ at its position; the 5-point mean of correlated points has no smaller σ than one point, so the test is conservative), and `noise`: `sigma` (`file` / `propagated`), `from` (the file), `rms_residual_over_sigma` (≈ 1 for a fit at the noise, < 1 below it), `above_noise_at`, and for the propagated σ `reproduction` (the r-space reproduction's `residual` and `tolerance`) and `correlation` (`neighbour` ρ, `effective_points`, `points`); a G(r) whose σ is known to be unavailable gets `noise: {sigma: null, why}` | ok (the card's headline): the overall $R$ and where the misfit lives — one range holding ≥ 40 % of the squared residual (`MISFIT_CONCENTRATION`), else spread; note: another range's own $R$ ≥ 3× the dataset's (`RELATIVE_MISFIT_FACTOR`) — weak signal poorly fitted, e.g. high-Q F(Q); note (a G(r) with σ(r)): "Against σ(r) propagated from scale_ft_rmc.fq's σ (RMCProfile's transform reproduces this G(r) to 1.5e-14 of its maximum, tolerance 0.000001): 1 of the 5 largest residual features is above noise (≥ 3 σ: r = 3.5 Å); the residual's rms is … σ. The r points are correlated (ρ = 0.97 between neighbours, ≈ 62 independent of 1767): adjacent points beyond σ are one feature, not several." (the file's own σ: "Against the G(r) file's own σ: …"); note (no σ(r)): "No σ(r) for this G(r) (\<why\>): whether a residual feature is above noise is not judged." — the Demo's, whose input file is not in the folder; fail: < 10 points |
 | `analyze_clusters(element, r_min, r_max)` | a browser-loaded run with site/cell columns, or Flask mode | worker `clusters` / `/api/clusters` (Step 18) | the cluster kind (members, edges, count, templates; other sizes); the average cluster's sorted edges, spread, median edge sampling error and spread/SE; per statistic obs / null mean / z / change = obs/null − 1 — the shape rows (edge ladder, ladder width, shape rms; tetrahedra: E and T2 rms and T2 trigonality; the fractions of long / short gyration axes within 15° of <100>, <110>, <111>) against `shapeNull`, the size rows (breathing sd, mean edge) against independent atoms (Step 18; review L2); `split_member_sites`: the analysed kind's member sites whose PC1 is resolved and whose PC1 excess kurtosis is ≤ −0.5 (`SPLIT_SITE_KURTOSIS`: two equal wells δ = σ, the onset of bimodality) and ≤ −3√(24/n) (`SPLIT_SITE_SE`) — `isSplitSite`, the rule `list_sites` reports — from the engine's verdict (`splitMemberSites`: the engine reads its own member clouds; until 2026-10-19 the tool made a second `sites` request, and a failed one dropped the note silently); bonds outside the window, contacts between clusters per atom. `facts.cluster` = `{element, members, window, distorted, static, breathing, rigid, split, families}`, the verdict's answers, for the cluster answer check. Every check below is a finding of the engine's verdict said through `CLUSTER_SENTENCES` (Step 18, *The verdict*) | fail: extended network; fail: no clusters; warn: other sizes hold > 10 % of clusters; note: the average cluster is distorted (spread ≥ 5 SE, `STATIC_SPREAD_SE`) or regular; ok: dimers (one edge) — the shape is the bond length, read from the size row; ok: ladder width departs from the shape null (\|z\| ≥ 3 **and** \|change\| ≥ 5 %: more distorted — a correlated distortion — or less — rigid units, unless an axis family or the trigonality shows a pattern: then a distortion whose amplitude the null already holds), or matches it while the pattern does not (a correlated distortion held by the sites' own displacements), or matches it; note: breathing departs (same rule): more — collective breathing, a size fluctuation, not a shape distortion; less — stiffer bonds, the atoms move together; note: trigonality departs (\|z\| ≥ 3, \|Δ\| ≥ 0.02); note: an axis family enhanced (z ≥ 3, obs/null ≥ 1.1); note: split sites — at least half the member sites split: the null holds the amplitude, "no distortion" does not make the clusters regular; warn: > 5 % of bonds outside the window; warn: > 0.05 inter-cluster contacts per atom |
 | `analyze_modulations(element?)` | same | worker `modulations` / `/api/modulations` (Step 19) | per element: the zone-boundary points as `[q, ratio to the median, percentile, σ]` rows, the three strongest modes as `[q, ratio, percentile, σ]` (σ only at a general q); a ratio or σ below its bar never rounded onto it (F2: 2.96, not 3; `'<3'` nearer than six significant digits); each ordered point's `polarisation` row (`q`, `uvw` to two decimals, `share`, `nearest_low_index` within 15°, plan item 4.3); the supercell, wavevector count and untestable points; `facts.modulation` = `{elements, ordered: [{element, q}], general: [{element, q}], long_wave_q, long_waves, diffuse: [{element, phase, lag, correlation, sigma}]}`, the element verdicts' `decidedBy` and the diffuse verdicts that passed their bar (`antiphase` or `in_phase`; 2026-10-24). σ and every check below come from the engine's verdict, said through `MODULATION_SENTENCES` (Step 19, *The verdict*); each element's `diffuse` row ([lag, correlation, σ], plan item 4.4); its own result budget, 4,500 characters (`MODULATION_RESULT_BUDGET`) | ok: ordered displacements at a zone-boundary point (ratio ≥ 3 and ≥ 3σ against independent cells, each cell's own correlations kept (F1), corrected over the points of every element, whichever the call names: F3), with its polarisation ("polarised along [0 0 1] (5.5° off; 100 % of the power at q)"); ok: no cell doubling (the most significant point named; "2.96σ after the correction: below the 3σ bar" where its usual rounding would read the bar); ok: correlated displacements between cells at a general q — one of the strongest modes that is neither a zone-boundary point nor a long wave, with ratio ≥ 3 and ≥ 3σ against independent cells (a complex Fourier sum, `generalModeSigma`), Šidák-corrected over the compared modes of every element — incommensurate or short-range order between cells, not a cell doubling (review L4), with its polarisation; note: a long-wavelength wave dominates (≥ 5×, every \|q_i\| ≤ 0.25); ok: short-range order between cells, an element correlated in antiphase between neighbouring cells (diffuse order, plan item 4.4); note: every element correlated in phase between neighbouring cells, in one sentence (neighbouring cells moving together (correlated motion), not order; until 2026-10-24 "not a superstructure"); note: untestable points (odd axes); fail: no displacements |
@@ -2601,8 +2612,9 @@ polyhedra measured.
 Part A), each centre site's polyhedron from the same window and the same search, whatever its
 coordination (`sites`: reference number, species, `mixed`, copies, coordination, sorted
 `bondLengths`, its own indices), summarised over the sites of the configuration's count $n$. A site
-counts as the species holding most of its copies (ties to the code-point first symbol: the PCA
-engine's site label; the basis's `el`, its first atom's species, is what the symmetry finder reads).
+counts as its most abundant species, with ties to the code-point first symbol. PCA and distortion
+both include `Va` in this choice. The symmetry basis excludes it from `el` wherever real
+atoms are present, and treats its copies as vacancies in the filling test.
 `reason` says why there is no summary: `no_basis` (a coords-only file), `no_centre_sites` (the centre
 species holds no site), `coordination_differs` (no centre site has $n$ ligands in the window). Every
 index is non-negative and 0 (⟨λ⟩: 1) only for a regular polyhedron, so thermal motion and any
@@ -2682,9 +2694,8 @@ cuts the shell measures part-polyhedra, which is why it is refused unless the us
 
 ### Runtime-mode differences (static vs Flask) — read this before quoting the assistant
 
-The context is far richer in **static mode** (the browser parses the run itself) than in **Flask mode**,
-because the Flask endpoints return figures and metadata rather than parsed series; the average-structure
-basis is the exception since plan item 4.5 (`/api/structure`'s `basis`). What survives in each mode:
+The browser parses picked folders and the Demo. For a server folder, Flask supplies the series
+through `/api/plot/data` and the average structure through `/api/structure` (Step 1).
 
 | Context block | Static mode (browser parsing) | Flask mode (backend) |
 |---|---|---|
@@ -2694,14 +2705,14 @@ basis is the exception since plan item 4.5 (`/api/structure`'s `basis`). What su
 | `run_settings` | yes | **no** — the `.dat` is read only from a locally picked folder |
 | `symmetry` (+ per-site displacements, `frac`) | yes | yes — `/api/structure` returns the `basis` (`structure_basis.py`, the browser's rows to round-off; through 0.7.0 it had none and the block was absent); none for a coords-only file. Above the finder's 2000-site cap only `basisOmitted: {sites, cap}`: the same "not analysed" block as the browser's, without `noise_floor_A` (the browser's is null too when every site has one copy) |
 | `detect_symmetry`, `measure_symmetry_lowering` | yes (needs reference-site columns) | yes — on `/api/structure`'s `basis`, computed in the browser as for a picked folder; above the cap offered and answering "Not analysed", as the browser's are (the lowering's default tolerance assumes the 0.02 Å floor of one-copy sites) |
-| `pair_correlations` | yes (needs parsed partials) | **no** — plot files carry no `plotData.series` |
-| `datasets` | `kind` + `title` + `rwp` (never `stog`) | `kind` only (never `stog`) |
-| `convergence` + watchdog badge | yes | **no** — no parsed R-value series, so the badge stays hidden |
+| `pair_correlations` | yes (needs parsed partials) | yes (needs parsed partials) |
+| `datasets` | `kind` + `title` + `rwp` (never `stog`) | same |
+| `convergence` + watchdog badge | yes | yes, from the charted run's joined logs |
 | `pca_displacements` | after opening the PCA Ellipsoid page | after opening the PCA Ellipsoid page (`/api/pca/sites`) |
 | `partial_weights` | yes (element counts + the `.dat` blocks or plot kinds) | from the plot kinds only (no `.dat`) |
 | `analyze_clusters`, `analyze_modulations` | yes (worker; needs site/cell columns) | yes (`/api/clusters`, `/api/modulations`) |
 | `polyhedral_distortion` | yes (worker; a coords-only file has no average structure) | yes (`/api/distortion`) |
-| `compare_fit`, `find_gr_peaks` | yes | **no** — no parsed series |
+| `compare_fit`, `find_gr_peaks` | yes | yes |
 
 Two cross-cutting notes: STOG datasets (`.gr`, `.sq`, `.fq`) are filtered out by `isDashboardPlotFile`
 before the assistant sees anything, in **both** modes; and the Dashboard visibility toggle affects
@@ -2897,8 +2908,8 @@ Flask analyses read ([run-dashboard.md](run-dashboard.md), Step 9).
 - **The watchdog thresholds are heuristics, not statistics.** There is no noise model, no significance
   test, and no dependence on the number of datasets or the acceptance rate. `stalled` vs `converged` is
   decided by a single 0.1-in-$\ln\chi$ total-drop rule that a run resumed from an already-good
-  configuration will fail by construction (it never dropped 10 % *in this log*). The watchdog also
-  re-classifies only when the history length or its last value changes.
+  configuration will fail by construction (it never dropped 10 % *in this log*). Step 15 explains
+  when a new judgement calls for a note.
 - **The LLM never overrides the badge.** If the model is wrong, the status chip is still the heuristic;
   only the tooltip sentence comes from the model, and a malformed reply falls back to the first 200
   characters of whatever it said.

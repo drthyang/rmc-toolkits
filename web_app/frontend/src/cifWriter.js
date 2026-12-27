@@ -10,6 +10,8 @@
 // choice 2 and ':H' for hexagonal R axes, describes the file by itself; otherwise the origin
 // is the .rmc6f model's moved onto the 1/48 grid, and the listed operations are authoritative.
 
+import { fillingNotes } from './siteFillingText.js';
+
 const DIGITS = { xyz: 6, cell: 5, angle: 4, U: 5, occupancy: 4 };
 
 /** Fixed-point text with negative zero suppressed. */
@@ -156,6 +158,7 @@ export function writeCif(model, { dataName = 'rmc_average', date = null, tolRang
   comment(`Space group: ${spaceGroup.label}${spaceGroup.number ? ` (No. ${spaceGroup.number})` : ''}; ${range}`
     + `orbits taken at ${fixed(p.tol, 3)} A.`);
   comment(`  ${p.nSpace} operation${p.nSpace === 1 ? '' : 's'} in the .rmc6f unit cell${residual}.`);
+  for (const note of fillingNotes(p, { ascii: true })) comment(note);
   comment(spaceGroup.standard
     ? `Cell: the standard cell the group is named in: ${basisText(p.Q)} (a, b, c: the .rmc6f unit cell).`
     : 'Cell: the .rmc6f unit cell (no standard setting was found for this group, so no symbol or number is given).');

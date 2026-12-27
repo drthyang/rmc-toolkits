@@ -120,3 +120,6 @@ const subscribe = (listener) => {
 };
 
 export const useLlmSettings = () => useSyncExternalStore(subscribe, loadSettings);
+
+// The Dashboard only needs the switch to request a server folder's history.
+export const useWatchdogEnabled = () => useSyncExternalStore(subscribe, () => loadSettings().watchdogEnabled);
