@@ -13,6 +13,7 @@ import { buildCopilotTools, summarizeOrientation, summarizePolyhedra } from '../
 import { buildRunContext } from '../llm/context/runContext';
 import { runCopilotTurn } from '../llm/copilot/agentLoop';
 import { toolAsSent } from '../llm/copilot/method';
+import { buildRunTools } from '../llm/copilot/runTools';
 import { executeToolCall, toolMessage } from '../llm/copilot/tools';
 import { parseRmc6fAtoms, readRmc6fCellVectors } from '../rmc6f';
 import { labelReport, labelWarnings, reportSentences } from '../siteLabels';
@@ -25,6 +26,14 @@ const textOf = (name) => (name === 'demo'
     : fixture.files[name]);
 const sentencesOf = (name) => fixture.cases.find((entry) => entry.name === name).sentences;
 const structureOf = (name) => structureFromRmc6f({ text: textOf(name), path: 'run.rmc6f' }, 1000);
+// One Ga-Se partial g(r), its peak at the cell's Ga-Se distance.
+const partials = () => {
+    const x = Array.from({ length: 200 }, (_, index) => 0.05 * index);
+    return [{
+        plotKind: 'pdf_partials',
+        plotData: { series: [{ label: 'Ga-Se', x, y: x.map((r) => Math.exp(-((r - 4.2) ** 2) / 0.02)) }] }
+    }];
+};
 const engine = (name) => (kind, params) => handlePcaMessage({ kind, ...params }, async () => textOf(name));
 
 describe('the label check, held to the Python engine', () => {
@@ -83,8 +92,11 @@ describe('the payloads warn about the labels their numbers use', () => {
 
 describe('the Copilot', () => {
     const SITE_TOOLS = ['list_sites', 'analyze_displacement_directions'];
-    const callsOf = (name, structure = structureOf(name)) => {
-        const tools = buildCopilotTools({ request: engine(name), structure, elements: ['Ga', 'Se'] });
+    const callsOf = (name, structure = structureOf(name), request = engine(name)) => {
+        const tools = [
+            ...buildCopilotTools({ request, structure, elements: ['Ga', 'Se'] }),
+            ...buildRunTools({ structure, plotFiles: partials() })
+        ];
         const run = (tool, args) => tools.find((entry) => entry.name === tool).run(args, {});
         return {
             list_sites: () => run('list_sites', {}),
@@ -96,8 +108,23 @@ describe('the Copilot', () => {
             analyze_clusters: () => run('analyze_clusters', { element: 'Se', r_min: 3.5, r_max: 5 }),
             analyze_modulations: () => run('analyze_modulations', {}),
             detect_symmetry: () => run('detect_symmetry', { tolerance_A: 0.2 }),
-            measure_symmetry_lowering: () => run('measure_symmetry_lowering', {})
+            measure_symmetry_lowering: () => run('measure_symmetry_lowering', {}),
+            find_gr_peaks: () => run('find_gr_peaks', { pair: 'Ga-Se' })
         };
+    };
+    // The same calls on the same file, as if its labels had not been checked.
+    const uncheckedCallsOf = (name) => callsOf(name, { ...structureOf(name), labelWarnings: [] }, async (...args) => {
+        const payload = await engine(name)(...args);
+        return { ...payload, labelWarnings: [] };
+    });
+    const asTool = (name, run) => ({ name, description: name, parameters: { type: 'object', properties: {} }, run });
+    // A message as it would read without these sentences.
+    const without = (said, content) => {
+        const message = JSON.parse(content);
+        const checks = message.checks?.filter(({ text }) => !said.includes(text));
+        if (checks?.length) message.checks = checks;
+        else delete message.checks;
+        return JSON.stringify(message);
     };
     const saidBy = async (call, sentences) => (await call()).checks
         .filter(({ level, text }) => level === 'warn' && sentences.includes(text)).map(({ text }) => text);
@@ -128,22 +155,26 @@ describe('the Copilot', () => {
         }
     });
 
-    it('takes no room from the data of a full result, as a turn runs and sends it', async () => {
-        const name = 'wrong cell on one atom';
+    it.each([
+        'wrong cell on one atom', 'two sites swapped in one cell', 'two cells swapped, oblique', 'every cell 0 0 0', 'a third labelled'
+    ])('every result is the one without the sentences, plus the sentences: %s', async (name) => {
         const said = sentencesOf(name);
+        const unchecked = uncheckedCallsOf(name);
+        let warned = 0;
         for (const [tool, call] of Object.entries(callsOf(name))) {
             for (const method of ['full', 'off']) {
-                const sentTool = toolAsSent({ name: tool, description: tool, parameters: { type: 'object', properties: {} }, run: call }, method);
-                const { data, checks } = await executeToolCall(sentTool, '{}', {});
-                const plain = checks.filter(({ text }) => !said.includes(text));
-                const whole = toolMessage({ data, checks: plain }, { budget: 1e6 }).content.length;
-                for (const budget of [whole, Math.round(0.8 * whole)]) {
-                    const sent = toolMessage({ data, checks }, { budget });
-                    expect(sent.data, tool).toEqual(toolMessage({ data, checks: plain }, { budget }).data);
-                    expect(JSON.parse(sent.content).checks ?? [], tool).toEqual(checks.map(({ level, text }) => ({ level, text })));
+                const [result, plain] = await Promise.all([call, unchecked[tool]]
+                    .map((run) => executeToolCall(toolAsSent(asTool(tool, run), method), '{}', {})));
+                const whole = toolMessage(plain, { budget: 1e6 }).content.length;
+                for (const budget of [1e6, whole, Math.round(0.8 * whole)]) {
+                    const [sent, bare] = [result, plain].map((each) => toolMessage(each, { budget, ref: 'r1' }));
+                    expect(without(said, sent.content), `${tool}, ${method}, ${budget}`).toBe(bare.content);
+                    expect(sent.content.length - (sent.unbudgeted ?? 0)).toBe(bare.content.length);
                 }
+                warned += result.checks.some(({ text }) => said.includes(text));
             }
         }
+        expect(warned).toBeGreaterThan(5);
     });
 
     it('the mark of a check outside the budget never reaches the model, whatever its value', async () => {
@@ -163,15 +194,9 @@ describe('the Copilot', () => {
     it('a turn shortens the same earlier results with the sentences as without them', async () => {
         const name = 'wrong cell on one atom';
         const said = sentencesOf(name);
-        const calls = callsOf(name);
-        const names = Object.keys(calls);
-        const toolsOf = (withSentences) => names.map((tool) => ({
-            name: tool, description: tool, parameters: { type: 'object', properties: {} },
-            run: async () => {
-                const { data, checks } = await calls[tool]();
-                return { data, checks: withSentences ? checks : checks.filter(({ text }) => !said.includes(text)) };
-            }
-        }));
+        const names = Object.keys(callsOf(name));
+        const toolsOf = (withSentences) => Object.entries((withSentences ? callsOf : uncheckedCallsOf)(name))
+            .map(([tool, run]) => asTool(tool, run));
         // One call a round, then the answer: every request's tool messages, and the shortenings told.
         const turn = async (withSentences, turnCharBudget) => {
             const requests = [];
@@ -194,19 +219,13 @@ describe('the Copilot', () => {
             })) if (event.type === 'compacted') told.push(event.count);
             return { requests, told };
         };
-        const withoutThem = (content) => {
-            const { checks, ...rest } = JSON.parse(content);
-            const left = checks?.filter(({ text }) => !said.includes(text));
-            return { ...rest, ...(left?.length ? { checks: left } : {}) };
-        };
         const whole = (await turn(false, 1e6)).requests.at(-1).join('').length;
         const shortened = [];
         for (const budget of [whole, whole - 1, Math.round(0.8 * whole), Math.round(0.6 * whole), 1000]) {
             const [plain, warned] = [await turn(false, budget), await turn(true, budget)];
             expect(plain.requests).toHaveLength(names.length + 1);
             expect(warned.told, budget).toEqual(plain.told);
-            expect(warned.requests.map((list) => list.map(withoutThem)))
-                .toEqual(plain.requests.map((list) => list.map(withoutThem)));
+            expect(warned.requests.map((list) => list.map((content) => without(said, content)))).toEqual(plain.requests);
             // A shortened result keeps its sentences.
             expect(warned.requests.at(-1).filter((content) => said.every((text) => content.includes(JSON.stringify(text)))))
                 .toHaveLength(names.length - 1);
@@ -276,11 +295,6 @@ describe('the Copilot', () => {
     it('the run context lists the warnings of every block in it, each once', async () => {
         const wrong = 'wrong cell on one atom';
         const swapped = 'two sites swapped in one cell';
-        const x = Array.from({ length: 200 }, (_, index) => 0.05 * index);
-        const partials = [{
-            plotKind: 'pdf_partials',
-            plotData: { series: [{ label: 'Ga-Se', x, y: x.map((r) => Math.exp(-((r - 4.2) ** 2) / 0.02)) }] }
-        }];
         const contextOf = async (loaded, read, { symmetry = true, plotFiles = [] } = {}) => {
             const structure = structureOf(loaded);
             return buildRunContext({
@@ -296,10 +310,10 @@ describe('the Copilot', () => {
         expect((await contextOf(wrong, swapped)).label_warnings)
             .toEqual([...new Set([...sentencesOf(wrong), ...sentencesOf(swapped)])]);
         // avg_structure_d_A is a distance between the average sites.
-        const pairsOnly = await contextOf(wrong, null, { symmetry: false, plotFiles: partials });
+        const pairsOnly = await contextOf(wrong, null, { symmetry: false, plotFiles: partials() });
         expect(pairsOnly.pair_correlations[0]).toHaveProperty('avg_structure_d_A');
         expect(pairsOnly.label_warnings).toEqual(sentencesOf(wrong));
-        const measured = buildRunContext({ structure: { ...structureOf(wrong), basis: [] }, plotFiles: partials });
+        const measured = buildRunContext({ structure: { ...structureOf(wrong), basis: [] }, plotFiles: partials() });
         expect(measured.pair_correlations[0]).not.toHaveProperty('avg_structure_d_A');
         expect(measured).not.toHaveProperty('label_warnings');
     });

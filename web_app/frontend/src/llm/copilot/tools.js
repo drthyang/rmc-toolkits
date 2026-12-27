@@ -165,6 +165,7 @@ const normalizeChecks = (checks) => (Array.isArray(checks) ? checks : [])
  * The checks of a result whose numbers rest on the atom labels of these payloads, when
  * the labels do not fit the positions (siteLabels.js): the page's own words, each once,
  * on top of the result's budget (toolMessage), so that no data row is dropped for them.
+ * The result is otherwise the one without them: no other check may depend on one.
  */
 export const labelWarningChecks = (...payloads) => (
     labelWarningsOf(...payloads).map((text) => ({ level: 'warn', text, unbudgeted: true }))

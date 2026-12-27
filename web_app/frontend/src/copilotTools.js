@@ -226,7 +226,7 @@ export const summarizeSites = (payload, { element = null, unitCell = undefined }
                 + `${SPLIT_SITE_SE} sampling errors below 0); delta_A is the static displacement, along pc1_uvw.`
         });
     }
-    if (sites.length && !checks.some((check) => check.level === 'warn' || check.level === 'fail')) {
+    if (sites.length && !checks.some((check) => !check.unbudgeted && (check.level === 'warn' || check.level === 'fail'))) {
         checks.push({ level: 'ok', text: `${sites.length} sites, ${payload?.totalAtoms ?? '?'} atoms.` });
     }
     // For the disorder check (the displacement-anisotropy interview,

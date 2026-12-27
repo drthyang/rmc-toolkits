@@ -534,7 +534,7 @@ const grPeaksTool = (run, cardIds) => {
                         '.'));
                 }
             }
-            if (!checks.some((check) => check.level === 'warn')) {
+            if (!checks.some((check) => !check.unbudgeted && check.level === 'warn')) {
                 checks.push({
                     level: 'ok',
                     text: `First peak at ${roundSig(firstR, 4)} Å`
