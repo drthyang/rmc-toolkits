@@ -212,7 +212,7 @@ const ribbonPath = (series, sigma, xDomain, sx, sy) => {
 };
 
 const InteractivePlot = ({ file, variant, plotData, refreshKey, attempt = 0, legend = true, actionsTarget, marks = null, ribbon = null, onHoverX = null,
-    range = null, onRangeChange = null, rangeStep = null, figureName = null }) => {
+    range = null, onRangeChange = null, rangeStep = null, figureName = null, run = null }) => {
     const wide = variant === 'wide';
     // 'fit' takes its viewBox from the rendered box instead of a fixed aspect,
     // so the drawing fills the card rather than letterboxing inside it. Opt-in:
@@ -257,6 +257,14 @@ const InteractivePlot = ({ file, variant, plotData, refreshKey, attempt = 0, leg
     const clipId = `plot-clip-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
     const svgRef = useRef(null);
     const loadedPathRef = useRef(file.path);
+    // `run`: whose history the chart shows. A fetched curve or failure of the
+    // run before goes at once, not when the answer for this one comes.
+    const [shownRun, setShownRun] = useState(run);
+    if (run !== shownRun) {
+        setShownRun(run);
+        setPlot(null);
+        setError(null);
+    }
     const effectivePlot = plotData || plot;
     // A chart that could not load (or reload: an older chart may stay on
     // screen) is listed in the page's Problems section, named by its file.

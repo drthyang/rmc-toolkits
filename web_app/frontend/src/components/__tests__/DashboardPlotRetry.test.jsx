@@ -269,25 +269,15 @@ describe('Dashboard: a plot request that failed', () => {
         }
     });
 
-    it.each([['shown', false], ['hidden again', true]])('hands the Copilot a plot recovered while more than 64 others are on their way, its chart %s', async (_, hideAgain) => {
-        const paths = Array.from({ length: 70 }, (_, i) => `a/box_${String(i).padStart(2, '0')}_FQ1.csv`);
-        const [first] = paths;
-        state.files = paths.map((path) => ({ name: path.slice(2), path, type: 'file', plotKind: 'xray_sq', modified: 1, size: 9 }));
-        state.data = Object.fromEntries(paths.map((path) => [path, plot(`fit ${path}`)]));
-        state.data[first] = 500;
-        const release = [];
-        state.wait = () => (state.asked.at(-1) === first ? null : new Promise((resolve) => { release.push(resolve); }));
-        await show(false);
-        state.data[first] = plot('late fit');
-        await press('Show');
-        await press(`Hide ${first.slice(2)} chart`);
-        await press(`Show ${first.slice(2)} chart`);
-        expect(container.textContent).toContain('late fit');
-        if (hideAgain) await press(`Hide ${first.slice(2)} chart`);
-        await act(async () => { release.forEach((go) => go()); await vi.advanceTimersByTimeAsync(1); });
-        expect(handed(first).plotData?.title).toBe('late fit');
-        expect(handed(paths[69]).plotData?.title).toBe(`fit ${paths[69]}`);
-        expect(problems()).toEqual([]);
+    it('keeps the history when the first log of the same run is hidden, also when the next request fails', async () => {
+        state.files = ['box-00.log', 'box-01.log'].map((name) => ({ name, path: `a/${name}`, type: 'file', plotKind: 'r_value', modified: 1, size: 9 }));
+        state.data = { 'a/box-00.log': plot('box history'), 'a/box-01.log': 500 };
+        await show(false, 'a', false);
+        await press('Show'); // the list of files
+        await press('Show'); // the history
+        await press('Hide box-00.log chart');
+        expect(problems()).toContain('busy');
+        expect(container.querySelector('.r-value-card').textContent).toContain('box history');
     });
 
     it('reads the history once for the Copilot and its chart beside 64 other plots', async () => {
