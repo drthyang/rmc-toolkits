@@ -34,7 +34,7 @@ vi.mock('../../llm', async (importOriginal) => ({ ...(await importOriginal()), W
 
 const { default: Dashboard } = await import('../Dashboard');
 const { IssueScope, IssueStoreProvider } = await import('../../ui');
-const { WATCH_INTERVAL_MS } = await import('../../browserData');
+const { plotDataVersion, WATCH_INTERVAL_MS } = await import('../../browserData');
 const { clearPlotDataCache, fetchPlotData, hasRetryablePlot } = await import('../../plotDataCache');
 
 const FIT = 'a/box_FQ1.csv';
@@ -207,6 +207,42 @@ describe('Dashboard: a plot request that failed', () => {
         expect(problems()).not.toContain('busy');
         expect(container.textContent).toContain('No input file');
         expect(state.asked.filter((path) => path === PDF)).toHaveLength(1);
+    });
+
+    it.each([['a fit', FIT], ['a transform', PDF]])('hands the Copilot the data of %s its chart recovered', async (_, path) => {
+        state.data[path] = 500;
+        await show(false);
+        expect(handed(path).parseError).toBe('busy');
+        state.asked = [];
+        state.data[path] = plot('late plot');
+        // Another reader of the same version, as a chart that is hidden and shown again.
+        await act(async () => { await fetchPlotData(path, plotDataVersion(state.files.find((file) => file.path === path), state.files)); });
+        expect(container.textContent).toContain('late plot');
+        expect(handed(path).plotData?.title).toBe('late plot');
+        expect(handed(path).parseError).toBeUndefined();
+        expect(problems()).toEqual([]);
+        expect(state.asked).toEqual([path]);
+    });
+
+    it('takes the ribbon\'s caption away with a chart whose new answer is no plot', async () => {
+        state.data[PDF] = { ...plot('pdf'), uncertainty: { status: 'failed', reason: 'no input file' } };
+        await show(true);
+        expect(container.textContent).toContain('No input file');
+        state.files = files(2);
+        state.data[PDF] = { title: 'incomplete' };
+        await polls['a poll']();
+        expect(problems()).toEqual(['The plot payload has no series']);
+        expect(container.textContent).not.toContain('No input file');
+    });
+
+    it('keeps the ribbon\'s caption with the older chart when the server does not answer', async () => {
+        state.data[PDF] = { ...plot('pdf'), uncertainty: { status: 'failed', reason: 'no input file' } };
+        await show(true);
+        state.files = files(2);
+        state.data[PDF] = 500;
+        await polls['a poll']();
+        expect(problems()).toContain('busy');
+        expect(container.textContent).toContain('No input file');
     });
 
     it('is not asked for again when the server refused the file, until it changes', async () => {

@@ -604,10 +604,16 @@ const Dashboard = ({
     }, [localRun, allPlotFiles, files]);
 
     // The ribbon follows the shared read as its chart does, also a later one
-    // by another reader. InteractivePlot lists a failure under the file's name.
+    // by another reader. InteractivePlot lists a failure under the file's name;
+    // an answer that is no plot takes the chart away, and its ribbon with it.
     useEffect(() => {
         const stops = xpdfTargets.map(({ file, version }) => followPlotData(file.path, version, {
-            onData: (plotData) => setChartData((current) => ({ ...current, [file.path]: { version, plotData } })),
+            onData: (plotData) => setChartData((current) => (
+                current[file.path] === plotData ? current : { ...current, [file.path]: plotData }
+            )),
+            onFailure: (failure) => {
+                if (failure.invalidPayload) setChartData((current) => ({ ...current, [file.path]: null }));
+            },
         }));
         return () => stops.forEach((stop) => stop());
     }, [xpdfTargets, plotAttempt]);
@@ -617,8 +623,8 @@ const Dashboard = ({
     const ribbonFile = useCallback((file) => {
         if (file.plotKind !== 'xpdf') return null;
         if (file.plotData) return file;
-        const entry = chartData[file.path];
-        return entry ? { ...file, plotData: entry.plotData } : null;
+        const plotData = chartData[file.path];
+        return plotData ? { ...file, plotData } : null;
     }, [chartData]);
 
     // Each target shares the charts' request for its version. A Live Data
@@ -645,21 +651,23 @@ const Dashboard = ({
         });
     }, [serverPlotTargets, plotAttempt]);
 
-    // A chart or badge can recover a failed log between the Copilot's rounds.
-    const logPath = wantAssistantData && rValueVersion != null ? rValueFile.path : null;
-    const failedLog = logPath && serverPlots[logPath]?.parseError ? serverPlots[logPath] : null;
+    // A chart or badge can recover a failed plot between the Copilot's rounds.
+    const failedPlots = useMemo(
+        () => serverPlotTargets.filter(({ file }) => serverPlots[file.path]?.parseError),
+        [serverPlotTargets, serverPlots]
+    );
     useEffect(() => {
-        if (!failedLog) return;
-        return followPlotData(logPath, rValueVersion, {
+        const stops = failedPlots.map(({ file: { path }, version }) => followPlotData(path, version, {
             listenOnly: true,
             onData(plotData) {
                 // A request in the current batch still lands with that batch.
-                if (serverPlotRequestsRef.current.has(logPath)) return;
-                serverPlotRequestsRef.current.set(logPath, rValueVersion);
-                setServerPlots((plots) => ({ ...plots, [logPath]: { plotData } }));
+                if (serverPlotRequestsRef.current.has(path)) return;
+                serverPlotRequestsRef.current.set(path, version);
+                setServerPlots((plots) => ({ ...plots, [path]: { plotData } }));
             }
-        });
-    }, [logPath, rValueVersion, failedLog]);
+        }));
+        return () => stops.forEach((stop) => stop());
+    }, [failedPlots]);
 
     // The files as the Copilot's run gets them: a target carries its latest
     // answer (the one before stays until a newer version's lands, as a picked
