@@ -120,6 +120,18 @@ describe('the model-free arms on the dev cases (the bar)', () => {
             .toMatchObject({ distorted: 'true (axis_family)', splitMemberSites: 'true (half_or_more_split)', rigid: 'false (split_sites)' });
     });
 
+    it('A+ follows shared waves with only short names and reads all shared rows', async () => {
+        const sweep = (name) => runArmSweep(loadRun({ rmc6f: modulationsFixture.cases.find((entry) => entry.name === name).text }, { ladder: false }));
+        const result = await sweep('minority');
+        const feature = result.verdict.features.find((item) => item.kind === 'modulation');
+        expect(feature).toMatchObject({ element: 'Cu', q: [0, 0, .5] });
+        expect(Math.abs(feature.direction_uvw[2])).toBe(1);
+        const reading = result.readings.find((r) => r.page === 'analyze_modulations');
+        expect(reading.value.sharedSites).toMatchObject([{ element: 'Cu', site: 1, outcome: 'found' }, { element: 'Ni', site: 1, outcome: 'not_found' }]);
+        expect(reading.reading).toContain('Cu on site 1');
+        expect((await sweep('alias')).verdict.features.some((item) => item.kind === 'modulation')).toBe(false);
+    });
+
     it('A+ reads the diffuse verdict as the user does: antiphase is order between cells (a modulation claim with no q), in phase correlated motion (the local-order interview, 2026-10-24)', async () => {
         // The modulation fixture's two diffuse cases (6 × 6 × 6, Nb correlated with its neighbour cells), opened as a run folder.
         const sweepOf = async (prefix) => runArmSweep(await loadRun({ rmc6f: modulationsFixture.cases.find((entry) => entry.name.startsWith(prefix)).text }, { ladder: false }));

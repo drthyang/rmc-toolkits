@@ -415,11 +415,17 @@ const directionRule = (reading, facts) => {
 // list_sites ran (its facts name the split and flat-topped sites).
 const siteRefsIn = (text) => [...String(text).matchAll(SITE_REFS)].flatMap((match) => match[1].split(/\s*(?:,|and|&)\s*/).map(Number));
 
+const sharedTested = ({ outcome }) => ['found', 'long_wave', 'not_named', 'not_found'].includes(outcome);
 const disorderRule = (reading, facts) => {
     const sites = facts.flatMap((fact) => fact.sites || []);
     const shaped = sites.filter((site) => site.split || site.flat);
     if (!shaped.length) return [];
-    const tested = new Set(facts.flatMap((fact) => fact.modulation?.elements || []));
+    const calls = facts.map((fact) => fact.modulation).filter(Boolean);
+    const bySite = calls.some((call) => call.single || call.shared);
+    const tested = (ref, element) => calls.some((call) => call.single || call.shared
+        ? call.single?.some((row) => row.element === element && row.sites.includes(ref))
+            || call.shared?.some((row) => row.element === element && row.site === ref && sharedTested(row))
+        : call.elements?.includes(element));
     const elements = [...new Set(sites.flatMap((site) => site.elements || [site.element]))];
     for (const sentence of reading.sentences) {
         for (const clause of clausesOf(sentence)) {
@@ -430,13 +436,20 @@ const disorderRule = (reading, facts) => {
                 ? shaped.filter((site) => refs.includes(site.ref))
                 : shaped.filter((site) => (named.length ? named : elements.filter((element) => namesElement(sentence, element)))
                     .some((element) => (site.elements || [site.element]).includes(element)));
-            const untested = about.filter((site) => !(site.elements || [site.element]).some((element) => tested.has(element)));
+            const untested = about.flatMap((site) => {
+                const occupants = site.elements || [site.element];
+                if (!bySite) return occupants.some((el) => tested(site.ref, el)) ? [] : [site];
+                const namedHere = named.filter((el) => occupants.includes(el));
+                return (namedHere.length ? namedHere : [site.element]).filter((el) => !tested(site.ref, el))
+                    .map((element) => ({ ...site, element }));
+            });
             if (!untested.length) continue;
             const which = untested.slice(0, 3).map((site) => `site ${site.ref} (${site.element}, ${site.split ? 'split' : 'flat-topped'})`).join(', ');
             const missing = [...new Set(untested.map((site) => site.element))];
+            const scope = bySite ? ' at the named site' : '';
             return [{
                 rule: 'disorder',
-                text: `The answer calls ${which} disorder, but analyze_modulations has not run for ${missing.join(', ')} in this question: ordered `
+                text: `The answer calls ${which} disorder, but analyze_modulations has not run for ${missing.join(', ')}${scope} in this question: ordered `
                     + 'antiphase displacements (a superstructure) give a site the same split cloud as random disorder, and only the '
                     + 'correlation between cells tells them apart.'
             }];
@@ -611,6 +624,7 @@ const diffuseText = ({ element, phase, lag, correlation, sigma }) => `${element}
 const orderFound = (analyses) => [
     ...analyses.flatMap((analysis) => (analysis.ordered || []).map(({ element, q }) => `${element} ordered at q = ${qText(q)}`)),
     ...analyses.flatMap((analysis) => (analysis.general || []).map(({ element, q }) => `${element} ordered at the general q = ${qText(q)}`)),
+    ...analyses.flatMap((analysis) => analysis.certain ?? []),
     ...diffuseOf(analyses).filter((item) => item.phase === 'antiphase').map(diffuseText)
 ];
 const NAMES_CELL_ORDER = /\bantiphase\b/i;
@@ -690,6 +704,8 @@ const sharedModulationRules = (reading, analyses, context) => {
     const boundary = (q) => q.every((value) => !value || isHalf(value));
     const findings = new Map();
     const add = (rule, text) => findings.set(rule, { rule, text });
+    // The grid rules out an odd-axis doubling even when no atoms could be tested.
+    for (const item of cellDoublingRule(reading, [], context)) findings.set(item.rule, item);
     for (const sentence of reading.sentences) {
         for (const clause of clausesOf(sentence)) {
             const named = elements.filter((element) => namesElement(clause, element));
@@ -698,7 +714,7 @@ const sharedModulationRules = (reading, analyses, context) => {
             const alone = new Set(single.filter((row) => includes(row.element)
                 && (!refs.length || row.sites.some((site) => refs.includes(site)))).map((row) => row.element));
             const rows = shared.filter((row) => includes(row.element) && (!refs.length || refs.includes(row.site))
-                && !['not_named', 'below_limit', 'not_testable'].includes(row.outcome));
+                && sharedTested(row) && row.outcome !== 'not_named');
             const part = { text: reading.text, sentences: [clause] };
             const points = (key) => analyses.flatMap((a) => a[key] ?? []).filter(({ element }) => alone.has(element));
             const ordinary = { elements: [...alone], ordered: points('ordered'), general: points('general'),
@@ -732,20 +748,21 @@ const sharedModulationRules = (reading, analyses, context) => {
                 const claim = q ? `order at q = ${qText(q)}` : doubling ? 'a cell doubling' : 'a superstructure';
                 add('superstructure', `The answer claims ${claim}, but no reported wave for these sites supports it.`);
             }
-            // A denial at one point conflicts only with an unambiguous assignment there.
+            // Positive claims may use any possible name. A denial conflicts
+            // only when every name of one pattern contradicts it.
             const denied = (point) => short(point) && (!q || sameWave(q, point));
-            const certain = lists.some((list) => list.every(denied)) || (q
-                ? ordinary.ordered.concat(ordinary.general).some((item) => denied(item.q)) : orderFound([ordinary]).length);
-            const anyOrder = possible.some(short) || orderFound([ordinary]).length;
-            if (asserted(NO_ORDER) && certain && !asserted(CELL_ORDER)) {
-                add('no-order', q ? `The answer denies order at q = ${qText(q)}, where a reported pattern has only that name.`
-                    : 'The answer says there is no order, but a reported pattern enlarges the cell.');
+            const certain = rows.filter((row) => row.lists.some((list) => list.every(denied)))
+                .map((row) => `${row.element} on site ${row.site} has a pattern that enlarges the cell`);
+            const matchesQ = (item) => !q || denied(item.q);
+            const evidence = [{ modulation: { ...ordinary, certain, ordered: ordinary.ordered.filter(matchesQ),
+                general: ordinary.general.filter(matchesQ), diffuse: q ? [] : ordinary.diffuse } }];
+            for (const rule of [longWaveRule, noOrderRule, noCorrelationRule]) {
+                for (const item of rule(part, evidence)) findings.set(item.rule, item);
             }
-            if (asserted(CELL_ORDER) && !anyOrder && !unknown && !untested.some(short)) {
+            if (!unknown && !untested.some(short) && !possible.some(short) && !orderFound([ordinary]).length
+                && asserted(CELL_ORDER)) {
                 add('correlated-motion', 'The answer claims order between cells, but no reported pattern supports it.');
             }
-            for (const item of longWaveRule(part, [{ modulation: ordinary }])) findings.set(item.rule, item);
-            if (alone.size) for (const item of noCorrelationRule(part, [{ modulation: ordinary }])) findings.set(item.rule, item);
         }
     }
     return [...findings.values()];
@@ -753,7 +770,7 @@ const sharedModulationRules = (reading, analyses, context) => {
 
 const modulationRules = (reading, facts, context) => {
     const analyses = facts.map((fact) => fact.modulation).filter(Boolean);
-    return analyses.some((a) => a.shared) ? sharedModulationRules(reading, analyses, context) : ordinaryRules(reading, facts, context);
+    return analyses.some((a) => a.single || a.shared) ? sharedModulationRules(reading, analyses, context) : ordinaryRules(reading, facts, context);
 };
 
 // --- distributions from one configuration (the user's rule, 2026-10-24) -----------------

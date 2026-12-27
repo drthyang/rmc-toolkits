@@ -85,6 +85,37 @@ def shared(name):
 
 
 class SiteWaves(unittest.TestCase):
+    def test_work_limit(self):
+        # Cu passes after 9999 draws. The sixth exceedances then come on
+        # draw 23 with rank two (Cu), and draw 10 with rank one (Ni).
+        data = parse(wave_text("minority"))
+        expected = displacement_modulations(data)["sharedSites"]
+        unit = 216 * 18
+        cu = unit * (2 * 9999 + 3 * 23)
+        for limit, finished in [(cu - 1, 0), (cu, 1), (cu + unit * 19, 1), (cu + unit * 20, 2)]:
+            rows = displacement_modulations(data, work_limit=limit)["sharedSites"]
+            self.assertEqual(rows[:finished], expected[:finished])
+            for row in rows[finished:]:
+                self.assertEqual((row["outcome"], row["pAnyWave"], row["waves"]), ("too_long", None, []))
+        self.assertEqual(displacement_modulations(data, "Ni", work_limit=20 * unit)["sharedSites"], expected[1:])
+
+    def test_fourier_survives_work_limit(self):
+        data = parse(wave_text("second_site"))
+        result = displacement_modulations(data, work_limit=1)
+        self.assertEqual(result["elements"], displacement_modulations(data)["elements"])
+        self.assertEqual(result["sharedSites"][0]["outcome"], "too_long")
+
+    def test_one_atom(self):
+        data = parse(wave_text("minority").replace("Cu", "Ni").replace(" Ni ", " Cu ", 1))
+        row, = displacement_modulations(data, "Cu")["sharedSites"]
+        self.assertEqual((row["atoms"], row["outcome"]), (1, "not_testable"))
+
+    def test_skipped_site(self):
+        data = parse(wave_text("second_site"))
+        data.displacements[data.site_index == 1] = 0
+        row, = displacement_modulations(data, "Cu")["elements"]
+        self.assertEqual((row["sites"], row["siteRefs"]), (0, []))
+
     def test_minority(self):
         data = parse(wave_text("minority"))
         cu, ni = displacement_modulations(data)["sharedSites"]

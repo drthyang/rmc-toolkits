@@ -1590,6 +1590,30 @@ describe('waves on shared sites', () => {
         expect(text(summarizeModulations({ ...payload, elements: [cu,se] }))).toContain('Cu on site 2, Se on sites 3 and 4: No order');
         expect(text(summarizeModulations({ ...payload, elements: [{ ...cu, siteRefs: [2,5,7,9,10] }] }))).toContain('Cu on 5 sites (2, 5, 7 and 2 more)');
     });
+    it('groups unfinished questions per element and suggests a narrower call only for all elements', async () => {
+        const unfinished = (element, count) => Array.from({ length: count }, (_, i) =>
+            ({ ...row, element, site: i+5, outcome: 'too_long', pAnyWave: null, waves: [] }));
+        const cu = unfinished('Cu', 3);
+        const request = async (_, { element }) => ({ ...box('minority'), sharedSites: element ? cu : cu.concat(unfinished('Ni', 12)) });
+        const tool = buildCopilotTools({ request, elements: ['Cu', 'Ni'] }).find((t) => t.name === 'analyze_modulations');
+        const line = 'Cu on sites 5, 6 and 7 was not tested for a wave: the calculation would take too long.';
+        const other = 'Ni on 12 sites (5, 6, 7 and 9 more) was not tested for a wave: the calculation would take too long.';
+        const all = await tool.run({});
+        expect(text(all)).toBe(`${line} ${other} Ask for one element alone. ${neighbours}`);
+        expect(text(await tool.run({ element: 'Cu' }))).toBe(`${line} ${neighbours}`);
+        expect(all.facts.modulation.elements).toEqual([]);
+    });
+    it('uses the singular for one atom', () => {
+        expect(say({ outcome: 'not_testable', atoms: 1, waves: [], pAnyWave: null })).toContain('Cu on site 3 (1 atom) could not be tested');
+    });
+    it('records every omitted name beside both shortened lists', () => {
+        const names = Array(500).fill(a);
+        const output = summary({ waves: [wave(...names)], strongerNotJudged: { names, than: c } });
+        const { waves: [item], stronger_not_judged: stronger } = output.data.shared_sites[0];
+        expect(item.wavevectors.length + item.wavevectors_omitted).toBe(500);
+        expect(stronger.names.length + stronger.names_omitted).toBe(500);
+        expect(output.facts.modulation.shared[0].lists[0]).toHaveLength(500);
+    });
     it('shortens long name lists only in the model data', () => {
         const output = summary({ waves: [wave(ab,...Array(500).fill(a),long)] });
         expect(text(output)).toContain('and 499 more');
@@ -1616,6 +1640,44 @@ describe('answer checks for shared sites', () => {
     it.each(['not_named', 'below_limit', 'not_testable', 'not_found', 'found', 'long_wave'])('counts tested elements for %s', (outcome) => {
         const result = rulesFor({ ...miss, outcome }, 'Site 1 is disordered.');
         expect(result).toEqual(['below_limit','not_testable'].includes(outcome) ? ['disorder'] : []);
+    });
+    const verify = (payloads, sentence, supercell = [6,6,6]) => {
+        const context = { structure: { supercell, elements: { Cu: 1, Ni: 1, O: 1 } } };
+        const check = createVerification({ context, offered: [] });
+        const record = (name, facts) => check.record({ name, ...toolResult({ facts }) }, () => ({ data: null }));
+        record('list_sites', { sites: [{ ref: 1, element: 'Cu', elements: ['Cu','Ni'], split: true, flat: false }] });
+        for (const payload of payloads) record('analyze_modulations', summarizeModulations(payload).facts);
+        return check.judge(sentence).done.audit.map((finding) => finding.rule);
+    };
+    const skipped = (outcome) => ({ ...base.sharedSites[0], outcome, waves: [], pAnyWave: null });
+    it.each(['not_testable','not_named','too_long'])('keeps the box check with %s', (outcome) => {
+        const payload = { ...base, sharedSites: [skipped(outcome)] };
+        const claim = 'Cu shows cell doubling along a.';
+        expect(verify([payload], claim, [5,5,5])).toContain('cell-doubling');
+        expect(verify([payload], claim)).toEqual([]);
+    });
+    it.each(['Cu displacements are uncorrelated.', 'There is no correlation between the Cu displacements.'])('checks %s', (sentence) => {
+        expect(rulesFor({}, sentence)).toContain('no-correlation');
+        expect(rulesFor(names(boundary, long), sentence)).toEqual([]);
+        expect(rulesFor({}, 'There is no correlation between neighbouring cells.')).toEqual([]);
+    });
+    const ordinary = (element) => {
+        const payload = modulationsFixture.cases.find((item) => item.name === 'first_site').expected[0];
+        return { ...payload, elements: [{ ...payload.elements[0], element }], sharedSites: [] };
+    };
+    it('keeps single-site references across calls', () => {
+        expect(verify([ordinary('O'), base], 'O on site 2 shows cell doubling.')).toContain('superstructure');
+        expect(verify([ordinary('O'), base], 'Cu on site 1 shows cell doubling.')).toEqual([]);
+    });
+    it.each([false,true])('checks the element and reference number for disorder, partner tested %s', (partner) => {
+        const rows = [skipped('not_testable')];
+        if (partner) rows.push({ ...base.sharedSites[0], element: 'Ni' });
+        const payload = { ...ordinary('Cu'), sharedSites: rows };
+        expect(verify([payload], 'Site 1 is disordered.')).toContain('disorder');
+        expect(verify([payload, base], 'Site 1 is disordered.')).toEqual([]);
+    });
+    it('leaves a timed-out site untested', () => {
+        expect(rulesFor(skipped('too_long'), 'Site 1 is disordered.')).toEqual(['disorder']);
     });
     it('distinguishes a superstructure from a doubling', () => {
         expect(rulesFor(names(general), 'Cu has a superstructure.')).toEqual([]);

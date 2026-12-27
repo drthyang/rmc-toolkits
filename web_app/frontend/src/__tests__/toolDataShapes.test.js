@@ -276,6 +276,15 @@ describe('every live tool\'s data fits its declared dataShape', () => {
             const args = { element: 'Cu' };
             waves.push({ tool, args, ...await executeToolCall(tool, JSON.stringify(args), {}) });
         }
+        // Exercise both omission counters with more names than the result can carry.
+        const payload = waveBoxes.cases.find((box) => box.name === 'sparse_seven').expected[0];
+        const [row] = payload.sharedSites;
+        const names = Array(500).fill([.5, 0, 0]);
+        const request = async () => ({ ...payload, sharedSites: [{ ...row,
+            waves: [{ ...row.waves[0], wavevectors: names }], strongerNotJudged: { names, than: [0, .5, 0] }
+        }] });
+        const tool = buildCopilotTools({ request, elements: ['Cu'] }).find((entry) => entry.name === 'analyze_modulations');
+        waves.push({ tool, args: {}, ...await executeToolCall(tool, '{}', {}) });
         results.set('waves', { tools: waves.map(({ tool }) => tool), calls: waves });
         const conversation = await exerciseConversationTools();
         results.set('conversation', { tools: [...new Set(conversation.map((entry) => entry.tool))], calls: conversation });

@@ -54,7 +54,7 @@ describe('Python parity (modulations_fixture.json)', () => {
                     expect(pAnyWave).toBe(row.pAnyWave);
                     expect(waves.map((w) => w.wavevectors)).toEqual(row.waves.map((w) => w.wavevectors));
                 });
-            });
+            }, testCase.expected[index].sharedSites ? 60000 : undefined);
         });
     }
 });
@@ -453,6 +453,32 @@ describe('diffuse order between cells (plan item 4.4; diffuse_order is the refer
 
 describe('site selection before the wave test', () => {
     const text = (name) => fixture.cases.find((box) => box.name === name).text;
+    it('charges through the sixth exceedance and clears an unfinished second round', () => {
+        const parsed = siteDisplacementsFromRmc6f(text('minority'));
+        const expected = displacementModulations(parsed).sharedSites;
+        const unit = 216*18, cu = unit*(2*9999 + 3*23);
+        for (const [workLimit, finished] of [[cu-1, 0], [cu, 1], [cu+19*unit, 1], [cu+20*unit, 2]]) {
+            const { sharedSites } = displacementModulations(parsed, null, { workLimit });
+            expect(sharedSites.slice(0, finished)).toEqual(expected.slice(0, finished));
+            for (const row of sharedSites.slice(finished)) expect(row).toMatchObject({ outcome: 'too_long', pAnyWave: null, waves: [] });
+        }
+        expect(displacementModulations(parsed, 'Ni', { workLimit: 20*unit }).sharedSites).toEqual(expected.slice(1));
+    });
+    it('returns the Fourier result when the first shuffle costs too much', () => {
+        const parsed = siteDisplacementsFromRmc6f(text('second_site'));
+        const limited = displacementModulations(parsed, null, { workLimit: 1 });
+        expect(limited.elements).toEqual(displacementModulations(parsed).elements);
+        expect(limited.sharedSites[0].outcome).toBe('too_long');
+    });
+    it('cannot test a single atom against its own mean', () => {
+        const parsed = siteDisplacementsFromRmc6f(text('minority').replaceAll('Cu', 'Ni').replace(' Ni ', ' Cu '));
+        expect(displacementModulations(parsed, 'Cu').sharedSites[0]).toMatchObject({ atoms: 1, outcome: 'not_testable' });
+    });
+    it('counts only moving sites in the Fourier references', () => {
+        const parsed = siteDisplacementsFromRmc6f(text('second_site'));
+        parsed.sites.push({ ...parsed.sites[1], referenceNumber: 3, displacements: parsed.sites[1].cells.map(() => [0,0,0]) });
+        expect(displacementModulations(parsed, 'Cu').elements[0]).toMatchObject({ sites: 1, siteRefs: [2] });
+    });
     it.each(['Va', 'Ni'])('leaves one missing atom on a %s site on the original path', (element) => {
         const lines = text('minority').replaceAll(/Ni|Cu/g, element).trimEnd().split('\n');
         const parsed = siteDisplacementsFromRmc6f(lines.slice(0,-1).join('\n').replace('atoms: 216','atoms: 215'));

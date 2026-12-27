@@ -95,7 +95,7 @@ from scipy.special import gammaincc, ndtri
 
 from rmc_toolkits.clusters import evidence_clears
 from rmc_toolkits.pca_kde import SiteDisplacements
-from rmc_toolkits.site_waves import occupied_waves
+from rmc_toolkits.site_waves import SHUFFLE_WORK_LIMIT, ShuffleBudget, occupied_waves
 
 #: How many of the strongest modes to report per element.
 TOP_MODES = 5
@@ -485,7 +485,8 @@ def element_spectrum(sites: SiteDisplacements, name: str) -> tuple[np.ndarray, n
     return power, tensor, int(missing), used
 
 
-def displacement_modulations(sites: SiteDisplacements, element: str | None = None, *, top: int = TOP_MODES) -> dict:
+def displacement_modulations(sites: SiteDisplacements, element: str | None = None, *, top: int = TOP_MODES,
+                             work_limit: int = SHUFFLE_WORK_LIMIT) -> dict:
     """Per-element displacement power at every wavevector of the supercell grid, and the verdict.
 
     ``element`` restricts the report to one element; None reports each
@@ -517,10 +518,10 @@ def displacement_modulations(sites: SiteDisplacements, element: str | None = Non
         elements = every
     # The family (F3): every element with a site that moves, as a call
     # without ``element`` tests them.
-    moving = {name: False for name in every}
+    moving = {name: [] for name in every}
     for s, label in enumerate(labels):
-        if label and not moving[label]:
-            moving[label] = _site_variance(sites.displacements[np.flatnonzero(sites.site_index == s)]) > 0
+        if label and (shared or not moving[label]) and _site_variance(sites.displacements[sites.site_index == s]) > 0:
+            moving[label].append(int(sites.reference_numbers[s]))
     family_elements = [name for name in every if moving[name]]
     boundary = zone_boundary_points(supercell)
     # The compared modes: one per +q/-q pair (the smaller grid index), q != 0,
@@ -616,15 +617,16 @@ def displacement_modulations(sites: SiteDisplacements, element: str | None = Non
             {"modes": diffuse_modes, "q": q_frac[diffuse_modes]})
     if shared:
         for entry in result["elements"]:
-            entry["siteRefs"] = [int(sites.reference_numbers[i]) for i, label in enumerate(labels) if label == entry["element"]]
+            entry["siteRefs"] = moving[entry["element"]]
         result["sharedSites"] = []
+        budget = ShuffleBudget(max(0, min(work_limit, SHUFFLE_WORK_LIMIT)))
         species = sorted(set(sites.species) - {"Va"})
         for name in species if element is None else [element]:
             indices = [i for i in sorted(shared) if name != "Va" and name in sites.element_counts[i]]
             for i in indices:
                 rows = (sites.site_index == i) & (sites.atom_elements == name)
                 answer = occupied_waves(sites.cell_indices[rows] % supercell, sites.displacements[rows],
-                                        q_frac[unique], len(species)*len(indices), is_long_wave)
+                                        q_frac[unique], len(species)*len(indices), is_long_wave, budget)
                 result["sharedSites"].append(dict(element=name, site=int(sites.reference_numbers[i]), **answer))
     return result
 

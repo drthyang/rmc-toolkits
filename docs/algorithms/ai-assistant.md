@@ -2241,10 +2241,12 @@ its result are unchanged. Otherwise the following two analyses run separately.
 
 - Only sites filled by one species enter the Fourier calculation below, including any site of
   `Va` alone. Its significance family counts the elements moving on those sites. The engine
-  keeps the moving-site count in `sites` and adds the reference numbers as `siteRefs`.
+  keeps the moving-site count in `sites` and lists only those sites in `siteRefs`.
   The summary uses those numbers for `sites` and names the sites before the findings.
 - On each shared site, take each real element's occupied cells separately. Subtract the mean
   Cartesian position of just those atoms on that site. Empty places contribute no rows.
+  A single atom fixes its own mean and leaves no independent displacement. It gives
+  `not_testable` before the RMS check.
   The test never compares element means, combines different shared sites, or tests correlations
   between neighbouring cells. A wave can be visible in one set of atoms and absent in the other.
 
@@ -2276,7 +2278,7 @@ limit $\alpha/(ES)$. The following steps apply to one element and site.
    For each observed score count the shuffled **maximum** over all judged points that reaches
    it, counting ties against the wave ($z_\mathrm{shuffle}\ge z-10^{-9}|z|$).
    Include the observation once among $5000ES$ arrangements. A passing count is at most six.
-   Stop early only after the sixth shuffled exceedance of the largest observed score.
+   A negative decision can stop early only after the sixth shuffled exceedance of the largest observed score.
    `shuffle_permutation` / `shufflePermutation` uses the cluster hash and fixed seed, the draw
    number, atom count and fitted rank. Sort the atoms by displacement rounded to $10^{-9}$ Å,
    then by wrapped cell, comparing $z,y,x$ in that order. No site number or input row number
@@ -2329,9 +2331,14 @@ a surviving pattern gives `not_named`. A detection with only long names gives `l
 Other detections give `found`. A list crossing the long-wave boundary leaves the kind of order
 open, even when the long name is beyond the three shown in prose.
 `not_found` means points were judged without a detection. `not_testable` and `below_limit`
-mean no test. The disorder check counts `found`, `long_wave`, `not_named` and `not_found` as tested.
+mean no test. An unfinished question gives `too_long` (see Cost below). For disorder the
+check matches the element and site and counts `found`, `long_wave`, `not_named` and
+`not_found` as tested. A pattern with only short names contradicts a denial of correlation
+between displacements. Shared sites give no evidence about neighbouring cells. Odd box
+lengths rule out doubling along those axes independently of any wave test.
 The summary rounds amplitudes to six decimal places, displays three in prose, and shortens
-long name lists for the character budget. The answer checks use the full lists, matching a
+long name lists for the character budget, recording `wavevectors_omitted` or `names_omitted`
+beside a shortened list. The answer checks use the full lists, matching a
 specific $q$ up to sign and reciprocal lattice translations. A short candidate can support
 cell enlargement and a zone-boundary candidate can support doubling. A denial at a specific $q$ conflicts only with a wave assigned unambiguously there. Untold patterns and
 untested points cannot settle a claim.
@@ -2626,13 +2633,34 @@ rank, the transforms cost $O(N\log N)$ in Python and $O(N(N_a+N_b+N_c))$ for the
 direct transforms in the browser, which pack two fields together. A round uses up to
 $5000ES-1$ shuffles. Building columns and comparing alternative names still scan atoms
 for each point outside the shuffle loop. Columns are temporary, so working storage grows
-linearly with grid size for fixed rank and box proportions.
+linearly with grid size for fixed rank and box proportions. With only the mean fitted,
+the browser can combine atoms at equal phase. It scales each column by the square root
+of the count, divides the sum of displacements by that root and uses the mean of the
+squared residuals for scatter. Leverage is still per atom.
+
+One call has a shared-site budget of 30,000,000,000 units (`SHUFFLE_WORK_LIMIT` in both
+engines). For a box of $N=N_aN_bN_c$ cells a shuffle costs
+$N(N_a+N_b+N_c)\lceil(3+K)/2\rceil$ units. The observed arrangement costs no shuffle.
+Count through the sixth exceedance when it ends the test, even within a batch. At 10³
+and rank one this allows 500,000 shuffles. This deterministic estimate targets about
+a minute under Node, leaving room for the Fourier calculation and fitting in the
+120-second call. Other work and machine speed still affect elapsed time.
+
+Process elements in name order and their sites in reference order. If a round runs out
+of work units before a decision, discard that question's partial results. It and every
+later question give `too_long`, with no probability or waves. Earlier answers and the
+whole Fourier part remain available. A call for all elements may leave more sites
+untested. Asking for one element gives it the full budget, keeping the same correction
+and the same results wherever both calls finish.
 
 For one ordered element occupying half a site ($ES=2$), measured times were 0.76 s
 in Python and 1.44 s under Node at 10³, then 9.05 s and 26.71 s at 20³. Peak memory
 above imports at 20³ was 101 MB and 189 MB respectively. With both elements ordered
 at 10³, one shared site took 1.61 s and 2.92 s, four took 23.61 s and 40.91 s.
-Larger families and several rounds can still exceed the 120-second call timeout.
+With eight such sites (30% Cu), all elements took 27.76 s in Python and 49.02 s under
+Node. Cu alone took 27.32 s and 50.67 s. Both calls finished the first six Cu sites.
+One ordered element occupying half a site ($ES=2$) reached `too_long` at 30³ in 19.89 s
+and 33.79 s, and at 40³ in 58.86 s and 37.32 s, respectively.
 
 ---
 

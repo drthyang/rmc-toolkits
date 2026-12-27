@@ -120,13 +120,13 @@
   {
    "round": 0,
    "why": "first",
-   "sent": "21990 characters, sha256 1b42b0278e1c1db6",
+   "sent": "22067 characters, sha256 5ac6fe1a82c92331",
    "num_ctx": null
   },
   {
    "round": 0,
    "why": "reminder",
-   "sent": "22191 characters, sha256 f1f129bbdd407293",
+   "sent": "22268 characters, sha256 333d94184d720307",
    "num_ctx": null
   }
  ],

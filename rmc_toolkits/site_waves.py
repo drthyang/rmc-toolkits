@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Wave fits and residual permutations on one element's occupied cells."""
+from dataclasses import dataclass
 from functools import cache
 
 import numpy as np
@@ -14,6 +15,14 @@ DISTINCT = 3
 TAIL = .0013498980316301
 TRIALS = 5000
 MAX_COUNT = int(TRIALS * TAIL)
+SHUFFLE_WORK_LIMIT = 30_000_000_000
+
+
+@dataclass
+class ShuffleBudget:
+    """Shared by all element/site questions of one call."""
+    remaining: int = SHUFFLE_WORK_LIMIT
+    stopped: bool = False
 
 
 def _arrangements(phase):
@@ -58,7 +67,7 @@ def _statistic(first, second, cc, ss, cs, two):
     return (np.cbrt(ratio / (1 + two)) - 1 + correction) / np.sqrt(correction)
 
 
-def _passes(residual, orthogonal, trials, grid, cells, shape, actual, fit, direction, projection):
+def _passes(residual, orthogonal, trials, grid, cells, shape, budget, actual, fit, direction, projection):
     """Transform shuffled motion and the weighted fit on the occupied grid."""
     n, volume = len(cells), int(np.prod(shape))
     occupied = np.ravel_multi_index(cells.T, shape)
@@ -71,11 +80,14 @@ def _passes(residual, orthogonal, trials, grid, cells, shape, actual, fit, direc
     two = ~direction.any(1)
     c, s = direction[~two].T
     threshold = actual - TOL * abs(actual)
-    maxima = np.empty(trials-1)
+    cost = volume * int(sum(shape)) * ((4 + len(orthogonal)) // 2)
+    allowed = min(trials-1, budget.remaining // cost)
+    maxima = np.empty(allowed)
+    needed = MAX_COUNT
     batch = min(256, max(1, 600000 // (volume * (3+len(fit)))))
     start = 0
-    while start < trials-1:
-        end = min(start + (batch if start else min(32, batch)), trials-1)
+    while start < allowed:
+        end = min(start + (batch if start else min(32, batch)), allowed)
         order = shuffle_permutation(n, np.arange(start, end)[:, None], n, len(fit))
         shuffled = _remove(residual.T[order].swapaxes(1, 2), orthogonal)
         weights = (shuffled**2).sum(1)
@@ -97,9 +109,17 @@ def _passes(residual, orthogonal, trials, grid, cells, shape, actual, fit, direc
         first[..., ~two] = first[..., ~two]*c + second[..., ~two]*s
         cc[:, ~two] = cc[:, ~two]*c*c + ss[:, ~two]*s*s + 2*cs[:, ~two]*c*s
         maxima[start:end] = _statistic(first, second, cc, ss, cs, two).max(1)
-        if np.count_nonzero(maxima[:end] >= threshold.max()) >= MAX_COUNT:
+        hits = np.flatnonzero(maxima[start:end] >= threshold.max())
+        if len(hits) >= needed:
+            # Ignore speculative draws beyond the decisive one in this batch.
+            budget.remaining -= cost * (start + int(hits[needed-1]) + 1)
             return None, []
+        needed -= len(hits)
         start = end
+    budget.remaining -= cost * allowed
+    if allowed < trials-1:
+        budget.stopped = True
+        return None, []
     counts = 1 + len(maxima) - np.searchsorted(np.sort(maxima), threshold)
     return float(counts.min()/trials), counts <= MAX_COUNT
 
@@ -148,12 +168,18 @@ def _amplitudes(waves, matrix, motion, widths):
 
 # Small matrix products can raise spurious floating-point warnings with Accelerate.
 @np.errstate(divide="ignore", over="ignore", invalid="ignore")
-def occupied_waves(cells, offsets, grid, family, long_wave):
+def occupied_waves(cells, offsets, grid, family, long_wave, budget=None):
     """Fit the mean and up to six waves, then separate the supported names."""
     n = len(cells)
     waves = []
     answer = dict(atoms=n, outcome="below_limit", waves=waves, pAnyWave=None, moreMayExist=False,
                   notJudged=0, untested=[], wavevectorNotTold=False, strongerNotJudged=None, total=len(grid))
+    if budget is None:
+        budget = ShuffleBudget()
+    if budget.stopped:
+        return dict(answer, outcome="too_long")
+    if n == 1:
+        return dict(answer, outcome="not_testable", notJudged=len(grid), untested=grid.tolist())
     # Stable sampling order under row permutations and translations of the cell origin.
     order = np.lexsort((*cells.T, *np.round(offsets.T, 9)))
     motion = (offsets[order] - offsets[order].mean(0)).T
@@ -205,7 +231,9 @@ def occupied_waves(cells, offsets, grid, family, long_wave):
                 return dict(answer, outcome="not_testable")
         if not judged.any() or (residual**2).sum() < n * MIN_RMS**2:
             break
-        probability, passed = _passes(residual, fit, TRIALS * family, grid[judged], cells, shape, *test)
+        probability, passed = _passes(residual, fit, TRIALS * family, grid[judged], cells, shape, budget, *test)
+        if budget.stopped:
+            return dict(answer, outcome="too_long", pAnyWave=None)
         if probability is None:
             break
         answer["pAnyWave"] = answer["pAnyWave"] or probability

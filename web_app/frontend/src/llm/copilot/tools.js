@@ -277,6 +277,13 @@ export const ran = (result) => RESULT_STATUSES.includes(result?.resultStatus)
 // The note that ends an array nested in an array, for the items cut from it.
 const omittedNote = (count) => `… ${count} more omitted`;
 
+// Keep omission counts cumulative when the same list needs several cuts.
+export const shortenList = (parent, key, keep) => {
+    const omittedKey = `${key}_omitted`;
+    parent[omittedKey] = (Number(parent[omittedKey]) || 0) + parent[key].length - keep;
+    parent[key] = parent[key].slice(0, keep);
+};
+
 // Trim the largest array found anywhere in `value` to half its length,
 // recording the cut as `<key>_omitted` beside it (or a trailing note for an
 // array nested in an array). Returns false when no array is left to trim.
@@ -299,14 +306,10 @@ const trimLargestArray = (root) => {
     visit(root, null, null);
     if (!best) return false;
     const keep = Math.max(1, Math.floor(best.node.length / 2));
-    const omitted = best.node.length - keep;
-    const kept = best.node.slice(0, keep);
     if (best.parent && !Array.isArray(best.parent)) {
-        best.parent[best.key] = kept;
-        const omittedKey = `${best.key}_omitted`;
-        best.parent[omittedKey] = (Number(best.parent[omittedKey]) || 0) + omitted;
+        shortenList(best.parent, best.key, keep);
     } else if (best.parent) {
-        best.parent[best.key] = [...kept, omittedNote(omitted)];
+        best.parent[best.key] = [...best.node.slice(0, keep), omittedNote(best.node.length - keep)];
     } else {
         return false;
     }
