@@ -603,17 +603,19 @@ const Dashboard = ({
             .map((file) => ({ file, version: plotDataVersion(file, files) }));
     }, [localRun, allPlotFiles, files]);
 
+    // The ribbon follows the shared read as its chart does, also a later one
+    // by another reader. InteractivePlot lists a failure under the file's name;
+    // an answer that is no plot takes the chart away, and its ribbon with it.
     useEffect(() => {
-        let cancelled = false;
-        xpdfTargets.forEach(({ file, version }) => {
-            fetchPlotData(file.path, version).then(
-                (plotData) => {
-                    if (!cancelled) setChartData((current) => ({ ...current, [file.path]: { version, plotData } }));
-                },
-                () => {} // InteractivePlot lists the failure under this file's name.
-            );
-        });
-        return () => { cancelled = true; };
+        const stops = xpdfTargets.map(({ file, version }) => followPlotData(file.path, version, {
+            onData: (plotData) => setChartData((current) => (
+                current[file.path] === plotData ? current : { ...current, [file.path]: plotData }
+            )),
+            onFailure: (failure) => {
+                if (failure.invalidPayload) setChartData((current) => ({ ...current, [file.path]: null }));
+            },
+        }));
+        return () => stops.forEach((stop) => stop());
     }, [xpdfTargets, plotAttempt]);
 
     // The file an xPDF card's ribbon reads: with its data (a browser-loaded
@@ -621,8 +623,8 @@ const Dashboard = ({
     const ribbonFile = useCallback((file) => {
         if (file.plotKind !== 'xpdf') return null;
         if (file.plotData) return file;
-        const entry = chartData[file.path];
-        return entry ? { ...file, plotData: entry.plotData } : null;
+        const plotData = chartData[file.path];
+        return plotData ? { ...file, plotData } : null;
     }, [chartData]);
 
     // Each target shares the charts' request for its version. A Live Data
@@ -649,21 +651,23 @@ const Dashboard = ({
         });
     }, [serverPlotTargets, plotAttempt]);
 
-    // A chart or badge can recover a failed log between the Copilot's rounds.
-    const logPath = wantAssistantData && rValueVersion != null ? rValueFile.path : null;
-    const failedLog = logPath && serverPlots[logPath]?.parseError ? serverPlots[logPath] : null;
+    // A chart or badge can recover a failed plot between the Copilot's rounds.
+    const failedPlots = useMemo(
+        () => serverPlotTargets.filter(({ file }) => serverPlots[file.path]?.parseError),
+        [serverPlotTargets, serverPlots]
+    );
     useEffect(() => {
-        if (!failedLog) return;
-        return followPlotData(logPath, rValueVersion, {
+        const stops = failedPlots.map(({ file: { path }, version }) => followPlotData(path, version, {
             listenOnly: true,
             onData(plotData) {
                 // A request in the current batch still lands with that batch.
-                if (serverPlotRequestsRef.current.has(logPath)) return;
-                serverPlotRequestsRef.current.set(logPath, rValueVersion);
-                setServerPlots((plots) => ({ ...plots, [logPath]: { plotData } }));
+                if (serverPlotRequestsRef.current.has(path)) return;
+                serverPlotRequestsRef.current.set(path, version);
+                setServerPlots((plots) => ({ ...plots, [path]: { plotData } }));
             }
-        });
-    }, [logPath, rValueVersion, failedLog]);
+        }));
+        return () => stops.forEach((stop) => stop());
+    }, [failedPlots]);
 
     // The files as the Copilot's run gets them: a target carries its latest
     // answer (the one before stays until a newer version's lands, as a picked
@@ -805,7 +809,7 @@ const Dashboard = ({
         );
     };
 
-    const renderPlotBody = (file, variant, marks = null, refreshKey = plotVersion(file), ribbon = null) => {
+    const renderPlotBody = (file, variant, marks = null, refreshKey = plotVersion(file), ribbon = null, run = null) => {
         if (file.sourceFile && !file.plotData && !file.parseError) {
             return <div className="ui-loading ui-loading--sm">Parsing plot file…</div>;
         }
@@ -822,6 +826,7 @@ const Dashboard = ({
                 variant={variant}
                 marks={marks}
                 ribbon={ribbon}
+                run={run}
             />
         );
     };
@@ -928,7 +933,8 @@ const Dashboard = ({
                     </div>
                 </div>
                 {showRValue && renderPlotBody(
-                    rValueFile, 'wide', cardMarks['chi2-history'] || null, rValueVersion ?? plotVersion(rValueFile)
+                    rValueFile, 'wide', cardMarks['chi2-history'] || null, rValueVersion ?? plotVersion(rValueFile),
+                    null, rValueGroupKey(rValueFile.path)
                 )}
                 {renderDashboardError(`r-value:${rValueFile.parseError}`, errorLine, errorDetails)}
             </Card>
