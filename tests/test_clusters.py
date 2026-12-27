@@ -25,6 +25,7 @@ from cluster_configs import (  # noqa: E402
     rigid_dimer_config_text,
     shared_config_text,
     tie_config_text,
+    triangle_config_text,
     with_vacancies,
 )
 import rmc_toolkits.clusters as clusters
@@ -617,7 +618,7 @@ class SharedSiteTests(unittest.TestCase):
     def test_bridges(self):
         for bridge in ("Zr", "Va", ""):
             with self.subTest(bridge=bridge):
-                result = self.analyse("chain", bridge=bridge)
+                result = self.analyse("chain" if bridge else "missing", bridge=bridge)
                 self.assertFalse(result["extended"])
                 self.assertEqual(result["kinds"], [dict(members=5, edges=4, clusters=125,
                                                        neighbours={bridge or "Va": 2})])
@@ -625,6 +626,60 @@ class SharedSiteTests(unittest.TestCase):
                 self.assertEqual(result["bondLengthsForeign"].keys(), {"Zr"} if bridge == "Zr" else set())
         with self.assertRaises(ValueError):
             self.analyse("chain", bridge="Va", element="Va")
+
+    def test_unrelated_shared_site(self):
+        text = shared_config_text("chain", bridge="")
+
+        def analyse(box):
+            return cluster_distortion(_load_text(box), "Mo", (2, 2.8))
+
+        self.assertEqual(analyse(text), analyse(text.replace("Zr [1]", "Ni [1]")))
+        self.assertTrue(analyse(text)["extended"])
+
+    def test_partial_network(self):
+        result = self.analyse("partial")
+        self.assertEqual(result["networkAtoms"], 9 * 10 * 3)
+        self.assertEqual(result["kind"]["clusters"], 16 * 10)
+        self.assertEqual(result["kind"]["neighbours"], {"Zr": 2})
+
+    def test_static_group_size(self):
+        small = self.analyse("unique", groups=(7,) * 4)
+        self.assertIsNone(small["verdict"]["staticDistortion"]["answer"])
+        self.assertNotIn("ideal", small)
+        self.assertIn("meanEdge", small["observed"])
+        large = self.analyse("unique", groups=(8,))
+        self.assertIn("ideal", large)
+        for group in large["templates"]:
+            self.assertEqual("edgeSe" in group, group["clusters"] == 8)
+            self.assertEqual("idealEdges" in group, group["clusters"] == 8)
+
+    def test_edge_error_uses_sample_variance(self):
+        sites = _load_text(shared_config_text("pairs", joint=24))
+        # One end is fixed. At the other, four opposite pairs on each axis
+        # give the same sum of squares along any unit bond direction.
+        sites.displacements[:] = 0
+        moving = (sites.site_index == 1) & (sites.atom_elements == "Mo")
+        sites.displacements[moving] = .04 * np.tile(np.vstack([np.eye(3), -np.eye(3)]), (4, 1))
+        result = cluster_distortion(sites, "Mo", (2, 2.8))
+        self.assertAlmostEqual(result["ideal"]["edgeSe"], np.sqrt(8 * .04**2 / (23 * 24)))
+
+    def test_average_triangle(self):
+        def analyse(*args, **kwargs):
+            return cluster_distortion(_load_text(triangle_config_text(*args, **kwargs)), "Mo", (2, 2.8))
+        for places in (2, 4, 6):
+            self.assertIsNot(analyse(places)["verdict"]["staticDistortion"]["answer"], True)
+        result = analyse(1, filling="one-group", shape=(3, 6, 6), longer=.1)
+        self.assertEqual(result["kind"]["clusters"], 100)
+        self.assertTrue(result["verdict"]["staticDistortion"]["answer"])
+
+    def test_exchangeable_minimum(self):
+        small = self.analyse("unique", groups=(19,))
+        for question in ("distorted", "breathing", "rigid"):
+            self.assertIsNone(small["verdict"][question]["answer"])
+        large = self.analyse("unique", groups=(20,))
+        self.assertEqual(large["kind"]["clusters"], 28)
+        for key in ("observed", "nullMean"):
+            self.assertAlmostEqual(large[key]["meanEdge"], 2.4, delta=.03)
 
     def test_network(self):
         self.assertTrue(self.analyse("chain", bridge="Mo")["extended"])

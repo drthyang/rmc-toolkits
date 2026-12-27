@@ -5,8 +5,8 @@
 
 A *cluster* is a finite group of one element's atoms bonded within a length
 window in the AVERAGE structure -- the Ta4 tetrahedra of GaTa4Se8, a V-V
-dimer, an Mo3 trimer. A shared site switches the walk from sites to occupied
-places, using the mean bond vector where both places hold the element.
+dimer, an Mo3 trimer. If this element shares a site, walk occupied places
+using the mean bond vector where both places hold the element.
 A bond remains in the cluster however far it stretches.
 
 For every cluster the engine measures its edges (the template's bonds) in the
@@ -31,7 +31,9 @@ shuffles only the breathing-free displacements, with the same permutations.
 The shape statistics are read against ``shapeNull``, the size statistics
 (``meanEdge``, ``breathingSd``) against the independent-atom null.
 
-Statistics, pooled over the templates of the dominant kind (members, edges):
+Statistics are pooled over the selected kind's templates. For an element
+sharing a site, both observations and shuffles need at least 20 clusters
+in groups of two or more with matching member and neighbour places.
 
 * ``meanEdge``, ``ladder`` (mean of each cluster's k-th shortest edge),
   ``ladderWidth`` (mean longest - shortest edge), ``shapeRms`` (rms of the
@@ -51,7 +53,8 @@ Statistics, pooled over the templates of the dominant kind (members, edges):
 The average-structure geometry is reported too (``ideal``): the template's own
 edges and each edge's sampling error from the two sites' displacement spreads
 along it -- a static distortion shows there, not in the shuffle test, which
-keeps the site means fixed.
+keeps the site means fixed. When the element shares a site, only groups
+of at least eight contribute to this average.
 
 Outliers: ``brokenEdgeFraction`` (template edges whose length in the
 configuration falls outside the window) and ``extraContacts`` (pairs of the
@@ -88,6 +91,7 @@ from rmc_toolkits.triplets import WINDOW_TOL, _neighbor_bonds, _perpendicular_wi
 #: Shuffles of the null by default: enough for a null sd within ~15 %.
 DEFAULT_SHUFFLES = 24
 MIN_JOINT_CELLS = 8
+MIN_AVERAGE_GROUP = 8
 MIN_KIND_COUNT = 20
 #: Seed of the counter-based shuffle hash (both engines).
 SHUFFLE_SEED = 0x5EED
@@ -379,7 +383,7 @@ def _occupied_templates(sites, members, element, window, row_of, grid, result):
 
     result.update(
         extended=2 * winding >= len(atoms), isolatedSites=sum(not adjacency[s] for s in members),
-        singleAtoms=singles, bondLengthsForeign={
+        singleAtoms=singles, networkAtoms=winding, bondLengthsForeign={
             name: dict(count=len(values), mean=float(np.mean(values)), sd=float(np.std(values)))
             for name, values in sorted(foreign.items())
         },
@@ -491,10 +495,9 @@ def cluster_distortion(
 
     ``window`` is the inclusive bond-length window (Angstrom) that links the
     element's atoms into clusters in the average structure. Raises
-    ``ValueError`` for an unknown element, a malformed window, or a file
-    without cell indices (a coordinates-only configuration). ``verdict`` is
-    always returned: for an extended network or no clusters every shape
-    finding is None (see :func:`cluster_verdict`).
+    ``ValueError`` for an unknown element, Va on a shared site, a malformed
+    window or missing cell indices. The verdict gives no shape findings for
+    a network, an empty window or too few qualifying clusters.
     """
     lo, hi = (float(window[0]), float(window[1]))
     if not (np.isfinite(lo) and np.isfinite(hi)) or lo < 0 or hi <= lo:
@@ -504,7 +507,7 @@ def cluster_distortion(
     if shuffles < 2:
         raise ValueError(f"shuffles must be at least 2, got {shuffles}")
     element = element.strip().capitalize()
-    shared = any(len(counts) > 1 for counts in sites.element_counts or ())
+    shared = any(element in counts and len(counts) > 1 for counts in sites.element_counts or ())
     if shared:
         if element == "Va":
             raise ValueError("Va is an empty place")
@@ -564,22 +567,24 @@ def cluster_distortion(
             means = displacement[rows].mean(axis=1)
             base += means
             displacement[rows] -= means[:, None, :]
-        ideal = [float(np.linalg.norm(base[j] - base[i])) for i, j in template.edges]
-        edge_se = []
-        for i, j in template.edges:
-            direction = (base[j] - base[i]) / np.linalg.norm(base[j] - base[i])
-            variance = 0.0
-            for m in (i, j):
-                sample = rows[m] if shared else sites.site_index == template.sites[m]
-                cloud = _rows_times(displacement[sample], direction)
-                variance += float((cloud ** 2).mean()) / cloud.size
-            edge_se.append(float(np.sqrt(variance)))
+        average = {}
+        if not shared or rows.shape[1] >= MIN_AVERAGE_GROUP:
+            ideal = [float(np.linalg.norm(base[j] - base[i])) for i, j in template.edges]
+            edge_se = []
+            for i, j in template.edges:
+                direction = (base[j] - base[i]) / np.linalg.norm(base[j] - base[i])
+                variance = 0.0
+                for m in (i, j):
+                    sample = rows[m] if shared else sites.site_index == template.sites[m]
+                    cloud = _rows_times(displacement[sample], direction)
+                    variance += float((cloud ** 2).mean()) / (cloud.size - 1 if shared else cloud.size)
+                edge_se.append(float(np.sqrt(variance)))
+            average = dict(idealEdges=ideal, edgeSe=edge_se)
         result["templates"].append({
             "referenceNumbers": [int(sites.reference_numbers[s]) for s in template.sites],
             "offsets": template.offsets.tolist(),
             "edges": [list(edge) for edge in template.edges],
-            "idealEdges": ideal,
-            "edgeSe": edge_se,
+            **average,
             "clusters": int(complete.sum()),
             "incomplete": int((~complete).sum()),
         })
@@ -606,9 +611,12 @@ def cluster_distortion(
         for _, template, rows, _ in chosen
     ])
 
-    def positions(shuffle: int | None) -> np.ndarray:
+    # Outliers use the whole kind. Compare only clusters that can exchange members.
+    exchangeable = [entry for entry in chosen if not shared or entry[2].shape[1] >= 2]
+
+    def positions(groups, shuffle: int | None) -> np.ndarray:
         blocks = []
-        for t_index, template, rows, base in chosen:
+        for t_index, template, rows, base in groups:
             n = rows.shape[1]
             picked = []
             for m in range(len(template.sites)):
@@ -616,6 +624,15 @@ def cluster_distortion(
                 picked.append(base[m] + displacement[rows[m, order]])
             blocks.append(np.stack(picked, axis=1))
         return np.concatenate(blocks, axis=0)
+
+    all_positions = positions(chosen, None)
+    inside = _in_window(np.linalg.norm(_edge_vectors(all_positions, edges), axis=2), lo, hi)
+    observed_positions = all_positions
+    if len(exchangeable) != len(chosen):
+        sizes = np.array([rows.shape[1] for _, _, rows, _ in chosen])
+        mask = np.repeat(sizes >= 2, sizes)
+        observed_positions, edges = all_positions[mask], edges[mask]
+    tested = not shared or len(observed_positions) >= MIN_KIND_COUNT
 
     # Each cluster's breathing: its least-squares scale about the template
     # centroid, eps_c = sum_m d_mc . r_m / sum_m |r_m|^2 (r_m = base_m - centroid),
@@ -626,7 +643,7 @@ def cluster_distortion(
     # its radial component is scaled back by 1 / sqrt(1 - beta_m). Without it
     # the shuffled shapes came out ~6 % too regular for independent atoms.
     breathing = []
-    for _, template, rows, base in chosen:
+    for _, template, rows, base in exchangeable:
         radial = base - base.mean(axis=0)
         displaced = np.stack([displacement[rows[m]] for m in range(len(template.sites))], axis=1)  # (C, M, 3)
         lengths2 = (radial ** 2).sum(axis=1)
@@ -645,7 +662,7 @@ def cluster_distortion(
         clusters (the same permutations as the independent-atom null), with
         the breathing their combination happens to carry taken out again."""
         blocks = []
-        for (t_index, template, rows, base), (radial, scale, residual) in zip(chosen, breathing):
+        for (t_index, template, rows, base), (radial, scale, residual) in zip(exchangeable, breathing):
             n = rows.shape[1]
             mixed = np.stack([
                 residual[shuffle_permutation(n, shuffle, t_index, m, seed), m] for m in range(len(template.sites))
@@ -654,10 +671,9 @@ def cluster_distortion(
             blocks.append(base[None, :, :] + mixed + (scale - stray)[:, None, None] * radial[None, :, :])
         return np.concatenate(blocks, axis=0)
 
-    observed_positions = positions(None)
-    observed = _statistics(observed_positions, edges, families)
-    rounds = range(shuffles) if not shared or any(rows.shape[1] > 1 for _, _, rows, _ in chosen) else ()
-    nulls = [_statistics(positions(k), edges, families) for k in rounds]
+    observed = _statistics(observed_positions, edges, families) if tested else {}
+    rounds = range(shuffles) if tested else ()
+    nulls = [_statistics(positions(exchangeable, k), edges, families) for k in rounds]
     null_mean, null_sd, z = _null_summary(observed, nulls)
     shape_mean, shape_sd, shape_z = _null_summary(
         observed, [_statistics(shape_positions(k), edges, families) for k in rounds]
@@ -672,20 +688,21 @@ def cluster_distortion(
         "shapeNull": {"mean": shape_mean, "sd": shape_sd, "z": shape_z},
     })
 
-    ideal_sorted = np.mean([np.sort(result["templates"][t]["idealEdges"]) for t, *_ in chosen], axis=0)
-    spreads = [np.ptp(result["templates"][t]["idealEdges"]) for t, *_ in chosen]
-    errors = [float(np.median(result["templates"][t]["edgeSe"])) for t, *_ in chosen]
-    result["ideal"] = {
-        "ladder": ideal_sorted.tolist(),
-        "spread": float(np.max(spreads)),
-        "edgeSe": float(np.median(errors)),
-        "spreadOverSe": float(np.max(np.array(spreads) / np.maximum(errors, 1e-12))),
-    }
+    averages = [result["templates"][t] for t, *_ in chosen]
+    averages = [group for group in averages if "edgeSe" in group]
+    if averages:
+        ideal_sorted = np.mean([np.sort(group["idealEdges"]) for group in averages], axis=0)
+        spreads = [np.ptp(group["idealEdges"]) for group in averages]
+        errors = [float(np.median(group["edgeSe"])) for group in averages]
+        result["ideal"] = {
+            "ladder": ideal_sorted.tolist(),
+            "spread": float(np.max(spreads)),
+            "edgeSe": float(np.median(errors)),
+            "spreadOverSe": float(np.max(np.array(spreads) / np.maximum(errors, 1e-12))),
+        }
 
     # Outliers: template edges outside the window, and contacts in the window
     # that are not template bonds (counted over the whole element).
-    lengths = np.linalg.norm(_edge_vectors(observed_positions, edges), axis=2)
-    inside = _in_window(lengths, lo, hi)
     lattice = np.asarray(sites.lattice_vectors, dtype=float)
     element_rows = np.flatnonzero(sites.atom_elements == element if shared else np.isin(sites.site_index, members))
     fractional = np.mod(
@@ -811,7 +828,7 @@ CLUSTER_BECAUSE = {
     "breathing": ("above_null", "below_null", "within_null", "undefined_statistic") + _NO_CLUSTERS,
     "rigid": ("less_distorted", "stiffer_bonds", "split_sites", "pattern", "within_null",
               "undefined_statistic") + _NO_CLUSTERS,
-    "staticDistortion": ("above_sampling_error", "within_sampling_error") + _NO_CLUSTERS,
+    "staticDistortion": ("above_sampling_error", "within_sampling_error", "undefined_statistic") + _NO_CLUSTERS,
     "splitMemberSites": ("half_or_more_split", "fewer_than_half_split", "none_split") + _NO_CLUSTERS,
     "trigonalLean": ("leans_trigonal", "leans_one_edge", "within_null", "not_tetrahedra",
                      "undefined_statistic") + _NO_CLUSTERS,
@@ -917,7 +934,7 @@ def _finding(answer, because: str, evidence=(), **extra) -> dict:
 
 
 def _no_cluster_verdict(because: str) -> dict:
-    """An extended network or no clusters: every shape finding None, ``because`` says which."""
+    """No kind to analyse. The reason distinguishes networks, empty windows and too few clusters."""
     def empty(**extra):
         return _finding(None, because, **extra)
 
@@ -1047,12 +1064,15 @@ def cluster_verdict(result: dict, member_rows: list[dict]) -> dict:
 
     # The average cluster: its edge spread (null 0, a regular cluster) in
     # sampling errors -- the largest spread / error over the templates.
-    ideal = result["ideal"]
-    static_record = _evidence(
-        "idealSpread", "samplingError", ideal["spread"], 0.0, ideal["spreadOverSe"], None,
-        {"z": STATIC_SPREAD_SE}, "above",
-    )
-    static = (True, "above_sampling_error") if static_record["clears"] else (False, "within_sampling_error")
+    static = _finding(None, "undefined_statistic")
+    if "ideal" in result:
+        ideal = result["ideal"]
+        static_record = _evidence(
+            "idealSpread", "samplingError", ideal["spread"], 0.0, ideal["spreadOverSe"], None,
+            {"z": STATIC_SPREAD_SE}, "above",
+        )
+        above = static_record["clears"]
+        static = _finding(above, "above_sampling_error" if above else "within_sampling_error", [static_record])
 
     if trig is None:
         trigonal_lean = (None, "not_tetrahedra")
@@ -1096,7 +1116,7 @@ def cluster_verdict(result: dict, member_rows: list[dict]) -> dict:
         "lessDistorted": _finding(*less, [width_down]),
         "breathing": _finding(*breathing, [breath_up]),
         "rigid": _finding(*rigid, [width_down, breath_down]),
-        "staticDistortion": _finding(*static, [static_record]),
+        "staticDistortion": static,
         "splitMemberSites": _finding(*split, split_records, sites=split_sites, memberSites=member_sites),
         "trigonalLean": _finding(*trigonal_lean, [trig] if trig is not None else []),
         "favouredAxes": _finding(*axes, family_records, families=families),

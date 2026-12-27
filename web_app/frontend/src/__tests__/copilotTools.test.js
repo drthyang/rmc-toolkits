@@ -741,8 +741,8 @@ describe('Copilot summarizers', () => {
         const counts = (kinds) => summarizeClusters({ ...payload, kind: kinds[0], kinds, singleAtoms: 0 }).checks[0].text;
         expect(counts([neighbouring])).toBe('194 clusters of 2 Mo atoms, each next to 2 Zr atoms, were analysed.');
         expect(counts([{ ...pair, neighbours: { Va: 1 } }])).toContain('each next to 1 empty place,');
-        expect(counts([pair, { ...neighbouring, clusters: 1 }])).toContain('1 cluster of 2 Mo atoms is only counted.');
-        expect(counts([pair, ...[4, 3, 2, 1].map((n) => ({ ...neighbouring, clusters: n, neighbours: { Zr: n } }))]))
+        expect(counts([pair, { ...neighbouring, clusters: 1 }])).toContain('1 other cluster of 2 Mo atoms is only counted.');
+        expect(counts([pair, ...[4, 3, 2, 1].map((n) => ({ ...neighbouring, members: 2 + n, clusters: n, neighbours: { Zr: n } }))]))
             .toContain('and 1 more');
     });
 
@@ -754,6 +754,57 @@ describe('Copilot summarizers', () => {
         expect(summary('rare-pairs').data.local).toBeUndefined();
         expect(summary('unique').checks.map((c) => c.text)).toContain('Breathing: not tested.');
         expect(summary('unique').facts.cluster.breathing).toBeNull();
+    });
+
+    const sharedBox = (name) => clustersFixture.cases.find((box) => box.name === name).expected[0];
+
+    it('combines counted sizes in the note and preserves every kind in the data', () => {
+        const kind = { members: 3, edges: 3, clusters: 25, neighbours: { Ni: 1, Zr: 1 } };
+        const kinds = [kind, ...[24, 20, 19].map((clusters, i) => ({ ...kind, clusters, neighbours: { Zr: i + 1 } })),
+            { members: 2, edges: 1, clusters: 12, neighbours: {} }];
+        const result = summarizeClusters({ ...sharedBox('third-place'), kind, kinds, singleAtoms: 4 });
+        expect(result.checks[0]).toEqual({ level: 'note', text: '25 clusters of 3 Mo atoms, each next to 1 Ni atom and 1 Zr atom, '
+            + 'were analysed; 63 other clusters of 3 Mo atoms, 12 clusters of 2 Mo atoms and 4 single Mo atoms are only counted.' });
+        expect(result.data.kinds).toHaveLength(5);
+    });
+
+    it('counts a minority network last', () => {
+        const result = summarizeClusters(sharedBox('partial-network'));
+        expect(result.checks[0].text).toBe('160 clusters of 2 Mo atoms, each next to 2 Zr atoms, were analysed; '
+            + '270 Mo atoms in an extended network are only counted.');
+        expect(result.data.network_atoms).toBe(270);
+        expect(summarizeClusters(sharedBox('third-place')).data).not.toHaveProperty('network_atoms');
+    });
+
+    it('explains why 21 pairs with seven joint cells are only counted', () => {
+        expect(summarizeClusters(sharedBox('weak-pairs')).checks[0].text).toBe(
+            'No kind of Mo cluster occurs 20 times with every bond seen in at least 8 cells: counts only.');
+    });
+
+    it('omits unsampled averages and reports both unavailable tests', () => {
+        const result = summarizeClusters(sharedBox('unique'));
+        expect(result.data.average_structure).toBeUndefined();
+        expect(result.data.local).toBeUndefined();
+        expect(result.facts.cluster.static).toBeNull();
+        expect(result.checks.map((c) => c.text)).toContain('Shape: not tested.');
+        expect(result.checks.map((c) => c.text)).toContain('Breathing: not tested.');
+    });
+
+    it('rounds foreign lengths in the tool only', () => {
+        const box = sharedBox('third-place');
+        const { mean, sd } = box.bondLengthsForeign.Zr;
+        expect(summarizeClusters(box).data.bond_lengths_foreign.Zr).toEqual({
+            count: 190, mean: Number(mean.toFixed(4)), sd: Number(sd.toFixed(3))
+        });
+        expect(box.bondLengthsForeign.Zr).toEqual({ count: 190, mean, sd });
+    });
+
+    it('gives facts for at least half of all finite clusters, excluding singles', () => {
+        const box = sharedBox('third-place');
+        expect(summarizeClusters(box).facts).toBeUndefined();
+        const kinds = [{ ...box.kinds[0], clusters: 26 }, box.kinds[1]];
+        expect(summarizeClusters({ ...box, kinds, singleAtoms: 100 }).facts.cluster).toBeDefined();
+        expect(summarizeClusters({ ...box, kinds: [...kinds, { ...kinds[0], clusters: 1, neighbours: { Ni: 1 } }] }).facts).toBeUndefined();
     });
 
     it('retains the empty-window advice on a shared site', () => {

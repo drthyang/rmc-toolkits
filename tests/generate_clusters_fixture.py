@@ -42,6 +42,7 @@ from cluster_configs import (  # noqa: E402
     rigid_dimer_config_text,
     shared_config_text,
     tie_config_text,
+    triangle_config_text,
     with_vacancies,
 )
 from rmc_toolkits.clusters import (  # noqa: E402
@@ -92,6 +93,13 @@ CASES = [
     ("exchanged-ends", lambda: shared_config_text("ends"), [("Mo", [2, 2.8])]),
     # One joint mean reaches the window beyond the ordinary search radius.
     ("strays", lambda: alloy_config_text(5, .15, [[6, -4, 3], [-5, 3, -4], [4, 4, 4]], seed=21), [("Cu", [2, 3])]),
+    ("partial-network", lambda: shared_config_text("partial"), [("Mo", [2, 2.8])]),
+    ("missing-bridge", lambda: shared_config_text("chain", bridge=""), [("Mo", [2, 2.8])]),
+    ("weak-pairs", lambda: shared_config_text("separate", joint=7), [("Mo", [2, 2.8])]),
+    ("nineteen", lambda: shared_config_text("unique", groups=(19,)), [("Mo", [2, 2.8])]),
+    ("twenty", lambda: shared_config_text("unique", groups=(20,)), [("Mo", [2, 2.8])]),
+    ("small-groups", lambda: shared_config_text("unique", groups=(7,) * 4), [("Mo", [2, 2.8])]),
+    ("long-edge", lambda: triangle_config_text(1, filling="one-group", shape=(3, 6, 6), longer=.1), [("Mo", [2, 2.8])]),
     ("unique", lambda: shared_config_text("unique"), [("Mo", [2, 2.8])]),
 ]
 

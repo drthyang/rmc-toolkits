@@ -698,9 +698,9 @@ const singleConfigurationRule = (reading, facts) => {
 // --- cluster (the review's L5, approved 2026-10-14) -------------------------------------
 
 const CLUSTER_CLAIMS = [
-    { key: 'distorted', pattern: DISTORTED, holds: (fact) => fact.distorted || fact.split || fact.static, says: 'are distorted', found: 'no shape distortion beyond independent atoms, no split sites and a regular average cluster' },
-    { key: 'breathing', pattern: BREATHING, holds: (fact) => fact.breathing, says: 'breathe', found: 'no size fluctuation beyond independent atoms' },
-    { key: 'rigid', pattern: RIGID, holds: (fact) => fact.rigid, says: 'are rigid', found: 'no rigidity beyond independent atoms (or split sites, where the null already holds the distortion)' }
+    { key: 'distorted', pattern: DISTORTED, contradicts: (fact) => fact.distorted === false && fact.split === false && fact.static === false, says: 'are distorted', found: 'no shape distortion beyond independent atoms, no split sites and a regular average cluster' },
+    { key: 'breathing', pattern: BREATHING, contradicts: (fact) => fact.breathing === false, says: 'breathe', found: 'no size fluctuation beyond independent atoms' },
+    { key: 'rigid', pattern: RIGID, contradicts: (fact) => fact.rigid === false, says: 'are rigid', found: 'no rigidity beyond independent atoms (or split sites, where the null already holds the distortion)' }
 ];
 
 // A claim about clusters is checked against the analyses of the element it
@@ -717,7 +717,7 @@ const clusterRule = (reading, facts) => {
                 if (!positiveMatches(clause, claim.pattern).length) continue;
                 const named = analyses.filter((fact) => namesElement(clause, fact.element) || namesElement(sentence, fact.element));
                 const about = named.length ? named : (/\bclusters?\b/i.test(clause) ? analyses : []);
-                if (about.length && about.every((fact) => !claim.holds(fact))) hit = about;
+                if (about.length && about.every(claim.contradicts)) hit = about;
             }
             if (hit) break;
         }
