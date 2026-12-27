@@ -6,9 +6,10 @@
 // would take a page away. The engines here are the browser's, whose payloads
 // are the server's; the invented box has one bond, Kr–Ne at 1.9 Å.
 
-import { describe, expect, it } from 'vitest';
+import axios from 'axios';
+import { describe, expect, it, vi } from 'vitest';
 import { structureFromRmc6f } from '../browserData';
-import { usable } from '../serverReads';
+import { beginListing, isNewest, listFolder, usable } from '../serverReads';
 import { inProcessEngine } from '../workers/pcaKdeWorker';
 import { inventedRun } from './fixtures/twoRunFolders';
 
@@ -37,4 +38,29 @@ describe('usable', () => {
         const answer = structureFromRmc6f({ path: 'picked/box.rmc6f', name: 'box.rmc6f', text: await file.text() }, 1000);
         expect(usable('structure')(answer)).toBe(answer);
     });
+});
+
+it('listFolder: a check that a Load overtakes gives the last listing of that folder, not another\'s', async () => {
+    const answers = [];
+    const get = vi.spyOn(axios, 'get').mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+    const answer = (index, files) => answers[index]({ data: { files } });
+    const [first, late] = [[{ path: 'a/1' }], [{ path: 'a/2' }]];
+    beginListing('a');
+    const isUsed = vi.fn(() => true);
+    const opening = listFolder('a', isUsed);
+    answer(0, first);
+    expect(await opening).toBe(first);
+    const check = listFolder('a', isUsed);
+    beginListing('a');
+    answer(1, late);
+    expect(await check).toBe(first);
+    const other = listFolder('b', isUsed);
+    beginListing('b');
+    answer(2, late);
+    expect(await other).toBe(null);
+    // One that nobody uses any more does not become the newest.
+    const dropped = listFolder('b', () => false);
+    answer(3, late);
+    expect([await dropped, isNewest('b', late)]).toEqual([null, false]);
+    get.mockRestore();
 });
