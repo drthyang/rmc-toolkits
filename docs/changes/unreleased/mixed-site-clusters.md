@@ -9,8 +9,12 @@
 - The summary counts the remaining clusters by size, always naming single atoms and atoms in
   networks. It gives the counts even when no kind can be tested. It lists up to ten kinds,
   including the kind analysed, and reports how many kinds and clusters it left out.
-- The average shape and its sampling error come from the largest matching group alone.
-  Below eight clusters in that group, the summary says the average shape was not tested.
+  A combined count that includes clusters of the analysed size says “other clusters”.
+- The average-shape test now checks every matching group of at least eight clusters and
+  raises the threshold when it tests several groups. The summary gives the strongest
+  group's edges and sampling error and counts all clusters in groups showing distortion.
+  It only calls the average regular when every analysed cluster was tested. Otherwise,
+  if no group shows distortion, it says how many clusters were tested or that none were.
 - The empty-window message accounts for places that never hold the element together.
   A duplicate row at one place can no longer cause a division by zero or a spurious network.
 - Answer checks leave untested findings open and use a shared site's results only when the

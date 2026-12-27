@@ -1225,11 +1225,19 @@ export const CLUSTER_SENTENCES = {
     },
     staticDistortion: {
         undefined_statistic: () => ({ level: 'note', text: 'Average shape: not tested.' }),
-        above_sampling_error: ({ ideal }) => ({
+        partly_tested: ({ verdict, kind }) => ({
             level: 'note',
-            text: `The average cluster is itself distorted: its edges span ${ideal.edges_A[0]}–${ideal.edges_A.at(-1)} Å, `
-                + `${ideal.spread_over_se}× their sampling error (${ideal.edge_se_A} Å) — a static distortion of the average structure.`
+            text: `Average shape: no distortion found in the ${verdict.staticDistortion.clusters} of ${kind.clusters} clusters that could be tested.`
         }),
+        above_sampling_error: ({ ideal, verdict, kind }) => {
+            const { clusters } = verdict.staticDistortion;
+            const scope = clusters == null ? '' : ` in at least ${clusters} of the ${kind.clusters} clusters`;
+            return {
+                level: 'note',
+                text: `The average cluster is itself distorted${scope}: its edges span ${ideal.edges_A[0]}–${ideal.edges_A.at(-1)} Å, `
+                    + `${ideal.spread_over_se}× their sampling error (${ideal.edge_se_A} Å) — a static distortion of the average structure.`
+            };
+        },
         within_sampling_error: ({ ideal }) => ({
             level: 'note',
             text: `The average cluster is regular within its sampling error: edges ${ideal.edges_A[0]}–${ideal.edges_A.at(-1)} Å `
@@ -1370,7 +1378,10 @@ const clusterCounts = ({ element, kind, kinds, singleAtoms, networkAtoms }) => {
     const counted = [...bySize].filter(([, n]) => n).sort((a, b) => b[1] - a[1] || a[0] - b[0]);
     const rest = counted.length > 3 ? counted.splice(2) : [];
     const shown = counted.map(([members, clusters]) => label({ members, clusters }, members === kind?.members));
-    if (rest.length) shown.push(`${rest.reduce((sum, [, n]) => sum + n, 0)} clusters of other sizes`);
+    if (rest.length) {
+        const description = rest.some(([members]) => members === kind?.members) ? 'other clusters' : 'clusters of other sizes';
+        shown.push(`${rest.reduce((sum, [, n]) => sum + n, 0)} ${description}`);
+    }
     if (singleAtoms) shown.push(label({ members: 1, clusters: singleAtoms }));
     if (networkAtoms) shown.push(`${networkAtoms} ${element} atom${plural(networkAtoms)} in an extended network`);
     if (!kind) return `Counted: ${listText(shown) ?? `0 ${element} atoms`}.`;

@@ -761,6 +761,45 @@ describe('Copilot summarizers', () => {
 
     const sharedBox = (name) => clustersFixture.cases.find((box) => box.name === name).expected[0];
 
+    it('calls a remainder that includes a lone pair other clusters', () => {
+        const kind = { members: 2, edges: 1, clusters: 30, neighbours: {} };
+        const kinds = [31, 10, 8, 6].map((clusters, i) => ({ ...kind, members: i + 2, edges: i + 1, clusters }));
+        const result = summarizeClusters({ ...sharedBox('shared-pairs'), kind, kinds, singleAtoms: 0 });
+        expect(result.checks[0].text).toBe('30 clusters of 2 Mo atoms were analysed; 10 clusters of 3 Mo atoms, '
+            + '8 clusters of 4 Mo atoms and 7 other clusters are only counted.');
+    });
+
+    // Each group lacks a different corner of a tetrahedron. The full cell
+    // at the end is a different kind. Push one Mo of each selected face.
+    const faces = (counts, pushed) => {
+        const parsed = siteDisplacementsFromRmc6f(clustersFixture.cases.find((box) => box.name === 'shared-vertex').text);
+        const missing = [...counts.flatMap((count, s) => Array(count).fill(s)), -1];
+        parsed.sites.forEach((site, s) => missing.forEach((corner, i) => {
+            site.atomElements[i] = corner === s ? 'Zr' : 'Mo';
+            if (pushed.includes(corner) && s === (corner + 1) % 4) site.displacements[i][0] += 0.2;
+        }));
+        return summarizeClusters(clusterDistortion(parsed, 'Mo', [2, 2.8]));
+    };
+
+    it('counts all distorted groups and leaves the distortion claim open', () => {
+        const { checks, facts } = faces([60, 34, 24, 6], [1, 2]);
+        expect(checks.map((c) => c.text)).toContainEqual(expect.stringMatching(
+            /^The average cluster is itself distorted in at least 58 of the 124 clusters: its edges span /));
+        expect(facts.cluster.static).toBe(true);
+        const verification = createVerification({ offered: [] });
+        verification.record({ name: 'analyze_clusters', ...toolResult({ args: { element: 'Mo' }, facts }) }, () => ({ data: null }));
+        expect(verification.judge('The Mo clusters are distorted.').done.audit).not.toContainEqual(expect.objectContaining({ rule: 'cluster' }));
+        expect(faces([31, 31, 31, 31], [0, 1, 2, 3]).checks.map((c) => c.text))
+            .toContainEqual(expect.stringMatching(/^The average cluster is itself distorted: its edges span /));
+    });
+
+    it('reports partial coverage without a regular-average fact', () => {
+        const { checks, data, facts } = faces([60, 52, 6, 6], []);
+        expect(checks.map((c) => c.text)).toContain('Average shape: no distortion found in the 112 of 124 clusters that could be tested.');
+        expect(data.average_structure).toBeDefined();
+        expect(facts.cluster.static).toBeNull();
+    });
+
     it('names singles, network atoms and the third size, or totals further clusters by count', () => {
         const box = sharedBox('weak-pairs');
         const kinds = [5, 3, 8, 2, 4].map((members, i) => ({ members, edges: members - 1, clusters: i + 1, neighbours: {} }));

@@ -663,20 +663,9 @@ export const clusterDistortion = (parsed, element, [rmin, rmax], { shuffles = DE
         shapeNull: { mean: shape.means, sd: shape.sds, z: shape.zs }
     });
 
-    let chosenTemplates = chosen.map(({ tIndex }) => result.templates[tIndex]);
-    // Ties keep the first group in the geometric walk, independent of site numbers.
-    if (shared) chosenTemplates = [chosenTemplates.reduce((a, b) => a.clusters >= b.clusters ? a : b)];
-    if (chosenTemplates[0].edgeSe) {
-        const sortedIdeal = chosenTemplates.map((t) => [...t.idealEdges].sort((a, b) => a - b));
-        const spreads = chosenTemplates.map((t) => Math.max(...t.idealEdges) - Math.min(...t.idealEdges));
-        const errors = chosenTemplates.map((t) => median(t.edgeSe));
-        result.ideal = {
-            ladder: sortedIdeal[0].map((_, k) => mean(sortedIdeal.map((row) => row[k]))),
-            spread: Math.max(...spreads),
-            edgeSe: median(errors),
-            spreadOverSe: Math.max(...spreads.map((spread, i) => spread / Math.max(errors[i], 1e-12)))
-        };
-    }
+    if (!shared) result.ideal = averageGeometry(chosen.map(({ tIndex }) => result.templates[tIndex]));
+    const { ideal, staticDistortion } = averageTest(result);
+    if (shared && ideal) result.ideal = ideal;
 
     // Outliers: template edges outside the window; contacts in the window that
     // are not template bonds. On shared sites both use only the analysed clusters.
@@ -730,17 +719,17 @@ export const clusterDistortion = (parsed, element, [rmin, rmax], { shuffles = DE
         const cloud = displacement[s].filter(Boolean);
         return { ...sites[s], count: cloud.length, displacements: cloud };
     }));
-    result.verdict = clusterVerdict(result, memberRows);
+    result.verdict = clusterVerdict(result, memberRows, staticDistortion);
     return result;
 };
 
 // --- the verdict (clusters.py's verdict section; keep the two in sync) -----------
 //
 // Each question is a Finding, { answer, because, evidence }: answer true/false,
-// or null where the question does not apply or its statistic is undefined
-// (never "not significant"); because, a code from CLUSTER_BECAUSE; evidence,
-// every statistic the answer consulted, those that clear their bar first, then
-// the rest in a fixed order. An Evidence record is
+// or null where the question does not apply, its statistic is undefined or
+// coverage is insufficient. The because code gives the reason. Evidence lists
+// clearing records first. The average shape retains only the strongest group's
+// record with the bar for the number of groups tested. An Evidence record is
 //
 //   { statistic, against, observed, null, z, change, changeKind, bar, clears, side?, strict?, site? }
 //
@@ -760,7 +749,7 @@ export const CLUSTER_EFFECT = 0.05;
 export const TRIGONALITY_EFFECT = 0.02;
 /** Observed / null fraction of clusters with a gyration axis near one lattice family (one-sided). */
 export const AXIS_ENHANCEMENT = 1.1;
-/** The average cluster is statically distorted when its edges spread over at least this many sampling errors. */
+/** Baseline spread in sampling errors before the correction for multiple groups. */
 export const STATIC_SPREAD_SE = 5;
 /** Template bonds outside the window, or contacts linking clusters per atom, above this: the window. */
 export const CLUSTER_OUTLIER_FRACTION = 0.05;
@@ -795,7 +784,7 @@ export const CLUSTER_BECAUSE = Object.freeze({
     lessDistorted: ['below_null', 'above_null', 'within_null', 'single_edge', 'undefined_statistic', ...NO_CLUSTERS],
     breathing: ['above_null', 'below_null', 'within_null', 'undefined_statistic', ...NO_CLUSTERS],
     rigid: ['less_distorted', 'stiffer_bonds', 'split_sites', 'pattern', 'within_null', 'undefined_statistic', ...NO_CLUSTERS],
-    staticDistortion: ['above_sampling_error', 'within_sampling_error', 'undefined_statistic', ...NO_CLUSTERS],
+    staticDistortion: ['above_sampling_error', 'within_sampling_error', 'partly_tested', 'undefined_statistic', ...NO_CLUSTERS],
     splitMemberSites: ['half_or_more_split', 'fewer_than_half_split', 'none_split', ...NO_CLUSTERS],
     trigonalLean: ['leans_trigonal', 'leans_one_edge', 'within_null', 'not_tetrahedra', 'undefined_statistic', ...NO_CLUSTERS],
     favouredAxes: ['enhanced', 'within_null', 'undefined_statistic', ...NO_CLUSTERS],
@@ -894,13 +883,59 @@ const noClusterVerdict = (because) => {
     };
 };
 
+// Pool the site templates, or use just one occupied group at a time.
+const averageGeometry = (chosenTemplates) => {
+    const sortedIdeal = chosenTemplates.map((t) => [...t.idealEdges].sort((a, b) => a - b));
+    const spreads = chosenTemplates.map((t) => Math.max(...t.idealEdges) - Math.min(...t.idealEdges));
+    const errors = chosenTemplates.map((t) => median(t.edgeSe));
+    return {
+        ladder: sortedIdeal[0].map((_, k) => mean(sortedIdeal.map((row) => row[k]))),
+        spread: Math.max(...spreads),
+        edgeSe: median(errors),
+        spreadOverSe: Math.max(...spreads.map((spread, i) => spread / Math.max(errors[i], 1e-12)))
+    };
+};
+
+// Return the reported geometry and its finding together, before rounding.
+const averageTest = (result) => {
+    const total = result.kind.clusters;
+    const groups = result.singleAtoms != null
+        ? result.templates.filter((t) => t.edgeSe).map((t) => ({ count: t.clusters, ideal: averageGeometry([t]) }))
+        : result.ideal ? [{ count: total, ideal: result.ideal }] : [];
+    if (!groups.length) return { staticDistortion: finding(null, 'undefined_statistic') };
+
+    // The normal edge-range tail falls as exp(-z²/4).
+    const bar = Math.sqrt(STATIC_SPREAD_SE ** 2 + 4 * Math.log(groups.length));
+    let tested = 0;
+    let passing = 0;
+    let best;
+    for (const { count, ideal } of groups) {
+        const record = evidence('idealSpread', 'samplingError', ideal.spread, 0, ideal.spreadOverSe, null, { z: bar }, 'above');
+        tested += count;
+        if (record.clears) passing += count;
+        // Keep walk order on a tie in both score and size.
+        if (!best || record.z > best.record.z || (record.z === best.record.z && count > best.count)) {
+            best = { count, ideal, record };
+        }
+    }
+    const { ideal, record } = best;
+    if (passing) {
+        const scope = passing < total ? { clusters: passing } : {};
+        return { ideal, staticDistortion: finding(true, 'above_sampling_error', [record], scope) };
+    }
+    if (tested < total) return { ideal, staticDistortion: finding(null, 'partly_tested', [record], { clusters: tested }) };
+    return { ideal, staticDistortion: finding(false, 'within_sampling_error', [record]) };
+};
+
 /**
  * The findings of a clusterDistortion result that has clusters (mirrors
  * cluster_verdict). `memberRows` are the analysed kind's member sites' rows
  * of siteEllipsoids, in reference order. Shape statistics against the shape
- * null, the size statistic (breathing sd) against independent atoms.
+ * null, the size statistic (breathing sd) against independent atoms. Reuse
+ * the static finding computed with the geometry, or reconstruct it on a
+ * separate call.
  */
-export const clusterVerdict = (result, memberRows) => {
+export const clusterVerdict = (result, memberRows, staticDistortion = averageTest(result).staticDistortion) => {
     const { observed, kind } = result;
     const nulls = { shapeNull: result.shapeNull, independentNull: { mean: result.nullMean, z: result.z } };
     const nullTest = (path, against, effect, side, changeKind = 'ratio') => {
@@ -972,15 +1007,6 @@ export const clusterVerdict = (result, memberRows) => {
     else if (!isSplit && breathDown.clears) rigid = [true, 'stiffer_bonds'];
     else if (widthDown.clears && pattern) rigid = [false, 'pattern'];
     else rigid = [false, 'within_null'];
-
-    // The average cluster: its edge spread (null 0) in sampling errors.
-    const { ideal } = result;
-    let staticDistortion = finding(null, 'undefined_statistic');
-    if (ideal) {
-        const record = evidence('idealSpread', 'samplingError', ideal.spread, 0, ideal.spreadOverSe, null,
-            { z: STATIC_SPREAD_SE }, 'above');
-        staticDistortion = finding(record.clears, record.clears ? 'above_sampling_error' : 'within_sampling_error', [record]);
-    }
 
     let trigonalLean;
     if (trig == null) trigonalLean = [null, 'not_tetrahedra'];

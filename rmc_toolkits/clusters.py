@@ -53,8 +53,9 @@ in groups of two or more with matching member and neighbour places.
 The average-structure geometry is reported too (``ideal``): the template's own
 edges and each edge's sampling error from the two sites' displacement spreads
 along it -- a static distortion shows there, not in the shuffle test, which
-keeps the site means fixed. When the element shares a site, use the largest
-group alone, provided it has at least eight clusters.
+keeps the site means fixed. When the element shares a site, test every
+group of at least eight clusters and report the one with the largest
+spread in sampling errors.
 
 Outliers: ``brokenEdgeFraction`` (template edges whose length in the
 configuration falls outside the window) and ``extraContacts`` (pairs of the
@@ -679,20 +680,11 @@ def cluster_distortion(
         "shapeNull": {"mean": shape_mean, "sd": shape_sd, "z": shape_z},
     })
 
-    averages = [result["templates"][t] for t, *_ in chosen]
-    if shared:
-        # Ties keep the first group in the geometric walk, independent of site numbers.
-        averages = [max(averages, key=lambda group: group["clusters"])]
-    if "edgeSe" in averages[0]:
-        ideal_sorted = np.mean([np.sort(group["idealEdges"]) for group in averages], axis=0)
-        spreads = [np.ptp(group["idealEdges"]) for group in averages]
-        errors = [float(np.median(group["edgeSe"])) for group in averages]
-        result["ideal"] = {
-            "ladder": ideal_sorted.tolist(),
-            "spread": float(np.max(spreads)),
-            "edgeSe": float(np.median(errors)),
-            "spreadOverSe": float(np.max(np.array(spreads) / np.maximum(errors, 1e-12))),
-        }
+    if not shared:
+        result["ideal"] = _average_geometry([result["templates"][t] for t, *_ in chosen])
+    ideal, static = _average_test(result)
+    if shared and ideal is not None:
+        result["ideal"] = ideal
 
     # Outliers: template edges outside the window, and contacts in the window
     # that are not template bonds. On shared sites both use only the analysed clusters.
@@ -735,7 +727,7 @@ def cluster_distortion(
         sites = replace(sites, displacements=displacement[element_rows], site_index=indices,
                         counts=np.bincount(indices, minlength=len(sites.counts)))
     rows = {row["referenceNumber"]: row for row in site_ellipsoids(sites)}
-    result["verdict"] = cluster_verdict(result, [rows[reference] for reference in member_references])
+    result["verdict"] = cluster_verdict(result, [rows[reference] for reference in member_references], static)
     return result
 
 
@@ -752,10 +744,10 @@ def cluster_distortion_from_file(path: str, element: str, rmin: float, rmax: flo
 #
 #     {answer, because, evidence}
 #
-# answer True/False, or None where the question does not apply or its statistic
-# is undefined (never "not significant"); because, a code from CLUSTER_BECAUSE
-# saying why; evidence, every statistic the answer consulted (a negative keeps
-# them all), those that clear their bar first, then the rest in a fixed order.
+# answer True/False, or None where the question does not apply, its statistic
+# is undefined or coverage is insufficient. The because code gives the reason.
+# Evidence lists clearing records first. For the average shape it holds just
+# the strongest group's record, with the bar for the number of groups tested.
 # An Evidence record is
 #
 #     {statistic, against, observed, null, z, change, changeKind, bar, clears,
@@ -783,8 +775,8 @@ TRIGONALITY_EFFECT = 0.02
 #: Observed / null fraction of clusters with a gyration axis near one lattice
 #: family (one-sided: a family more clusters favour than by chance).
 AXIS_ENHANCEMENT = 1.1
-#: The average cluster is statically distorted when its edges spread over at
-#: least this many sampling errors (six independent normal edges span ~2.5 on
+#: Baseline spread in sampling errors for a static distortion, before the
+#: correction for multiple groups (six independent normal edges span ~2.5 on
 #: average and exceed 5 in under 1 % of cases).
 STATIC_SPREAD_SE = 5
 #: Template bonds outside the window, or contacts linking clusters per atom,
@@ -824,7 +816,8 @@ CLUSTER_BECAUSE = {
     "breathing": ("above_null", "below_null", "within_null", "undefined_statistic") + _NO_CLUSTERS,
     "rigid": ("less_distorted", "stiffer_bonds", "split_sites", "pattern", "within_null",
               "undefined_statistic") + _NO_CLUSTERS,
-    "staticDistortion": ("above_sampling_error", "within_sampling_error", "undefined_statistic") + _NO_CLUSTERS,
+    "staticDistortion": ("above_sampling_error", "within_sampling_error", "partly_tested",
+                         "undefined_statistic") + _NO_CLUSTERS,
     "splitMemberSites": ("half_or_more_split", "fewer_than_half_split", "none_split") + _NO_CLUSTERS,
     "trigonalLean": ("leans_trigonal", "leans_one_edge", "within_null", "not_tetrahedra",
                      "undefined_statistic") + _NO_CLUSTERS,
@@ -953,7 +946,58 @@ def _no_cluster_verdict(because: str) -> dict:
     }
 
 
-def cluster_verdict(result: dict, member_rows: list[dict]) -> dict:
+def _average_geometry(averages: list[dict]) -> dict:
+    """Pool the site templates, or use just one occupied group at a time."""
+    ideal_sorted = np.mean([np.sort(group["idealEdges"]) for group in averages], axis=0)
+    spreads = [np.ptp(group["idealEdges"]) for group in averages]
+    errors = [float(np.median(group["edgeSe"])) for group in averages]
+    return {
+        "ladder": ideal_sorted.tolist(),
+        "spread": float(np.max(spreads)),
+        "edgeSe": float(np.median(errors)),
+        "spreadOverSe": float(np.max(np.array(spreads) / np.maximum(errors, 1e-12))),
+    }
+
+
+def _average_test(result: dict) -> tuple[dict | None, dict]:
+    """Return the reported geometry and its finding together, before rounding."""
+    total = result["kind"]["clusters"]
+    if "singleAtoms" in result:
+        groups = [(t["clusters"], _average_geometry([t])) for t in result["templates"] if "edgeSe" in t]
+    else:
+        groups = [(total, result["ideal"])] if "ideal" in result else []
+    if not groups:
+        return None, _finding(None, "undefined_statistic")
+
+    # The normal edge-range tail falls as exp(-z²/4). Keep the single-test
+    # bar for one group and compensate for looking at g groups otherwise.
+    bar = STATIC_SPREAD_SE
+    if len(groups) > 1:
+        bar = math.sqrt(bar**2 + 4 * math.log(len(groups)))
+    tested = passing = 0
+    best = None
+    for count, ideal in groups:
+        record = _evidence(
+            "idealSpread", "samplingError", ideal["spread"], 0.0, ideal["spreadOverSe"], None,
+            {"z": bar}, "above",
+        )
+        tested += count
+        if record["clears"]:
+            passing += count
+        # Strict comparison retains walk order on a tie in both score and size.
+        rank = (ideal["spreadOverSe"], count)
+        if best is None or rank > best[0]:
+            best = rank, ideal, record
+    _, ideal, record = best
+    if passing:
+        scope = {"clusters": passing} if passing < total else {}
+        return ideal, _finding(True, "above_sampling_error", [record], **scope)
+    if tested < total:
+        return ideal, _finding(None, "partly_tested", [record], clusters=tested)
+    return ideal, _finding(False, "within_sampling_error", [record])
+
+
+def cluster_verdict(result: dict, member_rows: list[dict], static: dict | None = None) -> dict:
     """The findings of a :func:`cluster_distortion` result that has clusters.
 
     ``member_rows`` are the analysed kind's member sites' rows of
@@ -961,7 +1005,8 @@ def cluster_verdict(result: dict, member_rows: list[dict]) -> dict:
     shape statistics (ladder width, trigonality, axis families) are read
     against the shape null (each cluster's own breathing kept), the size
     statistic (breathing sd) against independent atoms (the 2026-10-14
-    review's L2).
+    review's L2). The engine passes the static finding it computed alongside
+    the average geometry. A separate call reconstructs it from the result.
     """
     observed = result["observed"]
     nulls = {"shapeNull": result["shapeNull"], "independentNull": {"mean": result["nullMean"], "z": result["z"]}}
@@ -1058,17 +1103,8 @@ def cluster_verdict(result: dict, member_rows: list[dict]) -> dict:
     else:
         rigid = (False, "within_null")
 
-    # The average cluster: its edge spread (null 0, a regular cluster) in
-    # sampling errors.
-    static = _finding(None, "undefined_statistic")
-    if "ideal" in result:
-        ideal = result["ideal"]
-        static_record = _evidence(
-            "idealSpread", "samplingError", ideal["spread"], 0.0, ideal["spreadOverSe"], None,
-            {"z": STATIC_SPREAD_SE}, "above",
-        )
-        above = static_record["clears"]
-        static = _finding(above, "above_sampling_error" if above else "within_sampling_error", [static_record])
+    if static is None:
+        _, static = _average_test(result)
 
     if trig is None:
         trigonal_lean = (None, "not_tetrahedra")

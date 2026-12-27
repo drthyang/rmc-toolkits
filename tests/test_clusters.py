@@ -740,15 +740,57 @@ class SharedSiteTests(unittest.TestCase):
         self.assertEqual(result["kind"]["clusters"], 100)
         self.assertTrue(result["verdict"]["staticDistortion"]["answer"])
 
-    def test_average_uses_one_largest_group(self):
-        for case, sizes in (("unique", (9, 11, 8)), ("tetrahedron", ())):
+    def test_average_can_only_rule_out_distortion_with_complete_coverage(self):
+        result = self.analyse("unique", groups=(8, 6, 6))
+        finding = result["verdict"]["staticDistortion"]
+        self.assertIsNone(finding["answer"])
+        self.assertEqual(finding["because"], "partly_tested")
+        self.assertEqual(finding["clusters"], 8)
+        self.assertEqual(finding["evidence"][0]["bar"], {"z": 5})
+        self.assertFalse(evidence_clears(finding["evidence"][0]))
+
+    def test_average_uses_the_strongest_group_then_size_then_walk_order(self):
+        # Pairs have zero spread. Among the four triangular faces the last
+        # has the largest spread in sampling errors for this seed.
+        for case, sizes, index in (("unique", (9, 11, 8), None), ("ends", (), 0), ("tetrahedron", (), 3)):
             first, shifted = [self.analyse(case, groups=sizes, shifted=s) for s in (False, True)]
-            largest = max(first["templates"], key=lambda group: group["clusters"])
-            ladder = sorted(largest["idealEdges"])
-            spread, error = ladder[-1] - ladder[0], np.median(largest["edgeSe"])
+            groups = first["templates"]
+            winner = groups[index] if index is not None else next(g for g in groups if g["clusters"] == 11)
+            ladder = sorted(winner["idealEdges"])
+            spread, error = ladder[-1] - ladder[0], np.median(winner["edgeSe"])
             self.assertEqual(first["ideal"], dict(ladder=ladder, spread=spread, edgeSe=error, spreadOverSe=spread / error))
             for key in first["ideal"]:
                 np.testing.assert_allclose(first["ideal"][key], shifted["ideal"][key], atol=1e-10)
+            finding = first["verdict"]["staticDistortion"]
+            self.assertIs(finding["answer"], False)
+            record, = finding["evidence"]
+            self.assertAlmostEqual(record["bar"]["z"], np.sqrt(25 + 4 * np.log(len(groups))))
+            self.assertEqual(record["z"], first["ideal"]["spreadOverSe"])
+
+    def test_smaller_distorted_triangle_group(self):
+        rng = np.random.default_rng(7)
+        shape = (5, 5, 5)
+        lines = []
+        for c, cell in enumerate(np.ndindex(shape)):
+            for g, count in enumerate((100, 86)):
+                triangle = np.array([[4., 4., 4.], [6.4, 4., 4.], [5.2, 4 + 1.2 * np.sqrt(3), 4.]])
+                triangle[:, 2] += 6 * g
+                triangle[2, 1] += .15 * g
+                for i, pos in enumerate(triangle + rng.normal(0, .05, triangle.shape)):
+                    lines.append(_atom_line(len(lines) + 1, "Mo" if c < count else "W",
+                                            (pos / 14 + cell) / shape, 3 * g + i + 1, cell))
+        result = cluster_distortion(_load_text(_rmc6f(lines, shape, 14)), "Mo", (2, 2.8))
+        self.assertEqual(result["kind"]["clusters"], 186)
+        finding = result["verdict"]["staticDistortion"]
+        self.assertIs(finding["answer"], True)
+        self.assertEqual(finding["clusters"], 86)
+        group = next(g for g in result["templates"] if g["clusters"] == 86)
+        self.assertEqual(result["ideal"]["ladder"], sorted(group["idealEdges"]))
+        self.assertEqual(result["ideal"]["edgeSe"], np.median(group["edgeSe"]))
+        record, = finding["evidence"]
+        self.assertEqual(record["observed"], result["ideal"]["spread"])
+        self.assertAlmostEqual(record["bar"]["z"], np.sqrt(25 + 4 * np.log(2)))
+        self.assertTrue(evidence_clears(record))
 
     def test_exchangeable_minimum(self):
         small = self.analyse("unique", groups=(19,))
