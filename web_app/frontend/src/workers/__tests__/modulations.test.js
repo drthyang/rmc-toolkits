@@ -47,7 +47,13 @@ describe('Python parity (modulations_fixture.json)', () => {
         const parsed = siteDisplacementsFromRmc6f(testCase.text);
         testCase.elements.forEach((element, index) => {
             it(`${testCase.name}: ${element ?? 'every element'}`, () => {
-                expectClose(displacementModulations(parsed, element), testCase.expected[index], 'result');
+                const actual = displacementModulations(parsed, element);
+                expectClose(actual, testCase.expected[index], 'result');
+                actual.sharedSites?.forEach(({ pAnyWave, waves }, i) => {
+                    const row = testCase.expected[index].sharedSites[i];
+                    expect(pAnyWave).toBe(row.pAnyWave);
+                    expect(waves.map((w) => w.wavevectors)).toEqual(row.waves.map((w) => w.wavevectors));
+                });
             });
         });
     }
@@ -444,3 +450,24 @@ describe('diffuse order between cells (plan item 4.4; diffuse_order is the refer
 // The worker's modulations request (every element by default, 'all' in any
 // case, one element, an unknown one) is the request contract,
 // fixtures/analysis_requests.json, replayed by src/__tests__/analysisRequests.test.js.
+
+describe('site selection before the wave test', () => {
+    const text = (name) => fixture.cases.find((box) => box.name === name).text;
+    it.each(['Va', 'Ni'])('leaves one missing atom on a %s site on the original path', (element) => {
+        const lines = text('minority').replaceAll(/Ni|Cu/g, element).trimEnd().split('\n');
+        const parsed = siteDisplacementsFromRmc6f(lines.slice(0,-1).join('\n').replace('atoms: 216','atoms: 215'));
+        const original = displacementModulations({ ...parsed, sites: parsed.sites.map((site) => ({ ...site, mixed: undefined })) });
+        expect(displacementModulations(parsed)).toEqual(original);
+        expect(original).not.toHaveProperty('sharedSites');
+        expect(original.elements[0].missingCopies).toBe(1);
+    });
+    it('preserves a non-minimum probability with reversed rows, another site number and a shifted origin', () => {
+        const parsed = siteDisplacementsFromRmc6f(text('sparse_seven'));
+        const site = parsed.sites[0];
+        const changed = { ...site, atomElements: site.atomElements.toReversed(), displacements: site.displacements.toReversed(),
+            referenceNumber: 17, cells: site.cells.toReversed().map((cell) => cell.map((x) => x+1)) };
+        const result = displacementModulations({ ...parsed, sites: [changed] }, 'cu');
+        const [before] = displacementModulations(parsed, 'Cu').sharedSites;
+        expect(result.sharedSites[0]).toEqual({ ...before, site: 17 });
+    });
+});

@@ -1523,3 +1523,141 @@ describe('the engine tools\' method advice: what arm C reads without it', () => 
             .forEach((check) => expect(checkText(check, 'off'), check.text).toBe(check.text));
     });
 });
+
+describe('waves on shared sites', () => {
+    const a = [.5,0,0], b = [0,.5,0], c = [0,0,.5], ab = [.5,.5,0], ac = [.5,0,.5], long = [0,1/6,0];
+    const wave = (q, ...others) => ({ wavevectors: [q, ...others], firstJudged: true, amplitudeA: null });
+    const box = (name) => modulationsFixture.cases.find((item) => item.name === name).expected[0];
+    const row = { ...box('minority').sharedSites[0], site: 3, waves: [{ ...wave(c), amplitudeA: { vector: [0,0,.201], error: .006 } }] };
+    const summary = (patch = {}, supercell = [6,6,6]) =>
+        summarizeModulations({ ...box('minority'), supercell, sharedSites: [{ ...row, ...patch }] });
+    const text = (result) => result.checks.map((check) => check.text).join(' ');
+    const say = (...args) => text(summary(...args));
+    const pattern = 'The displacements of Cu on site 3 follow a wave pattern (p ≤ 0.0001 for a pattern of any wavevector)';
+    const warning = 'Neighbouring atoms that move together can look the same. A few atoms that jump, or move far more than the rest, can give a wrong wavevector or a wave that is not there.';
+    const neighbours = 'Order between neighbouring cells is not tested on shared sites.';
+    it('says the pattern, signed doubling size and uncertainty, note and limits once', () => {
+        expect(say()).toBe(`${pattern}, most like q = (0, 0, ½): 0.201 ± 0.006 Å. ${warning} ${neighbours}`);
+        expect(summary().data.note).toContain("On a shared site, each element is tested on its own atoms, from their own mean position. The mean positions of the elements are not compared.");
+        expect(summary().data.shared_sites[0].waves[0].amplitude_A.vector).toEqual([0,0,.201]);
+        expect(tools.analyze_modulations.description).toContain("On a site shared by several elements, each element's own atoms are followed.");
+        expect(text(summarizeModulations(box('opposite'))).split(warning)).toHaveLength(2);
+    });
+    it('names alternatives and marks an unjudged leader', () => {
+        expect(say({ waves: [wave(a,ac,c)] })).toContain('most like q = (½, 0, 0); (½, 0, ½) and (0, 0, ½) cannot be ruled out. No amplitude is given, because the wavevector is not certain.');
+        expect(say({ waves: [{ ...wave([.5,1/3,0],a), firstJudged: false }] })).toContain('most like q = (½, ⅓, 0) (this wavevector itself could not be judged); (½, 0, 0) cannot be ruled out.');
+        expect(text(summarizeModulations(box('parity_pair')))).not.toContain('could not be judged');
+    });
+    it('says multiple sizes, uncertainty and the six-wave limit', () => {
+        const first = { ...wave(a), amplitudeA: { vector: [.1,0,0], error: .007 } };
+        const second = { ...wave(b), amplitudeA: { vector: [0,.06,0], error: .007 } };
+        expect(say({ waves: [first,second] })).toContain('follow 2 wave patterns (p ≤ 0.0001 for a pattern of any wavevector). The first is most like q = (½, 0, 0): 0.100 ± 0.007 Å. The second is most like q = (0, ½, 0): 0.060 ± 0.007 Å.');
+        expect(say({ waves: [wave(a),wave(b,[0,.5,.5])] })).toContain('The first is most like q = (½, 0, 0). The second is most like q = (0, ½, 0); (0, ½, ½) cannot be ruled out. No amplitudes are given, because one wavevector is not certain.');
+        expect(say({ moreMayExist: true })).toContain('Six waves were fitted; more may exist.');
+    });
+    it('names a stronger wave and an untold pattern', () => {
+        expect(say({ waves: [wave(b)], strongerNotJudged: { names: [a], than: b } })).toContain('(½, 0, 0) could not be judged, but explains more motion than q = (0, ½, 0). No amplitude is given.');
+        expect(text(summarizeModulations(box('layers_one')))).toContain('There is also a wave pattern whose wavevector could not be told. No amplitude is given.');
+        expect(text(summarizeModulations(box('parity_triple')))).toContain('explains more motion than q = (0, 0, ½).');
+        expect(say({ waves: [wave([1/3,0,0])] })).toContain('No amplitude is given: Cu sits in too few different places to fix it.');
+        expect(say({ outcome: 'not_named', pAnyWave: .0003, waves: [], wavevectorNotTold: true }))
+            .toContain('(p ≤ 0.0003 for a pattern of any wavevector), but the test could not tell its wavevector.');
+    });
+    it('uses every name for long waves and periods reduced by axis', () => {
+        expect(say({ waves: [wave(long)] })).toContain('most like the long wave q = (0, ⅙, 0); one period fills the box along b. The tool does not count waves this long as order that enlarges the cell.');
+        expect(say({ waves: [wave(a,b,c,long)] })).toContain('and 1 more cannot be ruled out. The tool cannot tell whether this is a long wave or one that enlarges the cell.');
+        expect(say({ waves: [wave([1/6,1/4,0])] }, [12,8,6])).toContain('every 6 cells along a and every 4 along b');
+        expect(text(summarizeModulations(box('ninth')))).toContain('2 periods fill the box along a');
+        expect(text(summarizeModulations(box('alias')))).toContain('cannot tell whether');
+    });
+    it('separates no wave, no test and no movement', () => {
+        const quiet = { waves: [], pAnyWave: null };
+        const reason = 'too few atoms, or badly placed ones, for this test.';
+        expect(say({ ...quiet, outcome: 'not_found', notJudged: 70 })).toBe(`No wave was found for Cu on site 3. In the first test, 70 of 111 wavevectors could not be tested one by one for Cu on site 3: ${reason} A wave there can be missed. ${neighbours}`);
+        expect(say({ ...quiet, outcome: 'not_testable', atoms: 12 })).toBe(`Cu on site 3 (12 atoms) could not be tested for a wave: ${reason} ${neighbours}`);
+        expect(say({ ...quiet, outcome: 'below_limit' })).toBe(`The displacements of Cu on site 3 are below 0.0001 Å RMS: not tested. ${neighbours}`);
+    });
+    it.each(['first_site', 'second_site', 'both_sites'])('identifies each test on %s', (name) => {
+        const output = summarizeModulations(box(name));
+        expect(text(output)).toContain(name === 'first_site' ? 'Cu on site 2: No order' : 'Cu on site 2: Ordered Cu displacements');
+        expect(text(output)).toContain(name === 'first_site' ? 'Cu on site 1 follow a wave' : 'No wave was found for Cu on site 1.');
+        expect(text(output)).toContain('Shared sites and sites with one element are tested separately, by different tests. No wave found on one does not contradict a wave on another.');
+        expect(JSON.stringify({ref: 'r1', checks: output.checks, data: output.data}).length).toBeLessThan(MODULATION_RESULT_BUDGET);
+    });
+    it('prefixes a combined miss and counts extra sites', () => {
+        const payload = box('first_site'), [cu] = payload.elements;
+        const se = { ...cu, element: 'Se', siteRefs: [3,4] };
+        expect(text(summarizeModulations({ ...payload, elements: [cu,se] }))).toContain('Cu on site 2, Se on sites 3 and 4: No order');
+        expect(text(summarizeModulations({ ...payload, elements: [{ ...cu, siteRefs: [2,5,7,9,10] }] }))).toContain('Cu on 5 sites (2, 5, 7 and 2 more)');
+    });
+    it('shortens long name lists only in the model data', () => {
+        const output = summary({ waves: [wave(ab,...Array(500).fill(a),long)] });
+        expect(text(output)).toContain('and 499 more');
+        expect(text(output)).toContain('cannot tell whether');
+        expect(JSON.stringify({ ref: 'r1', checks:output.checks, data:output.data }).length).toBeLessThan(MODULATION_RESULT_BUDGET);
+        expect(output.data.shared_sites[0].waves[0].wavevectors.length).toBeGreaterThan(2);
+    });
+});
+
+describe('answer checks for shared sites', () => {
+    const base = modulationsFixture.cases.find((item) => item.name === 'minority').expected[0];
+    const rulesFor = (patch, sentence) => {
+        const verification = createVerification({ context: null, offered: [] });
+        const summary = summarizeModulations({ ...base, sharedSites: [{ ...base.sharedSites[0], ...patch }] });
+        for (const [name, facts] of [['analyze_modulations', summary.facts],
+            ['list_sites', { sites: [{ ref: 1, element: 'Cu', elements: ['Cu'], split: true, flat: false }] }]]) {
+            verification.record({ name, ...toolResult({ facts }) }, () => ({ data: null }));
+        }
+        return verification.judge(sentence).done.audit.map((finding) => finding.rule);
+    };
+    const miss = { outcome: 'not_found', waves: [] };
+    const names = (...wavevectors) => ({ waves: [{ wavevectors, firstJudged: true, amplitudeA: null }] });
+    const boundary = [0,0,.5], general = [1/3,0,0], long = [0,1/6,0];
+    it.each(['not_named', 'below_limit', 'not_testable', 'not_found', 'found', 'long_wave'])('counts tested elements for %s', (outcome) => {
+        const result = rulesFor({ ...miss, outcome }, 'Site 1 is disordered.');
+        expect(result).toEqual(['below_limit','not_testable'].includes(outcome) ? ['disorder'] : []);
+    });
+    it('distinguishes a superstructure from a doubling', () => {
+        expect(rulesFor(names(general), 'Cu has a superstructure.')).toEqual([]);
+        expect(rulesFor(names(general), 'Cu shows cell doubling.')).toContain('superstructure');
+        expect(rulesFor(names(general,boundary), 'Cu shows cell doubling.')).toEqual([]);
+        expect(rulesFor(names(long), 'Cu has a superstructure.')).toContain('superstructure');
+        expect(rulesFor(names(long,general), 'Cu has a superstructure.')).toEqual([]);
+        expect(rulesFor(miss, 'Cu has a superstructure.')).toContain('superstructure');
+        expect(rulesFor(miss, 'There is no order.')).toEqual([]);
+        expect(rulesFor(names(boundary), 'There is no order.')).toContain('no-order');
+    });
+    it('checks a particular q against all alternatives', () => {
+        const result = names(general,boundary);
+        expect(rulesFor(names(long), 'Cu follows a wave at q = (0, ⅙, 0).')).toEqual([]);
+        expect(rulesFor(names(long), 'Cu follows a wave at q = (½, 0, 0).')).toContain('superstructure');
+        expect(rulesFor(names(long), 'Cu is ordered at q = (0, ⅙, 0).')).toContain('long-wave');
+        expect(rulesFor(result, 'Cu is ordered at q = (0, 0, ½).')).toEqual([]);
+        expect(rulesFor(names(boundary), 'There is no order at q = (0, 0, ½).')).toContain('no-order');
+        expect(rulesFor(names(boundary), 'There is no order at q = (½, 0, 0).')).toEqual([]);
+        expect(rulesFor(result, 'There is no order at q = (0, 0, ½).')).toEqual([]);
+        expect(rulesFor(result, 'Cu is ordered at q = (−⅓, 0, 0).')).toEqual([]);
+        expect(rulesFor(result, 'Cu is ordered at q = (½, 0, 0).')).toContain('superstructure');
+        expect(rulesFor({ ...miss, untested: [boundary], notJudged: 1 }, 'Cu is ordered at q = (0, 0, ½).')).toEqual([]);
+        expect(rulesFor({ ...miss, untested: [boundary], notJudged: 1 }, 'Cu is ordered at q = (0, ½, 0).')).toContain('superstructure');
+    });
+    it.each(['not_named', 'not_testable', 'below_limit'])('draws no conclusion from %s', (outcome) => {
+        for (const sentence of ['Cu shows cell doubling.', 'There is no order.', 'Cu is ordered at q = (0, ⅙, 0).']) {
+            expect(rulesFor({ ...miss, outcome }, sentence)).toEqual([]);
+        }
+    });
+    it('makes no neighbour claim either way', () => {
+        for (const patch of [miss, names(boundary)]) {
+            expect(rulesFor(patch, 'There is order between neighbouring cells.')).toEqual([]);
+            expect(rulesFor(patch, 'There is no correlation between neighbouring cells.')).toEqual([]);
+        }
+    });
+});
+
+it('keeps both elements of four ordered sites in the result budget', () => {
+    const payload = modulationsFixture.cases.find((item) => item.name === 'opposite').expected[0];
+    const sharedSites = Array.from({length: 4}, (_, i) => payload.sharedSites.map((row) => ({ ...row, site: i+1 }))).flat();
+    const { checks, data } = summarizeModulations({ ...payload, sharedSites });
+    expect(data.shared_sites).toHaveLength(8);
+    expect(JSON.stringify({ ref: 'r1', checks, data }).length).toBeLessThan(MODULATION_RESULT_BUDGET);
+});

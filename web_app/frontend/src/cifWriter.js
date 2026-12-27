@@ -49,7 +49,7 @@ export function occupancyTexts(elements) {
   return values.map((v, i) => ({ text: fixed(v, decimals), adjusted: adjusted[i] }));
 }
 
-const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+export const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 
 /** A translation component as a reduced fraction ('1/2', '3/4'), '' for 0, else decimals. */
 export function fractionText(x) {

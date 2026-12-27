@@ -6,7 +6,7 @@
 //
 // The average structure folds every cell into one, so it cannot show order
 // that enlarges the cell. The configuration can: an ordered pattern with
-// wavevector q puts power into the Fourier component, at q, of every site's
+// wavevector q puts power into the Fourier component, at q, of each single-element site's
 // displacement field over the supercell's cell grid. Per site the power
 // |U_s(q)|² / (n_s tr C_s) is 1 on average for independent displacements;
 // an element's sites are averaged; the zone-boundary points and the
@@ -32,8 +32,9 @@
 // (diffuseOrder): short-range order between cells spread over many q.
 
 import { normalQuantile, regularizedGamma } from './orientation.js';
-import { eigenDecomposition } from './pcaKde.js';
-import { evidenceClears } from './clusters.js';
+import { logGamma } from '../gamma.js';
+import { eigenDecomposition, siteSpecies } from './pcaKde.js';
+import { evidenceClears, shufflePermutation } from './clusters.js';
 
 export const TOP_MODES = 5;
 export const PERCENTILE_RTOL = 1e-9;
@@ -487,22 +488,26 @@ export const displacementModulations = (parsed, element = null, { top = TOP_MODE
     const supercell = parsed.supercell.map(Number);
     const nQ = supercell[0] * supercell[1] * supercell[2];
     if (nQ < 8) throw new Error(`a [${supercell.join(', ')}] supercell has too few wavevectors to compare`);
-    const labels = sites.map((site) => site.element);
+    const shared = sites.filter((site) => site.mixed);
+    const single = shared.length ? sites.filter((site) => !site.mixed) : sites;
+    const species = shared.length ? siteSpecies(sites).filter((name) => name !== 'Va') : [];
+    if (shared.length) parsed = { ...parsed, sites: single };
+    const labels = single.map((site) => site.element);
     const every = [...new Set(labels)].sort();
     let elements;
     if (element != null) {
         const symbol = capitalize(String(element).trim());
-        if (!labels.includes(symbol)) {
-            const species = [...new Set(sites.flatMap((site) => Object.keys(site.elementCounts || { [site.element]: 1 })))].sort();
+        if (!labels.includes(symbol) && !species.includes(symbol)) {
+            const species = siteSpecies(sites);
             throw new Error(`no site holds ${symbol}; elements: ${species.join(', ')}`);
         }
-        elements = [symbol];
+        elements = labels.includes(symbol) ? [symbol] : [];
     } else {
         elements = every;
     }
     // The family (F3): every element with a site that moves, as a call
     // without `element` tests them.
-    const familyElements = every.filter((name) => sites.some((site) => site.element === name && siteVariance(site.displacements) > 0));
+    const familyElements = every.filter((name) => single.some((site) => site.element === name && siteVariance(site.displacements) > 0));
     const unitCell = parsed.latticeVectors.map((row, axis) => row.map((value) => value / supercell[axis]));
     const boundary = zoneBoundaryPoints(supercell);
     const untestable = [];
@@ -520,11 +525,14 @@ export const displacementModulations = (parsed, element = null, { top = TOP_MODE
     const linear = gridLinear(supercell);
     const unravel = (q) => [Math.floor(q / (supercell[1] * supercell[2])), Math.floor(q / supercell[2]) % supercell[1], q % supercell[2]];
     // The compared modes: one per ±q pair (the smaller grid index), q ≠ 0, no long wave.
-    const compared = [];
+    const compared = [], grid = [];
     for (let q = 1; q < nQ; q += 1) {
         const index = unravel(q);
         const partner = linear(index.map((v) => -v));
-        if (q <= partner && !isLongWave(index.map((v, axis) => folded(v, supercell[axis])))) compared.push(q);
+        if (q > partner) continue;
+        const point = index.map((v, axis) => folded(v, supercell[axis]));
+        if (shared.length) grid.push(point);
+        if (!isLongWave(point)) compared.push(q);
     }
     // The diffuse test's modes: the compared modes that are not zone-boundary points.
     const diffuseModes = compared.filter((q) => !unravel(q).every((v, axis) => v === 0 || 2 * v === supercell[axis]));
@@ -603,6 +611,15 @@ export const displacementModulations = (parsed, element = null, { top = TOP_MODE
         spectra.set(name, { weights, power, strongest: strongestKeys });
     }
     decide(result, familyElements, boundary.length, compared.length, spectra, { modes: diffuseModes, q: diffuseQ });
+    if (shared.length) {
+        result.elements.forEach((row) => {
+            row.siteRefs = single.filter((site) => site.element === row.element).map((site) => site.referenceNumber);
+        });
+        result.sharedSites = species.filter((name) => element == null || name === capitalize(element.trim())).flatMap((name) => {
+            const occupied = shared.filter((site) => site.elementCounts[name]);
+            return occupied.map((site) => occupiedWaves(site, name, grid, species.length * occupied.length, linear, unravel));
+        });
+    }
     return result;
 };
 
@@ -881,4 +898,191 @@ const decide = (result, familyElements, points, modes, spectra, diffuse) => {
     });
     result.family = family;
     result.rules = { ...MODULATION_RULES };
+};
+
+// One element on one shared site. Rows are functions on its occupied cells.
+const MAX_SHARE = 1/8 + PERCENTILE_RTOL;
+const DISTINCT = 3;
+const TAIL = .0013498980316301;
+const TRIALS = 5000;
+const MAX_COUNT = Math.floor(TAIL * TRIALS);
+const MIN_RMS = 1e-4;
+const sumSquares = (rows) => rows.reduce((sum, row) => sum + dot(row, row), 0);
+const scatterOf = ([x, y, z]) => x.map((v, i) => v*v + y[i]**2 + z[i]**2);
+// A sine sampled only at integer multiples of π can be nonzero by rounding.
+const span = (rows) => orthonormalColumns(rows.filter((row) => dot(row, row) > 1e-12 * row.length)).basis;
+const removeFit = (rows, fit) => rows.map((row) => {
+    const rest = Float64Array.from(row);
+    for (const unit of fit) {
+        const along = dot(row, unit);
+        for (let i = 0; i < rest.length; i++) rest[i] -= along * unit[i];
+    }
+    return rest;
+});
+const freedom = (fit, i) => Math.max(PERCENTILE_RTOL, 1 - fit.reduce((sum, row) => sum + row[i]**2, 0));
+const frequency = (values) => {
+    const counts = new Map();
+    for (const value of values) counts.set(value, (counts.get(value) || 0) + 1);
+    return [...counts.values()];
+};
+const arrangements = (phase) => {
+    const groups = frequency(phase.map((x) => (Math.round(x * 1e6) % 1e6 + 1e6) % 1e6));
+    return [...groups, ...frequency(groups)].reduce((total, n) => total - logGamma(n+1), logGamma(phase.length+1));
+};
+
+// Principal axes of the residual pair, retaining only resolved columns.
+const waveColumns = (pair, fit) => {
+    const [a, b] = removeFit(pair, fit);
+    const angle = Math.atan2(2 * dot(a, b), dot(a, a) - dot(b, b)) / 2;
+    const c = Math.cos(angle), s = Math.sin(angle);
+    return [a.map((v, i) => c*v + s*b[i]), b.map((v, i) => c*v - s*a[i])].flatMap((row) => {
+        const square = dot(row, row);
+        return square > 1e-6 * row.length ? [row.map((v) => v / Math.sqrt(square))] : [];
+    });
+};
+const excessive = (columns) => columns[0].map((v, i) => v*v + (columns[1]?.[i] ?? 0)**2 > MAX_SHARE);
+const explained = (columns, motion) => sumSquares(columns.map((col) => motion.map((row) => dot(col, row))));
+const waveScore = ([a, b], [x, y, z], scatter) => {
+    let ax = 0, ay = 0, az = 0, bx = 0, by = 0, bz = 0, aa = 0, ab = 0, bb = 0;
+    for (let i = 0; i < x.length; i++) {
+        const u = a[i], v = b ? b[i] : 0, weight = scatter[i];
+        ax += u*x[i]; ay += u*y[i]; az += u*z[i];
+        bx += v*x[i]; by += v*y[i]; bz += v*z[i];
+        aa += u*u*weight; ab += u*v*weight; bb += v*v*weight;
+    }
+    const first = ax*ax + ay*ay + az*az;
+    const ratio = b ? (first*bb + (bx*bx + by*by + bz*bz)*aa - 2*(ax*bx + ay*by + az*bz)*ab)
+        / Math.max(aa*bb - ab*ab, 1e-300) : first / Math.max(aa, 1e-300);
+    const rank = b ? 2 : 1, correction = 2 / (27*rank);
+    return (Math.cbrt(Math.max(0, ratio)/rank) - 1 + correction) / Math.sqrt(correction);
+};
+const passes = (judged, residual, fit, trials) => {
+    const scatter = scatterOf(residual);
+    const scores = judged.map(({ columns }) => waveScore(columns, residual, scatter));
+    const thresholds = scores.map((score) => score - PERCENTILE_RTOL * Math.abs(score));
+    const counts = judged.map(() => 1), best = scores.indexOf(Math.max(...scores));
+    for (let trial = 0; trial < trials-1; trial++) {
+        const order = shufflePermutation(scatter.length, trial, scatter.length, fit.length);
+        const shuffled = removeFit(residual.map((row) => order.map((i) => row[i])), fit);
+        const weights = scatterOf(shuffled);
+        let maximum = -Infinity;
+        for (const { columns } of judged) maximum = Math.max(maximum, waveScore(columns, shuffled, weights));
+        thresholds.forEach((threshold, i) => { if (maximum >= threshold) counts[i]++; });
+        if (counts[best] > MAX_COUNT) return null;
+    }
+    return { probability: counts[best]/trials, chosen: judged.find((_, i) => counts[i] <= MAX_COUNT) };
+};
+const difference = (motion, fit, pair, omit = true) => {
+    const columns = waveColumns(pair, fit);
+    if (!columns.length) return -Infinity;
+    const joint = fit.concat(columns);
+    const scatter = scatterOf(removeFit(motion, joint)).map((v, i) => v / freedom(joint, i)**2);
+    const noise = columns.reduce((sum, col) => sum + dot(col.map((v) => v*v), scatter), 0);
+    let score = noise > 1e-18 * sumSquares(motion) ? waveScore(columns, motion, scatter)
+        : explained(columns, motion) > 1e-12 * sumSquares(motion) ? Infinity : -Infinity;
+    if (omit) excessive(columns).forEach((high, i) => {
+        if (!high) return;
+        const leaveOut = (rows) => rows.map((row) => row.filter((_, j) => j !== i));
+        score = Math.min(score, difference(leaveOut(motion), span(leaveOut(fit)), leaveOut(pair), false));
+    });
+    return score;
+};
+const amplitudes = (waves, reported, mean, motion) => {
+    const groups = reported.map(({ pair }) => pair.slice(0, dot(pair[1], pair[1]) ? 2 : 1));
+    const matrix = [mean, ...groups.flat()], fit = span(matrix);
+    if (fit.length !== matrix.length) return;
+    const gram = matrix.map((a) => matrix.map((b) => dot(a, b)));
+    const inverse = matrix.map((_, j) => {
+        const weights = solveDense(gram, matrix.map((_, k) => Number(j === k)));
+        return mean.map((_, i) => matrix.reduce((sum, row, k) => sum + row[i]*weights[k], 0));
+    });
+    const residual = removeFit(motion, fit);
+    let start = 1;
+    waves.forEach((wave, index) => {
+        const rows = inverse.slice(start, start + groups[index].length);
+        const vectors = rows.map((row) => motion.map((axis) => dot(row, axis)));
+        const size = Math.sqrt(sumSquares(vectors));
+        const variance = mean.reduce((sum, _, i) => {
+            const error = residual.map((axis) => axis[i]);
+            const change = rows.reduce((v, row, j) => v + row[i]*dot(vectors[j], error), 0);
+            return sum + (change/size)**2 / freedom(fit, i);
+        }, 0);
+        wave.amplitudeA = { ...(rows.length === 1 ? { vector: vectors[0] } : { size }), error: Math.sqrt(variance) };
+        start += rows.length;
+    });
+};
+const occupiedWaves = (site, element, grid, family, linear, unravel) => {
+    const order = site.cells.map((_, i) => i).filter((i) => site.atomElements[i] === element);
+    const key = (i) => [...unravel(linear(site.cells[i])), ...site.displacements[i].map((x) => Math.round(x*1e9))].reverse();
+    const keys = new Map(order.map((i) => [i, key(i)]));
+    order.sort((i, j) => keys.get(i).reduce((diff, x, k) => diff || x - keys.get(j)[k], 0));
+    const n = order.length, mean = new Float64Array(n).fill(1), waves = [];
+    const motion = removeFit([0,1,2].map((axis) => order.map((i) => site.displacements[i][axis])), span([mean]));
+    const answer = { element, site: site.referenceNumber, atoms: n, outcome: 'below_limit', waves, pAnyWave: null,
+        moreMayExist: false, notJudged: 0, untested: [], wavevectorNotTold: false, strongerNotJudged: null, total: grid.length };
+    if (sumSquares(motion) < n*MIN_RMS**2) return answer;
+    const cells = order.map((i) => unravel(linear(site.cells[i])));
+    const modes = grid.map((q) => {
+        const phase = cells.map((cell) => dot(cell, q));
+        const doubled = q.every((x) => !x || x === .5);
+        const pair = [phase.map((x) => Math.cos(2*Math.PI*x)), phase.map((x) => doubled ? 0 : Math.sin(2*Math.PI*x))];
+        return { q, pair, enough: arrangements(phase) >= Math.log(family/TAIL) - PERCENTILE_RTOL };
+    });
+    const model = (indices, except) => span([mean, ...indices.filter((m) => m !== except).flatMap((m) => m.pair)]);
+    const compare = (fit) => modes.map((mode) => {
+        const columns = waveColumns(mode.pair, fit);
+        const judged = mode.enough && columns.length > 0 && !excessive(columns).some(Boolean);
+        return { mode, columns, judged, power: explained(columns, motion) };
+    }).sort((a, b) => Math.abs(a.power-b.power) <= PERCENTILE_RTOL*Math.max(a.power,b.power) ? 0 : b.power-a.power);
+    // Save eligibility from the selecting round. A null mask marks an unnamed fit.
+    const selected = new Map();
+    for (let step = 0; step < 6; step++) {
+        const fit = model([...selected.keys()]), residual = removeFit(motion, fit);
+        if (sumSquares(residual) < n*MIN_RMS**2) break;
+        const ranked = compare(fit), judged = ranked.filter((r) => r.judged);
+        const tested = new Set(judged.map((r) => r.mode));
+        if (!step) {
+            answer.untested = modes.filter((m) => !tested.has(m)).map((m) => m.q);
+            answer.notJudged = answer.untested.length;
+            if (!judged.length) return { ...answer, outcome: 'not_testable' };
+        }
+        const passed = judged.length && passes(judged, residual, fit, TRIALS*family);
+        if (!passed) break;
+        answer.pAnyWave ??= passed.probability;
+        const { mode, power } = passed.chosen;
+        const joint = span(fit.concat(mode.pair));
+        const other = ranked.find((r) => !r.judged && r.power > power*(1+PERCENTILE_RTOL)
+            && difference(motion, joint, r.mode.pair) >= DISTINCT);
+        selected.set(other?.mode ?? mode, other ? null : tested);
+    }
+    answer.moreMayExist = selected.size === 6;
+    while (selected.size > 1) {
+        const all = [...selected.keys()];
+        const weakest = all.map((m) => ({ m, score: difference(motion, model(all, m), m.pair) })).sort((a,b) => a.score-b.score)[0];
+        if (weakest.score >= DISTINCT) break;
+        selected.delete(weakest.m);
+    }
+    const all = [...selected.keys()], reported = all.filter((m) => selected.get(m)), listed = new Set();
+    let leaders = reported.map((m) => {
+        const fit = model(all, m), ranked = compare(fit);
+        const names = ranked.filter(({ mode, columns }) => mode === m || (columns.length
+            && difference(motion, span(fit.concat(mode.pair)), m.pair) < DISTINCT));
+        const scale = names.find((r) => r.mode === m).power;
+        const rank = (r) => Math.round(1e9*r.power/scale);
+        names.sort((a,b) => rank(b)-rank(a) || Number(b.mode === m)-Number(a.mode === m) || modes.indexOf(a.mode)-modes.indexOf(b.mode));
+        names.forEach(({ mode }) => listed.add(mode));
+        waves.push({ wavevectors: names.map((r) => r.mode.q), firstJudged: selected.get(m).has(names[0].mode), amplitudeA: null });
+        return names[0].mode;
+    });
+    answer.wavevectorNotTold = all.some((m) => !listed.has(m));
+    if (!reported.length) return { ...answer, outcome: answer.wavevectorNotTold ? 'not_named' : 'not_found' };
+    answer.outcome = [...listed].every((m) => isLongWave(m.q)) ? 'long_wave' : 'found';
+    if (new Set(leaders).size < leaders.length) leaders = reported;
+    const bars = leaders.map((m) => explained(waveColumns(m.pair, model(leaders, m)), motion));
+    const bar = Math.min(...bars);
+    const names = compare(model(leaders)).filter((r) => !r.judged && !listed.has(r.mode)
+        && r.power > bar*(1+PERCENTILE_RTOL)).map((r) => r.mode.q);
+    if (names.length) answer.strongerNotJudged = { names, than: leaders[bars.indexOf(bar)].q };
+    else if (!answer.wavevectorNotTold && waves.every((w) => w.wavevectors.length === 1)) amplitudes(waves, reported, mean, motion);
+    return answer;
 };

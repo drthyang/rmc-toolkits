@@ -37,6 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import numpy as np  # noqa: E402
 
+from test_site_waves import wave_text
 import modulation_configs as configs  # noqa: E402
 from cluster_configs import cluster_config_text, long_wave_config_text, polarised_config_text, wave_config_text  # noqa: E402
 from rmc_toolkits.modulations import (  # noqa: E402
@@ -106,6 +107,11 @@ CASES = [
      lambda: configs.rmc6f_text(configs.diffuse(22, supercell=(2, 10, 10), kappa=0.12, amp=0.12, anions=False)), [None]),
     ("a one-cell and a two-cell axis (1, 2, 24)",
      lambda: configs.rmc6f_text(configs.diffuse(1, supercell=(1, 2, 24), kappa=0.25, amp=0.1, axis=1, anions=False)), [None]),
+    *[(name, lambda name=name: wave_text(name), ["Cu"])
+      for name in ("minority", "parity_pair", "parity_triple", "sparse_layers", "sparse_seven",
+                   "sparse_six", "layers_one", "thin", "alias", "first_site", "second_site", "both_sites", "ninth", "untold", "crest", "circle")],
+    ("vacancies", lambda: wave_text("minority", "Va"), [None]),
+    ("opposite", lambda: wave_text("opposite"), [None]),
 ]
 
 

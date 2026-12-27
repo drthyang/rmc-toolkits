@@ -227,7 +227,7 @@
     "type": "function",
     "function": {
       "name": "analyze_modulations",
-      "description": "Look for order that enlarges the unit cell — a superstructure the folded average structure cannot show (cell doubling as in low-temperature phases, octahedral tilts, charge-density waves). Fourier-transforms every site's displacements over the supercell's cell grid and compares the zone-boundary points (½,0,0)…(½,½,½) and the strongest modes with the configuration's own diffuse background (ratio to the median power, percentile). Optionally one element.",
+      "description": "Look for order that enlarges the unit cell — a superstructure the folded average structure cannot show (cell doubling as in low-temperature phases, octahedral tilts, charge-density waves). Fourier-transforms every site's displacements over the supercell's cell grid and compares the zone-boundary points (½,0,0)…(½,½,½) and the strongest modes with the configuration's own diffuse background (ratio to the median power, percentile). Optionally one element. On a site shared by several elements, each element's own atoms are followed.",
       "parameters": {
         "type": "object",
         "properties": {

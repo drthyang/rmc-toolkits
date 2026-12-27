@@ -667,10 +667,94 @@ const noCorrelationRule = (reading, facts) => {
     return [];
 };
 
-const modulationRules = (reading, facts, context) => [
+const ordinaryRules = (reading, facts, context) => [
     ...superstructureRule(reading, facts, context), ...longWaveRule(reading, facts), ...cellDoublingRule(reading, facts, context),
     ...noOrderRule(reading, facts), ...correlatedMotionRule(reading, facts), ...noCorrelationRule(reading, facts)
 ];
+
+// Match the same reciprocal point, including the opposite member of a pair
+// and the three-decimal spelling in a result.
+const sameWave = (q, point) => [1, -1].some((sense) => q.every((value, i) => {
+    const difference = value - sense * point[i];
+    return Math.abs(difference - Math.round(difference)) <= .000500001;
+}));
+const namedWave = /(^|[^\w-])(wave(?: pattern)?)\b/gi;
+const neighbourClaim = /\b(?:neighbou?ring|adjacent) cells\b|\b(?:diffuse|short[- ]range) order\b/i;
+const enlargesCell = /(^|[^\w-])(order (?:that |which )?enlarges the (?:unit )?cell)\b/gi;
+const sharedModulationRules = (reading, analyses, context) => {
+    const shared = analyses.flatMap((a) => a.shared ?? []);
+    const single = analyses.flatMap((a) => a.single ?? a.elements.map((element) => ({ element, sites: [] })));
+    const elements = [...new Set([...shared, ...single].map((row) => row.element).concat(context?.elements ?? []))];
+    const bound = Math.max(...analyses.map((a) => a.long_wave_q));
+    const short = (q) => !isLongWaveQ(q, bound);
+    const boundary = (q) => q.every((value) => !value || isHalf(value));
+    const findings = new Map();
+    const add = (rule, text) => findings.set(rule, { rule, text });
+    for (const sentence of reading.sentences) {
+        for (const clause of clausesOf(sentence)) {
+            const named = elements.filter((element) => namesElement(clause, element));
+            const refs = siteRefsIn(clause);
+            const includes = (element) => !named.length || named.includes(element);
+            const alone = new Set(single.filter((row) => includes(row.element)
+                && (!refs.length || row.sites.some((site) => refs.includes(site)))).map((row) => row.element));
+            const rows = shared.filter((row) => includes(row.element) && (!refs.length || refs.includes(row.site))
+                && !['not_named', 'below_limit', 'not_testable'].includes(row.outcome));
+            const part = { text: reading.text, sentences: [clause] };
+            const points = (key) => analyses.flatMap((a) => a[key] ?? []).filter(({ element }) => alone.has(element));
+            const ordinary = { elements: [...alone], ordered: points('ordered'), general: points('general'),
+                diffuse: points('diffuse'), long_wave_q: bound };
+            if (neighbourClaim.test(clause) || !rows.length) {
+                if (alone.size) {
+                    for (const item of ordinaryRules(part, [{ modulation: ordinary }], context)) findings.set(item.rule, item);
+                }
+                continue;
+            }
+            const lists = rows.flatMap((row) => row.lists);
+            const choices = lists.flat();
+            const possible = [...choices, ...ordinary.ordered.concat(ordinary.general).map((point) => point.q)];
+            const untested = rows.flatMap((row) => row.untested);
+            const unknown = rows.some((row) => row.untold);
+            const written = qVectorsIn(clause);
+            const asserted = (pattern) => positiveMatches(clause, pattern).length > 0;
+            const doubling = asserted(CELL_DOUBLING) || asserted(DOUBLED_CELL);
+            const claimsOrder = asserted(ORDER_CLAIM) || doubling;
+            const q = written.length === 1 ? written[0] : null;
+            if (q && untested.some((point) => sameWave(q, point)) && !possible.some((point) => sameWave(q, point))) continue;
+            if (q && !unknown && asserted(namedWave) && !claimsOrder && !possible.some((point) => sameWave(q, point))) {
+                add('superstructure', `The answer claims a wave at q = ${qText(q)}, but that point is outside the reported lists.`);
+            }
+            const axes = doublingAxes(clause);
+            const matches = (point) => (!q || sameWave(q, point)) && (doubling
+                ? boundary(point) && [...axes].every((axis) => isHalf(point[axis])) : short(point));
+            const specific = q && claimsOrder && short(q);
+            if (!unknown && (specific || doubling || asserted(SUPERSTRUCTURE) || asserted(enlargesCell))
+                && !possible.some(matches) && !untested.some(matches)) {
+                const claim = q ? `order at q = ${qText(q)}` : doubling ? 'a cell doubling' : 'a superstructure';
+                add('superstructure', `The answer claims ${claim}, but no reported wave for these sites supports it.`);
+            }
+            // A denial at one point conflicts only with an unambiguous assignment there.
+            const denied = (point) => short(point) && (!q || sameWave(q, point));
+            const certain = lists.some((list) => list.every(denied)) || (q
+                ? ordinary.ordered.concat(ordinary.general).some((item) => denied(item.q)) : orderFound([ordinary]).length);
+            const anyOrder = possible.some(short) || orderFound([ordinary]).length;
+            if (asserted(NO_ORDER) && certain && !asserted(CELL_ORDER)) {
+                add('no-order', q ? `The answer denies order at q = ${qText(q)}, where a reported pattern has only that name.`
+                    : 'The answer says there is no order, but a reported pattern enlarges the cell.');
+            }
+            if (asserted(CELL_ORDER) && !anyOrder && !unknown && !untested.some(short)) {
+                add('correlated-motion', 'The answer claims order between cells, but no reported pattern supports it.');
+            }
+            for (const item of longWaveRule(part, [{ modulation: ordinary }])) findings.set(item.rule, item);
+            if (alone.size) for (const item of noCorrelationRule(part, [{ modulation: ordinary }])) findings.set(item.rule, item);
+        }
+    }
+    return [...findings.values()];
+};
+
+const modulationRules = (reading, facts, context) => {
+    const analyses = facts.map((fact) => fact.modulation).filter(Boolean);
+    return analyses.some((a) => a.shared) ? sharedModulationRules(reading, analyses, context) : ordinaryRules(reading, facts, context);
+};
 
 // --- distributions from one configuration (the user's rule, 2026-10-24) -----------------
 
@@ -937,6 +1021,9 @@ export const FACTS = Object.freeze([
             elements: ['string'],
             ordered: [{ element: 'string', q: ['number', 'number', 'number'] }],
             general: [{ element: 'string', q: ['number', 'number', 'number'] }],
+            'shared?': [{ element: 'string', site: 'number', outcome: 'string', lists: [[['number', 'number', 'number']]],
+                untested: [['number', 'number', 'number']], untold: 'boolean' }],
+            'single?': [{ element: 'string', sites: ['number'] }],
             long_wave_q: 'number',
             long_waves: [{ element: 'string', q: ['number', 'number', 'number'] }],
             // The elements whose diffuse verdict passed its bar, in phase or antiphase (the local-order interview, 2026-10-24).
@@ -944,7 +1031,7 @@ export const FACTS = Object.freeze([
         },
         reads: Object.freeze([
             CELL_DOUBLING, SUPERSTRUCTURE, ORDER_CLAIM, LONG_WAVE_WORDS, SAYS_NOTHING, DOUBLED_CELL, ALONG_AXES, DOUBLED_AXIS, ALL_AXES, HALF_TUPLE,
-            CANNOT_HOLD, RUN_NOUN, NO_ORDER, CELL_ORDER, NO_CORRELATION, CORRELATION_SUBJECT
+            CANNOT_HOLD, RUN_NOUN, NO_ORDER, CELL_ORDER, NO_CORRELATION, CORRELATION_SUBJECT, neighbourClaim, enlargesCell, namedWave
         ]),
         // The superstructure rule, the long-wave rule, the box rule and the diffuse verdict's three (the user's, 2026-10-24).
         contradicts: modulationRules

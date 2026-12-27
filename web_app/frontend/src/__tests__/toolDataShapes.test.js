@@ -33,6 +33,7 @@ import { MESSAGE_DATA_KEY } from '../llm/copilot/references';
 import { executeToolCall, toRequestTools } from '../llm/copilot/tools';
 import { SET_BOND_GEOMETRY, SET_BOND_GEOMETRY_SHAPE } from '../copilotChangeTools';
 import { copilotSkills } from '../copilotSkills';
+import waveBoxes from './fixtures/modulations_fixture.json';
 import clusterBoxes from './fixtures/clusters_fixture.json';
 import { buildCopilotTools } from '../copilotTools';
 import { bcc, fillingBox } from './fixtures/fillingBox';
@@ -268,11 +269,19 @@ describe('every live tool\'s data fits its declared dataShape', () => {
             clusters.push({ tool, args, ...await executeToolCall(tool, JSON.stringify(args), {}) });
         }
         results.set('clusters', { tools: clusters.map(({ tool }) => tool), calls: clusters });
+        const waves = [];
+        for (const name of ['minority', 'parity_triple', 'ninth']) {
+            const request = inProcessEngine(waveBoxes.cases.find((box) => box.name === name).text);
+            const tool = buildCopilotTools({ request, elements: ['Cu', 'Ni'] }).find((entry) => entry.name === 'analyze_modulations');
+            const args = { element: 'Cu' };
+            waves.push({ tool, args, ...await executeToolCall(tool, JSON.stringify(args), {}) });
+        }
+        results.set('waves', { tools: waves.map(({ tool }) => tool), calls: waves });
         const conversation = await exerciseConversationTools();
         results.set('conversation', { tools: [...new Set(conversation.map((entry) => entry.tool))], calls: conversation });
     }, 120000);
 
-    it.each([...RUNS, 'fillings', 'conversation', 'clusters'])('%s: every result fits its tool\'s dataShape', (name) => {
+    it.each([...RUNS, 'fillings', 'conversation', 'clusters', 'waves'])('%s: every result fits its tool\'s dataShape', (name) => {
         const { calls } = results.get(name);
         expect(calls.length).toBeGreaterThan(0);
         const problems = calls.flatMap(({ tool, args, data, error }) => {
