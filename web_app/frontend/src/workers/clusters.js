@@ -919,6 +919,7 @@ const averageTest = (result) => {
         }
     }
     const { ideal, record } = best;
+    if (best.count < total) ideal.clusters = best.count;
     if (passing) {
         const scope = passing < total ? { clusters: passing } : {};
         return { ideal, staticDistortion: finding(true, 'above_sampling_error', [record], scope) };

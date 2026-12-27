@@ -988,7 +988,9 @@ def _average_test(result: dict) -> tuple[dict | None, dict]:
         rank = (ideal["spreadOverSe"], count)
         if best is None or rank > best[0]:
             best = rank, ideal, record
-    _, ideal, record = best
+    (_, count), ideal, record = best
+    if count < total:
+        ideal["clusters"] = count
     if passing:
         scope = {"clusters": passing} if passing < total else {}
         return ideal, _finding(True, "above_sampling_error", [record], **scope)

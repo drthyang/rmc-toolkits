@@ -1133,7 +1133,9 @@ const CLUSTERS_SHAPE = {
         templates: 'number',
         'other_sizes?': [{ members: 'number', count: 'number' }]
     },
-    'average_structure?': { edges_A: ['number|null'], spread_A: 'number|null', edge_se_A: 'number|null', spread_over_se: 'number|null' },
+    'average_structure?': {
+        edges_A: ['number|null'], spread_A: 'number|null', edge_se_A: 'number|null', spread_over_se: 'number|null', 'clusters?': 'number'
+    },
     'local?': {
         note: 'string',
         ladder_A: { obs: ['number|null'], null: ['number|null'], z: ['number|null'] },
@@ -1152,6 +1154,7 @@ const CLUSTERS_SHAPE = {
 // How a favoured gyration axis is said, and the size the shape is read at.
 const AXIS_VERB = { long: 'elongated', short: 'compressed' };
 const SIZE_TEXT = '(at each cluster\'s own size)';
+const roundAverageEdge = (edge) => round(edge, 4);
 
 // The shape readings (one per cluster result: the edge spread against the
 // shape null, with the pattern beside it). `width` is the data's rounded row.
@@ -1232,17 +1235,35 @@ export const CLUSTER_SENTENCES = {
         above_sampling_error: ({ ideal, verdict, kind }) => {
             const { clusters } = verdict.staticDistortion;
             const scope = clusters == null ? '' : ` in at least ${clusters} of the ${kind.clusters} clusters`;
+            const group = ideal.clusters == null ? ':'
+                : `. In the ${ideal.clusters}${clusters == null ? ' clusters' : ''} where this is clearest,`;
             return {
                 level: 'note',
-                text: `The average cluster is itself distorted${scope}: its edges span ${ideal.edges_A[0]}–${ideal.edges_A.at(-1)} Å, `
+                text: `The average cluster is itself distorted${scope}${group} its edges span ${ideal.edges_A[0]}–${ideal.edges_A.at(-1)} Å, `
                     + `${ideal.spread_over_se}× their sampling error (${ideal.edge_se_A} Å) — a static distortion of the average structure.`
             };
         },
-        within_sampling_error: ({ ideal }) => ({
-            level: 'note',
-            text: `The average cluster is regular within its sampling error: edges ${ideal.edges_A[0]}–${ideal.edges_A.at(-1)} Å `
-                + `(± ${ideal.edge_se_A} Å each).`
-        }),
+        within_sampling_error: ({ ideal, payload }) => {
+            if (ideal.clusters == null) return {
+                level: 'note',
+                text: `The average cluster is regular within its sampling error: edges ${ideal.edges_A[0]}–${ideal.edges_A.at(-1)} Å `
+                    + `(± ${ideal.edge_se_A} Å each).`
+            };
+            // A regular verdict covers every group, so every template has average edges.
+            let low = Infinity;
+            let high = -Infinity;
+            for (const { idealEdges } of payload.templates) {
+                for (const edge of idealEdges) {
+                    low = Math.min(low, edge);
+                    high = Math.max(high, edge);
+                }
+            }
+            return {
+                level: 'note',
+                text: `The average clusters are regular within their sampling error: ${payload.templates.length} groups `
+                    + `with average edges from ${roundAverageEdge(low)} to ${roundAverageEdge(high)} Å.`
+            };
+        },
         extended_network: null,
         too_few_clusters: null,
         no_clusters: null
@@ -1485,10 +1506,11 @@ export const summarizeClusters = (payload) => {
     const others = payload.kinds.filter((k) => k.members !== kind.members || k.edges !== kind.edges);
     if (!shared && others.length) data.clusters.other_sizes = others.map((k) => ({ members: k.members, count: k.clusters }));
     if (payload.ideal) data.average_structure = {
-        edges_A: payload.ideal.ladder.map((value) => round(value, 4)),
+        edges_A: payload.ideal.ladder.map(roundAverageEdge),
         spread_A: round(payload.ideal.spread, 2),
         edge_se_A: round(payload.ideal.edgeSe, 2),
-        spread_over_se: round(payload.ideal.spreadOverSe, 2)
+        spread_over_se: round(payload.ideal.spreadOverSe, 2),
+        ...(payload.ideal.clusters != null && { clusters: payload.ideal.clusters })
     };
     data.local = clusterStatisticsRows(payload);
     data.outliers = {

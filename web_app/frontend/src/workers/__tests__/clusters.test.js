@@ -59,6 +59,7 @@ describe('shared places', () => {
     it('reports the strongest of four faces with the four-group bar', () => {
         const result = clusterDistortion(siteDisplacementsFromRmc6f(text('shared-vertex')), 'Mo', [2, 2.8]);
         const face = result.templates[3];
+        expect(result.ideal.clusters).toBe(face.clusters);
         expect(result.ideal.ladder).toEqual([...face.idealEdges].sort((a, b) => a - b));
         const { answer, evidence } = result.verdict.staticDistortion;
         expect(answer).toBe(false);

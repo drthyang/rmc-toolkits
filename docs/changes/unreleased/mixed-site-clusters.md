@@ -11,10 +11,11 @@
   including the kind analysed, and reports how many kinds and clusters it left out.
   A combined count that includes clusters of the analysed size says “other clusters”.
 - The average-shape test now checks every matching group of at least eight clusters and
-  raises the threshold when it tests several groups. The summary gives the strongest
-  group's edges and sampling error and counts all clusters in groups showing distortion.
-  It only calls the average regular when every analysed cluster was tested. Otherwise,
-  if no group shows distortion, it says how many clusters were tested or that none were.
+  raises the threshold when it tests several groups. When groups show distortion, the
+  summary counts their clusters and identifies how many belong to the group whose edges
+  and sampling error it quotes. It calls the average regular only with complete coverage
+  and gives the range of average edges across all regular groups. If coverage is incomplete
+  and no group shows distortion, it says how many clusters were tested or that none were.
 - The empty-window message accounts for places that never hold the element together.
   A duplicate row at one place can no longer cause a division by zero or a spurious network.
 - Answer checks leave untested findings open and use a shared site's results only when the

@@ -769,6 +769,25 @@ describe('Copilot summarizers', () => {
             + '8 clusters of 4 Mo atoms and 7 other clusters are only counted.');
     });
 
+    it('spans both regular pair lengths while identifying the group behind the numbers', () => {
+        const { checks, data } = summarizeClusters(sharedBox('exchanged-ends'));
+        expect(checks.map((c) => c.text)).toContain(
+            'The average clusters are regular within their sampling error: 2 groups with average edges from 2.406 to 2.5 Å.');
+        expect(data.average_structure).toMatchObject({ clusters: 75, edges_A: [2.5] });
+        expect(summarizeClusters(sharedBox('shared-vertex')).checks.map((c) => c.text)).toContain(
+            'The average clusters are regular within their sampling error: 4 groups with average edges from 2.395 to 2.407 Å.');
+    });
+
+    it('keeps the original average sentences when a single group covers the kind', () => {
+        const regular = summarizeClusters(sharedBox('shared-pairs'));
+        const distorted = summarizeClusters(sharedBox('long-edge'));
+        for (const { data } of [regular, distorted]) expect(data.average_structure).not.toHaveProperty('clusters');
+        expect(regular.checks.map((c) => c.text)).toContain(
+            'The average cluster is regular within its sampling error: edges 2.403–2.403 Å (± 0.0043 Å each).');
+        expect(distorted.checks.map((c) => c.text)).toContain(
+            'The average cluster is itself distorted: its edges span 2.397–2.496 Å, 15× their sampling error (0.0065 Å) — a static distortion of the average structure.');
+    });
+
     // Each group lacks a different corner of a tetrahedron. The full cell
     // at the end is a different kind. Push one Mo of each selected face.
     const faces = (counts, pushed) => {
@@ -782,21 +801,29 @@ describe('Copilot summarizers', () => {
     };
 
     it('counts all distorted groups and leaves the distortion claim open', () => {
-        const { checks, facts } = faces([60, 34, 24, 6], [1, 2]);
-        expect(checks.map((c) => c.text)).toContainEqual(expect.stringMatching(
-            /^The average cluster is itself distorted in at least 58 of the 124 clusters: its edges span /));
+        const { checks, facts, data } = faces([60, 34, 24, 6], [1, 2]);
+        expect(checks.map((c) => c.text)).toContain(
+            'The average cluster is itself distorted in at least 58 of the 124 clusters. In the 34 where this is clearest, '
+            + 'its edges span 2.265–2.423 Å, 22× their sampling error (0.0071 Å) — a static distortion of the average structure.');
+        expect(data.average_structure.clusters).toBe(34);
         expect(facts.cluster.static).toBe(true);
         const verification = createVerification({ offered: [] });
         verification.record({ name: 'analyze_clusters', ...toolResult({ args: { element: 'Mo' }, facts }) }, () => ({ data: null }));
         expect(verification.judge('The Mo clusters are distorted.').done.audit).not.toContainEqual(expect.objectContaining({ rule: 'cluster' }));
-        expect(faces([31, 31, 31, 31], [0, 1, 2, 3]).checks.map((c) => c.text))
-            .toContainEqual(expect.stringMatching(/^The average cluster is itself distorted: its edges span /));
+    });
+
+    it('identifies the strongest group when all groups are distorted', () => {
+        const { checks, data } = faces([31, 31, 31, 31], [0, 1, 2, 3]);
+        expect(checks.map((c) => c.text)).toContain(
+            'The average cluster is itself distorted. In the 31 clusters where this is clearest, '
+            + 'its edges span 2.394–2.547 Å, 22× their sampling error (0.0069 Å) — a static distortion of the average structure.');
+        expect(data.average_structure.clusters).toBe(31);
     });
 
     it('reports partial coverage without a regular-average fact', () => {
         const { checks, data, facts } = faces([60, 52, 6, 6], []);
         expect(checks.map((c) => c.text)).toContain('Average shape: no distortion found in the 112 of 124 clusters that could be tested.');
-        expect(data.average_structure).toBeDefined();
+        expect(data.average_structure.clusters).toBe(60);
         expect(facts.cluster.static).toBeNull();
     });
 

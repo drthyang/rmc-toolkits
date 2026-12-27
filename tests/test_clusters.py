@@ -738,11 +738,13 @@ class SharedSiteTests(unittest.TestCase):
             self.assertIsNot(analyse(places)["verdict"]["staticDistortion"]["answer"], True)
         result = analyse(1, filling="one-group", shape=(3, 6, 6), longer=.1)
         self.assertEqual(result["kind"]["clusters"], 100)
+        self.assertNotIn("clusters", result["ideal"])
         self.assertTrue(result["verdict"]["staticDistortion"]["answer"])
 
     def test_average_can_only_rule_out_distortion_with_complete_coverage(self):
         result = self.analyse("unique", groups=(8, 6, 6))
         finding = result["verdict"]["staticDistortion"]
+        self.assertEqual(result["ideal"]["clusters"], 8)
         self.assertIsNone(finding["answer"])
         self.assertEqual(finding["because"], "partly_tested")
         self.assertEqual(finding["clusters"], 8)
@@ -758,7 +760,8 @@ class SharedSiteTests(unittest.TestCase):
             winner = groups[index] if index is not None else next(g for g in groups if g["clusters"] == 11)
             ladder = sorted(winner["idealEdges"])
             spread, error = ladder[-1] - ladder[0], np.median(winner["edgeSe"])
-            self.assertEqual(first["ideal"], dict(ladder=ladder, spread=spread, edgeSe=error, spreadOverSe=spread / error))
+            self.assertEqual(first["ideal"], dict(ladder=ladder, spread=spread, edgeSe=error,
+                                                  spreadOverSe=spread / error, clusters=winner["clusters"]))
             for key in first["ideal"]:
                 np.testing.assert_allclose(first["ideal"][key], shifted["ideal"][key], atol=1e-10)
             finding = first["verdict"]["staticDistortion"]
@@ -785,6 +788,7 @@ class SharedSiteTests(unittest.TestCase):
         self.assertIs(finding["answer"], True)
         self.assertEqual(finding["clusters"], 86)
         group = next(g for g in result["templates"] if g["clusters"] == 86)
+        self.assertEqual(result["ideal"]["clusters"], 86)
         self.assertEqual(result["ideal"]["ladder"], sorted(group["idealEdges"]))
         self.assertEqual(result["ideal"]["edgeSe"], np.median(group["edgeSe"]))
         record, = finding["evidence"]
