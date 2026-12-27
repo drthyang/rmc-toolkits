@@ -34,6 +34,8 @@ import { executeToolCall, toRequestTools } from '../llm/copilot/tools';
 import { SET_BOND_GEOMETRY, SET_BOND_GEOMETRY_SHAPE } from '../copilotChangeTools';
 import { copilotSkills } from '../copilotSkills';
 import { buildCopilotTools } from '../copilotTools';
+import { bcc, fillingBox } from './fixtures/fillingBox';
+import { describeSymmetry } from '../symmetryModel';
 import { inProcessEngine } from '../workers/pcaKdeWorker';
 import { buildCase, DEV_CASES } from '../../validation/cases';
 import { loadRun } from '../../validation/runFolder';
@@ -253,11 +255,15 @@ describe('every live tool\'s data fits its declared dataShape', () => {
             const tools = await runTools(run);
             results.set(run.name, { tools, calls: await exercise(tools, run.props.structure) });
         }
+        // Exercise the optional orbit fields on an actual filling-limited group.
+        const structure = fillingBox(bcc, [{ Cu: 125 }, { Cu: 50 }]);
+        const tools = [...buildRunTools({ structure, symmetry: describeSymmetry(structure) }), ...buildCopilotTools({ structure })];
+        results.set('fillings', { tools, calls: await exercise(tools, structure) });
         const conversation = await exerciseConversationTools();
         results.set('conversation', { tools: [...new Set(conversation.map((entry) => entry.tool))], calls: conversation });
     }, 120000);
 
-    it.each([...RUNS, 'conversation'])('%s: every result fits its tool\'s dataShape', (name) => {
+    it.each([...RUNS, 'fillings', 'conversation'])('%s: every result fits its tool\'s dataShape', (name) => {
         const { calls } = results.get(name);
         expect(calls.length).toBeGreaterThan(0);
         const problems = calls.flatMap(({ tool, args, data, error }) => {

@@ -202,8 +202,11 @@ describe('atoms per cell in the CIF', () => {
 describe('an error of a fifth', () => {
     it('is refused: one of four equivalent sites split over two half-filled positions', () => {
         // Four O per cell about the 4-fold axis; five reference numbers on four positions.
-        const structure = boxOf([5, 5, 6], [['O', [0.3, 0.02, 0], 4], ['O', [0.3, 0.98, 0], 4], ['O', [0.7, 0, 0], 8],
-            ['O', [0, 0.3, 0], 8], ['O', [0, 0.7, 0], 8], ['Ti', [0, 0, 0.3], 8]]);
+        // In four cells, half-filled and full differ by no more than chance (p = 0.14; in eight, 0.0024).
+        const structure = boxOf([5, 5, 12], [['O', [0.3, 0.02, 0], 2], ['O', [0.3, 0.98, 0], 2], ['O', [0.7, 0, 0], 4],
+            ['O', [0, 0.3, 0], 4], ['O', [0, 0.7, 0], 4], ['Ti', [0, 0, 0.15], 4]]);
+        structure.supercell = [2, 2, 1];
+        structure.latticeVectors[2][2] = 12;
         const { group, write } = exportAt(structure, 0.4);
         expect(group).toBe('P4mm');
         expect(write).toThrow(/O 3\.2 instead of 4\b/);

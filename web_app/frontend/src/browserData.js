@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Tsung-Han Yang
 
+import { siteSpecies } from './siteLabel.js';
 import { fileSigmaColumn, FT_FILE_RE } from './ftUncertainty.js';
 import { isAtomsMarker, LINE_BREAK, parseFortranNumber, parseRmc6fAtoms, readRmc6fCellVectors, rmc6fParseWarning } from './rmc6f.js';
 
@@ -754,7 +755,7 @@ export const structureFromRmc6f = (file, maxPoints = 100) => {
     const counts = {};
     const atomIndices = {};
     const atoms = [];
-    const rnAcc = new Map();   // referenceNumber -> { element, sc:[3], ss:[3] } for the circular-mean basis
+    const rnAcc = new Map();   // referenceNumber -> { elements, sc:[3], ss:[3] } for the circular-mean basis
     parsedAtoms.forEach((atom) => {
         const { referenceNumber, element, coords, cellIndices } = atom;
         counts[element] = (counts[element] || 0) + 1;
@@ -767,7 +768,7 @@ export const structureFromRmc6f = (file, maxPoints = 100) => {
         atomIndices[element].add(referenceNumber);
         // Accumulate this atom's within-cell fraction into its reference-number site.
         let acc = rnAcc.get(referenceNumber);
-        if (!acc) { acc = { element, n: 0, sc: [0, 0, 0], ss: [0, 0, 0], elements: {} }; rnAcc.set(referenceNumber, acc); }
+        if (!acc) { acc = { n: 0, sc: [0, 0, 0], ss: [0, 0, 0], elements: {} }; rnAcc.set(referenceNumber, acc); }
         acc.n += 1;
         acc.elements[element] = (acc.elements[element] || 0) + 1;
         for (let i = 0; i < 3; i++) {
@@ -778,12 +779,12 @@ export const structureFromRmc6f = (file, maxPoints = 100) => {
 
     // One representative site per reference number (its circular-mean fraction) —
     // the (element, fractional) basis the symmetry finder consumes. `elementCounts`
-    // and `count` (every atom of the site, whatever its element) feed the CIF export's
+    // and `count` (every atom of the site, whatever its element) feed symmetry and CIF
     // occupancies; `mean` and `covFrac` are filled in by the second pass below.
     const basis = [...rnAcc.entries()]
         .sort(([a], [b]) => a - b)
         .map(([referenceNumber, acc]) => ({
-            el: acc.element,
+            el: siteSpecies(acc.elements, { ignoreVa: true }),
             referenceNumber,
             frac: [0, 1, 2].map((i) => {
                 const a = Math.atan2(acc.ss[i], acc.sc[i]) / TWO_PI;
