@@ -1025,14 +1025,37 @@ items.map(f => `${f.path}:${f.modified ?? ''}:${f.size ?? ''}:${f.plotKind ?? ''
 so any added, removed, resized, or re-timestamped file changes it. `WATCH_INTERVAL_MS = 3000`
 (3 seconds) is the single polling constant, shared by both runtimes.
 
-**Flask mode** (`Dashboard.jsx`, `checkFolder()`): every 3 s with Live Data on, and once on a **Load** of
-the folder already shown, `GET /api/files`; if the new signature differs from `signatureRef.current`,
-call `loadServerDashboard({silent: true})`, which re-fetches `/api/plot/metadata` for every plot file
-and `/api/structure`. One check runs at a time. `silent: true` suppresses the loading spinner and
+**Flask mode** (`Dashboard.jsx`, `checkFolder()`): `GET /api/files` every 3 s with Live Data on. An opening,
+and a **Load** of the folder already shown, take the listing App just got (the `listing` prop) and ask for one
+only if App has none. If the new signature differs from `signatureRef.current`,
+call `loadServerDashboard({silent: true})`, which re-fetches `/api/plot/metadata` for every plot file, and
+`/api/structure` if a file came or went, a `.rmc6f` was saved or the last read was not whole
+(`modelVersion()`). For a log that only grew the structure is not asked for: a save made since the listing
+would show on this page and in the Copilot alone. If other model files are listed while the structure is on
+its way, its answer is shown, but not taken as the read of either listing. The titles and Rwp are read after
+the listing: for a plot file saved in between, a card can show a newer Rwp than its chart until the next
+**Load** or check. One check runs at a time. `silent: true` suppresses the loading spinner and
 preserves the user's hidden-chart selection. Freshness is `st_mtime` (seconds, float) plus byte size.
 The structure alone is also re-read (`loadServerStructure({silent: true})`) when App's configuration
 epoch moves — the `dataEpoch` prop ([notation.md](notation.md) §3c). In the other direction the page
-tells App which model each `/api/structure` answer is of, and for which listing (`onServerRead`).
+tells App which model each `/api/structure` answer is of, or that it was refused, and for which listing
+(`onServerRead`; [notation.md](notation.md) §3c says when App counts it). So App hears of a listing that only
+this page has once the model of it is on screen, not before.
+
+*The order of the listings* (`listFolder()` in `serverReads.js`). App and this page number their
+`/api/files` requests when they ask, and whoever gets an answer goes by the newest listing known: one that
+was asked for earlier and arrives later is not used, and one that its asker no longer uses (Live Data was
+switched off, another folder opened) does not become the newest. An opening or a **Load** takes a number too
+(`beginListing()`), so no listing asked for before it is used after it. A **Load** whose own listing is overtaken by
+a check's ends with the check's, which was asked for later and so has every file saved before the **Load**.
+
+*Limit.* Listings cannot show a change that comes and goes between two of them. If a model is saved while a
+folder opens and the earlier file is then put back with its old time, or a second model's log comes and goes,
+a page that read in between keeps what it read, also after a **Load**. So does one that read a change which
+only this page's checks listed, while App's failed. The next save of a `.rmc6f`, or opening another
+folder and coming back, brings every page to the file on disk. Nor can a listing show that a model file has
+no Atoms section, which the server passes over: if logs switch the model beside such a file, a page can
+stay on the wrong one until the next save.
 
 *Failed and late answers.* Opening another folder clears the page at once, so a folder that cannot be
 listed shows its error and no other run's plots; the next check that can list it opens it. Loads and
@@ -1048,9 +1071,11 @@ and Displacement Directions pages send theirs through `readServer()`: structure,
 volume, direction histogram, partials. After each listing the Dashboard's check calls `retryFailedReads()`,
 which asks again for what failed on the page in view, by the same rules: the same pace (each request counts
 its own), at once on a **Load**, and only in a folder with a model. A **Load** made while a request is
-out counts once if that request fails and can be retried. A 400 ends the read.
+out counts once if that request fails and can be retried. A 400 ends the read. While the Dashboard page
+itself has failed, App's own check or **Load** passes its listing on instead. That adds no listing, but a
+request that had failed is then asked again, as it is while the Dashboard works.
 
-Each check also passes the listing to Bond Geometry (`watchServerFiles`), even after a successful read
+The same call passes the listing to Bond Geometry (`watchServerFiles`), even after a successful read
 or when there were no partials. The page starts a new read when the open model's partials appear,
 change or return ([bond-geometry.md](bond-geometry.md) Step 5).
 

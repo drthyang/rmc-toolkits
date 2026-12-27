@@ -10,6 +10,7 @@ import { combineRValueFiles, plotDataFromText, rValueGroupKey, WATCH_INTERVAL_MS
 import { forgetServers } from '../../llm/provider/contextGuard';
 import { DEFAULT_SETTINGS, saveSettings } from '../../llm/settings';
 import { clearPlotDataCache, hasRetryablePlot } from '../../plotDataCache';
+import { beginListing, listFolder } from '../../serverReads';
 import { IssueScope, IssueStoreProvider } from '../../ui';
 import Dashboard from '../Dashboard';
 
@@ -204,6 +205,28 @@ it('keeps the selected run and its note while Live Data reads the model again', 
     await act(async () => pending.resolve({ data: { source: can.path } }));
     expect(renders).not.toContain(undefined);
     expect([badge().title, notes.length, requests]).toEqual([first, 1, ['a/can-00.log']]);
+});
+
+it('chart, badge and Copilot share one read of the newest log when an older listing answers last', async () => {
+    beginListing('a');
+    await show({ wantAssistantData: true });
+    await openChart();
+    expect([status(), requests]).toEqual(['Improving', [path]]);
+    const answer = axios.get.getMockImplementation();
+    const older = Promise.withResolvers();
+    axios.get.mockImplementationOnce(() => older.promise);
+    const before = files.map(({ text, ...file }) => file);
+    await poll();
+    // The app asks later and hears first.
+    files = logs('a', rising, 2);
+    await act(async () => { await listFolder('a', () => true); });
+    axios.get.mockImplementation(answer);
+    await act(async () => older.resolve({ data: { files: before } }));
+    expect([status(), requests]).toEqual(['Diverging', [path, path]]);
+    expect(published.mock.lastCall[0].files.find((file) => file.plotKind === 'r_value').plotData.chiTerms)
+        .toEqual(history(files).chiTerms);
+    await poll();
+    expect(requests).toHaveLength(2);
 });
 
 it('never requests a picked path on returning to the same server folder', async () => {

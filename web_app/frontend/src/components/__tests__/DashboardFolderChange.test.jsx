@@ -44,6 +44,7 @@ vi.mock('axios', () => ({
             const send = () => {
                 if (!answer) throw Object.assign(new Error('404'), { response: { status: 404, data: { error: 'Directory not found' } } });
                 if (answer instanceof Error) throw answer;
+                if (answer === 'cut off') return { data: '{"files": [' };
                 return { data: kind === 'files' ? { files: answer } : answer };
             };
             if (state.hold?.(kind, params.dir)) {
@@ -71,6 +72,7 @@ vi.mock('../../llm', () => ({ WatchdogBadge: () => null, useWatchdogEnabled: () 
 
 const { default: Dashboard } = await import('../Dashboard');
 const { IssueScope, IssueStoreProvider } = await import('../../ui');
+const { beginListing } = await import('../../serverReads');
 const { fileSignature, WATCH_INTERVAL_MS } = await import('../../browserData');
 
 const file = (dir, name, modified = 1) => ({
@@ -88,6 +90,7 @@ describe('Dashboard: a server folder that changes', () => {
     let root;
     let props;
     let models;
+    let listings;
 
     beforeEach(() => {
         globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -101,7 +104,10 @@ describe('Dashboard: a server folder that changes', () => {
         state.titleFails = null;
         state.workers = [];
         models = [];
-        const onServerRead = (dir, files, path) => models.push([dir, fileSignature(files), path]);
+        listings = [];
+        const onServerRead = (dir, files, path) => (path
+            ? models.push([dir, fileSignature(files), path])
+            : listings.push([dir, fileSignature(files), state.asked.at(-1)]));
         globalThis.Worker = class {
             constructor() { state.workers.push(this); }
             postMessage() {}
@@ -253,6 +259,15 @@ describe('Dashboard: a server folder that changes', () => {
         expect(line()).toBe('Loading…');
         await release(2);
         expect(line()).toBe('Open a run folder.');
+    });
+
+    it('says that a folder could not be listed when the answer is no listing', async () => {
+        state.folders.a = { files: 'cut off' };
+        await show();
+        expect(problems()).toEqual(['Could not list the run folder']);
+        expect(listings).toEqual([]);
+        await load('a');
+        expect(listings).toEqual([]);
     });
 
     it('drops the failure of a listing after another folder was opened', async () => {
@@ -503,6 +518,113 @@ describe('Dashboard: a server folder that changes', () => {
         state.folders.a = { files: [...state.folders.a.files, file('a', 'other-00.log')], structure: model('a/other.rmc6f') };
         await poll();
         expect(models).toEqual([['a', before, 'a/box.rmc6f'], ['a', fileSignature(state.folders.a.files), 'a/other.rmc6f']]);
+    });
+
+    it('tells the app each listing, once, when the server has refused the structure', async () => {
+        const failure = failed(500, 'busy');
+        state.folders.a.structure = failure;
+        await show();
+        const before = fileSignature(state.folders.a.files);
+        state.folders.a = { files: [file('a', 'box.rmc6f', 2)], structure: failure };
+        await load('a');
+        expect(listings).toEqual([['a', before, 'structure a'], ['a', fileSignature(state.folders.a.files), 'structure a']]);
+        expect(models).toEqual([]);
+    });
+
+    it('takes the listing of the app on an opening and on a Load, and asks for none', async () => {
+        await show({ listing: state.folders.a.files });
+        expect(state.asked).toEqual(['metadata a', 'structure a']);
+        state.asked = [];
+        state.folders.a = folder('a', [file('a', 'box_FQ2.csv')]);
+        await show({ listing: state.folders.a.files, loadRequest: 1 });
+        expect(plots()).toEqual(['a/box_FQ1.csv', 'a/box_FQ2.csv']);
+        expect(state.asked.filter((what) => what.startsWith('files'))).toEqual([]);
+        expect(listings).toEqual([]);
+    });
+
+    it('reads the structure again for a saved, added or unread model, not for a log that grows', async () => {
+        const log = (size) => ({ ...file('a', 'box-00.log', size), size });
+        const files = (save, size) => [file('a', 'box.rmc6f', save), log(size)];
+        state.folders.a.files = files(1, 1);
+        await show({ watchFiles: true });
+        const readsAfter = async (next, look = poll) => {
+            state.folders.a.files = next;
+            state.asked = [];
+            await look();
+            return state.asked.filter((what) => what === 'structure a').length;
+        };
+        expect(await readsAfter(files(1, 2))).toBe(0);
+        // The app hears of that listing, too.
+        expect(models.at(-1)).toEqual(['a', fileSignature(state.folders.a.files), 'a/box.rmc6f']);
+        expect(await readsAfter(files(2, 2))).toBe(1);
+        // Caught mid-write: the last whole model stays, and any change is a reason to read again.
+        state.folders.a.structure = model('a/box.rmc6f', 5);
+        expect(await readsAfter(files(3, 2))).toBe(1);
+        expect(state.card).toBe('a/box.rmc6f (previous read)');
+        state.folders.a.structure = model('a/box.rmc6f');
+        expect(await readsAfter(files(3, 3))).toBe(1);
+        expect(state.card).toBe('a/box.rmc6f');
+        expect(await readsAfter(files(3, 4))).toBe(0);
+        expect(await readsAfter([...files(3, 4), { ...file('a', 'other-00.log'), type: 'directory', size: null }])).toBe(0);
+        // The folder of that name becomes a log.
+        expect(await readsAfter([...files(3, 4), file('a', 'other-00.log')])).toBe(1);
+        // The file is put back while its next save is read: a Load reads it again.
+        state.hold = (kind) => kind === 'structure';
+        const whole = state.folders.a.files;
+        await readsAfter(files(4, 4));
+        expect(await readsAfter(whole, () => load('a'))).toBe(1);
+    });
+
+    it('reads a model that was incomplete on the opening again when a log grows', async () => {
+        const files = (size) => [file('a', 'box.rmc6f'), { ...file('a', 'box-00.log', size), size }];
+        state.folders.a = { files: files(1), structure: model('a/box.rmc6f', 5) };
+        await show();
+        state.folders.a = { files: files(2), structure: model('a/box.rmc6f') };
+        state.asked = [];
+        await load('a');
+        expect(state.asked).toContain('structure a');
+    });
+
+    it('names no model for a listing that came while the structure was read', async () => {
+        state.hold = (kind) => kind === 'structure';
+        await show({ watchFiles: true });
+        state.hold = (kind) => kind !== 'files';
+        state.folders.a = { files: [file('a', 'other.rmc6f', 2), file('a', 'box_FQ1.csv', 2)], structure: model('a/other.rmc6f') };
+        await poll();
+        // The answer to the first request, while the new plot's title is slow.
+        await release(0);
+        expect(models).toEqual([]);
+        await release(1);
+        await release(2);
+        expect(models).toEqual([['a', fileSignature(state.folders.a.files), 'a/other.rmc6f']]);
+    });
+
+    it('a check that a first Load of the folder overtakes is no failure', async () => {
+        await show({ watchFiles: true });
+        state.hold = (kind) => kind === 'files';
+        await poll();
+        beginListing('b');
+        beginListing('a');
+        await release(0);
+        expect(problems()).toEqual([]);
+        expect(plots()).toEqual(['a/box_FQ1.csv']);
+    });
+
+    it('tells the app no listing of a folder left', async () => {
+        state.hold = (kind) => kind === 'files';
+        await show();
+        await load('a');
+        for (const index of [0, 1]) await release(index);
+        // Checks and an opening of folder a, answered once b is open.
+        await load('a');
+        await load('b');
+        await load('a');
+        await load('b');
+        models = [];
+        for (const index of [2, 3, 4]) await release(index);
+        expect([listings, models]).toEqual([[], []]);
+        await release(5);
+        expect([listings, models.map(([dir]) => dir)]).toEqual([[], ['b']]);
     });
 
     it('keeps a previous read only of the same model', async () => {
