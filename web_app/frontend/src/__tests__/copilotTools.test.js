@@ -21,7 +21,7 @@ import { coordinationSummaryOf } from '../workers/triplets';
 import { detectMethod, detectDescription } from '../siteFillingText';
 import { checkText, toolDescription } from '../llm/copilot/method';
 import { buildClarifier } from '../llm/copilot/clarify';
-import { toolResult } from '../llm/copilot/tools';
+import { toolMessage, toolResult } from '../llm/copilot/tools';
 import { createVerification } from '../llm/copilot/verification';
 import { MODAL_COORDINATION_SHARE, shellCatalogue } from '../llm/context/shells';
 import { buildCase, buildConfiguration, DEV_CASES } from '../../validation/cases';
@@ -29,6 +29,7 @@ import { loadRun } from '../../validation/runFolder';
 import { naturalTriplets } from '../../validation/shellCuts';
 import { loadDemoAssistantRun } from './modelVisible/helpers';
 import {
+    CLUSTER_RESULT_BUDGET,
     CLUSTER_SENTENCES,
     MODULATION_RESULT_BUDGET,
     MODULATION_SENTENCES,
@@ -725,6 +726,62 @@ describe('Copilot summarizers', () => {
             binCenters: centers, counts: centers.map(() => 150), meanAngle: 90, stdAngle: 50, lengths12: { meanLength: 2.6, uniqueBonds: 600 }
         });
         expect(summary.data.histogram_10deg.every((value) => value > 0.05)).toBe(true);
+    });
+
+    it('reports the judged clusters and counts the other kinds on shared sites', () => {
+        const sample = clustersFixture.cases.find((entry) => entry.name === 'trigonal').expected[1];
+        const pair = { members: 2, edges: 1, clusters: 100, neighbours: {} };
+        const payload = { ...sample, element: 'Mo', kind: { ...pair, templates: 1 }, kinds: [pair], singleAtoms: 25,
+            bondLengthsForeign: { Zr: { count: 25, mean: 2.45, sd: 0.04 } } };
+        const result = summarizeClusters(payload);
+        expect(result.checks[0].text).toBe('100 clusters of 2 Mo atoms were analysed; 25 single Mo atoms are only counted.');
+        expect(result.data).toMatchObject({ single_atoms: 25, bond_lengths_foreign: payload.bondLengthsForeign,
+            kinds: [{ members: 2, edges: 1, count: 100, neighbours: {} }] });
+        const neighbouring = { ...pair, clusters: 194, neighbours: { Zr: 2 } };
+        const counts = (kinds) => summarizeClusters({ ...payload, kind: kinds[0], kinds, singleAtoms: 0 }).checks[0].text;
+        expect(counts([neighbouring])).toBe('194 clusters of 2 Mo atoms, each next to 2 Zr atoms, were analysed.');
+        expect(counts([{ ...pair, neighbours: { Va: 1 } }])).toContain('each next to 1 empty place,');
+        expect(counts([pair, { ...neighbouring, clusters: 1 }])).toContain('1 cluster of 2 Mo atoms is only counted.');
+        expect(counts([pair, ...[4, 3, 2, 1].map((n) => ({ ...neighbouring, clusters: n, neighbours: { Zr: n } }))]))
+            .toContain('and 1 more');
+    });
+
+    it('renders selection, counts only and unavailable shuffles from the shared-site boxes', () => {
+        const summary = (name) => summarizeClusters(clustersFixture.cases.find((entry) => entry.name === name).expected[0]);
+        expect(summary('third-place').checks[0].text).toBe(
+            '26 clusters of 3 Mo atoms were analysed; 190 clusters of 2 Mo atoms are only counted.');
+        expect(summary('rare-pairs').checks[0].text).toBe('No kind of Mo cluster occurs 20 times: counts only.');
+        expect(summary('rare-pairs').data.local).toBeUndefined();
+        expect(summary('unique').checks.map((c) => c.text)).toContain('Breathing: not tested.');
+        expect(summary('unique').facts.cluster.breathing).toBeNull();
+    });
+
+    it('retains the empty-window advice on a shared site', () => {
+        const parsed = siteDisplacementsFromRmc6f(clustersFixture.cases.find((box) => box.name === 'shared-pairs').text);
+        const empty = summarizeClusters(clusterDistortion(parsed, 'Mo', [1, 1.8]));
+        expect(empty.checks[0].text).toBe('No two Mo sites of the average structure lie 1–1.8 Å apart: no clusters. '
+            + 'Widen the window (find_gr_peaks gives the Mo-Mo first shell).');
+        expect(empty.data.local).toBeUndefined();
+        expect(empty.facts).toBeUndefined();
+    });
+
+    it('lists ten kinds including a rarer analysed kind and counts everything omitted', () => {
+        const payload = clustersFixture.cases.find((box) => box.name === 'third-place').expected[0];
+        const common = Array.from({ length: 12 }, (_, i) => ({
+            members: 3, edges: 2, neighbours: { Zr: i + 1 }, clusters: 50 - i
+        }));
+        const kinds = [...common, payload.kinds[1]];
+        const result = summarizeClusters({ ...payload, kinds });
+        const { data } = toolMessage(result, { budget: CLUSTER_RESULT_BUDGET });
+        expect(data).toEqual(result.data);
+        expect(data.kinds).toHaveLength(10);
+        expect(data.kinds.map((k) => k.count)).toEqual([50, 49, 48, 47, 46, 45, 44, 43, 42, 26]);
+        expect(data.more_kinds).toEqual({ kinds: 3, clusters: 41 + 40 + 39 });
+        expect(kinds).toHaveLength(13);
+        const unjudged = clustersFixture.cases.find((box) => box.name === 'strays').expected[0];
+        expect(unjudged.kinds).toHaveLength(11);
+        expect(summarizeClusters(unjudged).data.more_kinds).toEqual({ kinds: 1, clusters: 1 });
+        expect(summarizeClusters(payload).data).not.toHaveProperty('more_kinds');
     });
 
     it('cluster checks: an extended network and an empty window fail with advice, and give no facts', () => {

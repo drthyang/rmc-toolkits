@@ -432,3 +432,99 @@ def wave_config_text(*, supercell=(8, 4, 4), order_amp=0.1, order_q=0.375, long_
                     coord = np.mod((frac + cell + shift / WAVE_CELL_A) / supercell, 1.0)
                     lines.append(_atom_line(len(lines) + 1, element, coord, ref, cell))
     return _rmc6f(lines, supercell, WAVE_CELL_A)
+
+
+def shared_config_text(case, *, seed=5, joint=100, bridge="Zr", shifted=False):
+    """Noisy Mo boxes. The independent axes of each cell are in Angstroms."""
+    rng = np.random.default_rng(seed)
+    shape, unit = (5, 5, 5), [10., 10., 10.]
+    points = [[3., 5., 5.], [5.4, 5., 5.]]
+    if case == "pushed":
+        shape, joint = (5, 5, 10), 125
+    elif case == "separate":
+        shape, unit[1] = (3, 3, 3), 12.
+        points = [[x, y, 5.] for y in (2., 6., 10.) for x in (3., 5.4)]
+    elif case in ("chain", "short", "network"):
+        shape = (2 if case == "short" else 10, 5, 5)
+        unit[0] = 7.2
+        points = [[1., 5., 5.], [3.4, 5., 5.], [5.8, 5., 5.], [3., 1., 1.]]
+    elif case in ("third", "noisy", "noisy-pairs"):
+        shape = {"third": (6, 6, 6), "noisy": (4, 5, 8), "noisy-pairs": (3, 6, 9)}[case]
+        points.append([7.8, 5., 5.])
+    elif case in ("tetrahedron", "fixed"):
+        points = 5 + _VERTICES * 2.4 / np.sqrt(8)
+    elif case == "ends":
+        shape, unit[0] = (4, 5, 8), 12.
+        points += [[.6, 5., 5.], [7.8, 5., 5.]]
+    elif case == "unique":
+        shape = (3, 3, 4)
+        points += [[.6, 5., 5.], [3., 2.6, 5.], [3., 7.4, 5.], [3., 5., 2.6], [3., 5., 7.4]]
+    names = np.full((np.prod(shape), len(points)), "Mo", dtype=object)
+    positions = points + rng.normal(0, .03, (*names.shape, 3))
+    order = rng.permutation(len(names))
+    if case == "separate":
+        names[order[joint:], 1::2] = "Zr"
+    elif case in ("pairs", "pushed"):
+        names[order[joint:], 1] = "Zr"
+        if case == "pushed":
+            positions[order[joint:], 0, 0] -= .3
+    elif case in ("chain", "short", "network"):
+        # An unrelated shared site lets even an absent bridge use the atom walk.
+        names[:, 3] = "Ni"
+        if bridge != "Mo":
+            names[0, 3] = "Zr"
+        for start in range(25, len(names), 50):
+            names[start:start + 25, 2] = bridge
+        if case == "network":
+            names[:, 2] = "Mo"
+            names[:joint, 2] = "Zr"
+    elif case == "third":
+        names[order[26:], 2] = "Zr"
+    elif case == "tetrahedron":
+        names[order[1:], np.arange(124) % 4] = "Zr"
+    elif case == "fixed":
+        names[:, 3] = bridge
+    elif case in ("noisy", "noisy-pairs"):
+        # Two third-site Mo establish the bond. All other cells contain dimers.
+        names[order[2:], 2] = ""
+        noisy = order[2:18]
+        names[noisy, 2] = "Zr"
+        positions[noisy, :2] += 7 * (positions[noisy, :2] - points[:2])
+    elif case == "ends":
+        names[order[:75], 2:] = ["Ni", "Zr"]
+        names[order[75:150], 2:] = ["Zr", "Ni"]
+        positions[order[75:150], :2, 0] += [-.05, .05]
+    elif case == "unique":
+        from itertools import permutations
+        names[:28, 2:] = sorted(set(permutations(["Ni", "Ni", "Zr", "Zr", "Va"])))[:28]
+    lines = []
+    for cell, occupants, xyz in zip(np.ndindex(shape), names, positions):
+        index = (np.array(cell) + int(shifted)) % shape
+        for ref, (name, pos) in enumerate(zip(occupants, xyz), 1):
+            if name:
+                coords = ((pos / unit + index) / shape) % 1
+                site = 100 - ref if shifted else ref
+                lines.append(f"{name} [1] " + " ".join(f"{x:.12f}" for x in coords)
+                             + f" {site} " + " ".join(map(str, index)))
+    if shifted:
+        rng.shuffle(lines)
+    return "\n".join([
+        "(Version 6f format configuration file)", f"Number of atoms: {len(lines)}",
+        "Supercell dimensions: " + " ".join(map(str, shape)), "Lattice vectors (Ang):",
+        *(" ".join(map(str, row)) for row in np.diag(np.multiply(shape, unit))), "Atoms:",
+        *(f"{i} {line}" for i, line in enumerate(lines, 1)), "",
+    ])
+
+
+def alloy_config_text(size, fraction, strays=(), seed=42):
+    """A random fcc box. Move selected Cu atoms while retaining their original cell labels."""
+    rng = np.random.default_rng(seed)
+    basis = np.array([[0, 0, 0], [0, 1, 1], [1, 0, 1], [1, 1, 0]]) / 2
+    cells = np.repeat(list(np.ndindex((size,) * 3)), 4, axis=0)
+    copper = rng.random(len(cells)) < fraction
+    xyz = cells + np.tile(basis, (size**3, 1)) + rng.normal(0, .05, cells.shape) / 3.6
+    if len(strays):
+        xyz[np.flatnonzero(copper)[:len(strays)]] += np.asarray(strays) / 3.6
+    lines = [_atom_line(i + 1, "Cu" if copper[i] else "Ni", pos, 1 + i % 4, cells[i])
+             for i, pos in enumerate((xyz / size) % 1)]
+    return _rmc6f(lines, np.full(3, size), 3.6)

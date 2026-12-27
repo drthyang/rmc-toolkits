@@ -6,8 +6,8 @@
 //
 // A cluster is a finite group of one element's atoms bonded within a length
 // window in the AVERAGE structure (the Ta4 tetrahedra of GaTa4Se8, a dimer, a
-// trimer). Templates come from the average site positions, so a cluster in
-// the configuration is always the same atoms however far its bonds stretch.
+// trimer). A shared site switches the walk from sites to occupied places,
+// using the mean bond vector where both places hold the element.
 // Its edges are measured in the configuration and compared with a shuffle
 // null: each member keeps its own site's displacement distribution but takes
 // it from a random other cluster, which removes only the correlation between
@@ -22,6 +22,9 @@ import { eigenDecomposition, siteEllipsoids, siteSpecies } from './pcaKde.js';
 import { WINDOW_TOL, countPatterns, perpendicularWidths } from './triplets.js';
 
 export const DEFAULT_SHUFFLES = 24;
+const MIN_JOINT_CELLS = 8;
+const STRAY_DISTANCE = 1; // Å
+export const MIN_KIND_COUNT = 20;
 export const SHUFFLE_SEED = 0x5eed;
 
 // The site's average position consistent with its atoms' cell indices
@@ -85,25 +88,29 @@ export const latticeFamilies = (unit) => {
 
 const sameShift = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 
-// Finite clusters of the given sites under the window (mirrors _templates).
-const buildTemplates = (sites, members, unit, [lo, hi]) => {
-    const widths = perpendicularWidths(unit);
-    const reach = widths.map((width) => Math.ceil(hi / width) + 1);
-    const shifts = [];
-    for (let i = -reach[0]; i <= reach[0]; i += 1) {
-        for (let j = -reach[1]; j <= reach[1]; j += 1) {
-            for (let k = -reach[2]; k <= reach[2]; k += 1) shifts.push([i, j, k]);
+function* integerBox(lower, upper) {
+    for (let i = lower[0]; i <= upper[0]; i++) {
+        for (let j = lower[1]; j <= upper[1]; j++) {
+            for (let k = lower[2]; k <= upper[2]; k++) yield [i, j, k];
         }
     }
-    const lower = Math.max(lo - WINDOW_TOL, 0);
-    const upper = hi + WINDOW_TOL;
+}
+
+const imageShifts = (unit, hi) => {
+    const reach = perpendicularWidths(unit).map((width) => Math.ceil(hi / width) + 1);
+    return [...integerBox(reach.map((r) => -r), reach)];
+};
+
+// Finite clusters of the given sites under the window (mirrors _templates).
+const buildTemplates = (sites, members, unit, hi, insideWindow) => {
+    const shifts = imageShifts(unit, hi);
     const adjacency = new Map(members.map((s) => [s, []]));
     let extended = false;
     for (const s of members) {
         for (const t of members) {
             for (const shift of shifts) {
                 const d = length(toCartesian(add(sub(cellPosition(sites[t]), cellPosition(sites[s])), shift), unit));
-                if (!(d >= lower && d <= upper)) continue;
+                if (!insideWindow(d)) continue;
                 if (s === t) {
                     if (shift.some((value) => value !== 0)) extended = true;
                     continue;
@@ -160,6 +167,179 @@ const cellLinear = (cell, supercell) => {
     return (wrapped[0] * supercell[1] + wrapped[1]) * supercell[2] + wrapped[2];
 };
 
+const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+const comparePoint = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+const centreOf = (points) => [0, 1, 2].map((k) => mean(points.map((p) => p[k])));
+const populationSd = (values, centre = mean(values)) =>
+    Math.sqrt(values.reduce((sum, value) => sum + (value - centre) ** 2, 0) / values.length);
+
+// At each wrapped shift involving a stray, centre the search on its mean contribution.
+function* strayShifts(s, t, strays, cells, box, unit, delta, bound) {
+    const sums = new Map();
+    for (const [source, partner, sign] of [[s, t, -1], [t, s, 1]]) {
+        for (const { cell, u } of strays[source]) {
+            const vector = u.map((v) => sign * v);
+            for (const other of cells[partner]) {
+                const offset = cell.map((v, i) => (box[i] + sign * (v - other[i])) % box[i]);
+                const key = offset.join(',');
+                const total = sums.get(key)?.total ?? [0, 0, 0];
+                sums.set(key, { offset, total: add(total, vector) });
+            }
+        }
+    }
+    // In a doubled box, adding the shift to every occupied cell needs no wrapping.
+    const [nx, ny, nz] = box;
+    const index = ([x, y, z]) => (x * 2 * ny + y) * 2 * nz + z;
+    const starts = cells[s].map(index);
+    const occupied = new Uint8Array(8 * nx * ny * nz);
+    const translation = (image) => image.map((v, i) => v * box[i]);
+    for (const image of integerBox([0, 0, 0], [1, 1, 1])) {
+        const origin = index(translation(image));
+        for (const cell of cells[t]) occupied[origin + index(cell)] = 1;
+    }
+    const inverse = invert3(unit);
+    const reach = perpendicularWidths(unit).map((width) => bound / width);
+    for (const { offset, total } of sums.values()) {
+        const step = index(offset);
+        let n = 0;
+        for (const start of starts) n += occupied[start + step];
+        const centre = add(delta, toCartesian(total.map((v) => v / n), inverse)).map((v) => -v);
+        const lower = centre.map((v, i) => Math.ceil((v - reach[i] - offset[i]) / box[i]));
+        const upper = centre.map((v, i) => Math.floor((v + reach[i] - offset[i]) / box[i]));
+        for (const image of integerBox(lower, upper)) yield add(offset, translation(image));
+    }
+}
+
+// One object per wrapped place. Offsets on the walk retain the image that led to it.
+const jointBonds = (sites, members, unit, box, rowOf, cellOf, result, insideWindow) => {
+    const { element, window: [, hi] } = result;
+    const places = [], atoms = [], foreign = new Map();
+    const cells = [], strays = [];
+    let inside = 0, radius = 0;
+    for (const s of members) {
+        cells[s] = [];
+        strays[s] = [];
+        const base = toCartesian(cellPosition(sites[s]), unit);
+        places[s] = Array.from(rowOf.get(s), (row, c) => {
+            const name = row < 0 ? 'Va' : sites[s].atomElements[row];
+            const u = sites[s].displacements[row];
+            const place = { s, row, name, cell: cellOf(c), base, u, links: [] };
+            if (name === element) {
+                atoms.push(place);
+                cells[s].push(place.cell);
+                const distance = length(u);
+                if (distance > Math.max(hi, STRAY_DISTANCE)) strays[s].push(place);
+                else radius = Math.max(radius, distance);
+            }
+            return place;
+        });
+    }
+    const bound = hi + 2 * radius;
+    const shifts = imageShifts(unit, bound);
+    const bonded = new Set();
+    for (const s of members) for (const t of members) {
+        const spanFor = (shift) => sub(add(places[t][0].base, toCartesian(shift, unit)), places[s][0].base);
+        let nearby = shifts.filter((shift) => length(spanFor(shift)) <= bound + WINDOW_TOL);
+        if (strays[s].length || strays[t].length) {
+            const delta = sub(cellPosition(sites[t]), cellPosition(sites[s]));
+            const distinct = new Map(nearby.map((shift) => [shift.join(','), shift]));
+            for (const shift of strayShifts(s, t, strays, cells, box, unit, delta, bound + WINDOW_TOL)) {
+                distinct.set(shift.join(','), shift);
+            }
+            nearby = [...distinct.values()].sort(comparePoint);
+        }
+        for (const shift of nearby) {
+            if (s === t && sameShift(shift, [0, 0, 0])) continue;
+            const span = spanFor(shift);
+            const links = [], vectors = [];
+            for (const a of places[s]) {
+                if (a.name !== element) continue;
+                const b = places[t][cellLinear(add(a.cell, shift), box)];
+                const vector = b.u && sub(add(span, b.u), a.u);
+                links.push({ a, b, vector });
+                if (b.name === element) vectors.push(vector);
+            }
+            if (!vectors.length || !insideWindow(length(centreOf(vectors)))) continue;
+            bonded.add(s);
+            for (const { a, b, vector } of links) {
+                a.links.push({ b, shift, sparse: vectors.length < MIN_JOINT_CELLS });
+                if (b.name === element) inside += Number(insideWindow(length(vector)));
+                else if (b.name !== 'Va') {
+                    if (!foreign.has(b.name)) foreign.set(b.name, []);
+                    foreign.get(b.name).push(length(vector));
+                }
+            }
+        }
+    }
+
+    return { atoms, foreign, isolatedSites: members.length - bonded.size, inside: inside / 2 };
+};
+
+// Only clusters with identical relative places, edges and nearby occupants exchange members.
+const occupiedTemplates = ({ atoms, foreign, isolatedSites, inside }, box, result) => {
+    const kinds = new Map(), seen = new Set();
+    let singles = 0, winding = 0;
+    const bySite = (a, b) => comparePoint(a.base, b.base);
+    for (const start of atoms.sort((a, b) => bySite(a, b) || comparePoint(a.u, b.u))) {
+        if (seen.has(start)) continue;
+        const queue = [start], offsets = new Map([[start, [0, 0, 0]]]), nearby = new Set(), links = [];
+        let wraps = false, weak = false;
+        for (const a of queue) {
+            seen.add(a);
+            for (const { b, shift, sparse } of a.links) {
+                if (b.name !== result.element) { nearby.add(b); continue; }
+                weak ||= sparse;
+                links.push([a, b]);
+                const reached = add(offsets.get(a), shift);
+                if (offsets.has(b)) wraps ||= !sameShift(offsets.get(b), reached);
+                else { offsets.set(b, reached); queue.push(b); }
+            }
+        }
+        if (wraps) { winding += queue.length; continue; }
+        if (queue.length === 1) { singles += 1; continue; }
+        const names = [...nearby].map((p) => p.name).sort();
+        const key = [queue.length, links.length / 2, ...names].join(',');
+        if (!kinds.has(key)) {
+            const neighbours = {};
+            for (const name of names) neighbours[name] = (neighbours[name] || 0) + 1;
+            kinds.set(key, { members: queue.length, edges: links.length / 2, neighbours, clusters: 0,
+                names: names.join(','), eligible: 0, groups: new Map() });
+        }
+        const kind = kinds.get(key);
+        kind.clusters++;
+        if (weak) continue;
+        kind.eligible++;
+        queue.sort((a, b) => bySite(a, b) || comparePoint(offsets.get(a), offsets.get(b)));
+        const index = new Map(queue.map((p, i) => [p, i]));
+        const origin = queue[0];
+        const template = {
+            sites: queue.map((p) => p.s),
+            offsets: queue.map((p) => sub(offsets.get(p), offsets.get(origin))),
+            edges: links.map(([a, b]) => [index.get(a), index.get(b)]).filter(([i, j]) => i < j)
+                .sort(([i, j], [k, l]) => i - k || j - l)
+        };
+        const environment = [...nearby].map((p) => [p.s, cellLinear(sub(p.cell, origin.cell), box), p.name]).sort();
+        const group = JSON.stringify([template, environment]);
+        if (!kind.groups.has(group)) kind.groups.set(group, { ...template, rows: queue.map(() => []) });
+        kind.groups.get(group).rows.forEach((rows, i) => rows.push(queue[i].row));
+    }
+
+    const tie = (a, b) => a.members - b.members || a.edges - b.edges || compare(a.names, b.names);
+    const describe = ({ members, edges, neighbours, clusters }) => ({ members, edges, neighbours, clusters });
+    const ranked = [...kinds.values()].sort((a, b) => b.clusters - a.clusters || tie(a, b));
+    Object.assign(result, {
+        extended: 2 * winding >= atoms.length, isolatedSites,
+        singleAtoms: singles, kinds: ranked.map(describe),
+        bondLengthsForeign: Object.fromEntries([...foreign].map(([name, values]) =>
+            [name, { count: values.length, mean: mean(values), sd: populationSd(values) }]))
+    });
+    const [chosen] = ranked.filter((k) => k.eligible >= MIN_KIND_COUNT).sort((a, b) =>
+        Number(!!a.names) - Number(!!b.names) || b.eligible - a.eligible || tie(a, b));
+    const templates = chosen && !result.extended ? [...chosen.groups.values()] : [];
+    if (templates.length) result.kind = { ...describe(chosen), clusters: chosen.eligible, templates: templates.length };
+    return { templates, inside };
+};
+
 // Shape statistics of clusters given as member positions [cluster][member] (mirrors _statistics).
 // `edges[c]` holds cluster c's member index pairs: templates of one kind need
 // not share their edges (two chains of three, one bonded 0-1-2 and one 1-0-2).
@@ -176,13 +356,12 @@ const clusterStatistics = (positions, edges, families) => {
     const ladder = Array.from({ length: nEdges }, (_, k) => ladders.reduce((sum, row) => sum + row[k], 0) / nClusters);
     let shape = 0;
     lengths.forEach((row, c) => row.forEach((value) => { shape += (value - rowMeans[c]) ** 2; }));
-    const grandMean = mean(rowMeans);
     const stats = {
         meanEdge: total / (nClusters * nEdges),
         ladder,
         ladderWidth: ladders.reduce((sum, row) => sum + (row[nEdges - 1] - row[0]), 0) / nClusters,
         shapeRms: Math.sqrt(shape / (nClusters * nEdges)),
-        breathingSd: Math.sqrt(rowMeans.reduce((sum, value) => sum + (value - grandMean) ** 2, 0) / nClusters)
+        breathingSd: populationSd(rowMeans)
     };
     if (members === 4 && nEdges === 6) {
         let eSum = 0;
@@ -295,7 +474,10 @@ export const clusterDistortion = (parsed, element, [rmin, rmax], { shuffles = DE
     }
     if (!(shuffles >= 2)) throw new Error(`shuffles must be at least 2, got ${shuffles}`);
     const symbol = capitalize(String(element || '').trim());
-    const members = sites.map((site, s) => (site.element === symbol ? s : -1)).filter((s) => s >= 0);
+    const shared = sites.some((site) => site.mixed);
+    if (shared && symbol === 'Va') throw new Error('Va is an empty place');
+    const holds = (site) => shared ? site.elementCounts[symbol] > 0 : site.element === symbol;
+    const members = sites.map((site, s) => (holds(site) ? s : -1)).filter((s) => s >= 0);
     if (!members.length) throw new Error(`no site holds ${symbol}; elements: ${siteSpecies(sites).join(', ')}`);
 
     const supercell = parsed.supercell.map(Number);
@@ -310,40 +492,55 @@ export const clusterDistortion = (parsed, element, [rmin, rmax], { shuffles = DE
         return [s, table];
     }));
 
-    const { templates, extended, isolated } = buildTemplates(sites, members, unit, [lo, hi]);
+    const cellOf = (c) => [Math.floor(c / (supercell[1] * supercell[2])), Math.floor(c / supercell[2]) % supercell[1], c % supercell[2]];
+    const lower = Math.max(lo - WINDOW_TOL, 0);
+    const upper = hi + WINDOW_TOL;
+    const insideWindow = (value) => value >= lower && value <= upper;
     const result = {
         element: symbol,
         window: [lo, hi],
         shuffles,
         sites: members.map((s) => sites[s].referenceNumber),
-        extended,
-        isolatedSites: isolated,
+        extended: false,
+        isolatedSites: 0,
         templates: [],
         kinds: [],
         parseWarning: parsed.parseWarning ?? null
     };
-    if (extended || !templates.length) {
-        result.verdict = noClusterVerdict(extended ? 'extended_network' : 'no_clusters');
+    const layout = shared
+        ? occupiedTemplates(jointBonds(sites, members, unit, supercell, rowOf, cellOf, result, insideWindow), supercell, result)
+        : buildTemplates(sites, members, unit, hi, insideWindow);
+    if (!shared) Object.assign(result, { extended: layout.extended, isolatedSites: layout.isolated });
+    const { templates } = layout;
+    if (result.extended || !templates.length) {
+        const reason = shared && result.isolatedSites < members.length ? 'too_few_clusters' : 'no_clusters';
+        result.verdict = noClusterVerdict(result.extended ? 'extended_network' : reason);
         return result;
     }
 
-    const cellOf = (c) => [Math.floor(c / (supercell[1] * supercell[2])), Math.floor(c / supercell[2]) % supercell[1], c % supercell[2]];
+    const displacement = sites.map((site) => shared ? [] : site.displacements);
     const perTemplate = templates.map((template, tIndex) => {
-        const rowsAll = template.sites.map((s, m) => {
+        const rowsAll = template.rows ?? template.sites.map((s, m) => {
             const table = rowOf.get(s);
             return Array.from({ length: nCells }, (_, c) => table[cellLinear(add(cellOf(c), template.offsets[m]), supercell)]);
         });
         const complete = [];
-        for (let c = 0; c < nCells; c += 1) if (rowsAll.every((rows) => rows[c] >= 0)) complete.push(c);
+        for (let c = 0; c < rowsAll[0].length; c += 1) if (rowsAll.every((rows) => rows[c] >= 0)) complete.push(c);
         const rows = rowsAll.map((all) => complete.map((c) => all[c]));
         const base = template.sites.map((s, m) => toCartesian(add(cellPosition(sites[s]), template.offsets[m]), unit));
+        if (shared) template.sites.forEach((s, m) => {
+            const centre = centreOf(rows[m].map((i) => sites[s].displacements[i]));
+            base[m] = add(base[m], centre);
+            rows[m].forEach((i) => { displacement[s][i] = sub(sites[s].displacements[i], centre); });
+        });
         const idealEdges = template.edges.map(([i, j]) => length(sub(base[j], base[i])));
         const edgeSe = template.edges.map(([i, j]) => {
             const span = sub(base[j], base[i]);
             const direction = span.map((x) => x / length(span));
             let variance = 0;
-            for (const s of [template.sites[i], template.sites[j]]) {
-                const cloud = sites[s].displacements.map((u) => dot(u, direction));
+            for (const m of [i, j]) {
+                const sample = displacement[template.sites[m]];
+                const cloud = (shared ? rows[m].map((r) => sample[r]) : sample).map((u) => dot(u, direction));
                 variance += mean(cloud.map((x) => x * x)) / cloud.length;
             }
             return Math.sqrt(variance);
@@ -355,34 +552,37 @@ export const clusterDistortion = (parsed, element, [rmin, rmax], { shuffles = DE
             idealEdges,
             edgeSe,
             clusters: complete.length,
-            incomplete: nCells - complete.length
+            incomplete: rowsAll[0].length - complete.length
         });
         return { tIndex, template, rows, rowsAll, base };
     });
 
-    const kinds = new Map();
-    perTemplate.forEach(({ template, rows }) => {
-        const key = `${template.sites.length},${template.edges.length}`;
-        kinds.set(key, (kinds.get(key) || 0) + rows[0].length);
-    });
-    result.kinds = [...kinds.entries()]
-        .map(([key, clusters]) => {
-            const [nMembers, nEdges] = key.split(',').map(Number);
-            return { members: nMembers, edges: nEdges, clusters };
-        })
-        // Most clusters first, ties to the smaller kind: the dominant kind leads.
-        .sort((a, b) => (b.clusters - a.clusters) || (a.members - b.members));
-    let dominant = null;
-    for (const [key, clusters] of kinds) {
-        const nMembers = Number(key.split(',')[0]);
-        if (!dominant || clusters > dominant.clusters || (clusters === dominant.clusters && nMembers < dominant.members)) {
-            dominant = { key, clusters, members: nMembers };
+    let chosen = perTemplate;
+    if (!shared) {
+        const kinds = new Map();
+        perTemplate.forEach(({ template, rows }) => {
+            const key = `${template.sites.length},${template.edges.length}`;
+            kinds.set(key, (kinds.get(key) || 0) + rows[0].length);
+        });
+        result.kinds = [...kinds.entries()]
+            .map(([key, clusters]) => {
+                const [nMembers, nEdges] = key.split(',').map(Number);
+                return { members: nMembers, edges: nEdges, clusters };
+            })
+            // Most clusters first, ties to the smaller kind: the dominant kind leads.
+            .sort((a, b) => (b.clusters - a.clusters) || (a.members - b.members));
+        let dominant = null;
+        for (const [key, clusters] of kinds) {
+            const nMembers = Number(key.split(',')[0]);
+            if (!dominant || clusters > dominant.clusters || (clusters === dominant.clusters && nMembers < dominant.members)) {
+                dominant = { key, clusters, members: nMembers };
+            }
         }
+        chosen = perTemplate.filter(({ template }) => `${template.sites.length},${template.edges.length}` === dominant.key);
+        const [kindMembers, kindEdges] = dominant.key.split(',').map(Number);
+        result.kind = { members: kindMembers, edges: kindEdges, clusters: dominant.clusters, templates: chosen.length };
     }
-    const chosen = perTemplate.filter(({ template }) => `${template.sites.length},${template.edges.length}` === dominant.key);
-    const [kindMembers, kindEdges] = dominant.key.split(',').map(Number);
-    result.kind = { members: kindMembers, edges: kindEdges, clusters: dominant.clusters, templates: chosen.length };
-
+    const kindEdges = result.kind.edges;
     const positionsFor = (shuffle) => {
         const out = [];
         chosen.forEach(({ tIndex, template, rows, base }) => {
@@ -391,7 +591,7 @@ export const clusterDistortion = (parsed, element, [rmin, rmax], { shuffles = DE
                 shuffle == null ? null : shufflePermutation(n, shuffle, tIndex, m, seed)
             ));
             for (let c = 0; c < n; c += 1) {
-                out.push(template.sites.map((s, m) => add(base[m], sites[s].displacements[rows[m][orders[m] ? orders[m][c] : c]])));
+                out.push(template.sites.map((s, m) => add(base[m], displacement[s][rows[m][orders[m] ? orders[m][c] : c]])));
             }
         });
         return out;
@@ -403,7 +603,7 @@ export const clusterDistortion = (parsed, element, [rmin, rmax], { shuffles = DE
     // noise, so the residual's radial component is scaled back by
     // 1/√(1 − β_m) (clusters.py: exact for members of equal radial variance).
     const breathing = chosen.map(({ template, rows, base }) => {
-        const centroid = [0, 1, 2].map((k) => mean(base.map((point) => point[k])));
+        const centroid = centreOf(base);
         const radial = base.map((point) => sub(point, centroid));
         const lengths2 = radial.map((r) => dot(r, r));
         const norm2 = lengths2.reduce((sum, value) => sum + value, 0);
@@ -413,7 +613,7 @@ export const clusterDistortion = (parsed, element, [rmin, rmax], { shuffles = DE
         const scale = new Float64Array(n);
         const residual = [];
         for (let c = 0; c < n; c += 1) {
-            const displaced = template.sites.map((s, m) => sites[s].displacements[rows[m][c]]);
+            const displaced = template.sites.map((s, m) => displacement[s][rows[m][c]]);
             const eps = displaced.reduce((sum, d, m) => sum + dot(d, radial[m]), 0) / norm2;
             scale[c] = eps;
             residual.push(displaced.map((d, m) => {
@@ -447,9 +647,10 @@ export const clusterDistortion = (parsed, element, [rmin, rmax], { shuffles = DE
     const edges = chosen.flatMap(({ template, rows }) => rows[0].map(() => template.edges));
     const observedPositions = positionsFor(null);
     const observed = clusterStatistics(observedPositions, edges, families);
-    const nulls = Array.from({ length: shuffles }, (_, k) => clusterStatistics(positionsFor(k), edges, families));
+    const rounds = shared && chosen.every(({ rows }) => rows[0].length === 1) ? 0 : shuffles;
+    const nulls = Array.from({ length: rounds }, (_, k) => clusterStatistics(positionsFor(k), edges, families));
     const { means, sds, zs } = nullSummary(observed, nulls);
-    const shape = nullSummary(observed, Array.from({ length: shuffles }, (_, k) => clusterStatistics(shapePositionsFor(k), edges, families)));
+    const shape = nullSummary(observed, Array.from({ length: rounds }, (_, k) => clusterStatistics(shapePositionsFor(k), edges, families)));
     // The shape null holds each cluster's size by construction: its size
     // statistics are no test, and are left out.
     [shape.means, shape.sds, shape.zs].forEach((summary) => SIZE_STATISTICS.forEach((key) => { delete summary[key]; }));
@@ -471,9 +672,6 @@ export const clusterDistortion = (parsed, element, [rmin, rmax], { shuffles = DE
 
     // Outliers: template edges outside the window; contacts in the window that
     // are not template bonds, over every atom of the element.
-    const lower = Math.max(lo - WINDOW_TOL, 0);
-    const upper = hi + WINDOW_TOL;
-    const insideWindow = (value) => value >= lower && value <= upper;
     let inside = 0;
     observedPositions.forEach((cluster, c) => edges[c].forEach(([i, j]) => { if (insideWindow(length(sub(cluster[j], cluster[i])))) inside += 1; }));
     const inverse = invert3(lattice);
@@ -481,6 +679,7 @@ export const clusterDistortion = (parsed, element, [rmin, rmax], { shuffles = DE
     members.forEach((s) => {
         const site = sites[s];
         site.displacements.forEach((u, k) => {
+            if (shared && site.atomElements[k] !== symbol) return;
             const shift = toCartesian(u, inverse);
             fractional.push([0, 1, 2].map((axis) => {
                 const value = (cellPosition(site)[axis] + site.cells[k][axis]) / supercell[axis] + shift[axis];
@@ -490,10 +689,10 @@ export const clusterDistortion = (parsed, element, [rmin, rmax], { shuffles = DE
     });
     const rowsLocal = fractional.map((_, index) => index);
     const directed = countPatterns(fractional, rowsLocal, rowsLocal, lattice, [[lo, hi]]).reduce((sum, value) => sum + value, 0);
-    let templateBondsInside = 0;
+    let templateBondsInside = layout.inside ?? 0;
     // Every template bond whose two atoms are there, in incomplete clusters
     // too: they are not contacts between clusters (clusters.py).
-    perTemplate.forEach(({ template, rowsAll, base }) => {
+    if (!shared) perTemplate.forEach(({ template, rowsAll, base }) => {
         template.edges.forEach(([i, j]) => {
             const si = template.sites[i];
             const sj = template.sites[j];
@@ -517,7 +716,12 @@ export const clusterDistortion = (parsed, element, [rmin, rmax], { shuffles = DE
     // their site rows decide which are split (one rule, isSplitSite).
     const memberReferences = [...new Set(chosen.flatMap(({ template }) => template.sites.map((s) => sites[s].referenceNumber)))]
         .sort((a, b) => a - b);
-    const memberRows = siteEllipsoids(memberReferences.map((reference) => sites.find((site) => site.referenceNumber === reference)));
+    const memberRows = siteEllipsoids(memberReferences.map((reference) => {
+        const s = sites.findIndex((site) => site.referenceNumber === reference);
+        if (!shared) return sites[s];
+        const cloud = displacement[s].filter(Boolean);
+        return { ...sites[s], count: cloud.length, displacements: cloud };
+    }));
     result.verdict = clusterVerdict(result, memberRows);
     return result;
 };
@@ -576,7 +780,7 @@ export const CLUSTER_RULES = Object.freeze({
     splitSe: SPLIT_SITE_SE
 });
 
-const NO_CLUSTERS = ['extended_network', 'no_clusters'];
+const NO_CLUSTERS = ['extended_network', 'no_clusters', 'too_few_clusters'];
 /** Every `because` each finding can give (closed sets, pinned by the parity fixture). */
 export const CLUSTER_BECAUSE = Object.freeze({
     distorted: ['edge_spread', 'axis_family', 'trigonality', 'less_distorted', 'within_null', 'undefined_statistic', ...NO_CLUSTERS],
@@ -588,7 +792,7 @@ export const CLUSTER_BECAUSE = Object.freeze({
     trigonalLean: ['leans_trigonal', 'leans_one_edge', 'within_null', 'not_tetrahedra', 'undefined_statistic', ...NO_CLUSTERS],
     favouredAxes: ['enhanced', 'within_null', 'undefined_statistic', ...NO_CLUSTERS],
     'favouredAxes.families': ['enhanced', 'within_null', 'undefined_statistic'],
-    'window.extendedNetwork': ['extended_network', 'finite_clusters', 'no_clusters'],
+    'window.extendedNetwork': ['extended_network', 'finite_clusters', 'no_clusters', 'too_few_clusters'],
     'window.mixedSizes': ['above_bar', 'within_bar', ...NO_CLUSTERS],
     'window.bondsOutsideWindow': ['above_bar', 'within_bar', ...NO_CLUSTERS],
     'window.contactsBetweenClusters': ['above_bar', 'within_bar', ...NO_CLUSTERS]
@@ -788,7 +992,7 @@ export const clusterVerdict = (result, memberRows) => {
 
     // The window: other cluster sizes, bonds outside it, contacts between clusters.
     const total = result.kinds.reduce((sum, entry) => sum + entry.clusters, 0);
-    const share = total ? result.kinds.slice(1).reduce((sum, entry) => sum + entry.clusters, 0) / total : null;
+    const share = total ? (total - kind.clusters) / total : null;
     const windowFinding = (statistic, value, bar) => {
         const record = evidence(statistic, 'window', value, null, null, null, { observed: bar }, 'above', { strict: true });
         return finding(record.clears, record.clears ? 'above_bar' : 'within_bar', [record]);

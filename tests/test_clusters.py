@@ -10,20 +10,24 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from cluster_configs import (  # noqa: E402
+    alloy_config_text,
     chains_config_text,
     cluster_config_text,
     octahedra_config_text,
     origin_dimer_config_text,
     rigid_dimer_config_text,
+    shared_config_text,
     tie_config_text,
     with_vacancies,
 )
+import rmc_toolkits.clusters as clusters
 from rmc_toolkits.clusters import (  # noqa: E402
     AXIS_ENHANCEMENT,
     CHANGE_KINDS,
@@ -553,6 +557,145 @@ class DemoRunTests(unittest.TestCase):
         )
         self.assertEqual(len(verdict["splitMemberSites"]["memberSites"]), 16)
         self.assertEqual(AXIS_ENHANCEMENT - 1.0, verdict["favouredAxes"]["evidence"][0]["bar"]["change"])
+
+
+class SharedSiteTests(unittest.TestCase):
+    def analyse(self, case, window=(2, 2.8), element="Mo", **options):
+        return cluster_distortion(_load_text(shared_config_text(case, **options)), element, window)
+
+    def test_empty_and_rare_windows(self):
+        empty = self.analyse("pairs", (1, 1.8))
+        self.assertEqual(empty["verdict"]["window"]["extendedNetwork"]["because"], "no_clusters")
+        self.assertNotIn("observed", empty)
+        rare = self.analyse("pairs", joint=7)
+        self.assertEqual(rare["verdict"]["window"]["extendedNetwork"]["because"], "too_few_clusters")
+        self.assertNotIn("observed", rare)
+
+    def test_strays_match_full_search(self):
+        rng = np.random.default_rng(19)
+        for fraction in (.12, .65):
+            for count in (1, 2, 3):
+                with self.subTest(fraction=fraction, count=count):
+                    sites = _load_text(alloy_config_text(4, fraction, rng.uniform(-6, 6, (count, 3))))
+                    # Include every displacement in the ordinary search radius.
+                    with patch.object(clusters, "_STRAY_DISTANCE", np.inf):
+                        full = cluster_distortion(sites, "Cu", (2, 3))
+                    self.assertEqual(cluster_distortion(sites, "Cu", (2, 3)), full)
+
+    def test_stray_shift_budget(self):
+        # Count the images generated and the shifts that reach a full joint-cell scan.
+        original = clusters._image_shifts
+        for distance in (0, 10, 20, 35):
+            with self.subTest(distance=distance):
+                sites = _load_text(alloy_config_text(20, .12, [[distance] * 3]))
+
+                def images(unit, upper):
+                    shifts = original(unit, upper)
+                    self.assertEqual(len(shifts), 5 ** 3)  # same image grid at every distance
+                    return shifts
+
+                with patch.object(clusters, "_image_shifts", images), patch.object(
+                    clusters, "_cell_linear", wraps=clusters._cell_linear
+                ) as visits:
+                    cluster_distortion(sites, "Cu", (2, 3))
+                self.assertLessEqual(visits.call_count, 100)
+
+    def test_pairs(self):
+        result = self.analyse("pairs")
+        self.assertEqual(result["kind"]["clusters"], 100)
+        self.assertAlmostEqual(result["observed"]["meanEdge"], 2.4, delta=.01)
+        self.assertEqual(result["singleAtoms"], 25)
+        self.assertEqual(result["bondLengthsForeign"]["Zr"]["count"], 25)
+        self.assertEqual(self.analyse("pairs", element="Zr")["singleAtoms"], 25)
+
+    def test_pushed(self):
+        result = self.analyse("pushed", (2.3, 2.5))
+        self.assertEqual(result["kind"]["clusters"], 125)
+        self.assertEqual(result["singleAtoms"], 125)
+        self.assertAlmostEqual(result["bondLengthsForeign"]["Zr"]["mean"], 2.7, delta=.02)
+
+    def test_bridges(self):
+        for bridge in ("Zr", "Va", ""):
+            with self.subTest(bridge=bridge):
+                result = self.analyse("chain", bridge=bridge)
+                self.assertFalse(result["extended"])
+                self.assertEqual(result["kinds"], [dict(members=5, edges=4, clusters=125,
+                                                       neighbours={bridge or "Va": 2})])
+                self.assertEqual(result["kind"]["clusters"], 125)
+                self.assertEqual(result["bondLengthsForeign"].keys(), {"Zr"} if bridge == "Zr" else set())
+        with self.assertRaises(ValueError):
+            self.analyse("chain", bridge="Va", element="Va")
+
+    def test_network(self):
+        self.assertTrue(self.analyse("chain", bridge="Mo")["extended"])
+        self.assertTrue(self.analyse("network", joint=12)["extended"])  # 13 of 25 chains intact
+        self.assertFalse(self.analyse("network", joint=13)["extended"])
+
+    def test_short(self):
+        self.assertEqual(self.analyse("short")["kind"]["neighbours"], {"Zr": 1})
+
+    def test_third(self):
+        result = self.analyse("third")
+        self.assertEqual(result["kinds"], [dict(members=2, edges=1, clusters=190, neighbours={"Zr": 1}),
+                                           dict(members=3, edges=2, clusters=26, neighbours={})])
+        self.assertEqual(result["kind"]["clusters"], 26)
+        self.assertEqual(result["outliers"]["extraContacts"], 0)
+
+    def test_shared_vertex(self):
+        result = self.analyse("tetrahedron")
+        self.assertEqual(result["kinds"], [dict(members=3, edges=3, clusters=124, neighbours={"Zr": 1}),
+                                           dict(members=4, edges=6, clusters=1, neighbours={})])
+        self.assertEqual(result["kind"]["templates"], 4)
+        self.assertEqual(result["bondLengthsForeign"]["Zr"]["count"], 3 * 124)
+
+    def test_fixed_vertex(self):
+        for element in ("Zr", "Va"):
+            result = self.analyse("fixed", bridge=element)
+            self.assertEqual(result["kinds"], [dict(members=3, edges=3, clusters=125)])
+            self.assertNotIn("singleAtoms", result)
+
+    def test_noisy(self):
+        for case, pairs in (("noisy", 158), ("noisy-pairs", 160)):
+            results = [self.analyse(case, seed=i) for i in range(20)]
+            self.assertEqual({r["kind"]["clusters"] for r in results}, {pairs - 16})
+            self.assertLessEqual(sum(r["verdict"]["breathing"]["answer"] is True for r in results), 1)
+
+    def test_exchanged_ends(self):
+        for seed in range(20):
+            result = self.analyse("ends", seed=seed)
+            self.assertEqual(result["kind"]["clusters"], 150)
+            self.assertEqual(result["kind"]["templates"], 2)
+            self.assertFalse(result["verdict"]["breathing"]["answer"])
+
+    def test_joint_cells(self):
+        for joint in (3, 7, 8, 30):
+            with self.subTest(joint=joint):
+                result = self.analyse("pairs", joint=joint)
+                self.assertEqual(result["kinds"][0]["clusters"], joint)
+                self.assertEqual(result["singleAtoms"], 125 - joint)
+                if joint < 20:
+                    self.assertNotIn("observed", result)
+                    self.assertEqual(result["verdict"]["breathing"]["because"], "too_few_clusters")
+                else:
+                    self.assertEqual(result["kind"]["clusters"], joint)
+
+    def test_joint_minimum_is_per_bond(self):
+        # Three pairs per cell, at the same separation on three distinct sets of sites.
+        for joint in (7, 8):
+            result = self.analyse("separate", joint=joint)
+            self.assertEqual(result["kinds"][0]["clusters"], 3 * joint)
+            self.assertEqual("observed" in result, joint == 8)
+
+    def test_unshufflable(self):
+        result = self.analyse("unique")
+        self.assertEqual(result["kind"]["templates"], 28)
+        self.assertIsNone(result["verdict"]["breathing"]["answer"])
+
+    def test_order(self):
+        first, second = [self.analyse("ends", shifted=shift) for shift in (False, True)]
+        self.assertEqual(first["kinds"], second["kinds"])
+        for key in ("observed", "nullMean", "z"):
+            self.assertAlmostEqual(first[key]["breathingSd"], second[key]["breathingSd"], places=9)
 
 
 if __name__ == "__main__":

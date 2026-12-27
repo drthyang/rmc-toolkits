@@ -24,7 +24,7 @@ import { cnMatches, describePointGroup, lowerGroupTolerance, methodCheck, pointG
 import { symmetryNoiseFloor } from './llm/context/runContext';
 import { symmetryShifts } from './symmetryShift';
 import { nearestLowIndex } from './viewer3d';
-import { CLUSTER_BECAUSE, SPLIT_SITE_KURTOSIS, SPLIT_SITE_SE, isSplitSite } from './workers/clusters';
+import { CLUSTER_BECAUSE, MIN_KIND_COUNT, SPLIT_SITE_KURTOSIS, SPLIT_SITE_SE, isSplitSite } from './workers/clusters';
 import { oneOf } from './llm/copilot/dataShape';
 import { buildRippleTool } from './copilotRipples';
 
@@ -1093,6 +1093,7 @@ const polyhedronShellWindows = (args) => [{
 
 // analyze_clusters' own result budget (characters of the tool message).
 export const CLUSTER_RESULT_BUDGET = 4500;
+const MAX_LISTED_KINDS = 10;
 
 /**
  * analyze_clusters' method advice (llm copilot/method.js; arm C reads none):
@@ -1122,6 +1123,10 @@ const CLUSTERS_SHAPE = {
     window_A: ['number', 'number'],
     sites: 'number',
     'sites_without_bond?': 'number',
+    'kinds?': [{ members: 'number', edges: 'number', count: 'number', neighbours: { '*': 'number' } }],
+    'more_kinds?': { kinds: 'number', clusters: 'number' },
+    'single_atoms?': 'number',
+    'bond_lengths_foreign?': { '*': { count: 'number', mean: 'number', sd: 'number' } },
     'clusters?': {
         members: 'number',
         edges: 'number',
@@ -1199,6 +1204,7 @@ export const CLUSTER_SENTENCES = {
             `No two ${element} sites of the average structure lie ${lo}–${hi} Å apart: no clusters. Widen the window`,
             { method: ` (find_gr_peaks gives the ${element}-${element} first shell)` },
             '.'),
+        too_few_clusters: ({ element }) => ({ level: 'note', text: `No kind of ${element} cluster occurs ${MIN_KIND_COUNT} times: counts only.` }),
         finite_clusters: null
     },
     'window.mixedSizes': {
@@ -1209,6 +1215,7 @@ export const CLUSTER_SENTENCES = {
         }),
         within_bar: null,
         extended_network: null,
+        too_few_clusters: null,
         no_clusters: null
     },
     staticDistortion: {
@@ -1223,6 +1230,7 @@ export const CLUSTER_SENTENCES = {
                 + `(± ${ideal.edge_se_A} Å each).`
         }),
         extended_network: null,
+        too_few_clusters: null,
         no_clusters: null
     },
     distorted: {
@@ -1238,6 +1246,7 @@ export const CLUSTER_SENTENCES = {
         within_null: noDistortion,
         undefined_statistic: noDistortion,
         extended_network: null,
+        too_few_clusters: null,
         no_clusters: null
     },
     lessDistorted: Object.fromEntries(CLUSTER_BECAUSE.lessDistorted.map((because) => [because, null])),
@@ -1260,6 +1269,7 @@ export const CLUSTER_SENTENCES = {
         within_null: null,
         undefined_statistic: null,
         extended_network: null,
+        too_few_clusters: null,
         no_clusters: null
     },
     rigid: Object.fromEntries(CLUSTER_BECAUSE.rigid.map((because) => [because, null])),
@@ -1276,6 +1286,7 @@ export const CLUSTER_SENTENCES = {
         not_tetrahedra: null,
         undefined_statistic: null,
         extended_network: null,
+        too_few_clusters: null,
         no_clusters: null
     },
     favouredAxes: Object.fromEntries(CLUSTER_BECAUSE.favouredAxes.map((because) => [because, null])),
@@ -1300,6 +1311,7 @@ export const CLUSTER_SENTENCES = {
         fewer_than_half_split: null,
         none_split: null,
         extended_network: null,
+        too_few_clusters: null,
         no_clusters: null
     },
     'window.bondsOutsideWindow': {
@@ -1310,6 +1322,7 @@ export const CLUSTER_SENTENCES = {
         }),
         within_bar: null,
         extended_network: null,
+        too_few_clusters: null,
         no_clusters: null
     },
     'window.contactsBetweenClusters': {
@@ -1320,6 +1333,7 @@ export const CLUSTER_SENTENCES = {
         }),
         within_bar: null,
         extended_network: null,
+        too_few_clusters: null,
         no_clusters: null
     }
 };
@@ -1333,6 +1347,28 @@ const sayInto = (checks, table, tool) => (name, finding, context) => {
     }
     const check = entries[finding.because]?.(context);
     if (check) checks.push(check);
+};
+
+const isAnalysedKind = (k, kind) => k.members === kind.members && k.edges === kind.edges
+    && Object.keys(k.neighbours).length === Object.keys(kind.neighbours).length
+    && Object.entries(k.neighbours).every(([name, count]) => kind.neighbours[name] === count);
+
+const clusterCounts = ({ element, kind, kinds, singleAtoms }) => {
+    const plural = (n) => n === 1 ? '' : 's';
+    const label = ({ members, clusters }) => members === 1
+        ? `${clusters} single ${element} atom${plural(clusters)}`
+        : `${clusters} cluster${plural(clusters)} of ${members} ${element} atoms`;
+    const neighbours = Object.entries(kind.neighbours).map(([name, n]) =>
+        `${n} ${name === 'Va' ? 'empty place' : name + ' atom'}${plural(n)}`);
+    const next = neighbours.length ? `, each next to ${listText(neighbours)},` : '';
+    const counted = kinds.map((k) => ({
+        ...k, clusters: k.clusters - (isAnalysedKind(k, kind) ? kind.clusters : 0)
+    })).filter((k) => k.clusters);
+    if (singleAtoms) counted.push({ members: 1, clusters: singleAtoms });
+    const shown = counted.slice(0, 3).map(label);
+    if (counted.length > 3) shown.push(`${counted.length - 3} more`);
+    const verb = counted.length === 1 && counted[0].clusters === 1 ? 'is' : 'are';
+    return `${label(kind)}${next} were analysed` + (shown.length ? `; ${listText(shown)} ${verb} only counted.` : '.');
 };
 
 /**
@@ -1354,6 +1390,22 @@ export const summarizeClusters = (payload) => {
     if (payload.isolatedSites) data.sites_without_bond = payload.isolatedSites;
     const checks = [...parseWarningCheck(payload)];
     const say = sayInto(checks, CLUSTER_SENTENCES, 'analyze_clusters');
+    if (payload.kinds && payload.singleAtoms != null) {
+        const listed = payload.kinds.slice(0, MAX_LISTED_KINDS);
+        const omitted = payload.kinds.slice(MAX_LISTED_KINDS);
+        if (omitted.length) {
+            const selected = payload.kind ? omitted.findIndex((k) => isAnalysedKind(k, payload.kind)) : -1;
+            if (selected >= 0) {
+                const last = listed.length - 1;
+                [listed[last], omitted[selected]] = [omitted[selected], listed[last]];
+            }
+            data.more_kinds = { kinds: omitted.length, clusters: omitted.reduce((sum, k) => sum + k.clusters, 0) };
+        }
+        data.kinds = listed.map(({ members, edges, neighbours, clusters }) => ({ members, edges, neighbours, count: clusters }));
+        data.single_atoms = payload.singleAtoms;
+        data.bond_lengths_foreign = payload.bondLengthsForeign;
+        if (payload.kind) checks.push({ level: verdict.window.mixedSizes.answer ? 'warn' : 'note', text: clusterCounts(payload) });
+    }
     if (verdict.window.extendedNetwork.because !== 'finite_clusters') {
         say('window.extendedNetwork', verdict.window.extendedNetwork, { element, lo, hi });
         return { data, checks };
@@ -1375,7 +1427,7 @@ export const summarizeClusters = (payload) => {
     };
     // The other kinds, never the one analysed (a tie once listed it here).
     const others = payload.kinds.filter((k) => k.members !== kind.members || k.edges !== kind.edges);
-    if (others.length) data.clusters.other_sizes = others.map((k) => ({ members: k.members, count: k.clusters }));
+    if (!data.kinds && others.length) data.clusters.other_sizes = others.map((k) => ({ members: k.members, count: k.clusters }));
     data.average_structure = {
         edges_A: payload.ideal.ladder.map((value) => round(value, 4)),
         spread_A: round(payload.ideal.spread, 2),
@@ -1434,10 +1486,14 @@ export const summarizeClusters = (payload) => {
         less: verdict.lessDistorted.answer === true,
         split: verdict.splitMemberSites.answer === true
     };
-    say('window.mixedSizes', verdict.window.mixedSizes, context);
+    if (!data.kinds) say('window.mixedSizes', verdict.window.mixedSizes, context);
+    const unavailable = data.kinds && verdict.breathing.because === 'undefined_statistic' && size.mean.breathingSd == null;
+    if (unavailable) checks.push({ level: 'note', text: 'Breathing: not tested.' });
     say('staticDistortion', verdict.staticDistortion, context);
-    if (kind.edges === 1) checks.push(singleEdgeReading(context));
-    else say('distorted', verdict.distorted, context);
+    if (!unavailable) {
+        if (kind.edges === 1) checks.push(singleEdgeReading(context));
+        else say('distorted', verdict.distorted, context);
+    }
     say('lessDistorted', verdict.lessDistorted, context);
     say('breathing', verdict.breathing, context);
     say('rigid', verdict.rigid, context);
@@ -2280,7 +2336,8 @@ export const buildCopilotTools = ({ request, structure, elements = [], plotFiles
                 + 'configuration is compared with a shuffle null in which each atom keeps its own site\'s displacements but takes them from '
                 + 'a random other cluster: is there a distortion beyond independent atoms, which edge pattern '
                 + '(tetrahedra: E/T2 modes, trigonal vs one edge), along which lattice axis (<100>/<110>/<111>), and is '
-                + 'the average cluster itself distorted.',
+                + 'the average cluster itself distorted. '
+                + "On a site shared by several elements, each element's own atoms are followed.",
             // Where the window comes from (inside the first sentence), and which
             // questions need the tool: set below, once the list shows whether
             // the run offers polyhedral_distortion (clusterMethod).
