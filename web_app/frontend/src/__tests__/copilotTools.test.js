@@ -1728,6 +1728,49 @@ describe('answer checks for shared sites', () => {
         const [finding] = audit([{ ...base, sharedSites: [skipped(outcome)] }], 'Site 1 is disordered.');
         expect(finding.text).toContain('analyze_modulations ran but could not test Cu on site 1');
     });
+    // Facts of a shared site: [element, site, outcome, the names of each wave].
+    const claims = (rows, sentence, single = []) => {
+        const check = createVerification({ context: null, offered: [] });
+        const shared = rows.map(([element, site, outcome, ...lists]) => ({ element, site, outcome, lists, untested: [], untold: outcome === 'not_named' }));
+        const facts = { modulation: { elements: single.map((row) => row.element), single, ordered: [], general: [], diffuse: [],
+            long_wave_q: .25, long_waves: [], shared } };
+        check.record({ name: 'analyze_modulations', ...toolResult({ facts }) }, () => ({ data: null }));
+        return check.judge(sentence).done.audit.map((finding) => finding.rule);
+    };
+    const found = (...points) => [['Cu', 1, 'found', ...points.map((q) => [q])]];
+    const [x, y, z, third, slow] = [[.5,0,0], [0,.5,0], [0,0,.5], [0,0,1/3], [0,1/6,0]];
+    it.each([
+        [found(z, [0,1/3,0]), 'Cu on site 1 shows cell doubling at q = (0, 0, ½) and a wave at q = (0, ⅓, 0).'],
+        [found(z, [0,1/3,0]), 'Cu on site 1 shows cell doubling at q = (0, 0, ½) and order at q = (0, ⅓, 0).'],
+        [found(x, slow), 'Cu on site 1 follows 2 wave patterns: q = (1/2, 0, 0), which doubles the cell along a, and the long wave q = (0, 1/6, 0).'],
+        [found(x, y, third), 'Cu shows doubling along a and b and a wave at q = (0, 0, 1/3).'],
+        [found(x, slow), 'Cu shows doubling along a and a long wave at q = (0, 1/6, 0).'],
+        [found(y, [.5,1/3,0]), 'Cu shows doubling along b and a wave at q = (1/2, 1/3, 0).'],
+        [found(x), 'Cu on site 1 has order at q = (½, 0, 0), not at q = (0, ½, 0).']
+    ])('accepts reported waves named together: %#', (rows, sentence) => expect(claims(rows, sentence)).toEqual([]));
+    it.each(['not_named', 'too_long', 'not_testable', 'below_limit'])('leaves a claim open that may mean an element with %s', (outcome) => {
+        const rows = [['Cu', 1, outcome], ['Ni', 1, 'not_found']];
+        expect(claims(rows, 'There is order that enlarges the cell on site 1.')).toEqual([]);
+        expect(claims(rows, 'There is order between cells on site 1, though its wavevector could not be told.')).toEqual([]);
+        expect(claims(rows, 'Ni on site 1 has order at q = (0, 0, 1/2).')).toEqual(['superstructure']);
+        expect(claims([['Cu', 1, outcome]], 'There is a superstructure.', [{ element: 'Fe', sites: [2] }])).toEqual([]);
+    });
+    it.each(['Short-range order between neighbouring cells is not tested on shared sites.', 'Order between cells is not tested on shared sites.',
+        'Order between neighbouring cells isn\'t tested on shared sites.', 'Order at q = (0, 0, ½) was not tested on site 2.',
+        'Cell doubling was not tested on site 2.'])('reads no claim in: %s', (sentence) => {
+        expect(claims([['Cu', 2, 'not_found']], sentence, [{ element: 'Fe', sites: [1] }])).toEqual([]);
+    });
+    it.each([
+        [found(x, y), 'Cu is ordered at q = (1/2, 0, 0) and (0, 0, 1/2).', 'superstructure'],
+        [found(x, y), 'Cu follows waves at q = (1/3, 0, 0).', 'superstructure'],
+        [found(x, y), 'Cu shows doubling along a and c.', 'superstructure'],
+        [found(x), 'Cu shows cell doubling at q = (1/2, 0, 0) and order at q = (0, 1/3, 0).', 'superstructure'],
+        [found(z, [0,1/3,0]), 'Cu on site 1 shows cell doubling at q = (0, ⅓, 0).', 'superstructure'],
+        [found(slow), 'Cu shows cell doubling at q = (0, 1/6, 0).', 'superstructure'],
+        [found(slow), 'Cu shows order at q = (0, 1/6, 0).', 'long-wave'],
+        [[['Cu', 1, 'not_found']], 'Site 2 was not tested, but Cu on site 1 shows cell doubling.', 'superstructure'],
+        [found(x), 'Cu on site 1 shows no order.', 'no-order']
+    ])('still catches a false claim: %#', (rows, sentence, rule) => expect(claims(rows, sentence)).toEqual([rule]));
     it('keeps single-site references across calls', () => {
         expect(verify([ordinary('O'), base], 'O on site 2 shows cell doubling.')).toContain('superstructure');
         expect(verify([ordinary('O'), base], 'Cu on site 1 shows cell doubling.')).toEqual([]);

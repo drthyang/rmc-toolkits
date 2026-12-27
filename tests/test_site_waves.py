@@ -143,6 +143,10 @@ class SiteWaves(unittest.TestCase):
                                    grid((8,)*3)[1], 2, is_long_wave)
         self.assertEqual((row["pAnyWave"], row["notJudged"]), (.0001, 3))
         self.assertEqual(row["waves"][0]["wavevectors"], [C, [0, 0, .375], [0, .125, .5], [.125, 0, .5]])
+        # A stopped test keeps nothing of its unfinished round.
+        row = waves.occupied_waves(np.vstack((cells, [7, 7, 7])), np.vstack((motion, [.8, 0, 0])),
+                                   grid((8,)*3)[1], 2, is_long_wave, waves.ShuffleBudget(1))
+        self.assertEqual((row["outcome"], row["notJudged"], row["untested"]), ("too_long", 0, []))
 
     def test_fitted_name_leads_a_tie(self):
         # Only the doubling can be tested. All four names give the same fit.

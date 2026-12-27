@@ -257,7 +257,7 @@ def occupied_waves(cells, offsets, grid, family, long_wave, budget=None):
             break
         probability, passed = _passes(residual, fit, TRIALS * family, grid[judged], cells, shape, budget, *test)
         if budget.stopped:
-            return dict(answer, outcome="too_long", pAnyWave=None)
+            return dict(answer, outcome="too_long", pAnyWave=None, notJudged=0, untested=[])
         if probability is None:
             break
         answer["pAnyWave"] = answer["pAnyWave"] or probability

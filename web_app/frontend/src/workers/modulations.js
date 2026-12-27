@@ -1175,7 +1175,7 @@ const occupiedWaves = (site, element, grid, family, linear, unravel, dims, budge
             if (!judged.length) return { ...answer, outcome: 'not_testable' };
         }
         const passed = judged.length && passes(judged, residual, fit, TRIALS*family, occupied, dims, budget);
-        if (budget.stopped) return { ...answer, outcome: 'too_long', pAnyWave: null };
+        if (budget.stopped) return { ...answer, outcome: 'too_long', pAnyWave: null, notJudged: 0, untested: [] };
         if (!passed) break;
         answer.pAnyWave ??= passed.probability;
         const { mode, power } = passed.chosen;

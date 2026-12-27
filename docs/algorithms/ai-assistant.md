@@ -2351,7 +2351,10 @@ beside a shortened list. The answer checks use the full lists, matching a
 specific $q$ up to sign and reciprocal lattice translations. Each named point is checked
 separately. A short candidate can support cell enlargement. Different zone-boundary points
 can support doubling along different axes in the same sentence. A denial at a specific $q$ conflicts only with a wave assigned unambiguously there. Untold patterns and
-untested points cannot settle a claim.
+untested points cannot settle a claim. A positive claim is contradicted only if every shared-site question it can mean has an
+answer: on a site where one element was not tested, a sentence that names no element stays open.
+Reported waves may be named beside a doubling. Statements that something was not tested, and
+points a sentence excludes (“not at $q$ = …”), are no claims.
 
 **Limits and calibration.** Atoms moving together without a wave, including ordinary thermal
 motion, can look like a long wave. A few atoms that jump or move much more than others can give

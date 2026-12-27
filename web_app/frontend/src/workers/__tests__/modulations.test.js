@@ -475,6 +475,8 @@ describe('site selection before the wave test', () => {
         const row = shared([...cube, [7,7,7]], [...motion, [.8,0,0]], 8);
         expect(row).toMatchObject({ pAnyWave: .0001, notJudged: 3,
             waves: [{ wavevectors: [[0,0,.5],[0,0,.375],[0,.125,.5],[.125,0,.5]] }] });
+        // A stopped test keeps nothing of its unfinished round.
+        expect(shared([...cube, [7,7,7]], [...motion, [.8,0,0]], 8, 1)).toMatchObject({ outcome: 'too_long', notJudged: 0, untested: [] });
     });
     it('names the fitted wavevector first among equally good names', () => {
         const cells = [...cube.filter((cell) => cell[2] < 2), [7,7,7]];
