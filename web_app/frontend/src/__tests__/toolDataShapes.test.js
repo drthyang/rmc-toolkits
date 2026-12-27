@@ -261,7 +261,7 @@ describe('every live tool\'s data fits its declared dataShape', () => {
         const tools = [...buildRunTools({ structure, symmetry: describeSymmetry(structure) }), ...buildCopilotTools({ structure })];
         results.set('fillings', { tools, calls: await exercise(tools, structure) });
         const clusters = [];
-        for (const [name, element] of [['third-place', 'Mo'], ['partial-network', 'Mo'], ['strays', 'Cu']]) {
+        for (const [name, element] of [['third-place', 'Mo'], ['partial-network', 'Mo'], ['strays', 'Cu'], ['exchanged-ends', 'Mo']]) {
             const request = inProcessEngine(clusterBoxes.cases.find((box) => box.name === name).text);
             const tool = buildCopilotTools({ request, elements: [element] }).find((entry) => entry.name === 'analyze_clusters');
             const args = { element, r_min: 2, r_max: 3 };
