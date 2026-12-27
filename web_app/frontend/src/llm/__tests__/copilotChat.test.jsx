@@ -363,6 +363,95 @@ describe('CopilotChat', () => {
             expect(container.querySelector('.llm-config-divider')).toBeNull();
         });
 
+        it('keeps the answer and draft through a gap in the data and sends the same messages as a healthy save', async () => {
+            const reply = () => sse([delta({ content: 'Box checked.\n\nOutcome: achieved — done.' }, 'stop')]);
+            stubReplies([reply(), reply(), reply(), reply()]);
+            const draw = (props) => act(() => root.render(chat(props)));
+            draw({ configKey: 'a' });
+            await openChat();
+            await ask('Check the box.');
+            draw({ configKey: 'c' });
+            await ask('Check again.');
+            const healthy = chatBodies[1];
+
+            draw({ runKey: 'other', configKey: 'a' });
+            await ask('Check the box.');
+            const box = container.querySelector('textarea');
+            const status = () => container.querySelector('.llm-composer-status').textContent;
+            const usual = status();
+            act(() => setTextarea(box, 'Check again.'));
+            draw({ runKey: 'other', configKey: 'b', plotFiles: [], structure: null });
+            expect(container.textContent).toContain('Box checked.');
+            expect(container.querySelector('textarea')).toBe(box);
+            expect(box.disabled).toBe(true);
+            expect(box.placeholder).toBe('No run data to ask about right now');
+            expect(status()).toBe('No run data to ask about right now.');
+            expect(container.querySelector('.llm-send').disabled).toBe(true);
+            act(() => box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+            await settle();
+            expect(chatBodies).toHaveLength(3);
+            act(() => saveSettings({ model: '' }));
+            expect(box.placeholder).toBe('Connect a model to start…');
+            expect(status()).toBe('Can run 1 analysis on this run.');
+            act(() => saveSettings({ model: 'tool-model' }));
+            draw({ runKey: 'other', configKey: 'c' });
+            expect(logEntries()).toEqual(['user', 'assistant', 'divider']);
+            expect(box.value).toBe('Check again.');
+            expect(box.disabled).toBe(false);
+            expect(status()).toBe(usual);
+            act(() => container.querySelector('.llm-send').click());
+            await settle();
+            expect(chatBodies[3].messages).toEqual(healthy.messages);
+            expect(chatBodies[3].tools).toEqual(healthy.tools);
+            draw({ runKey: 'next', plotFiles: [] });
+            expect(container.querySelector('.llm-chat-norun').textContent).toContain('Open a run folder');
+            expect(container.querySelector('.llm-message')).toBeNull();
+        });
+
+        it('stops a streaming answer when the data go and keeps the text already written', async () => {
+            let signal;
+            stubReplies([(_, requestSignal) => {
+                signal = requestSignal;
+                return new Response(new ReadableStream({
+                    start(controller) {
+                        const part = delta({ content: 'Part of the answer' });
+                        controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(part)}\n\n`));
+                        signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+                    }
+                }));
+            }]);
+            act(() => root.render(chat()));
+            await openChat();
+            await ask('Check the box.');
+            expect(container.textContent).toContain('Part of the answer');
+            act(() => root.render(chat({ plotFiles: [], configKey: 'b' })));
+            await settle();
+            expect(signal.aborted).toBe(true);
+            expect(container.textContent).toContain('Stopped.');
+            await act(async () => { root.render(chat({ configKey: 'c' })); });
+            expect(container.querySelector('.llm-chat-log').textContent).toContain('Part of the answer');
+            expect(container.querySelector('.llm-send.is-stop')).toBeNull();
+            expect(chatBodies).toHaveLength(1);
+        });
+
+        it('can clear a conversation without data and waits to offer suggestions', async () => {
+            stubReplies([sse([delta({ content: 'Done.\n\nOutcome: achieved — done.' }, 'stop')])]);
+            act(() => root.render(chat()));
+            await openChat();
+            await ask('Check the box.');
+            act(() => root.render(chat({ plotFiles: [] })));
+            const clear = [...container.querySelectorAll('button')].find((b) => b.textContent === 'New conversation');
+            expect(clear).toBeTruthy();
+            act(() => clear.click());
+            expect(container.querySelector('.llm-chat-log')).toBeNull();
+            expect(container.querySelector('.llm-suggestion:not(:disabled)')).toBeNull();
+            act(() => root.render(chat({ runKey: 'next', plotFiles: [] })));
+            expect(container.querySelector('.llm-chat-norun').textContent).toContain('Open a run folder');
+            act(() => root.render(chat({ plotFiles: [] })));
+            expect(container.querySelector('.llm-chat-norun')).toBeTruthy();
+            expect(chatBodies).toHaveLength(1);
+        });
+
         it('puts the divider after an answer still running at the save: it was asked about the previous one', async () => {
             let release;
             stubReplies([
@@ -422,7 +511,7 @@ describe('CopilotChat', () => {
         const body = JSON.parse(options.body);
         chatBodies.push(body);
         const next = queue.shift();
-        return typeof next === 'function' ? next(body) : next;
+        return typeof next === 'function' ? next(body, options.signal) : next;
     }));
 
     it('remembers the open state and the width, and resizes from the keyboard', async () => {
@@ -853,6 +942,35 @@ describe('CopilotChat', () => {
             await ask('Anything else?');
             expect(chatBodies).toHaveLength(2);
             expect(container.querySelector('.llm-outcome').className).toContain('is-achieved');
+        });
+
+        it('stops a waiting question without data and drops it on another run', async () => {
+            const question = () => sse([
+                delta({ content: 'Two windows fit.' }),
+                delta({ tool_calls: [{ index: 0, id: 'call_q', type: 'function', function: {
+                    name: 'ask_user', arguments: JSON.stringify({ question: 'Which window?', options: [{ label: 'Left' }, { label: 'Right' }] })
+                } }] }, 'tool_calls')
+            ]);
+            stubReplies([question(), question()]);
+            act(() => root.render(chat()));
+            await openChat();
+            await ask('Check the window.');
+            expect(card().className).toContain('is-waiting');
+            act(() => root.render(chat({ plotFiles: [], configKey: 'b' })));
+            await settle();
+            expect(container.querySelector('.llm-ask.is-stopped')).toBeTruthy();
+            expect(container.querySelector('.llm-chat-log').textContent).toContain('Two windows fit.');
+            expect(container.querySelector('.llm-turn-footer').textContent).toBe('Stopped.');
+            act(() => root.render(chat({ configKey: 'c' })));
+            expect(card().className).toContain('is-stopped');
+            expect(chatBodies).toHaveLength(1);
+            await ask('Check again.');
+            expect(container.querySelector('.llm-ask.is-waiting')).toBeTruthy();
+            act(() => root.render(chat({ runKey: 'other', plotFiles: [] })));
+            await settle();
+            expect(container.querySelector('.llm-chat-norun').textContent).toContain('Open a run folder');
+            expect(container.querySelector('.llm-message')).toBeNull();
+            expect(chatBodies).toHaveLength(2);
         });
 
         it('drops a waiting question when another run opens', async () => {

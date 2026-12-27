@@ -302,13 +302,19 @@ describe('App: what overlaps with a Load', () => {
         expect(status()).toBeNull();
     });
 
-    it('closes the line that says what goes on, and shows it no more', async () => {
-        await step(() => button('Load').click());
+    it('keeps the opening message closed while the folder finishes loading', async () => {
+        const before = epoch();
+        save++;
+        const request = await load();
         await step(null, 300);
         expect(status()).toBe(OPENING);
         await step(() => container.querySelector('.ui-status button').click());
         expect(status()).toBeNull();
         await step(null, 1000);
+        expect(status()).toBeNull();
+        expect(epoch()).toBe(before);
+        await answer(request);
+        expect(epoch()).toBe(before + 1);
         expect(status()).toBeNull();
     });
 

@@ -137,6 +137,7 @@ const ChangeCard = ({ step, request = null, onDecide, undo = null, onUndo, pageL
                         <button
                             type="button"
                             className="ui-pill llm-change-undo"
+                            disabled={!onUndo}
                             onClick={() => onUndo?.(step)}
                             title="Put back the inputs the page had before this change"
                         >

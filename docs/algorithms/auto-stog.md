@@ -3431,6 +3431,119 @@ come from. **The two implementations read their inputs from different places:**
 | `amplitudes_concordant` | $\lvert a_\mathrm{fz}/a - 1\rvert < 0.1$ | Discord ⇒ suspect $\rho_0$ (moves only $a$), or missing low-$Q$ (moves them apart). The page's chip says "check ρ₀ / low-Q, or use the Faber-Ziman Q→0 amplitude". |
 | `fk_qmin`, `fk_q0_theory` | the **filtered** $F_K$ at the first cropped $Q$ point (`result.fk[0]`, computed from `sq_filtered`) vs $-\langle b^2\rangle$ | The C3 diagnostic. Data rarely reach $Q\approx 0$, so this is a *trend* check, not an equality. |
 
+The CLI adds one more number, `scale_pull_estimate`, and the report's `scale_warnings` list (next
+section). The page and the web API do not have them.
+
+#### When noise or cut-off ripples pull the scale down (`rmc-autoscale` only)
+
+**Why it happens.** In the density-limit fit the measured $S(Q)$ is the *regressor*. In sweep mode
+($b = 1 - aL$) each row reads $a\,C_i = R_i$: a high-$Q$ row has $C_i \propto S(Q_i) - L$ and
+$R_i = 0$, a low-$r$ row has $C_i$ = the transform of $S - L$ and the density limit in $R_i$. So
+
+$$a = \frac{\sum_i h_i C_i R_i}{\sum_i h_i C_i^2} ,$$
+
+with $h$ the robust (Huber) weights. Noise in $S(Q)$ adds nothing to $\sum h\,C R$ on average, but
+its *square* to $\sum h\,C^2$. The scale therefore comes out too small on average (regression
+dilution). The ripples that the end of the data at $Q_\mathrm{max}$ makes at low $r$ do the same,
+but they are not random and can also push the scale up a little (+1.5 % in one noise-free case that
+carried the warning), hence "probably". The loop still converges, and `density_limit_satisfied` can
+still be true.
+
+**The estimate.** What is left in the rows after the fit is that extra part, so
+
+$$E = \frac{\sum_{Q \ge q_\mathrm{tail}} h\,w^2\,(S_\mathrm{filtered} - 1)^2
+      + \sum_{r \in \mathrm{window}} h\,g_\mathrm{filtered}^2}{\sum_{r \in \mathrm{window}} h} ,$$
+
+with $w$ the fit's $1/\sigma$ weights (mean 1; 1 without an error column) and $h$ the Huber weights
+of these residuals, each block with its own scale as in Step 6 (1 with `--no-robust`): a bad point
+that the robust fit sets aside does not count here either. The divisor counts the low-$r$ rows
+because they fit $g - 1 = -1$ and carry nearly all of $\sum h\,(a C)^2$. $E$ is the fraction by which
+the scale is probably low. **The CLI warns from $E \ge 0.02$. It corrects nothing**: $a$, $b$ and
+every data file are the same with and without the warning. From 0.20 it says "20% or more", since a
+pull that large is no longer small against 1.
+
+**How good it is.** Formula and threshold were fixed first, then tested on invented $S(Q)$ with a
+planted scale, nowhere negative: two liquids, two molecular liquids and three crystals;
+$Q_\mathrm{min}$ 0.3–0.8 and $Q_\mathrm{max}$ 15–40 Å⁻¹; noise 0–0.1, flat, rising and correlated;
+sweep and joint mode; Lorch and `--robust` on and off; without and with one bad point near
+$Q_\mathrm{max}$ (1 or 3 in $S$):
+
+| | no bad point (1716 fits) | one bad point (968 fits) |
+| --- | --- | --- |
+| scales 2 % or more low without this warning | 72 of 876 (8 %) | 29 of 704 (4 %) |
+| scales 5 % or more low without this warning | 17 of 666 (3 %) | 4 of 585 (1 %) |
+| scales 10 % or more low without this warning | 5 of 475 (1 %) | 1 of 429 |
+| scales within 1 % of the planted one, with it | 20 of 632 (3 %) | 11 of 156 (7 %) |
+
+These rates depend on the shape of $S(Q)$. With other invented shapes included, expect 10 to 25 %
+missed at 2 % low, 1 to 3 % missed at 5 % low, and up to 7 % of good scales warned.
+
+`--lorch` is the only advice given: it brought the scale of a warned fit closer in 147 of 161 cases
+with noise and in 24 of 33 without.
+
+**What the warning cannot see.** No warning does not certify the scale.
+
+- *The scatter of one noisy data set.* $E$ is the average pull; one measurement also lands above or
+  below it. It is largest with a narrow low-$r$ window: with the window pinned to 1.2–1.35 Å
+  (`--r0 1.6`) and noise 0.02, 3 of 24 scales were 10 % or more low without a warning.
+- *A narrow low-$r$ window, about 0.1 Å.* The fit can then meet the density limit there with a wrong
+  scale, and little is left in the rows. In one case with the window set to 1.2–1.31 Å
+  the scale was 30 % low with $E$ = 1.7 %, so without a warning. A finer $r$ grid did not
+  help: the scale stayed and $E$ fell to 0.3 %. Nor did `--no-robust`. A wider window did: up to
+  1.5 Å the scale was 20 % low and warned, and with the automatic window 5 to 6 % low and warned.
+  The scale can also come out too high: 33 % in one case (window 1.5–1.61 Å), again without a warning.
+  Leave the window to the tool, or make it wider, but only inside the empty range: above `r_cutoff`
+  and below the first peak. A window that reaches into the first peak can give a very wrong scale too.
+- *A wrong density.* $\rho_0$ 5 % off gives a scale about 5 % off, with nothing left in the rows.
+- *Structure missing below $Q_\mathrm{min}$.* It can move the scale far, in **either** direction. For
+  $Q_\mathrm{min}$ 1.2–3 Å⁻¹ noise-free scales came out between 90 % low and almost four times too
+  high, most of the low ones without a warning; half of the high ones carried it, and it then names
+  the wrong direction.
+
+**No estimate** (the field is absent, never 0) where it does not hold:
+
+- a fit that did not converge, a fixed scale (`--manual`, `--scale`), `--amplitude fz`;
+- `--no-fit-offset` in joint mode, also when a sweep finds no level and falls back to it: the
+  high-$Q$ rows then fit 1, not 0;
+- `--despike` and `--estimate-rho0`, which move the scale by themselves, either way;
+- a low-$r$ window with a fitted row below `r_cutoff` (next paragraph).
+
+**A window inside the filter's range.** Below `r_cutoff` the Fourier filter takes out the misfit the
+fit should judge, whatever the scale, so the scale can be far off, and the fit can still converge.
+The automatic window starts 0.2 Å above it, but `--r-fit-min` / `--r-fit-max` can put it there. The
+CLI warns as soon as one fitted row lies below `r_cutoff` ("some", or "all" when every fitted row
+does), and then prints neither of the other two warnings. The rows decide, not the window as
+typed: a grid that ends early (`--rmax`) can leave only the rows below. The warning
+names the first and last fitted row. The filter includes a row exactly at `r_cutoff`, but such a row
+does not count as below: no scale that was far off was traced to that row itself. A *narrow* window
+that starts there can still give one without a warning (see "What the warning cannot see").
+Taking that row out of the filter (a cutoff just under it) moved the scale by a median of about 1 % on
+a 0.01 Å grid and 4 % on a 0.1 Å grid.
+
+**Lorch with the robust weights.** With the Lorch window the low-$r$ residuals can be a nearly
+constant offset. The Huber scale $s$ (Step 6) is their spread about the *median*, so it is then tiny,
+nearly every low-$r$ row counts as an outlier, and the high-$Q$ rows alone pull $a$ towards 0: the
+scale can be less than half of the right one. With `--lorch` and `--robust` both on (and the
+density-limit amplitude), the CLI therefore fits a second time without the robust weights and warns
+when the two scales differ by 5 % or more. The second fit is only compared; the robust one is
+written.
+
+Either can be the wrong one. In the test above they differed in 35 of 675 fits without a bad point,
+more than half of them crystals, and the robust one was the worse in 25. Two crystals at
+$Q_\mathrm{max}$ 12–20 Å⁻¹ differed in 16 of 29. With one bad point they differed in 215 of 404, and
+the plain fit was the worse in 203; in 87 of them the written scale was within 2 % of the planted
+one. So the warning says that at least one of the two is off, not which.
+
+If the second fit is refused or does not converge, nothing is said about it. When the two disagree
+the noise warning is left out; `scale_pull_estimate` stays in the report. With `--estimate-rho0` the
+plain fit uses the density already found, so it is not what a `--no-robust` run gives; the warning
+says "plain fit at the same density". The second fit takes as long as the first (about 0.8 s more on
+the default grid).
+
+**Code:** `scaling.py` → `scale_pull_estimate()`, `rows_below_filter_cutoff()`, `plain_fit_scale()`;
+`scaling_cli.py` → `_scale_warnings()`, `_window_warning()`. Pinned by
+`tests/test_scale_warnings.py`.
+
 Additional fields on the result object / provenance: `history` (per-iteration
 $(a, b, \mathrm{low-}r\ \mathrm{rms})$), `sweep` (full `LevelSweepResult` including `slope`,
 `slope_sigma`,

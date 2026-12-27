@@ -598,10 +598,10 @@ views. Every piece of chrome is the UI kit's (`src/ui`, see its README).
 
 ### Step 1 — Triplet seeding
 
-The three selects are seeded **once per sites payload**, not per dataset key: on a dataset
-switch the new key arrives while the previous run's sites are still in state, so keying on the
-data itself waits for the real element list — and a Live Data refresh keeps the user's picks
-when they still apply. The seed ranks elements by total atom count from the sites table: ends =
+The three selects are seeded **once per sites payload**. On a folder change the site table
+is empty until the new one arrives. A server save keeps the table visible. Reading a new
+file in a picked folder clears it. The page keeps the user's picks when they still apply.
+The seed ranks elements by total atom count from the sites table: ends =
 most abundant (in practice the anion), central = next most abundant — Se–Nb–Se for GaNb₄Se₈. An
 existing valid selection is never overwritten. Each select carries its element's colour dot; B
 keeps the ring; a ⇄ button swaps A and C (shown only when they differ).

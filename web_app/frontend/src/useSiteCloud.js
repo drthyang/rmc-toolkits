@@ -116,11 +116,6 @@ export default function useSiteCloud({ directory, localRun, probability = 0.5, c
     // The loaded .rmc6f text, tagged with the file it came from, so a
     // just-changed dataset never runs against the previous model's text.
     const [loadedText, setLoadedText] = useState({ file: null, text: null });
-    const [sites, setSites] = useState(null);
-    const [selectedRef, setSelectedRef] = useState(null);
-    const [sitesError, setSitesError] = useState(null);
-    const [loadingSites, setLoadingSites] = useState(false);
-
     const structureFile = localRun?.structureFile || null;
     // A locally-loaded run (the Demo, or a picked folder) carries its .rmc6f as
     // a browser file, parsed in the worker in BOTH runtimes; only a typed
@@ -133,21 +128,37 @@ export default function useSiteCloud({ directory, localRun, probability = 0.5, c
     // a genuinely different dataset, not on a Live Data refresh of the same run.
     const datasetKey = localRun?.runId ?? directory ?? null;
 
+    // A fresh identity even on A → B → A. Keep the last pick as a preference
+    // but expose it only after this run has picked or confirmed it.
+    const dataset = useMemo(() => ({ datasetKey }), [datasetKey]);
+    const [pick, setPick] = useState(null);
+    const selectedRef = pick?.dataset === dataset ? pick.ref : null;
+    const setSelectedRef = useCallback((ref) => setPick({ dataset, ref }), [dataset]);
+    const [table, setTable] = useState(null);
+    const current = table?.dataset === dataset ? table : null;
+    const sites = current?.sites ?? null;
+    const sitesError = current?.error ?? null;
+    const loadingSites = (Boolean(localFile) || !isStaticMode()) && (!current || current.loading);
+
     // --- Read the raw .rmc6f text once per local file. ------------------------
     useEffect(() => {
         let cancelled = false;
         if (localFile) {
+            setTable(null);
             localFile.text().then((text) => {
                 if (!cancelled) setLoadedText({ file: localFile, text });
             }).catch(() => {
                 markUnread(localFile);
-                if (!cancelled) { setLoadedText({ file: null, text: null }); setSitesError('Could not read the structure file.'); }
+                if (!cancelled) {
+                    setLoadedText({ file: null, text: null });
+                    setTable({ dataset, error: 'Could not read the structure file.', loading: false });
+                }
             });
         } else {
             setLoadedText({ file: null, text: null });
         }
         return () => { cancelled = true; };
-    }, [localFile]);
+    }, [localFile, dataset]);
 
     // A single request path for both data sources: the shared worker when a
     // local file is loaded, otherwise the Flask API against the run directory.
@@ -171,17 +182,14 @@ export default function useSiteCloud({ directory, localRun, probability = 0.5, c
         // directory needs no text and proceeds immediately. The static
         // build has no backend: with no run open there is nothing to ask
         // (asking /api/pca/sites there showed a false 404 error).
-        if (localFile && !rmc6fText) { setSites(null); return undefined; }
         if (!localFile && isStaticMode()) {
-            setSites(null);
-            setSitesError(null);
-            setLoadingSites(false);
+            setTable(null);
             // A run was just closed: its pick no longer names a site.
-            setSelectedRef(null);
+            setPick(null);
             return undefined;
         }
-        setLoadingSites(true);
-        setSitesError(null);
+        if (localFile && !rmc6fText) return undefined;
+        setTable((last) => ({ dataset, loading: true, sites: last?.dataset === dataset ? last.sites : null }));
         return readServer(() => requestPca('sites', { probability, clusterThreshold }).then(usable('sites')), {
             pageRef,
             onAnswer: (data) => {
@@ -190,20 +198,17 @@ export default function useSiteCloud({ directory, localRun, probability = 0.5, c
                 // the default view is a genuine thermal site, not a disordered
                 // shell. Inert for files with real site columns.
                 const clean = data.sites.find((site) => site.copiesPerCell && site.count === site.copiesPerCell);
-                setSites(data);
-                setSelectedRef((current) => (
-                    current != null && refs.includes(current) ? current : clean?.referenceNumber ?? refs[0] ?? null
-                ));
-                setSitesError(null);
-                setLoadingSites(false);
+                setTable({ dataset, sites: data, loading: false });
+                setPick((last) => ({
+                    dataset,
+                    ref: last?.ref != null && refs.includes(last.ref) ? last.ref : clean?.referenceNumber ?? refs[0] ?? null
+                }));
             },
             onFailure: (error) => {
-                setSites(null);
-                setSitesError(error.message);
-                setLoadingSites(false);
+                setTable({ dataset, error: error.message, loading: false });
             }
         });
-    }, [requestPca, localFile, rmc6fText, probability, clusterThreshold, pageRef]);
+    }, [requestPca, localFile, rmc6fText, probability, clusterThreshold, pageRef, dataset]);
 
     const selectedEllipsoid = useMemo(
         () => sites?.sites.find((site) => site.referenceNumber === selectedRef) || null,

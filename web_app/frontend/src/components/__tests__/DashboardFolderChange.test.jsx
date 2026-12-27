@@ -67,7 +67,7 @@ vi.mock('../ModelSummary', () => ({
         return null;
     },
 }));
-vi.mock('../../llm', () => ({ WatchdogBadge: () => null }));
+vi.mock('../../llm', () => ({ WatchdogBadge: () => null, useWatchdogEnabled: () => false }));
 
 const { default: Dashboard } = await import('../Dashboard');
 const { IssueScope, IssueStoreProvider } = await import('../../ui');

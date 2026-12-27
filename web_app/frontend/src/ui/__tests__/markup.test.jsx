@@ -9,13 +9,17 @@ import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
     Banner, BondDash, Card, CardHeader, CardMeta, CardNote, CardTitle, Chip, Control, ControlGroup, ControlsBar,
-    ElementChip, EmptyState, Hint, IconButton, Kpi, KpiRail, Page, Pill, PrimaryButton, SaveMenu, Segmented,
+    ElementChip, EmptyState, Hint, IconButton, IssueScope, Kpi, KpiRail, Page, Pill, PrimaryButton, SaveMenu, Segmented,
     SegmentedButton, Stat, StatCard, StatRail, Switch, ToolButton, UnitField,
 } from '..';
 
 const html = (node) => renderToStaticMarkup(node);
 
 describe('Page', () => {
+    it('keeps the page markup unchanged inside its issue scope', () => {
+        expect(html(<IssueScope page="dashboard"><main>Open</main></IssueScope>)).toBe('<main>Open</main>');
+    });
+
     it('renders a section with the page classes (mobile padding by default)', () => {
         expect(html(<Page>x</Page>)).toBe('<section class="ui-page ui-page--mobile">x</section>');
     });

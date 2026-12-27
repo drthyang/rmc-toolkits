@@ -86,6 +86,16 @@ summary. The old Assistant behaved the same way.
 
 The **convergence watchdog** badge on the Dashboard's χ² chart is part of the same module. Since
 2026-10-24 it judges every χ² term of the .log and their total, as `assess_convergence` does.
+For a server folder the Dashboard reads `useWatchdogEnabled()` and gives the enabled badge
+the chart's joined history through `rValueFile`. The badge can request it with the chart
+and Copilot closed. All three share the read. After a failure, all take the next good
+answer for the same path and version. A failed model re-read hides the badge only
+when the chart needs the model to choose between runs. With one visible run, the badge
+and note stay in place. While enabled, the badge
+keeps the verdict during a log save of the same run. After a save while disabled, the badge
+waits for the current history and keeps the record of the last note request.
+With the watchdog off, a failed history request triggers retries only if the chart or
+Copilot still reads that log.
 
 ## Privacy
 
@@ -96,8 +106,9 @@ server the user runs.
 **Cloud** providers receive the run context and the **results of the analyses the Copilot runs**.
 Both are summaries of the same kind: site statistics, angle modes, significances, never the
 configuration file. Cloud use is opt-in, and the settings drawer warns that data leaves the device.
-The *Let the Copilot run analyses* switch turns the tools off. Nothing is sent until the user asks a
-question. API keys are stored in `localStorage` only, one per server address, and each is sent only to
+The *Let the Copilot run analyses* switch turns the tools off. The Copilot sends run data when
+the user asks a question. The optional watchdog can also send a χ² summary for a note automatically.
+API keys are stored in `localStorage` only, one per server address, and each is sent only to
 the address it was saved for (`settings.js`; `__tests__/connectionKey.test.jsx`).
 
 **The analyses only compute; the view tools only change what is on screen; one change tool sets
@@ -258,11 +269,15 @@ validation's live arms are offered compute-only tools: no view or change tool re
    reader's line.
 9. **`watchdog/`**: the convergence rule over every ln(χ²) term of the .log and their total
    (`seriesTrend`, `judgeConvergence`) is the **source of truth** for the badge, `assess_convergence`
-   and the context's `watchdog_status`. The LLM only writes the tooltip note, and only about a new run, at a new address or model,
-   when the status flips or when enough new data arrived. A note is shown only for the run, address and
-   model it was written for; a run is told by the folder and stem of its first log, and by being opened
-   anew, and one that is charted for less than a tenth of a second on the way to another (while a folder
-   is opened) is not asked about. Its request runs at temperature 0, or with none for a model that
+   and the context's `watchdog_status`. The badge judges each new history, including
+   rewrites of inner rows. Switching folders or runs clears the previous verdict and note.
+   The LLM writes a tooltip note for a new run, address or model, a change of verdict,
+   or enough new data after the interval. A verdict change discards the old note.
+   A reply is used only for its run, address, model and verdict. When it arrives,
+   the badge checks whether the current verdict needs a note.
+   The folder and stem of the first log identify the run. Opening it anew resets the note record.
+   The first run counts at once. A later run must stay charted for a tenth of a second.
+   The request runs at temperature 0, or with none for a model that
    takes none (Claude: `provider/sampling.js`). Another run, address, model or key ends the request before it.
    The key and model save while typing. The interval stays in use until the field loses focus,
    Enter is pressed or settings close. Only a whole number of minutes ≥ 1 replaces it.
@@ -307,6 +322,14 @@ validation's live arms are offered compute-only tools: no view or change tool re
       caveat) shows whole, and a streaming one always does. Nothing is dropped: every analysis's
       numbers stay on its step card, and the rest one click away (the user's report of
       2026-11-01: answers "overwhelmingly long … dumping numbers").
+      If formatting fails, the answer or Outcome note appears as plain text. It still shows
+      known numbers, marks missing ones and holds back unfinished references while streaming.
+      The thinking panel stays. A change to the text retries formatting.
+      Once you have asked a question in this run, the conversation and draft stay on screen
+      if the Dashboard fails. A running answer stops, and new questions wait for the run's data.
+      On the Dashboard, **Try again** lists the server folder again just as **Load** does.
+      Once the app sees a new save, the Copilot holds back earlier answers from the model.
+      A failure elsewhere in the panel unmounts it. **Try again** starts a new conversation.
 11. **`focus/focus.js` + `focus/cardRefs.js` + `copilot/viewTools.js`** — pointing at the page.
     - `createFocusController()` sets `data-copilot-focus` (primary | secondary | running |
       preview) on the host's `[data-copilot-card]` elements; `Copilot.css` draws the breathing edge.
@@ -1452,7 +1475,7 @@ This module is designed to be lifted into its own repository:
   `data-copilot-card`. Nothing in `src/llm/` imports
   `browserData.js`, `symmetryModel.js`, `useSiteCloud.js`, or any host component. Cell math is
   deliberately duplicated from `ModelSummary.jsx`.
-- The host imports only `src/llm/index.js`.
+- The host and transcript share the React error boundary in `src/llm/ui/ErrorBoundary.jsx`.
 - Styling: the module's own CSS lives in `components/Copilot.css` (the conversation, settings,
   watchdog badge, the breathing `[data-copilot-focus]` edge and the card chips) and
   `components/CopilotChat.css` (the dock, rail, sheet and resize handle). A kit token it reads

@@ -9,6 +9,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cardSelector, createFocusController, findCard, isCardShown } from '../focus/focus';
+import { executeToolCall } from '../copilot/tools';
+import { buildFocusTools } from '../copilot/viewTools';
 
 const CARDS = [
     { id: 'chi2-history', page: 'dashboard', title: 'χ² history' },
@@ -166,6 +168,48 @@ describe('the card-focus controller', () => {
         expect(fresh.getAttribute('data-copilot-focus')).toBe('primary');
         focus.dispose();
         expect(fresh.hasAttribute('data-copilot-focus')).toBe(false);
+    });
+
+    it('clears marks once on disposal, even while waiting for the card', async () => {
+        vi.useFakeTimers();
+        try {
+            const onMarks = vi.fn();
+            const focus = controller({ onMarks });
+            const marks = [{ x: 1.5, label: 'Peak' }];
+            const pending = focus.show(['plot:box.csv'], { marks });
+            focus.dispose();
+            focus.dispose();
+            await vi.runAllTimersAsync();
+            expect((await pending).superseded).toBe(true);
+            expect(onMarks.mock.calls).toEqual([[{ 'plot:box.csv': marks }], [{}]]);
+
+            // React can attach the same controller again after cleanup.
+            for (const reason of ['collapse', 'run']) {
+                const detach = focus.attach();
+                onMarks.mockClear();
+                await focus.show(['chi2-history'], { marks });
+                focus.clear(reason);
+                detach();
+                focus.dispose();
+                expect(onMarks.mock.calls).toEqual([[{ 'chi2-history': marks }], [{}]]);
+            }
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('ignores a highlight already queued when the dock unmounts', async () => {
+        const onMarks = vi.fn();
+        const focus = controller({ onMarks });
+        const [tool] = buildFocusTools({ cards: [{ id: 'chi2-history', marks: true }] });
+        const turn = new AbortController();
+        const pending = executeToolCall(tool, { cards: ['chi2-history'], marks: [{ x: 1.5 }] },
+            { signal: turn.signal, context: { focus } });
+        focus.dispose();
+        turn.abort();
+        await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+        expect(onMarks).not.toHaveBeenCalled();
+        expect(focusOf(root, 'chi2-history')).toBeNull();
     });
 
     it('lowers a tall sheet (beforeScroll) before it scrolls', async () => {

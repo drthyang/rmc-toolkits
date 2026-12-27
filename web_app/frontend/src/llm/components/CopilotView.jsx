@@ -11,9 +11,10 @@ import { useCopilot } from '../useCopilot';
 import ChangeCard from './ChangeCard';
 import ContextMeter from './ContextMeter';
 import { compactedNote, memoryNote } from './chatNotes';
+import ErrorBoundary from '../ui/ErrorBoundary';
 import MarkdownMessage from './MarkdownMessage';
 import { answerParts } from './answerParts';
-import { plainReferences } from './referenceDisplay';
+import { displayReferences, plainReferences } from './referenceDisplay';
 import QuestionCard from './QuestionCard';
 import ToolStep from './ToolStep';
 import { ArrowUpIcon, ChevronIcon, StopIcon, UserGlyph, WaveMark } from './icons';
@@ -25,6 +26,8 @@ import { ArrowUpIcon, ChevronIcon, StopIcon, UserGlyph, WaveMark } from './icons
 // answer, and the Outcome chip with its own verdict. User messages stay plain text; replies
 // render Markdown through the sanitizing pipeline (MarkdownMessage), with the
 // cards they cite as chips that bring the card on screen (`focus.show`).
+
+const NO_RUN_DATA = 'No run data to ask about right now';
 
 const SUGGESTIONS = [
     'Which site is most anharmonic, and does it have a preferred displacement direction?',
@@ -108,6 +111,7 @@ const TextSegment = ({ item, last, cardLinks, references }) => {
             ) : null}
             {thinkingOnly && !item.reasoning && <ThinkingDots />}
             {item.text ? (
+                <ErrorBoundary resetKey={item.text} fallback={() => plainAnswer(item, references)}>
                 <div className={`llm-bubble is-markdown${item.streaming ? ' is-streaming' : ''}${parts?.rest ? ' is-folded' : ''}`}>
                     {parts?.rest ? (
                         <>
@@ -129,10 +133,20 @@ const TextSegment = ({ item, last, cardLinks, references }) => {
                     ) : markdown(item.text)}
                     {item.streaming && <span className="llm-caret" aria-hidden="true" />}
                 </div>
+                </ErrorBoundary>
             ) : null}
         </>
     );
 };
+
+const plainText = (text, store, streaming) => (
+    <>{displayReferences(text, { store, streaming, plain: true })}<br /><small>This text could not be formatted.</small></>
+);
+
+// A folded answer falls back as a whole, including its hidden details.
+const plainAnswer = (item, references) => (
+    <div className="llm-bubble">{plainText(item.text, references, item.streaming)}</div>
+);
 
 // Consecutive tool steps render as one list between text segments.
 const groupItems = (items) => items.reduce((groups, item) => {
@@ -218,7 +232,11 @@ export const AssistantTurn = ({
                         <strong>{OUTCOME_TEXT[turn.outcome.status]}</strong>
                         {turn.outcome.note && (
                             // Models write math and card links in the note too.
-                            <span className="llm-outcome-note"><MarkdownMessage inline {...cardLinks} references={references}>{turn.outcome.note}</MarkdownMessage></span>
+                            <span className="llm-outcome-note">
+                                <ErrorBoundary resetKey={turn.outcome.note} fallback={() => plainText(turn.outcome.note, references)}>
+                                    <MarkdownMessage inline {...cardLinks} references={references}>{turn.outcome.note}</MarkdownMessage>
+                                </ErrorBoundary>
+                            </span>
                         )}
                     </div>
                 )}
@@ -324,11 +342,14 @@ const UserMessage = ({ content }) => (
 const CopilotView = ({
     context, run, settings, connected, tools, toolsEnabled, pages, onOpenPage, runKey, configKey = null,
     cards = null, focus = null, onTurnEnd = null, onBusyChange = null, onQuestion = null, onApproval = null, skills = null,
-    autoApprove = false
+    autoApprove = false, hasRun = true, onAsk = null
 }) => {
+    const canAsk = connected && hasRun;
     const copilot = useCopilot({
-        settings, run, tools, toolsEnabled, runKey, configKey, focus, onTurnEnd, onQuestion, onApproval, skills, autoApprove, connected
+        settings, run, tools, toolsEnabled, runKey, configKey, focus, onTurnEnd, onQuestion, onApproval, skills, autoApprove, connected: canAsk
     });
+    const { stop } = copilot;
+    useEffect(() => { if (!hasRun) stop(); }, [hasRun, stop]);
     useEffect(() => { onBusyChange?.(copilot.busy); }, [copilot.busy, onBusyChange]);
     const showCard = useCallback((id) => { focus?.show([id], { source: 'user' }); }, [focus]);
     const previewCard = useCallback((id) => { focus?.preview(id); }, [focus]);
@@ -397,7 +418,8 @@ const CopilotView = ({
 
     const send = () => {
         const question = draft.trim();
-        if (!question || copilot.busy || !connected) return;
+        if (!question || copilot.busy || !canAsk) return;
+        onAsk?.();
         setDraft('');
         requestAnimationFrame(resizeTextarea);
         copilot.ask(question);
@@ -419,6 +441,7 @@ const CopilotView = ({
     // user approves (Auto: without asking).
     const offered = copilot.offered;
     const toolStatus = (() => {
+        if (connected && !hasRun) return `${NO_RUN_DATA}.`;
         if (copilot.toolsUnsupported) return 'This model cannot run analyses — answers come from the run summary.';
         if (!toolsEnabled) return 'Analyses are off — answers come from the run summary.';
         const analyses = offered.tools.filter((tool) => effectOf(tool) === 'compute' && !tool.interactive && !tool.keep).length;
@@ -449,7 +472,7 @@ const CopilotView = ({
                                     onOpenPage={onOpenPage}
                                     cardLinks={cardLinks}
                                     undos={copilot.undos}
-                                    onUndo={copilot.undoChange}
+                                    onUndo={hasRun ? copilot.undoChange : null}
                                 />
                             )
                     ])}
@@ -464,7 +487,7 @@ const CopilotView = ({
                             approval={copilot.approval}
                             onDecide={copilot.decideChange}
                             undos={copilot.undos}
-                            onUndo={copilot.undoChange}
+                            onUndo={hasRun ? copilot.undoChange : null}
                         />
                     )}
                     {configurationChanged && <ConfigurationDivider />}
@@ -478,7 +501,7 @@ const CopilotView = ({
                         The Copilot runs the Workbench analyses itself, checks what comes back, and tells you whether
                         the answer holds.
                     </p>
-                    {connected && (
+                    {canAsk && (
                         <div className="llm-suggestions">
                             {SUGGESTIONS.map((text) => (
                                 <button key={text} type="button" className="llm-suggestion" onClick={() => applySuggestion(text)}>
@@ -526,7 +549,8 @@ const CopilotView = ({
                     className="llm-composer-input"
                     rows={1}
                     value={draft}
-                    placeholder={connected ? 'Ask the Copilot to check something in this run…' : 'Connect a model to start…'}
+                    placeholder={!connected ? 'Connect a model to start…'
+                        : hasRun ? 'Ask the Copilot to check something in this run…' : NO_RUN_DATA}
                     aria-label="Message the Copilot"
                     onChange={(event) => {
                         setDraft(event.target.value);
@@ -538,14 +562,14 @@ const CopilotView = ({
                             send();
                         }
                     }}
-                    disabled={!connected}
+                    disabled={!canAsk}
                 />
                 {copilot.busy ? (
                     <button type="button" className="llm-send is-stop" onClick={copilot.stop} aria-label="Stop">
                         <StopIcon />
                     </button>
                 ) : (
-                    <button type="submit" className="llm-send" disabled={!connected || !draft.trim()} aria-label="Send message">
+                    <button type="submit" className="llm-send" disabled={!canAsk || !draft.trim()} aria-label="Send message">
                         <ArrowUpIcon />
                     </button>
                 )}

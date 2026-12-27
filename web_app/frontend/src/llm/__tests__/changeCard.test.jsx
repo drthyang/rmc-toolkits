@@ -245,6 +245,26 @@ describe('a change in the dock: the approval card', () => {
         expect(chatBodies).toHaveLength(1);
     });
 
+    it('disables Undo and stops a pending change while the run has no data', async () => {
+        stubReplies([callChange(), answered(), callChange()]);
+        const tool = changeTool();
+        act(() => root.render(chat({ tools: [tool] })));
+        await openChat();
+        await ask('Set the window.');
+        act(() => button('Apply').click());
+        await settleUntil(() => container.querySelector('.llm-outcome'));
+        await ask('Set another window.');
+        expect(container.querySelector('.llm-change.is-waiting')).toBeTruthy();
+        act(() => root.render(chat({ tools: [], plotFiles: [] })));
+        await settle();
+        expect(container.querySelector('.llm-change.is-stopped')).toBeTruthy();
+        expect(button('Undo').disabled).toBe(true);
+        await act(async () => { root.render(chat({ tools: [tool] })); });
+        expect(button('Undo').disabled).toBe(false);
+        expect(container.querySelector('.llm-change-apply')).toBeNull();
+        expect(chatBodies).toHaveLength(3);
+    });
+
     it('a change the page refused after the card (stale) says it was not applied', async () => {
         stubReplies([callChange(), answered()]);
         act(() => root.render(chat({ tools: [changeTool({ stale: true })] })));
