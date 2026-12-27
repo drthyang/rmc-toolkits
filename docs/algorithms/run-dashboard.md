@@ -3918,7 +3918,7 @@ random on the $mN$ copies:
 - With fewer sites than atoms the power series has terms of both signs. Single entries can then be
   wrong by up to $10^{-3}$, and negative (300 atoms, 180 sites of 4 cells). These errors have both
   signs and lie at small $\sum_s n_s^2$, so all entries stay in the sum. Against sums of positive
-  terms alone, chances between 0.0002 and 0.005 were right to $10^{-10}$ and all below 0.05 to $10^{-9}$
+  terms alone, chances between 0.0002 and 0.005 were right to $10^{-10}$ and all below 0.05 to $2\times10^{-9}$
   (2 to 1000 cells, up to 300 atoms and 2000 sites). If a sum lies more than $10^{-6}$ outside 0 to 1, the
   $\chi^2$ tail is used instead. This was seen only with 3 to 6 cells and nearly even fillings, where the
   chance is close to 1: 300 atoms on 180 sites of 4 cells (3 on 39 sites, 2 on 42, 1 on 99) give 0.9997 (exact 0.99995).
@@ -3936,6 +3936,7 @@ calculated without random draws:
 | Two kinds, 672 / 1000 / 2000 sites, just above 300 atoms | 0.44 % / 0.48 % / 0.57 % |
 | Two kinds, many sets that share the limit, 2000 sites in all, any set failing | about 0.7 % (33 sets of 60 sites) |
 | Three or four kinds on 2 or 3 sites of few cells | 0.76 % (2 sites of 13 cells, 12 + 12 + 2 atoms) |
+| Five kinds on 2 sites of few cells | 0.80 % (2 sites of 11 cells, 8 + 8 + 2 + 2 + 2 atoms) |
 
 Three kinds on more sites were drawn at random; the highest was 0.43 % (2000 sites of 125 cells, 301 + 301 atoms).
 
@@ -4603,7 +4604,7 @@ Problems row, including the refusal of a file that would lose atoms.
   collapsed one-site basis and a spurious high-symmetry answer (Steps 1 and 5).
 - **Small differences in filling can go undetected.** A passing orbit means the counts are
   compatible at the box's sampling resolution (Step 11). The rate of false splits is approximate,
-  0.24 % on average over 229 simulated cases where 0.27 % is meant, and 0.76 % at the highest found
+  0.24 % on average over 229 simulated cases where 0.27 % is meant, and 0.80 % at the highest found
   (Step 11). If a site has more atoms than cells and a kind has only a few atoms, it can reach 5 % (192 sites)
   to 10 % (2000 sites). A site with no atoms at all has no reference row, so the test cannot reconstruct a completely missing site.
 - **Many sites with different fillings are slow.** When fillings lower the group, a second search can
