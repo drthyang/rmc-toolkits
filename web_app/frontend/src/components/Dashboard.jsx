@@ -603,17 +603,13 @@ const Dashboard = ({
             .map((file) => ({ file, version: plotDataVersion(file, files) }));
     }, [localRun, allPlotFiles, files]);
 
+    // The ribbon follows the shared read as its chart does, also a later one
+    // by another reader. InteractivePlot lists a failure under the file's name.
     useEffect(() => {
-        let cancelled = false;
-        xpdfTargets.forEach(({ file, version }) => {
-            fetchPlotData(file.path, version).then(
-                (plotData) => {
-                    if (!cancelled) setChartData((current) => ({ ...current, [file.path]: { version, plotData } }));
-                },
-                () => {} // InteractivePlot lists the failure under this file's name.
-            );
-        });
-        return () => { cancelled = true; };
+        const stops = xpdfTargets.map(({ file, version }) => followPlotData(file.path, version, {
+            onData: (plotData) => setChartData((current) => ({ ...current, [file.path]: { version, plotData } })),
+        }));
+        return () => stops.forEach((stop) => stop());
     }, [xpdfTargets, plotAttempt]);
 
     // The file an xPDF card's ribbon reads: with its data (a browser-loaded

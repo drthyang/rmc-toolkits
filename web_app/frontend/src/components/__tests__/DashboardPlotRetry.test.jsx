@@ -69,11 +69,11 @@ describe('Dashboard: a plot request that failed', () => {
         vi.useRealTimers();
     });
 
-    const show = async (watchFiles, directory = 'a') => {
+    const show = async (watchFiles, directory = 'a', copilot = true) => {
         act(() => root.render(
             <IssueStoreProvider><IssueScope page="dashboard">
                 <Dashboard
-                    directory={directory} localRun={null} watchFiles={watchFiles} loadRequest={loads} wantAssistantData
+                    directory={directory} localRun={null} watchFiles={watchFiles} loadRequest={loads} wantAssistantData={copilot}
                     onRunChange={(run) => { published = run; }}
                 />
             </IssueScope></IssueStoreProvider>
@@ -194,6 +194,19 @@ describe('Dashboard: a plot request that failed', () => {
         state.data[PDF] = { ...plot('pdf'), uncertainty: { status: 'failed', reason: 'no input file' } };
         await polls['a poll']();
         expect(container.textContent).toContain('No input file');
+    });
+
+    it('brings the xPDF ribbon with a chart the Copilot\'s read recovered', async () => {
+        state.data[PDF] = 500;
+        await show(false, 'a', false);
+        expect(problems()).toContain('busy');
+        state.asked = [];
+        state.data[PDF] = { ...plot('late pdf'), uncertainty: { status: 'failed', reason: 'no input file' } };
+        await show(false, 'a', true);
+        expect(container.textContent).toContain('late pdf');
+        expect(problems()).not.toContain('busy');
+        expect(container.textContent).toContain('No input file');
+        expect(state.asked.filter((path) => path === PDF)).toHaveLength(1);
     });
 
     it('is not asked for again when the server refused the file, until it changes', async () => {
