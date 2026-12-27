@@ -119,7 +119,7 @@ export default function OrientationPage({ directory, localRun, dataEpoch = 0, re
     // The page's Problems section (the sphere card reports its own failures).
     useIssue('sites', sitesError, { source: 'Sites' });
     useIssue('sites-atoms-skipped', sitesError ? null : sites?.parseWarning, { severity: 'warning', source: 'Atoms skipped' });
-    useLabelIssues('sites-labels', sitesError ? null : sites?.labelWarnings);
+    useLabelIssues('sites-labels', sitesError ? null : sites, histogram.readout);
 
     return (
         <Page as="div" column ref={pageRef}>

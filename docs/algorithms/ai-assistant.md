@@ -1483,9 +1483,14 @@ sentences are `warn` checks of every result that rests on them: `list_sites`,
 `analyze_displacement_directions`, `polyhedral_distortion`, `analyze_clusters` and `analyze_modulations`
 (from their payload, so they are about the file that was analysed; none for numbers from sites rebuilt by clustering),
 `detect_symmetry` and `measure_symmetry_lowering` (computed from the loaded structure, so from it; none on
-"Not analysed"). They come on top of the result's character budget (`unbudgeted`), so no data row is
-dropped for them. Bond angles, g(r) peaks and ripples use no label. The run context has them as `label_warnings` where it shows the symmetry
-or the PCA block. Without a warning there is no key and every text is as before.
+"Not analysed"), and `find_gr_peaks` where it gives `average_structure_d_A`, the distances between the
+average sites of the loaded structure. `analyze_displacement_directions` gives the warnings of both its
+reads when it asked for a second resolution. A refused window of `polyhedral_distortion` has none: only
+counts of the positions are returned. Bond angles, ripples and the g(r) peaks themselves use no label.
+The sentences come on top of the result's character budget (`unbudgeted`, a mark that stays in the app),
+so no data row is dropped for them. The run context has them as `label_warnings`, each sentence once,
+from every payload whose numbers it shows: the average structure (the symmetry block, and
+`avg_structure_d_A` of a pair) and the PCA block. Without a warning there is no key and every text is as before.
 
 **Show in \<page\>.** A tool may declare `page` and `pageParams(args)`. The loop computes the
 parameters from the validated arguments (null after an error), and the step's button hands them to

@@ -917,7 +917,7 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
     useIssue('partials', sitesError || structureError ? null : partialsError, { source: 'Partial g(r)' });
     useIssue('triplets', resultError, { source: 'Compute' });
     useIssue('sites-atoms-skipped', sitesError ? null : sites?.parseWarning, { severity: 'warning', source: 'Atoms skipped' });
-    useLabelIssues('sites-labels', sitesError ? null : sites?.labelWarnings);
+    useLabelIssues('sites-labels', sitesError ? null : sites);
     useIssue('result-atoms-skipped', result?.parseWarning, { severity: 'warning', source: 'Atoms skipped' });
 
     return (

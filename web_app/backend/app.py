@@ -1400,6 +1400,7 @@ def pca_kde_endpoint():
             probability=probability,
             projections=request.args.get("projections", "true").lower() in ("1", "true", "yes"),
         )
+        result["labelWarnings"] = list(sites.label_warnings)
         result["source"] = str(rmc6f_path)
         return _strict_result_response(result)
     except PermissionError as exc:

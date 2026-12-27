@@ -129,7 +129,9 @@ export const checkText = (check, method) => {
 // A result as the model reads it under method 'off': each check's text
 // without its advice; data, facts and anything else unchanged.
 const resultWithoutAdvice = (result) => (result && Array.isArray(result.checks)
-    ? { ...result, checks: result.checks.map((check) => (check && typeof check === 'object' ? { level: check.level, text: checkText(check, 'off') } : check)) }
+    ? { ...result, checks: result.checks.map((check) => (check && typeof check === 'object' ? {
+        level: check.level, text: checkText(check, 'off'), ...(check.unbudgeted ? { unbudgeted: true } : {})
+    } : check)) }
     : result);
 
 /**

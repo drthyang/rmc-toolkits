@@ -4,6 +4,7 @@
 import { answerResult, replyChoice } from './askUser';
 import { isChangeTool } from './effects';
 import { keyNumbers } from './robustness';
+import { labelWarningsOf } from '../../siteLabels';
 import { parseToolArguments, validateToolArguments } from './toolCalls';
 
 // The Copilot's tool contract: what a tool is, how one call is executed, and
@@ -154,7 +155,20 @@ export const toRequestTools = (tools) => tools.map((tool) => ({
 
 const normalizeChecks = (checks) => (Array.isArray(checks) ? checks : [])
     .filter((check) => check && typeof check.text === 'string' && check.text)
-    .map((check) => ({ level: CHECK_LEVELS.includes(check.level) ? check.level : 'note', text: check.text }));
+    .map((check) => ({
+        level: CHECK_LEVELS.includes(check.level) ? check.level : 'note',
+        text: check.text,
+        ...(check.unbudgeted === true ? { unbudgeted: true } : {})
+    }));
+
+/**
+ * The checks of a result whose numbers rest on the atom labels of these payloads, when
+ * the labels do not fit the positions (siteLabels.js): the page's own words, each once,
+ * on top of the result's budget (toolMessage), so that no data row is dropped for them.
+ */
+export const labelWarningChecks = (...payloads) => (
+    labelWarningsOf(...payloads).map((text) => ({ level: 'warn', text, unbudgeted: true }))
+);
 
 const isFail = (check) => check?.level === 'fail';
 
@@ -339,7 +353,8 @@ export const budgetJson = (value, budget) => JSON.stringify(fitToBudget(value, b
  * The tool message the model reads for a result: its ref (with no error),
  * the error, the note, the checks and the data fitted to `budget` characters
  * less the rest, in that key order. Checks are never trimmed: they are the
- * verdict; an `unbudgeted` one comes on top of the budget. Returns the message text and the data as fitted (null with an
+ * verdict; an `unbudgeted` one comes on top of the budget (the mark itself is
+ * never sent). Returns the message text and the data as fitted (null with an
  * error), which the step shows as the result sent to the model and the ref
  * resolves to. The status and the choice are never sent.
  */
@@ -349,10 +364,9 @@ export const toolMessage = ({ data, checks, error, note }, { budget, ref = null 
     if (ref && !error) message.ref = ref;
     if (error) message.error = error;
     if (note) message.note = note;
-    const budgeted = checks?.filter((check) => !check.unbudgeted);
-    if (budgeted?.length) message.checks = budgeted;
-    const head = JSON.stringify(message).length;
-    if (checks?.length > (budgeted?.length ?? 0)) message.checks = checks.map(({ level, text }) => ({ level, text }));
+    const asSent = (list) => (list?.length ? { checks: list.map(({ level, text }) => ({ level, text })) } : {});
+    const head = JSON.stringify({ ...message, ...asSent(checks?.filter((check) => !check.unbudgeted)) }).length;
+    Object.assign(message, asSent(checks));
     if (!error) message.data = fitToBudget(data, Math.max(400, budget - head));
     return { content: JSON.stringify(message), data: error ? null : message.data };
 };

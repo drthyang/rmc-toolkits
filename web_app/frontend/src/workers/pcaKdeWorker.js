@@ -203,7 +203,7 @@ export const handlePcaMessage = async (data, getText) => {
     const element = data.element === '' || data.element === 'all' ? null : data.element ?? null;
     // Extreme but finite bw / extent underflow or overflow the kernels: an
     // error with the Flask message, never a posted NaN volume.
-    return assertFiniteResult(sitePcaKde(parsed, {
+    const kde = sitePcaKde(parsed, {
         referenceNumber: data.referenceNumber ?? null,
         element,
         bw: bwArgument(data.bw),
@@ -213,7 +213,8 @@ export const handlePcaMessage = async (data, getText) => {
         cubicBox: data.cubicBox ?? false,
         probability,
         projections: data.projections ?? true
-    }));
+    });
+    return assertFiniteResult({ ...kde, labelWarnings: parsed.labelWarnings });
 };
 
 const abortError = () => new DOMException('Aborted', 'AbortError');

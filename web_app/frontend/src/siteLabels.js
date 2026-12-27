@@ -127,6 +127,11 @@ export const reportSentences = (report) => {
     ];
 };
 
+/** The sentences of all these payloads (a missing one says nothing), each once. */
+export const labelWarningsOf = (...payloads) => (
+    [...new Set(payloads.flatMap((payload) => payload?.labelWarnings ?? []))]
+);
+
 export const labelWarnings = (atoms, latticeVectors, supercell) => (
     reportSentences(labelReport(atoms, latticeVectors, supercell))
 );

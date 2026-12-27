@@ -40,11 +40,13 @@ THIN_ACUTE = {**THIN, "cell": ((2.6, 0.0, 0.0), (1.7, 2.0, 0.0), (0.3, 0.5, 5.0)
 
 
 def rmc6f_text(
-    change=None, cell=CUBIC, supercell=(4, 3, 2), sites=SITES, labelled=lambda row: True, sd=0.08, seed=1
+    change=None, cell=CUBIC, supercell=(4, 3, 2), sites=SITES, labelled=lambda row: True, sd=0.08, seed=1,
+    moves=None,
 ) -> str:
     """An ``.rmc6f`` with atoms near their sites. ``change(sites, cells)`` edits the
     label columns (site numbers from 1, atoms site by site, the last cell index
-    fastest); a row where ``labelled`` is false is written without labels."""
+    fastest); a row where ``labelled`` is false is written without labels. ``moves``
+    (A, one row per atom) replaces the random shifts."""
     rng = np.random.default_rng(seed)
     tiling = np.asarray(supercell)
     rows = np.asarray(cell) * tiling[:, None]
@@ -52,7 +54,7 @@ def rmc6f_text(
     numbers = np.repeat(np.arange(1, len(sites) + 1), len(grid))
     cells = np.tile(grid, (len(sites), 1))
     fractions = np.repeat([fraction for _, fraction in sites], len(grid), axis=0)
-    shifts = np.linalg.solve(rows.T, rng.normal(0.0, sd, (len(cells), 3)).T).T
+    shifts = np.linalg.solve(rows.T, (rng.normal(0.0, sd, (len(cells), 3)) if moves is None else np.array(moves)).T).T
     coords = np.mod((cells + fractions) / tiling + shifts, 1.0)
     elements = [sites[number - 1][0] for number in numbers]
     if change:
@@ -95,6 +97,10 @@ ONE_SITE = (("Ga", (0.0, 0.0, 0.0)),)
 LARGE = tuple(tuple(1.75 * value for value in row) for row in CUBIC)
 SMALL = tuple(tuple(0.375 * value for value in row) for row in CUBIC)  # 2.25 A: the limit is 1.125 A
 
+# Two atoms of one site, 2 A (the limit) to either side of it: not reported at the limit
+# itself, whose coordinates are exact in binary, and reported 0.08 % above it.
+AT_LIMIT = {"sites": ONE_SITE, "supercell": (2, 1, 1), "cell": tuple(tuple(8.0 * (i == j) for j in range(3)) for i in range(3))}
+
 # name -> rmc6f_text's arguments. 24 atoms a site: rows 0-23 are site 1, 24-47 site 2, 48-71 site 3.
 FILES = {
     "honest": {},
@@ -105,6 +111,8 @@ FILES = {
     "wrong cell on one atom, 2.25 A cell": {"change": wrong_cell(5), "cell": SMALL, "sites": ONE_SITE},
     "two sites swapped in one cell": {"change": swap(4, 28, "site")},
     "two cells swapped, oblique": {"change": swap(50, 57, "cell"), "cell": OBLIQUE},
+    "exactly at the limit": {**AT_LIMIT, "moves": ((2.0, 0.0, 0.0), (-2.0, 0.0, 0.0))},
+    "just above the limit": {**AT_LIMIT, "moves": ((2.0016, 0.0, 0.0), (-2.0016, 0.0, 0.0))},
     "one cell thick, obtuse": THIN_OBTUSE,
     "one cell thick, acute": THIN_ACUTE,
     "every cell 0 0 0": {"change": no_cells},

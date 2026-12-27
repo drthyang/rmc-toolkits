@@ -12,5 +12,6 @@
 - A warning does not prove a wrong label. Atoms that really moved far are reported too: very large
   thermal motion (U of 0.2 Å² and more), a site split over positions 2 Å or more apart, a freely
   turning group, or an atom that hopped.
-- Not found: exchanged labels of two sites of one element less than about 2 Å apart, and a wrong
-  position of a site with a single atom.
+- Found only in part: labels exchanged between two sites. Most are missed where the sites are less than
+  about 2 Å apart, and all where so many atoms are exchanged that the averages move with them. A site with a
+  single atom is its own average, so its distance is never reported.

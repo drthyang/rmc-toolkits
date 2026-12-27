@@ -234,10 +234,12 @@ change no number. They report
 
 $\mathbf u_n$ is the displacement defined above, the one $\mathbf U$ is computed from: the same unwrap,
 and the same plain mean with the wrongly labelled atoms in it. The sentences are the payloads'
-`labelWarnings` (`[]` when the labels fit): `/api/structure`, `/api/pca/sites`, `/api/pca/orientation`,
-`/api/clusters`, `/api/modulations`, `/api/distortion` and the browser's equivalents. The Problems section lists them ("Atom labels") on the PCA Ellipsoid,
-Displacement Directions and Bond Geometry pages and beside the Detected SG card, and the Copilot
-gets them with every result that rests on the labels. The site table and the average structure use a
+`labelWarnings` (`[]` when the labels fit): `/api/structure`, `/api/pca/sites`, `/api/pca/kde`,
+`/api/pca/orientation`, `/api/clusters`, `/api/modulations`, `/api/distortion` and the browser's
+equivalents. The Problems section lists them ("Atom labels") on the PCA Ellipsoid, Displacement
+Directions and Bond Geometry pages and beside the Detected SG card, and the Copilot gets them with
+every result that rests on the labels. The first two of these pages read the site table and the plot
+of the selected site one after the other; they list the warnings of both reads, each sentence once. The site table and the average structure use a
 label differently. A wrong **cell** changes $\mathbf U$ but not the space group, because the average
 structure folds every atom into one cell and reads only its site number; a wrong **site** number can
 change both. On the Demo one wrong cell among 52,000 atoms raises the $U$ of its Ga site from 0.013 to
@@ -245,27 +247,41 @@ change both. On the Demo one wrong cell among 52,000 atoms raises the $U$ of its
 cell (tried for all 622 pairs of such sites). Unchanged, the Demo gives no warning: its farthest atom is 1.04 Å from its
 site's average.
 
-A warning is a question, not a verdict: large motion is reported too. Measured on invented boxes (20
-per case, 6 Å cell and 6×6×6 cells unless said):
+A warning is a question, not a verdict: large motion is reported too. The check looks at every atom,
+so the more atoms move, the more often one of them passes the limit. Measured on invented boxes with
+correct labels, 200 per case, drawn at random: a cubic 6 Å cell, 6×6×6 cells, so 216 atoms per site,
+with 8 sites or with 1; Gaussian motion of $U$ = 0.01 Å² per axis unless said. Splits and rotors are
+on 4 of the 8 sites, or on the one.
 
-| Correctly labelled box | Boxes with a warning |
-| --- | --- |
-| thermal motion up to $U$ = 0.1 Å²; a site split by ±1 Å; 30 % or 1 % filled sites; the whole box drifted by 7 Å; a box-long wave of 1.5 Å; a rotor of radius 1.5 Å | none |
-| $U$ = 0.2 Å² / 0.3 Å² | 5 of 20 / all |
-| $U$ = 0.1 Å² in a 2.87 Å cell (limit 1.44 Å) | 1 of 20 |
-| a site split by ±1.5 Å / ±1.9 Å and more | 1 of 20 / all |
-| a site split 90 : 10 over positions 2 Å / 3 Å apart | 19 of 20 / all |
-| a free rotor of radius 2 Å and more; a box-long wave of 2.5 Å; one atom that hopped 3 Å | all |
+| Correctly labelled box | Warned, 8 sites | Warned, 1 site |
+| --- | --- | --- |
+| $U$ = 0.1 Å²; a site split by ±1 Å; 30 % or 5 % filled sites; the whole box drifted by 7 Å; a box-long wave of 1.5 Å | none | none |
+| $U$ = 0.2 Å² | 26 % | 4 % |
+| $U$ = 0.3 Å² | 99.5 % | 62 % |
+| a site split by ±1.5 Å | 13 % | 4 % |
+| a site split 90 : 10 over positions 2 Å apart | 90 % | 38 % |
+| a free rotor of radius 1.5 Å | 0.5 % | none |
+| a site split by ±1.9 Å, or 90 : 10 over positions 3 Å apart; a free rotor of radius 2 Å; a box-long wave of 2.5 Å; one atom that hopped 3 Å | all | all |
+
+In a cubic 2.87 Å cell (limit 1.44 Å) with one site and 1000 atoms, 10 % of the boxes are warned at
+$U$ = 0.1 Å² and none at 0.05 Å².
 
 What it does not find or can get wrong:
 
-- Two sites of one element less than about 2 Å apart whose atoms are exchanged: each atom then lies
-  within the limit of the other site's average (found in 1 of 20 boxes at 1.8 Å).
+- Labels exchanged between two sites, of one element or of two, are found only in part. Where the
+  sites are less than about 2 Å apart, each atom lies within the limit of the other site's average
+  (one pair exchanged at 1.8 Å: found in 2.5 % of 200 boxes). Where they are farther apart but many
+  atoms are exchanged, the averages move towards each other with them. On the Demo, with the numbers of
+  Ta site 1 and Se site 2 (2.5 Å apart) exchanged in 250 of the 1000 cells, there is a warning; in 500
+  of the 1000 cells there is none, and the farthest atom is 1.96 Å from its average.
 - A site with one atom (a one-cell box, for example) is its own average, so its distance is 0. Only a
   shared label can be reported.
 - In an oblique box one cell and less than about 2.6 Å thick, the unwrap per axis can choose an image
   that is not the nearest one. With $U$ = 0.1 Å² this alone caused a warning in up to 5 % of such boxes,
   and in none of the tested boxes 4 Å thick or more. $\mathbf U$ uses the same image there.
+- An atom exactly half a box from the average of its site can be put on either side of it: rounding
+  decides, here as for $\mathbf U$.
+- `Va` rows (vacancies) count like atoms, as they do for the position and the $\mathbf U$ of their site.
 - Labels that are wrong for every atom alike (all cells shifted by one, two sites renamed) are not
   reported; they change no average.
 - Sites rebuilt by clustering (Step 1b) use no label, so there is nothing to report for them.

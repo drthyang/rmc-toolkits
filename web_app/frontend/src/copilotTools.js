@@ -25,6 +25,7 @@ import { symmetryShifts } from './symmetryShift';
 import { nearestLowIndex } from './viewer3d';
 import { CLUSTER_BECAUSE, SPLIT_SITE_KURTOSIS, SPLIT_SITE_SE, isSplitSite } from './workers/clusters';
 import { oneOf } from './llm/copilot/dataShape';
+import { labelWarningChecks } from './llm/copilot/tools';
 import { buildRippleTool } from './copilotRipples';
 
 // Each tool's `dataShape` (llm/copilot/dataShape.js) is the shape of the data
@@ -46,12 +47,6 @@ export const SIGNIFICANCE_SIGMA = 3;
 
 const parseWarningCheck = (payload) => (
     payload?.parseWarning ? [{ level: 'warn', text: `Structure file: ${payload.parseWarning}` }] : []
-);
-// Atom labels that do not fit the positions (siteLabels.js), in the page's own words, on
-// top of the result's budget: they are long, and no data row is to be dropped for them.
-// (Bond angles, g(r) peaks and ripples use no label.)
-const labelWarningChecks = (payload) => (
-    (payload?.labelWarnings ?? []).map((text) => ({ level: 'warn', text, unbudgeted: true }))
 );
 
 // --- split sites (list_sites) ----------------------------------------------------
@@ -469,7 +464,7 @@ export const summarizeOrientation = (payload, unitCell, { pooledSites = 0, neigh
         orientation_tensor: tensor,
         recommended_frequency: payload.recommendedFrequency
     };
-    const checks = [...parseWarningCheck(payload), ...labelWarningChecks(payload)];
+    const checks = [...parseWarningCheck(payload), ...labelWarningChecks(payload, neighbour)];
     if (payload.usedPoints < MIN_ORIENTATION_POINTS) {
         checks.push({ level: 'warn', text: `Only ${payload.usedPoints} displacement vectors: the map is noisy.` });
     }
@@ -1008,7 +1003,7 @@ export const summarizePolyhedra = (payload, { windowConfirmed = false, shell = n
         }
     };
     if (shell) data.shell = shellReadingOf(shell, centre, ligand);
-    const checks = [...parseWarningCheck(payload), ...labelWarningChecks(payload)];
+    const checks = [...parseWarningCheck(payload)];
     // The one cut rule (shells.js windowCut): the CN margin against the run's
     // shell, the engine's counts where there is no shell to compare.
     const verdict = windowCut(shell, summary);
@@ -1035,6 +1030,8 @@ export const summarizePolyhedra = (payload, { windowConfirmed = false, shell = n
             ' If the user wants this window, ask them (ask_user) and call again with window_confirmed: true.'));
         return { data, checks };
     }
+    // The polyhedra, unlike the counts of a refused window, rest on the average sites, so on the atom labels.
+    checks.push(...labelWarningChecks(payload));
     if (cutText) checks.push({ level: 'warn', text: `${cutText} Kept: the user chose this window; say that its polyhedra are of a partial shell.` });
 
     const { coordination: n, shape } = payload.polyhedron;

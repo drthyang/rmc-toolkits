@@ -133,28 +133,29 @@ class ApiTests(unittest.TestCase):
         found = []
         for route, query in (
             ("structure", {}), ("pca/sites", {}), ("pca/orientation", {"referenceNumber": 1}), ("modulations", {}),
+            ("pca/kde", {"referenceNumber": 1, "grid": 16}),
             ("clusters", {"element": "Se", "rMin": 3.5, "rMax": 5}),
             ("distortion", {"centre": "Se", "ligand": "Ga", "rMin": 3.5, "rMax": 5}),
         ):
             response = self.client.get(f"/api/{route}", query_string={"dir": f"{RUN}/{name}", **query})
             self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
-            found.append(response.get_json()["labelWarnings"])
+            found.append(response.get_json().get("labelWarnings"))
         return found
 
     def test_a_clean_file_has_none(self):
-        self.assertEqual(self.warnings("clean"), [[]] * 6)
+        self.assertEqual(self.warnings("clean"), [[]] * 7)
 
     def test_a_wrong_cell_is_named_by_every_payload(self):
         structure, *results = self.warnings("wrong", change=wrong_cell(30))
         self.assertEqual([text[:22] for text in structure], ["2 atoms have the same ", "1 atom lies more than "])
-        self.assertEqual(results, [structure] * 5)
+        self.assertEqual(results, [structure] * 6)
 
     def test_a_third_labelled(self):
         # The server's site averages use the labelled atoms, however few they are.
         structure, *results = self.warnings(
             "partial", change=wrong_cell(30), labelled=lambda row: row % 3 == 0)
         self.assertEqual(len(structure), 2)
-        self.assertEqual(results, [structure] * 5)
+        self.assertEqual(results, [structure] * 6)
 
 
 if __name__ == "__main__":

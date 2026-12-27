@@ -61,8 +61,9 @@ describe('label warnings in the Problems section', () => {
         expect(shown.split('Atom labels').length - 1).toBe(sentences(name).filter((text) => shown.includes(text)).length);
         return sentences(name).filter((text) => shown.includes(text));
     };
+    const requestOf = (name) => (kind, params) => handlePcaMessage({ kind, ...params }, async () => fixture.files[name]);
     const withSites = async (name, sitesError = null) => {
-        const request = (kind, params) => handlePcaMessage({ kind, ...params }, async () => fixture.files[name]);
+        const request = requestOf(name);
         cloud.value = {
             sites: await request('sites'), sitesError, loadingSites: false, selectedRef: null, setSelectedRef: () => {},
             selectedEllipsoid: null, requestPca: request, localFile: null, rmc6fText: null, ready: true,
@@ -96,5 +97,15 @@ describe('label warnings in the Problems section', () => {
         await withSites(PARTIAL);
         await show(PAGES[page](PARTIAL));
         expect(listed(PARTIAL)).toEqual([]);
+    });
+
+    it.each(['PCA Ellipsoid', 'Displacement Directions'])('on the %s page, when the site on screen was read later than the table', async (page) => {
+        await withSites('honest');
+        cloud.value = { ...cloud.value, selectedRef: 1, requestPca: requestOf(WRONG) };
+        await show(PAGES[page](WRONG));
+        await vi.waitFor(async () => {
+            await act(async () => {});
+            expect(listed(WRONG)).toEqual(sentences(WRONG));
+        });
     });
 });

@@ -75,7 +75,7 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
         [structure, symTol, showSymmetry]
     );
     // Only where the card shows a group: its average sites come from the labels.
-    useLabelIssues('structure-labels', symmetry && !symmetry.skipped ? structure.labelWarnings : null);
+    useLabelIssues('structure-labels', symmetry && !symmetry.skipped ? structure : null);
     const ladder = useMemo(
         () => (showSymmetry ? toleranceLadder(structure, 1.0) : []),
         [structure, showSymmetry]
