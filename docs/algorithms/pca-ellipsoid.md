@@ -280,7 +280,8 @@ What it does not find or can get wrong:
   that is not the nearest one. With $U$ = 0.1 Å² this alone caused a warning in up to 5 % of such boxes,
   and in none of the tested boxes 4 Å thick or more. $\mathbf U$ uses the same image there.
 - An atom exactly half a box from the average of its site can be put on either side of it: rounding
-  decides, here as for $\mathbf U$.
+  decides, here as for $\mathbf U$. It also decides for an atom exactly at the limit (a displacement of
+  2 Å computed as 2.0000000000000004 Å is reported).
 - `Va` rows (vacancies) count like atoms, as they do for the position and the $\mathbf U$ of their site.
 - Labels that are wrong for every atom alike (all cells shifted by one, two sites renamed) are not
   reported; they change no average.

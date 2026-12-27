@@ -356,7 +356,8 @@ export const budgetJson = (value, budget) => JSON.stringify(fitToBudget(value, b
  * verdict; an `unbudgeted` one comes on top of the budget (the mark itself is
  * never sent). Returns the message text and the data as fitted (null with an
  * error), which the step shows as the result sent to the model and the ref
- * resolves to. The status and the choice are never sent.
+ * resolves to; and, with such a check, `unbudgeted`: the characters it adds to
+ * the message, and to its shortened form (compactToolMessage keeps the checks). The status and the choice are never sent.
  */
 export const toolMessage = ({ data, checks, error, note }, { budget, ref = null } = {}) => {
     if (!(Number.isFinite(budget) && budget > 0)) invalid('toolMessage', `budget must be a positive number of characters, got ${JSON.stringify(budget)}`);
@@ -365,10 +366,13 @@ export const toolMessage = ({ data, checks, error, note }, { budget, ref = null 
     if (error) message.error = error;
     if (note) message.note = note;
     const asSent = (list) => (list?.length ? { checks: list.map(({ level, text }) => ({ level, text })) } : {});
-    const head = JSON.stringify({ ...message, ...asSent(checks?.filter((check) => !check.unbudgeted)) }).length;
+    const budgeted = asSent(checks?.filter((check) => !check.unbudgeted));
+    const head = JSON.stringify({ ...message, ...budgeted }).length;
     Object.assign(message, asSent(checks));
     if (!error) message.data = fitToBudget(data, Math.max(400, budget - head));
-    return { content: JSON.stringify(message), data: error ? null : message.data };
+    const content = JSON.stringify(message);
+    const unbudgeted = content.length - JSON.stringify({ ...message, checks: budgeted.checks }).length;
+    return { content, data: error ? null : message.data, ...(unbudgeted ? { unbudgeted } : {}) };
 };
 
 /**

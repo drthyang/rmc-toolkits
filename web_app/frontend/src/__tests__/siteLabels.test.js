@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { structureFromRmc6f } from '../browserData';
 import { buildCopilotTools, summarizeOrientation, summarizePolyhedra } from '../copilotTools';
 import { buildRunContext } from '../llm/context/runContext';
+import { runCopilotTurn } from '../llm/copilot/agentLoop';
 import { toolAsSent } from '../llm/copilot/method';
 import { executeToolCall, toolMessage } from '../llm/copilot/tools';
 import { parseRmc6fAtoms, readRmc6fCellVectors } from '../rmc6f';
@@ -152,8 +153,67 @@ describe('the Copilot', () => {
             const result = await executeToolCall({ name: 't', parameters: { type: 'object', properties: {} }, run }, '{}', {});
             for (const sent of [result, { data: 1, checks }]) {
                 expect(JSON.parse(toolMessage(sent, { budget: 500 }).content).checks).toEqual([{ level: 'warn', text: 'A.' }]);
+                // What the check adds to the message, for the turn's own budget.
+                const { content, unbudgeted: added = 0 } = toolMessage(sent, { budget: 500 });
+                expect(added).toBe(unbudgeted ? content.length - toolMessage({ data: 1 }, { budget: 500 }).content.length : 0);
             }
         }
+    });
+
+    it('a turn shortens the same earlier results with the sentences as without them', async () => {
+        const name = 'wrong cell on one atom';
+        const said = sentencesOf(name);
+        const calls = callsOf(name);
+        const names = Object.keys(calls);
+        const toolsOf = (withSentences) => names.map((tool) => ({
+            name: tool, description: tool, parameters: { type: 'object', properties: {} },
+            run: async () => {
+                const { data, checks } = await calls[tool]();
+                return { data, checks: withSentences ? checks : checks.filter(({ text }) => !said.includes(text)) };
+            }
+        }));
+        // One call a round, then the answer: every request's tool messages, and the shortenings told.
+        const turn = async (withSentences, turnCharBudget) => {
+            const requests = [];
+            let round = 0;
+            const model = (request) => {
+                requests.push(request.messages.filter(({ role }) => role === 'tool').map(({ content }) => content));
+                expect(JSON.stringify(request)).not.toContain('unbudgeted');
+                const tool = names[round];
+                round += 1;
+                return (async function* reply() {
+                    if (tool) yield { toolCall: { index: 0, id: `c${round}`, name: tool, arguments: '{}' } };
+                    else yield { content: 'Done.' };
+                    yield { finishReason: tool ? 'tool_calls' : 'stop' };
+                }());
+            };
+            const told = [];
+            for await (const event of runCopilotTurn({
+                model, messages: [{ role: 'system', content: 'S' }, { role: 'user', content: 'Q' }],
+                tools: toolsOf(withSentences), limits: { maxRounds: 20, turnCharBudget }
+            })) if (event.type === 'compacted') told.push(event.count);
+            return { requests, told };
+        };
+        const withoutThem = (content) => {
+            const { checks, ...rest } = JSON.parse(content);
+            const left = checks?.filter(({ text }) => !said.includes(text));
+            return { ...rest, ...(left?.length ? { checks: left } : {}) };
+        };
+        const whole = (await turn(false, 1e6)).requests.at(-1).join('').length;
+        const shortened = [];
+        for (const budget of [whole, whole - 1, Math.round(0.8 * whole), Math.round(0.6 * whole), 1000]) {
+            const [plain, warned] = [await turn(false, budget), await turn(true, budget)];
+            expect(plain.requests).toHaveLength(names.length + 1);
+            expect(warned.told, budget).toEqual(plain.told);
+            expect(warned.requests.map((list) => list.map(withoutThem)))
+                .toEqual(plain.requests.map((list) => list.map(withoutThem)));
+            // A shortened result keeps its sentences.
+            expect(warned.requests.at(-1).filter((content) => said.every((text) => content.includes(JSON.stringify(text)))))
+                .toHaveLength(names.length - 1);
+            shortened.push(plain.requests.at(-1).filter((content) => JSON.parse(content).compacted).length);
+        }
+        expect(shortened[0]).toBe(0);
+        expect(new Set(shortened).size).toBeGreaterThan(3);
     });
 
     it('a result made of two reads has the warnings of both, each once', async () => {
@@ -242,5 +302,27 @@ describe('the Copilot', () => {
         const measured = buildRunContext({ structure: { ...structureOf(wrong), basis: [] }, plotFiles: partials });
         expect(measured.pair_correlations[0]).not.toHaveProperty('avg_structure_d_A');
         expect(measured).not.toHaveProperty('label_warnings');
+    });
+
+    it('the run context warns beside the noise floor of a space group that was not analysed', () => {
+        // 27 copper sites on a 3x3x3 grid, and one atom more that carries site 1's label.
+        const place = (index) => [Math.floor(index / 9), Math.floor(index / 3) % 3, index % 3].map((step) => step / 3);
+        const atoms = [...Array.from({ length: 27 }, (_, index) => [place(index), index + 1]), [[0.01, 0, 0], 1]];
+        const structure = structureFromRmc6f({
+            path: 'run.rmc6f',
+            text: ['(Version 6f format configuration file)', `Number of atoms: ${atoms.length}`, 'Supercell dimensions: 1 1 1',
+                'Lattice vectors (Ang):', '12 0 0', '0 12 0', '0 0 12', 'Atoms:',
+                ...atoms.map(([xyz, site], row) => `${row + 1} Cu [1] ${xyz.map((value) => value.toFixed(9)).join(' ')} ${site} 0 0 0`), ''].join('\n')
+        }, 100);
+        const symmetry = describeSymmetry(structure, 0.2);
+        expect(symmetry.skipped).toBe(true);
+        expect(structure.labelWarnings).toHaveLength(1);
+        const context = buildRunContext({ structure, symmetry });
+        expect(context.symmetry).toHaveProperty('noise_floor_A');
+        expect(context.label_warnings).toEqual(structure.labelWarnings);
+        // Without the average sites the block has no number that rests on them.
+        const bare = buildRunContext({ structure: { ...structure, basis: [] }, symmetry });
+        expect(bare.symmetry).not.toHaveProperty('noise_floor_A');
+        expect(bare).not.toHaveProperty('label_warnings');
     });
 });

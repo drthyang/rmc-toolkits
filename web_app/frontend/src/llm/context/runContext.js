@@ -468,8 +468,9 @@ export const buildRunContext = ({
     if (pcaInfo) context.pca_displacements = pcaInfo;
     const pairs = pairCorrelationsContext(structure, plotFiles, { runSettings });
     // Atom labels that do not fit the positions, of each payload whose numbers here rest on
-    // them: the average structure (its space group, its distances) and the site table.
-    const ofAverage = (symmetryInfo && !symmetry.skipped) || pairs?.some((pair) => pair.avg_structure_d_A !== undefined);
+    // them: the average structure (its space group, its noise floor, its distances) and the site table.
+    const ofAverage = (symmetryInfo && (!symmetry.skipped || symmetryInfo.noise_floor_A !== undefined))
+        || pairs?.some((pair) => pair.avg_structure_d_A !== undefined);
     const labelWarnings = labelWarningsOf(ofAverage && structure, pcaInfo && pcaSites);
     if (labelWarnings.length) context.label_warnings = labelWarnings;
     if (pairs) context.pair_correlations = pairs;
