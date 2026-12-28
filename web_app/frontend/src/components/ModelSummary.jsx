@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Tsung-Han Yang
 
 import React, { useContext, useMemo, useState } from 'react';
-import { describeSymmetry, LADDER_TOL_MAX, LADDER_TOL_RANGE, toleranceLadder } from '../symmetryModel';
+import { FOLD_RANGE, foldStructure, NO_FOLD } from '../cellFold';
+import { conventionalCell, describeSymmetry, LADDER_TOL_MAX, LADDER_TOL_RANGE, toleranceLadder } from '../symmetryModel';
 import { fillingNotes, fillingHelp } from '../siteFillingText';
 import { brickCif } from '../symmetryCif';
 import { downloadBlob } from '../figureExport';
@@ -40,22 +41,24 @@ const brickStyle = (nSpace, maxOps) => {
     };
 };
 
-// The ladder's limit: taken on Enter or on leaving the field; what is out of range is not taken.
-const ToleranceLimit = ({ value, onChange }) => {
+// A number field of the card: taken on Enter or on leaving the field; what is out of `range`, or
+// not a whole number where `whole` is set, is not taken.
+const CardNumber = ({ value, onChange, range, whole = false, unit, label, title, className }) => {
     const [draft, setDraft] = useState(null);
-    const [min, max] = LADDER_TOL_RANGE;
-    const valid = draft === null || (Number(draft) >= min && Number(draft) <= max);
+    const [min, max] = range;
+    const valid = draft === null || (Number(draft) >= min && Number(draft) <= max && (!whole || Number.isInteger(Number(draft))));
     const commit = () => {
         if (draft !== null && valid) onChange(Number(draft));
         setDraft(null);
     };
     return (
         <UnitField
-            unit="Å"
+            unit={unit}
             invalid={!valid}
-            title={`Loosest atomic-position tolerance of the ladder, ${min}–${max} Å`}
+            className={className}
+            title={title}
             inputProps={{
-                type: 'number', min, max, step: 0.05, 'aria-label': 'Maximum tolerance', 'aria-invalid': !valid,
+                type: 'number', min, max, step: whole ? 1 : 0.05, 'aria-label': label, 'aria-invalid': !valid,
                 value: draft ?? value,
                 onChange: (event) => setDraft(event.target.value),
                 onBlur: commit,
@@ -93,21 +96,25 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
     const sharedSymTol = useContext(SymTolContext);
     const localSymTol = useState(0.2);
     const localTolMax = useState(LADDER_TOL_MAX);
-    const [pick, setSymTol, tolMax, setTolMax] = sharedSymTol ?? [...localSymTol, ...localTolMax];
+    const localFoldCells = useState(NO_FOLD);
+    const [pick, setSymTol, tolMax, setTolMax, foldCells = NO_FOLD, setFoldCells] = sharedSymTol
+        ?? [...localSymTol, ...localTolMax, ...localFoldCells];
     // A pick above the limit reads the ladder's last brick, and holds again when the limit is raised.
     const symTol = Math.min(pick, tolMax);
+    // What the card analyses: the structure itself, or in the smaller cell the cell repeats give (cellFold.js).
+    const folded = useMemo(() => (showSymmetry ? foldStructure(structure, foldCells) : structure), [structure, foldCells, showSymmetry]);
 
     // Symmetry finder (FINDSYM-like): space group + Wyckoff orbits at `symTol`,
     // plus the full symmetry-vs-tolerance ladder. Runs client-side, no backend.
     const symmetry = useMemo(
-        () => (showSymmetry ? describeSymmetry(structure, symTol, tolMax) : null),
-        [structure, symTol, tolMax, showSymmetry]
+        () => (showSymmetry ? describeSymmetry(folded, symTol, tolMax) : null),
+        [folded, symTol, tolMax, showSymmetry]
     );
     // Only where the card shows a group: its average sites come from the labels.
     useLabelIssues('structure-labels', symmetry && !symmetry.skipped ? structure : null);
     const ladder = useMemo(
-        () => (showSymmetry ? toleranceLadder(structure, tolMax) : []),
-        [structure, tolMax, showSymmetry]
+        () => (showSymmetry ? toleranceLadder(folded, tolMax) : []),
+        [folded, tolMax, showSymmetry]
     );
     const maxOps = ladder.length ? Math.max(...ladder.map((b) => b.nSpace)) : 1;
 
@@ -126,7 +133,7 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
     const resolveIssue = useResolveIssue();
     const downloadCif = (brick) => {
         try {
-            const { filename, text } = brickCif(structure, brick, { tolMax });
+            const { filename, text } = brickCif(folded, brick, { tolMax });
             downloadBlob(new Blob([text], { type: 'chemical/x-cif' }), filename);
             if (resolveIssue) resolveIssue('symmetry-cif');
         } catch (err) {
@@ -323,6 +330,13 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
                                     bound. Unlike FINDSYM the card does not shift the origin (the CIF below does).
                                 </p>
                                 <p>
+                                    For a run set up with a supercell as its unit cell (2 × 2 × 2, say), set <em>Cell
+                                    repeats</em> to how often the true cell repeats along a, b and c. The average sites
+                                    of the parts are then laid together, each at the nearest place, and the card and its
+                                    CIF describe that smaller cell; a real pattern between the parts turns into thermal
+                                    motion, or into a mixed or partly empty site.
+                                </p>
+                                <p>
                                     The CIF button under the title downloads the selected group&apos;s structure. It is
                                     averaged, not idealized: each site&apos;s mean over its copies in the box is averaged
                                     over its orbit, so special positions are exact and free coordinates keep their
@@ -377,7 +391,35 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
                     </Stat>
                     {/* Also without a ladder: a tighter limit can bring a cell within the operation budget. */}
                     <Stat label="Max. tolerance">
-                        <ToleranceLimit value={tolMax} onChange={setTolMax} />
+                        <CardNumber
+                            value={tolMax}
+                            onChange={setTolMax}
+                            range={LADDER_TOL_RANGE}
+                            unit="Å"
+                            label="Maximum tolerance"
+                            title={`Loosest atomic-position tolerance of the ladder, ${LADDER_TOL_RANGE.join('–')} Å`}
+                        />
+                    </Stat>
+                    <Stat label="Cell repeats">
+                        {['a', 'b', 'c'].map((axis, i) => (
+                            <CardNumber
+                                key={axis}
+                                value={foldCells[i]}
+                                onChange={(next) => setFoldCells(foldCells.map((n, k) => (k === i ? next : n)))}
+                                range={FOLD_RANGE}
+                                whole
+                                unit={axis}
+                                label={`Cell repeats along ${axis}`}
+                                title={`How often the true cell repeats along ${axis} in the .rmc6f unit cell, ${FOLD_RANGE.join('–')}`}
+                                className="sym-repeat"
+                            />
+                        ))}
+                        {folded?.fold && (
+                            <span className="ui-stat__sub">
+                                {folded.fold.refused ?? `cell ${conventionalCell(folded).map((row) => formatNumber(vectorLength(row))).join(' × ')} Å`
+                                    + ` · sites laid together from up to ${folded.fold.maxDistanceA.toFixed(3)} Å`}
+                            </span>
+                        )}
                     </Stat>
                     {ladder.length > 0 && (
                         <Stat

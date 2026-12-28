@@ -636,6 +636,7 @@ export function symmetryAveragedStructure(structure, tol, tolMax) {
       atoms: structure.totalAtoms ?? null,
       supercell: structure.supercell ?? null,
       source: structure.source ?? null,
+      ...(structure.fold && { fold: structure.fold }),
     },
   };
 }

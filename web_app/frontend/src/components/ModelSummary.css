@@ -57,6 +57,15 @@
     }
 }
 
+/* The three cell repeats: one digit each, side by side. */
+.sym-repeat + .sym-repeat {
+    margin-left: 0.3rem;
+}
+
+.sym-repeat input.ui-unit-field__input {
+    width: 1.9rem;
+}
+
 /* Section label (left) + tolerance-direction hint (right) above the color bar. */
 .sym-ladder-dt {
     display: flex;

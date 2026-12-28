@@ -33,7 +33,7 @@ function siteCounts(site, N) {
   return counts;
 }
 
-function totals(rows) {
+export function totals(rows) {
   const sum = {};
   for (const row of rows) for (const [kind, n] of Object.entries(row)) {
     if (n > 0) sum[kind] = (sum[kind] || 0) + n;

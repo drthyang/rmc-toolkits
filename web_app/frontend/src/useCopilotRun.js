@@ -27,6 +27,7 @@ import { isStaticMode, parseRunSettings } from './browserData';
 import { requestAnalysis } from './useSiteCloud';
 import { ripplesSource } from './ripplesRun';
 import { flaskRipplesSource } from './ripplesFlask';
+import { foldStructure } from './cellFold';
 import {
     assembleCopilotRun, DEFAULT_VIEW, normalizeView, runElements, runEngineTools, runLadder, runPlotFiles,
     runRValueFile, runSymmetry
@@ -118,7 +119,7 @@ const useRunSettings = ({ localRun, enabled }) => {
  * The CopilotRun ({ props, tools, elements, engine, view }) for App: `props`
  * goes whole to CopilotChat. `directory` and `localRun` are App's open run,
  * `dashboard` what the Dashboard publishes (or null), `view` the state on
- * screen ({ toleranceA, toleranceMaxA, pcaSites, liveData }; hiddenPlots come from the
+ * screen ({ toleranceA, toleranceMaxA, foldCells, pcaSites, liveData }; hiddenPlots come from the
  * Dashboard), `enabled` whether the Copilot has been opened.
  */
 export default function useCopilotRun({ directory, localRun, dashboard = null, view = DEFAULT_VIEW, enabled = false }) {
@@ -140,23 +141,25 @@ export default function useCopilotRun({ directory, localRun, dashboard = null, v
     const structurePath = published?.structurePath ?? null;
     const hiddenInput = published?.hiddenPlots ?? view?.hiddenPlots ?? DEFAULT_VIEW.hiddenPlots;
     const {
-        toleranceA = DEFAULT_VIEW.toleranceA, toleranceMaxA = DEFAULT_VIEW.toleranceMaxA, pcaSites = null, liveData = false, ladder = true
+        toleranceA = DEFAULT_VIEW.toleranceA, toleranceMaxA = DEFAULT_VIEW.toleranceMaxA, foldCells, pcaSites = null, liveData = false, ladder = true
     } = view || {};
 
     const hiddenPlots = useMemo(() => normalizeView({ hiddenPlots: hiddenInput }).hiddenPlots, [hiddenInput]);
     const normalized = useMemo(
-        () => normalizeView({ toleranceA, toleranceMaxA, hiddenPlots, pcaSites, liveData, ladder }),
-        [toleranceA, toleranceMaxA, hiddenPlots, pcaSites, liveData, ladder]
+        () => normalizeView({ toleranceA, toleranceMaxA, foldCells, hiddenPlots, pcaSites, liveData, ladder }),
+        [toleranceA, toleranceMaxA, foldCells, hiddenPlots, pcaSites, liveData, ladder]
     );
+    // What the Detected SG card analyses: the structure in the cell its cell repeats give.
+    const folded = useMemo(() => foldStructure(structure, foldCells), [structure, foldCells]);
     const plotFiles = useMemo(() => runPlotFiles(files, structurePath), [files, structurePath]);
     const rValueFile = useMemo(() => runRValueFile(plotFiles, hiddenPlots, structurePath), [plotFiles, hiddenPlots, structurePath]);
     const ladderList = useMemo(
-        () => runLadder(structure, normalized.ladder, normalized.toleranceMaxA),
-        [structure, normalized.ladder, normalized.toleranceMaxA]
+        () => runLadder(folded, normalized.ladder, normalized.toleranceMaxA),
+        [folded, normalized.ladder, normalized.toleranceMaxA]
     );
     const symmetry = useMemo(
-        () => runSymmetry(structure, normalized.toleranceA, ladderList, normalized.toleranceMaxA),
-        [structure, normalized.toleranceA, ladderList, normalized.toleranceMaxA]
+        () => runSymmetry(folded, normalized.toleranceA, ladderList, normalized.toleranceMaxA),
+        [folded, normalized.toleranceA, ladderList, normalized.toleranceMaxA]
     );
     const elements = useMemo(() => runElements(structure), [structure]);
     const runSettings = published ? settings : null;
