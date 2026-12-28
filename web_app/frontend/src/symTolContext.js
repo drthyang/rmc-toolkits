@@ -38,19 +38,20 @@ export const useRunTolerance = (runKey, initial) => {
 /**
  * The open model read once more with every atom in its `points`, while `wanted` (the cell
  * repeats are not 1 × 1 × 1: cellFold.js folds atom by atom), from the run's own file or from
- * Flask. `structure` is the model on screen, read again whenever it changes; null until then.
+ * Flask, and again whenever `modelKey` changes (another run, a saved configuration, a Load).
+ * Null until a read has come; cellFold.js takes it only for the model it belongs to.
  */
-export const useEveryAtom = ({ directory, localRun, structure, wanted }) => {
+export const useEveryAtom = ({ directory, localRun, modelKey, wanted }) => {
     const [read, setRead] = useState(null);
     const file = localRun?.structureFile;
     useEffect(() => {
-        if (!wanted || !structure) return undefined;
+        if (!wanted) return undefined;
         let current = true;
         const reading = file
             ? file.sourceFile.text().then((text) => structureFromRmc6f({ ...file, text }, Infinity))
             : axios.get(`${API_BASE_URL}/api/structure`, { params: { dir: directory || '.' } }).then((response) => response.data);
         reading.then((model) => current && setRead(model), () => current && setRead(null));
         return () => { current = false; };
-    }, [directory, file, structure, wanted]);
-    return wanted && read?.source === structure?.source ? read : null;
+    }, [directory, file, modelKey, wanted]);
+    return wanted ? read : null;
 };

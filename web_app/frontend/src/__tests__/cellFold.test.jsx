@@ -302,12 +302,16 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         const structure = structureFromRmc6f({ path: 'run/two.rmc6f', text }, 1);
         const localRun = { structureFile: { path: 'run/two.rmc6f', sourceFile: { text: async () => text } } };
         const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: { ...structure, points: 'the server\'s' } });
-        const { root } = await mount(<Probe localRun={localRun} structure={structure} wanted={false} />);
+        const { root } = await mount(<Probe localRun={localRun} modelKey={1} wanted={false} />);
         expect(seen.at(-1)).toBeNull();
-        await act(async () => root.render(<Probe localRun={localRun} structure={structure} wanted />));
+        await act(async () => root.render(<Probe localRun={localRun} modelKey={1} wanted />));
         expect(seen.at(-1)).toMatchObject({ source: 'run/two.rmc6f', sampledAtoms: 2 });
         expect(get).not.toHaveBeenCalled();
-        await act(async () => root.render(<Probe directory="run" structure={structure} wanted />));
+        // Another configuration of the run is read again; a server folder is asked for every point.
+        const first = seen.at(-1);
+        await act(async () => root.render(<Probe localRun={localRun} modelKey={2} wanted />));
+        expect(seen.at(-1)).not.toBe(first);
+        await act(async () => root.render(<Probe directory="run" modelKey={2} wanted />));
         expect(get).toHaveBeenCalledWith(expect.stringMatching(/\/api\/structure$/), { params: { dir: 'run' } });
         expect(seen.at(-1).points).toBe('the server\'s');
         await act(async () => root.unmount());

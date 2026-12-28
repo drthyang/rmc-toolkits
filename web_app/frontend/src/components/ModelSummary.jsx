@@ -43,7 +43,7 @@ const brickStyle = (nSpace, maxOps) => {
 
 // A number field of the card: taken on Enter or on leaving the field; what is out of `range`, or
 // not a whole number where `whole` is set, is not taken.
-const CardNumber = ({ value, onChange, range, whole = false, unit, label, title, className }) => {
+const CardNumber = ({ value, onChange, range, whole = false, unit, label, title }) => {
     const [draft, setDraft] = useState(null);
     const [min, max] = range;
     const valid = draft === null || (Number(draft) >= min && Number(draft) <= max && (!whole || Number.isInteger(Number(draft))));
@@ -55,7 +55,6 @@ const CardNumber = ({ value, onChange, range, whole = false, unit, label, title,
         <UnitField
             unit={unit}
             invalid={!valid}
-            className={className}
             title={title}
             inputProps={{
                 type: 'number', min, max, step: whole ? 1 : 0.05, 'aria-label': label, 'aria-invalid': !valid,
@@ -404,19 +403,20 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
                         />
                     </Stat>
                     <Stat label="Cell repeats">
-                        {['a', 'b', 'c'].map((axis, i) => (
-                            <CardNumber
-                                key={axis}
-                                value={foldCells[i]}
-                                onChange={(next) => setFoldCells(foldCells.map((n, k) => (k === i ? next : n)))}
-                                range={FOLD_RANGE}
-                                whole
-                                unit={axis}
-                                label={`Cell repeats along ${axis}`}
-                                title={`How often the true cell repeats along ${axis} in the .rmc6f unit cell, ${FOLD_RANGE.join('–')}`}
-                                className="sym-repeat"
-                            />
-                        ))}
+                        <span className="sym-repeats">
+                            {['a', 'b', 'c'].map((axis, i) => (
+                                <CardNumber
+                                    key={axis}
+                                    value={foldCells[i]}
+                                    onChange={(next) => setFoldCells(foldCells.map((n, k) => (k === i ? next : n)))}
+                                    range={FOLD_RANGE}
+                                    whole
+                                    unit={axis}
+                                    label={`Cell repeats along ${axis}`}
+                                    title={`How often the true cell repeats along ${axis} in the .rmc6f unit cell, ${FOLD_RANGE.join('–')}`}
+                                />
+                            ))}
+                        </span>
                         {folded?.fold && (
                             <span className="ui-stat__sub">
                                 {folded.fold.refused ?? `cell ${conventionalCell(folded).map((row) => formatNumber(vectorLength(row))).join(' × ')} Å`}

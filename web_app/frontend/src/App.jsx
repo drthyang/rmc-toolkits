@@ -197,9 +197,7 @@ function App() {
   const symTolState = useRunTolerance(runKey, DEFAULT_VIEW.toleranceA);
   const symTolMaxState = useRunTolerance(runKey, DEFAULT_VIEW.toleranceMaxA);
   const foldCellsState = useRunTolerance(runKey, NO_FOLD);
-  const everyAtom = useEveryAtom({
-    directory: currentDirectory, localRun, structure: dashboardRun?.structure, wanted: foldCellsState[0] !== NO_FOLD
-  });
+  const everyAtom = useEveryAtom({ directory: currentDirectory, localRun, modelKey, wanted: foldCellsState[0] !== NO_FOLD });
   const symTolContext = useMemo(() => [...symTolState, ...symTolMaxState, ...foldCellsState, everyAtom],
     [symTolState, symTolMaxState, foldCellsState, everyAtom]);
   // The run as the AI Copilot sees it (copilotRun.js, through its browser

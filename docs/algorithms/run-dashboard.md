@@ -3518,8 +3518,8 @@ or partly empty site. That is the purpose of the fold, and its limit.
 **Where the atoms come from.** The Dashboard's structure holds 100 sampled points. While a repeat is
 set, `useEveryAtom` (`symTolContext.js`) reads the open model once more with every atom in `points`:
 the run's own file for a browser-loaded run, `/api/structure` without `maxPoints` for a server folder.
-It reads again when the model on screen changes (a Live Data save), and not when one repeat is changed
-to another. Nothing is read at 1 × 1 × 1. Until the atoms are there, or for a model without its
+It reads again when the open model changes (another run, a saved configuration, a Load: App's
+`modelKey`), and not when one repeat is changed to another. Nothing is read at 1 × 1 × 1. Until the atoms are there, or for a model without its
 average sites (a coords-only file, a server folder above the site cap) or with more atoms than the
 page reads (1 000 000), the structure comes back with `fold.refused`: the card and the Copilot then
 show **"not analysed · cell not divided"** with the reason, never a group of the file's cell under the
