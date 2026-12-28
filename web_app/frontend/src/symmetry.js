@@ -322,8 +322,8 @@ export const UNDETERMINED = Object.freeze({
 // is also the pass's pairing (2·tol) and near-duplicate (tol) radius; a caller that wants
 // the operations of a looser pass below some threshold runs the looser pass and filters.
 // `pointOps` restricts the rotations tried (operationEstimate passes the identity alone);
-// the search stops once `maxOps` operations are found; `allow` is partnerIndex's.
-function detectOperations(A, basis, tol, latticeTol, pointOps = latticeCandidates(A, Math.min(latticeTol, tol)), maxOps = Infinity, allow = null) {
+// the search stops once `maxOps` operations are found or more than `maxWork` site pairs compared; `allow` is partnerIndex's.
+function detectOperations(A, basis, tol, latticeTol, pointOps = latticeCandidates(A, Math.min(latticeTol, tol)), maxOps = Infinity, allow = null, maxWork = Infinity) {
   const ops = [];
   let maxResidual = 0;
   const index = partnerIndex(basis, A, 2 * tol, allow);
@@ -345,6 +345,7 @@ function detectOperations(A, basis, tol, latticeTol, pointOps = latticeCandidate
     // (0.2 Å) for good.
     const refined = [];
     for (const cand of index.allowed.get(refAtom)) {
+      if (index.work > maxWork) return { ops, maxResidual, work: index.work };
       const seed = [wrap01(cand.frac[0] - Ra0[0]), wrap01(cand.frac[1] - Ra0[1]), wrap01(cand.frac[2] - Ra0[2])];
       const op = refineOperation(R, seed, basis, index, A, tol);
       if (op) refined.push({ ...op, key: translationKey(op.t) });
@@ -386,7 +387,7 @@ export function operationEstimate(A, basis, tol, limit = Infinity, allow = null,
   if (!rotations) return { translations: 0, rotations: 0, operations: 0, exceeds: false };
   const identity = [{ R: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], strain: 0 }];
   const cap = Number.isFinite(limit) ? Math.floor(limit / rotations) + 1 : Infinity;
-  const { ops: { length: translations }, work } = detectOperations(A, basis, tol, tol, identity, cap, allow);
+  const { ops: { length: translations }, work } = detectOperations(A, basis, tol, tol, identity, cap, allow, maxWork / rotations);
   const operations = translations * rotations;
   return { translations, rotations, operations, exceeds: operations > limit || work * rotations > maxWork };
 }
