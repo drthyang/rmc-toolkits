@@ -57,12 +57,7 @@
     }
 }
 
-/* The three cell repeats: one digit each, side by side. */
-.sym-repeats {
-    display: flex;
-    gap: 0.3rem;
-}
-
+/* The three cell repeats: one digit each, side by side (the kit's ui-pair). */
 .sym-repeats input.ui-unit-field__input {
     width: 1.9rem;
 }

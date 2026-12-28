@@ -6,16 +6,15 @@
 // symmetry block read when the card's cell repeats are not 1 × 1 × 1.
 
 import { averageSites } from './browserData.js';
-import { conventionalCell } from './symmetryModel.js';
+import { MAX_SYMMETRY_SITES, conventionalCell } from './symmetryModel.js';
 
-/** The cell as the file gives it, and the range of a repeat along one axis. */
+/** The cell as the file gives it, the range of a repeat along one axis, and whether any is set. */
 export const NO_FOLD = Object.freeze([1, 1, 1]);
 export const FOLD_RANGE = Object.freeze([1, 8]);
+export const isFolded = (cells) => cells.some((n) => n > 1);
 
-/** Three whole numbers within FOLD_RANGE. */
-export const isFold = (cells) => Array.isArray(cells) && cells.length === 3
-  && cells.every((n) => Number.isInteger(n) && n >= FOLD_RANGE[0] && n <= FOLD_RANGE[1]);
-
+/** Why a cell is not divided while its atoms are on their way (no fault, unlike every other reason). */
+export const READING = 'reading every atom…';
 /** Sites that lie within this (Å) of one another in the small cell are one place. */
 const SAME_PLACE_A = 1;
 /** How often every atom is laid on its nearest place and the places are averaged again. */
@@ -32,44 +31,45 @@ export const farNote = (fold) => (fold?.farShare >= FAR_SHARE
 const wrap = (x) => x - Math.floor(x);
 
 /**
- * `structure` with its cell divided by `cells` = [n₁, n₂, n₃]; `everyAtom` is the same model
- * read with every atom in `points`, where `structure` holds a sample. The places of the small
- * cell start from the file's average sites, joined closest first by three rules in turn:
- * sites within SAME_PLACE_A that share an element; a place less than half full with the
- * nearest place of its element that has room for it (one atom per small cell), however far;
- * places within SAME_PLACE_A that share no element, if there is room. Then each atom goes
- * to the nearest place where its element occurs, however far, the places are averaged again
- * (PASSES times), and a place no atom came to is dropped. Returns the small cell's supercell
- * and basis (rows as structureFromRmc6f's, `referenceNumber` the lowest site number of the
- * place) with fold: { cells, farShare }, the share of atoms farther from their place than
- * halfway to the next place that shares an element. 1 × 1 × 1 gives `structure` itself; a
- * model that cannot be folded comes back with fold: { cells, refused }, the reason in words.
+ * `model` (a structure with every atom in `points`) with its cell divided by `cells` =
+ * [n₁, n₂, n₃]. The places of the small cell start from the file's average sites, joined
+ * closest first by three rules in turn, a place taking at most n₁n₂n₃ sites, one from each
+ * part: sites within SAME_PLACE_A that share an element; a place with fewer than half its
+ * sites and the nearest place of its element, however far; places within SAME_PLACE_A that
+ * share no element. Then each atom goes to the nearest place where its element occurs,
+ * however far, the places are averaged again (PASSES times), and a place no atom came to is
+ * dropped. Returns the small cell's supercell and basis (rows as structureFromRmc6f's) with
+ * fold: { cells, farShare }, the share of atoms farther from their place than halfway to the
+ * next place that shares an element. 1 × 1 × 1, and more sites than the finder reads or none,
+ * give `model` itself; no model yet (READING), a failed read ({ failed }) or a sample of the
+ * atoms give fold: { cells, refused }, which the finder reads as "not analysed".
  */
-export function foldStructure(structure, cells = NO_FOLD, everyAtom = null) {
-  if (cells.every((n) => n === 1) || !structure) return structure;
-  const model = everyAtom?.source === structure.source ? everyAtom : structure;
-  const refused = !model.basis?.length ? 'the model has no average sites'
-    : model.points?.length !== model.totalAtoms && 'waiting for every atom (the page reads up to 1,000,000)';
-  if (refused) return { ...structure, fold: { cells, refused } };
+export function foldStructure(model, cells = NO_FOLD) {
+  if (!isFolded(cells)) return model;
+  const sites = model?.basis?.length > 0 && model.basis.length <= MAX_SYMMETRY_SITES;
+  const refused = !model ? READING : model.failed
+    ?? (sites && model.points?.length !== model.totalAtoms && `only ${model.points?.length ?? 0} of its ${model.totalAtoms} atoms were read`);
+  if (refused) return { fold: { cells, refused } };
+  if (!sites) return model;
   const { source, totalAtoms, latticeVectors } = model;
   const supercell = model.supercell.map((n, i) => n * cells[i]);
   const A = conventionalCell({ latticeVectors, supercell });
   const distance = (x, y) => {
-    const d = x.map((v, i) => v - y[i] - Math.round(v - y[i]));
-    return Math.hypot(...[0, 1, 2].map((k) => d[0] * A[0][k] + d[1] * A[1][k] + d[2] * A[2][k]));
+    const [u, v, w] = [x[0] - y[0], x[1] - y[1], x[2] - y[2]];
+    const [a, b, c] = [u - Math.round(u), v - Math.round(v), w - Math.round(w)];
+    return Math.hypot(a * A[0][0] + b * A[1][0] + c * A[2][0], a * A[0][1] + b * A[1][1] + c * A[2][1], a * A[0][2] + b * A[1][2] + c * A[2][2]);
   };
 
   // The first places: the sites laid into the small cell, in an order the file's does not decide.
-  let places = model.basis.map(({ referenceNumber, frac, count, elementCounts }) => ({
-    referenceNumber, frac: frac.map((v, i) => wrap(v * cells[i])), count, elements: new Set(Object.keys(elementCounts)),
+  let places = model.basis.map((site) => ({
+    frac: site.frac.map((v, i) => wrap(v * cells[i])), sites: [site], elements: new Set(Object.keys(site.elementCounts)),
   })).sort((p, q) => p.frac[0] - q.frac[0] || p.frac[1] - q.frac[1] || p.frac[2] - q.frac[2]);
-  const room = supercell[0] * supercell[1] * supercell[2];
+  const parts = cells[0] * cells[1] * cells[2];
   const shares = (p, q) => [...q.elements].some((el) => p.elements.has(el));
-  const hasRoom = (p, q) => p.count + q.count <= room;
   for (const [reach, joins] of [
     [SAME_PLACE_A, shares],
-    [Infinity, (p, q) => shares(p, q) && hasRoom(p, q) && Math.min(p.count, q.count) < room / 2],
-    [SAME_PLACE_A, (p, q) => !shares(p, q) && hasRoom(p, q)],
+    [Infinity, (p, q) => shares(p, q) && q.sites.length < parts / 2],
+    [SAME_PLACE_A, (p, q) => !shares(p, q)],
   ]) {
     const pairs = [];
     places.forEach((p, i) => places.slice(0, i).forEach((q) => {
@@ -80,10 +80,9 @@ export function foldStructure(structure, cells = NO_FOLD, everyAtom = null) {
     const taken = new Map();
     const now = (p) => (taken.has(p) ? now(taken.get(p)) : p);
     for (const pair of pairs.sort((x, y) => x.length - y.length)) {
-      const [p, q] = [now(pair.p), now(pair.q)].sort((x, y) => y.count - x.count);
-      if (p === q || !joins(p, q)) continue;
-      p.count += q.count;
-      p.referenceNumber = Math.min(p.referenceNumber, q.referenceNumber);
+      const [p, q] = [now(pair.p), now(pair.q)].sort((x, y) => y.sites.length - x.sites.length);
+      if (p === q || p.sites.length + q.sites.length > parts || !joins(p, q)) continue;
+      p.sites.push(...q.sites);
       q.elements.forEach((el) => p.elements.add(el));
       taken.set(q, p);
     }
@@ -109,5 +108,10 @@ export function foldStructure(structure, cells = NO_FOLD, everyAtom = null) {
     basis = rows.filter((row) => row.count);
     places = places.filter((_, k) => rows[k].count).map((place, k) => ({ ...place, frac: basis[k].mean.map(wrap) }));
   }
+  // A place is numbered by a site of its own main element: a mixed place by none of the other element's.
+  basis = basis.map((row, k) => {
+    const own = places[k].sites.filter((site) => site.el === row.el);
+    return { ...row, referenceNumber: Math.min(...(own.length ? own : places[k].sites).map((site) => site.referenceNumber)) };
+  });
   return { source, totalAtoms, latticeVectors, supercell, basis, fold: { cells, farShare: far / atoms.length } };
 }

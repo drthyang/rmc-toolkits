@@ -148,9 +148,9 @@ function lettersInSetting(sg, found, basis, A, tol) {
  */
 export function analyseSymmetry(structure, tol = 0.2, tolMax = LADDER_TOL_MAX) {
   const loosest = Math.max(tol, tolMax);
+  // The cell repeats ask for a cell that could not be made (cellFold.js): no group of the file's cell under them.
+  if (structure?.fold?.refused) return notAnalysed('cell not divided', `The cell is not divided: ${structure.fold.refused}.`);
   if (!siteCount(structure) || !structure?.latticeVectors) return null;
-  // The cell repeats ask for another cell than this one (cellFold.js): no group of the file's cell under them.
-  if (structure.fold?.refused) return notAnalysed('cell not divided', `The cell is not divided: ${structure.fold.refused}.`);
   if (tooLarge(structure)) {
     const n = siteCount(structure);
     return notAnalysed(`${n} sites > ${MAX_SYMMETRY_SITES} limit`,
@@ -244,7 +244,7 @@ export function describeSymmetry(structure, tol = 0.2, tolMax = LADDER_TOL_MAX) 
 
 /** Symmetry-vs-tolerance ladder (bricks tight→loose) for the structure. */
 export function toleranceLadder(structure, tolMax = LADDER_TOL_MAX) {
-  if (!structure?.basis?.length || !structure?.latticeVectors || tooLarge(structure) || structure.fold?.refused) return [];
+  if (!structure?.basis?.length || !structure?.latticeVectors || tooLarge(structure)) return [];
   const A = conventionalCell(structure);
   const N = cellCount(structure);
   const basis = structure.basis.map(s => withSiteCounts(s, N));

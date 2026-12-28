@@ -16,7 +16,9 @@
 //     run, back at the card's default (DEFAULT_VIEW.toleranceA) when another
 //     run opens, even one that was open before. The card's cell repeats live
 //     there too; while one is set, every atom of the open model is read (once
-//     for each configuration), whether or not the Copilot has been opened.
+//     for each configuration), whether or not the Copilot has been opened, and
+//     App folds it once for the cards and the Copilot. A fold is shown only
+//     for the configuration its atoms were read for.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
@@ -30,12 +32,15 @@ const state = vi.hoisted(() => ({
     copilot: null,
     copilotView: null,
     symTol: null,
+    copilotFold: null,
+    // What the server answers when asked for every atom of the model.
+    everyAtom: async () => ({ data: {} }),
 }));
 
 vi.mock('axios', () => ({
     default: {
         get: vi.fn(async (url) => (
-            url.endsWith('/api/files') ? { data: { files: state.files } } : { data: {} }
+            url.endsWith('/api/files') ? { data: { files: state.files } } : url.endsWith('/api/structure') ? state.everyAtom() : { data: {} }
         )),
         post: vi.fn(async () => ({ data: {} })),
         isCancel: () => false,
@@ -95,8 +100,9 @@ vi.mock('../llm', () => ({
 }));
 // The Copilot's run module: what the context is built from (its view).
 vi.mock('../useCopilotRun', () => ({
-    default: ({ view }) => {
+    default: ({ view, folded }) => {
         state.copilotView = view;
+        state.copilotFold = folded;
         return { props: { plotFiles: [], rValueFile: null, symmetry: null }, tools: [] };
     },
 }));
@@ -179,11 +185,21 @@ describe('App state lifecycle', () => {
             expect(tolerance()).toBe(DEFAULT_VIEW.toleranceA);
             await pick(0.05);
             expect(tolerance()).toBe(0.05);
+            // The cell repeats: every atom is read once, and the card and the Copilot get App's one fold of it.
+            const model = { source: '/runs/a/run.rmc6f', totalAtoms: 1, points: [{}], basis: [], supercell: [4, 4, 4] };
+            let answer;
+            state.everyAtom = () => new Promise((resolve) => { answer = () => resolve({ data: model }); });
             const before = atomReads();
+            const fold = () => {
+                expect(state.copilotFold).toBe(state.symTol[6]);
+                return state.symTol[6]?.fold?.refused ?? state.symTol[6];
+            };
             await repeat([2, 2, 2]);
-            expect([atomReads() - before, state.copilotView.foldCells]).toEqual([1, [2, 2, 2]]);
+            expect([atomReads() - before, fold()]).toEqual([1, 'reading every atom…']);
+            await act(async () => answer());
+            expect(fold()).toBe(model);
             await repeat([2, 2, 1]);
-            expect(atomReads() - before).toBe(1);
+            expect([atomReads() - before, fold()]).toEqual([1, model]);
 
             // RMCProfile saves a new configuration.
             state.files = listing({ modified: 200, size: 5100 }, { modified: 100, size: 10 });
@@ -191,7 +207,17 @@ describe('App state lifecycle', () => {
             expect(state.copilot.runKey).toBe(runKey);
             expect(state.copilot.configKey).not.toBe(configKey);
             expect(tolerance()).toBe(0.05);
-            expect([atomReads() - before, state.symTol[4]]).toEqual([2, [2, 2, 1]]);
+            // The earlier configuration's atoms are not shown as the new one's.
+            expect([atomReads() - before, state.symTol[4], fold()]).toEqual([2, [2, 2, 1], 'reading every atom…']);
+            await act(async () => answer());
+            expect(fold()).toBe(model);
+            // Back at 1 × 1 × 1, typed in: no fold, and nothing more is read.
+            await repeat([1, 1, 1]);
+            state.files = listing({ modified: 250, size: 5200 }, { modified: 100, size: 10 });
+            await poll();
+            expect([atomReads() - before, fold()]).toEqual([2, null]);
+            state.files = listing({ modified: 200, size: 5100 }, { modified: 100, size: 10 });
+            await poll();
 
             // Only the .log changed: the same configuration.
             const saved = state.copilot.configKey;

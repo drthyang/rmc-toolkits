@@ -4,13 +4,13 @@
 import { createContext, useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import API_BASE_URL from './api';
-import { structureFromRmc6f } from './browserData';
+import { isIncompleteStructure } from './structureReport';
 
 // Shared symmetry-detection tolerance so the "Detected SG" ladder selection is
 // kept when switching between the Dashboard and KDE/3D pages (both keep their
 // ModelSummary mounted). Value is
-// [symTol, setSymTol, tolMax, setTolMax, foldCells, setFoldCells, everyAtom], tolMax the loosest
-// tolerance of the ladder, foldCells the cell repeats (cellFold.js) and everyAtom useEveryAtom's;
+// [symTol, setSymTol, tolMax, setTolMax, foldCells, setFoldCells, folded], tolMax the loosest
+// tolerance of the ladder, foldCells the cell repeats and folded App's fold of the open model (cellFold.js);
 // null when no provider is present, so ModelSummary can fall back to local state.
 export const SymTolContext = createContext(null);
 
@@ -37,20 +37,29 @@ export const useRunTolerance = (runKey, initial) => {
 
 /**
  * The open model read once more with every atom in its `points`, while `wanted` (a cell repeat
- * is set: cellFold.js folds atom by atom), from the run's own file or from Flask, and again
- * whenever `modelKey` changes. Null until a read has come; cellFold.js checks whose it is.
+ * is set: cellFold.js), by the structure worker from the run's own file or from Flask. A read
+ * belongs to the `modelKey` it was made for (a run, a configuration, a Load): for any other,
+ * and until it has come, this is null. A read that failed or was cut short is { failed }.
  */
 export const useEveryAtom = ({ directory, localRun, modelKey, wanted }) => {
     const [read, setRead] = useState(null);
     const file = localRun?.structureFile;
     useEffect(() => {
         if (!wanted) return undefined;
-        let current = true;
-        const reading = file
-            ? file.sourceFile.text().then((text) => structureFromRmc6f({ ...file, text }, Infinity))
+        const worker = file && new Worker(new URL('./workers/localStructureWorker.js', import.meta.url), { type: 'module' });
+        const reading = worker
+            ? new Promise((resolve, reject) => {
+                worker.onmessage = ({ data }) => (data.error ? reject(new Error(data.error)) : resolve(data.result));
+                worker.onerror = () => reject(new Error('the structure parser failed'));
+                worker.postMessage({ id: 1, file });
+            })
             : axios.get(`${API_BASE_URL}/api/structure`, { params: { dir: directory || '.' } }).then((response) => response.data);
-        reading.then((model) => current && setRead(model), () => current && setRead(null));
-        return () => { current = false; };
+        const failed = (reason) => ({ failed: `every atom could not be read (${reason})` });
+        reading
+            .then((model) => (model?.source && !isIncompleteStructure(model) ? model : failed('the file is not complete')))
+            .catch((error) => failed(error.response?.data?.error || error.message))
+            .then((model) => setRead({ modelKey, model }));
+        return () => worker?.terminate();
     }, [directory, file, modelKey, wanted]);
-    return wanted ? read : null;
+    return wanted && read?.modelKey === modelKey ? read.model : null;
 };

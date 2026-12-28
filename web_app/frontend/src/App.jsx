@@ -32,7 +32,7 @@ import {
 import { serverConfiguration, withReadModel } from './modelFile';
 import { beginListing, listFolder, retryFailedReads } from './serverReads';
 import { SymTolContext, useEveryAtom, useRunTolerance } from './symTolContext';
-import { NO_FOLD } from './cellFold';
+import { foldStructure, isFolded, NO_FOLD } from './cellFold';
 import {
   Hint, IconButton, IssueScope, IssueStoreProvider, IssueWatcher, PageIssues, Segmented, SegmentedButton
 } from './ui';
@@ -193,13 +193,16 @@ function App() {
   const failedKeyRef = useRef(null);
   // Shared "Detected SG" tolerance, the ladder's limit and the cell repeats, so all persist across
   // pages and Live Data saves; each starts at the card's default (copilotRun.js
-  // DEFAULT_VIEW, cellFold.js NO_FOLD) and returns to it when another run opens (runKey).
+  // DEFAULT_VIEW, cellFold.js NO_FOLD) and returns to it when another run opens (runKey). The fold of
+  // the open model is made once here, for every Detected SG card and the Copilot; null at 1 × 1 × 1.
   const symTolState = useRunTolerance(runKey, DEFAULT_VIEW.toleranceA);
   const symTolMaxState = useRunTolerance(runKey, DEFAULT_VIEW.toleranceMaxA);
   const foldCellsState = useRunTolerance(runKey, NO_FOLD);
-  const everyAtom = useEveryAtom({ directory: currentDirectory, localRun, modelKey, wanted: foldCellsState[0] !== NO_FOLD });
-  const symTolContext = useMemo(() => [...symTolState, ...symTolMaxState, ...foldCellsState, everyAtom],
-    [symTolState, symTolMaxState, foldCellsState, everyAtom]);
+  const [foldCells] = foldCellsState;
+  const everyAtom = useEveryAtom({ directory: currentDirectory, localRun, modelKey, wanted: isFolded(foldCells) });
+  const folded = useMemo(() => (isFolded(foldCells) ? foldStructure(everyAtom, foldCells) : null), [everyAtom, foldCells]);
+  const symTolContext = useMemo(() => [...symTolState, ...symTolMaxState, ...foldCellsState, folded],
+    [symTolState, symTolMaxState, foldCellsState, folded]);
   // The run as the AI Copilot sees it (copilotRun.js, through its browser
   // adapter useCopilotRun.js): CopilotChat's eight run props, and the
   // analyses it may run, which compute through the same engines as the pages
@@ -210,8 +213,8 @@ function App() {
     localRun,
     // Without a Dashboard on screen, what it last published is a closed run's.
     dashboard: firstScreen ? null : dashboardRun,
-    view: { toleranceA: symTolState[0], toleranceMaxA: symTolMaxState[0], foldCells: foldCellsState[0], pcaSites, liveData: watchFiles },
-    everyAtom,
+    view: { toleranceA: symTolState[0], toleranceMaxA: symTolMaxState[0], pcaSites, liveData: watchFiles },
+    folded,
     enabled: copilotOpened,
   });
   const { plotFiles: copilotPlotFiles, rValueFile: copilotRValueFile, symmetry: copilotSymmetry } = copilotRun.props;
