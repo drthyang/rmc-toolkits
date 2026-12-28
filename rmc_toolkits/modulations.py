@@ -87,6 +87,7 @@ never its total.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from itertools import product
 
 import numpy as np
@@ -94,6 +95,7 @@ from scipy.special import gammaincc, ndtri
 
 from rmc_toolkits.clusters import evidence_clears
 from rmc_toolkits.pca_kde import SiteDisplacements
+from rmc_toolkits.site_waves import SHUFFLE_WORK_LIMIT, ShuffleBudget, occupied_waves
 
 #: How many of the strongest modes to report per element.
 TOP_MODES = 5
@@ -483,12 +485,14 @@ def element_spectrum(sites: SiteDisplacements, name: str) -> tuple[np.ndarray, n
     return power, tensor, int(missing), used
 
 
-def displacement_modulations(sites: SiteDisplacements, element: str | None = None, *, top: int = TOP_MODES) -> dict:
+def displacement_modulations(sites: SiteDisplacements, element: str | None = None, *, top: int = TOP_MODES,
+                             work_limit: int = SHUFFLE_WORK_LIMIT) -> dict:
     """Per-element displacement power at every wavevector of the supercell grid, and the verdict.
 
     ``element`` restricts the report to one element; None reports each
-    element present. The significance family is every element of the
-    configuration that has displacements, whichever ``element`` names (F3:
+    element present. Shared sites are tested separately in ``sharedSites``.
+    The Fourier family includes every element with displacements on a
+    single-element site, whichever ``element`` names (F3:
     naming one element must not shrink the correction), so a point's sigma
     and verdict are the same either way. Raises ``ValueError`` for an unknown
     element or a file without cell indices.
@@ -499,21 +503,26 @@ def displacement_modulations(sites: SiteDisplacements, element: str | None = Non
     n_q = int(np.prod(supercell))
     if n_q < 8:
         raise ValueError(f"a {supercell.tolist()} supercell has too few wavevectors to compare")
+    shared = {i for i, counts in enumerate(sites.element_counts or ()) if len(counts) > 1}
+    if shared:
+        # Mask labels only. This keeps the existing row and cell indices intact.
+        sites = replace(sites, elements=[None if i in shared else label for i, label in enumerate(sites.elements)])
     labels = list(sites.elements)
-    every = sorted(set(labels))
+    every = sorted(set(labels) - {None})
     if element is not None:
         element = element.strip().capitalize()
-        if element not in labels:
-            raise ValueError(f"no site holds {element}; elements: {', '.join(sites.species)}")
-        elements = [element]
+        if element not in labels and not (shared and element in sites.species and element != "Va"):
+            available = [name for name in sites.species if name != "Va" or name in labels]
+            raise ValueError(f"no site holds {element}; elements: {', '.join(available)}")
+        elements = [element] if element in labels else []
     else:
         elements = every
     # The family (F3): every element with a site that moves, as a call
     # without ``element`` tests them.
-    moving = {name: False for name in every}
+    moving = {name: [] for name in every}
     for s, label in enumerate(labels):
-        if not moving[label]:
-            moving[label] = _site_variance(sites.displacements[np.flatnonzero(sites.site_index == s)]) > 0
+        if label and (shared or not moving[label]) and _site_variance(sites.displacements[sites.site_index == s]) > 0:
+            moving[label].append(int(sites.reference_numbers[s]))
     family_elements = [name for name in every if moving[name]]
     boundary = zone_boundary_points(supercell)
     # The compared modes: one per +q/-q pair (the smaller grid index), q != 0,
@@ -523,7 +532,8 @@ def displacement_modulations(sites: SiteDisplacements, element: str | None = Non
     partner_linear = np.ravel_multi_index(tuple(partner.T), tuple(supercell))
     q_frac = np.array([[_folded(index[axis], supercell[axis]) for axis in range(3)] for index in grid_index])
     long_wave = np.array([is_long_wave(q) for q in q_frac], dtype=bool)
-    compared = (np.arange(n_q) <= partner_linear) & (np.arange(n_q) != 0) & ~long_wave
+    unique = (np.arange(n_q) <= partner_linear) & (np.arange(n_q) != 0)
+    compared = unique & ~long_wave
     # The diffuse test's modes: the compared modes that are not zone-boundary
     # points (tested on their own, and real where the rest are complex).
     on_boundary = np.all((grid_index == 0) | (2 * grid_index == supercell), axis=1)
@@ -607,6 +617,19 @@ def displacement_modulations(sites: SiteDisplacements, element: str | None = Non
         spectra[name] = {"weights": weights, "power": flat, "strongest": strongest_keys}
     _decide(result, family_elements, len(boundary), int(compared.sum()), spectra,
             {"modes": diffuse_modes, "q": q_frac[diffuse_modes]})
+    if shared:
+        for entry in result["elements"]:
+            entry["siteRefs"] = moving[entry["element"]]
+        result["sharedSites"] = []
+        budget = ShuffleBudget(max(0, min(work_limit, SHUFFLE_WORK_LIMIT)))
+        species = sorted(set(sites.species) - {"Va"})
+        for name in species if element is None else [element]:
+            indices = [i for i in sorted(shared) if name != "Va" and name in sites.element_counts[i]]
+            for i in indices:
+                rows = (sites.site_index == i) & (sites.atom_elements == name)
+                answer = occupied_waves(sites.cell_indices[rows] % supercell, sites.displacements[rows],
+                                        q_frac[unique], len(species)*len(indices), is_long_wave, budget)
+                result["sharedSites"].append(dict(element=name, site=int(sites.reference_numbers[i]), **answer))
     return result
 
 

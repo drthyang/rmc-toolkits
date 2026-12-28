@@ -21,7 +21,7 @@ import { coordinationSummaryOf } from '../workers/triplets';
 import { detectMethod, detectDescription } from '../siteFillingText';
 import { checkText, toolDescription } from '../llm/copilot/method';
 import { buildClarifier } from '../llm/copilot/clarify';
-import { toolMessage, toolResult } from '../llm/copilot/tools';
+import { executeToolCall, toolMessage, toolResult } from '../llm/copilot/tools';
 import { createVerification } from '../llm/copilot/verification';
 import { MODAL_COORDINATION_SHARE, shellCatalogue } from '../llm/context/shells';
 import { buildCase, buildConfiguration, DEV_CASES } from '../../validation/cases';
@@ -1522,4 +1522,225 @@ describe('the engine tools\' method advice: what arm C reads without it', () => 
         checks.filter((check) => check !== together && !longWaves.includes(check))
             .forEach((check) => expect(checkText(check, 'off'), check.text).toBe(check.text));
     });
+});
+
+describe('waves on shared sites', () => {
+    const a = [.5,0,0], b = [0,.5,0], c = [0,0,.5], ab = [.5,.5,0], ac = [.5,0,.5], long = [0,1/6,0];
+    const wave = (q, ...others) => ({ wavevectors: [q, ...others], firstJudged: true, amplitudeA: null });
+    const box = (name) => modulationsFixture.cases.find((item) => item.name === name).expected[0];
+    const row = { ...box('minority').sharedSites[0], site: 3, waves: [{ ...wave(c), amplitudeA: { vector: [0,0,.201], error: .006 } }] };
+    const summary = (patch = {}, supercell = [6,6,6]) =>
+        summarizeModulations({ ...box('minority'), supercell, sharedSites: [{ ...row, ...patch }] });
+    const text = (result) => result.checks.map((check) => check.text).join(' ');
+    const say = (...args) => text(summary(...args));
+    const pattern = 'The displacements of Cu on site 3 follow a wave pattern (p ≤ 0.0001 for a pattern of any wavevector)';
+    const warning = 'Neighbouring atoms that move together can look the same. A few atoms that jump, or move far more than the rest, can give a wrong wavevector or a wave that is not there.';
+    const neighbours = 'Order between neighbouring cells is not tested on shared sites.';
+    it('says the pattern, signed doubling size and uncertainty, note and limits once', () => {
+        expect(say()).toBe(`${pattern}, most like q = (0, 0, ½): 0.201 ± 0.006 Å. ${warning} ${neighbours}`);
+        expect(summary().data.note).toContain("On a shared site, each element is tested on its own atoms, from their own mean position. The mean positions of the elements are not compared.");
+        expect(summary().data.shared_sites[0].waves[0].amplitude_A.vector).toEqual([0,0,.201]);
+        expect(tools.analyze_modulations.description).toContain("On a site shared by several elements, each element's own atoms are followed.");
+        expect(text(summarizeModulations(box('opposite'))).split(warning)).toHaveLength(2);
+    });
+    it('explains directionless sizes once within the result budget', () => {
+        const payload = box('circle');
+        // One long and seven shorter waves fit before the size explanation.
+        const [circle] = payload.sharedSites;
+        const short = { ...circle, outcome: 'found', waves: [{ ...circle.waves[0], wavevectors: [[1/3,0,0]] }] };
+        const sharedSites = Array.from({ length: 8 }, (_, i) => ({ ...(i ? short : circle), site: i+1 }));
+        const result = summarizeModulations({ ...payload, sharedSites });
+        const message = toolMessage(result, { budget: MODULATION_RESULT_BUDGET, ref: 'r1' });
+        expect(message.content.match(/A size without a direction/g)).toHaveLength(1);
+        expect(message.content).toContain('peak on a line or ≈1.4× a circle’s radius');
+        expect(message.data.shared_sites).toHaveLength(8);
+        expect(message.content.length).toBeLessThanOrEqual(MODULATION_RESULT_BUDGET);
+    });
+    it('keeps the Fourier rows when a shared size fills the remaining space', () => {
+        const payload = box('second_site');
+        const elements = ['Cu', 'O'].map((element, i) => ({ ...payload.elements[0], element, sites: 40,
+            siteRefs: Array.from({ length: 40 }, (_, j) => 2 + 40*i + j) }));
+        const result = summarizeModulations({ ...payload, elements, sharedSites: [box('circle').sharedSites[0]] });
+        const message = toolMessage(result, { budget: MODULATION_RESULT_BUDGET, ref: 'r1' });
+        expect(message.data.elements).toEqual(result.data.elements);
+        expect(message.data.shared_sites).toEqual(result.data.shared_sites);
+        expect(message.content.length).toBeLessThanOrEqual(MODULATION_RESULT_BUDGET);
+    });
+    it('names alternatives and marks an unjudged leader', () => {
+        expect(say({ waves: [wave(a,ac,c)] })).toContain('most like q = (½, 0, 0); (½, 0, ½) and (0, 0, ½) cannot be ruled out. No amplitude is given, because the wavevector is not certain.');
+        expect(say({ waves: [{ ...wave([.5,1/3,0],a), firstJudged: false }] })).toContain('most like q = (½, ⅓, 0) (this wavevector itself could not be judged); (½, 0, 0) cannot be ruled out.');
+        expect(text(summarizeModulations(box('parity_pair')))).not.toContain('could not be judged');
+    });
+    it('says multiple sizes, uncertainty and the six-wave limit', () => {
+        const first = { ...wave(a), amplitudeA: { vector: [.1,0,0], error: .007 } };
+        const second = { ...wave(b), amplitudeA: { vector: [0,.06,0], error: .007 } };
+        expect(say({ waves: [first,second] })).toContain('follow 2 wave patterns (p ≤ 0.0001 for a pattern of any wavevector). The first is most like q = (½, 0, 0): 0.100 ± 0.007 Å. The second is most like q = (0, ½, 0): 0.060 ± 0.007 Å.');
+        expect(say({ waves: [wave(a),wave(b,[0,.5,.5])] })).toContain('The first is most like q = (½, 0, 0). The second is most like q = (0, ½, 0); (0, ½, ½) cannot be ruled out. No amplitudes are given, because one wavevector is not certain.');
+        expect(say({ moreMayExist: true })).toContain('Six waves were fitted; more may exist.');
+    });
+    it('names a stronger wave and an untold pattern', () => {
+        expect(say({ waves: [wave(b)], strongerNotJudged: { names: [a], than: b } })).toContain('(½, 0, 0) could not be judged, but explains more motion than q = (0, ½, 0). No amplitude is given.');
+        expect(text(summarizeModulations(box('layers_one')))).toContain('There is also a wave pattern whose wavevector could not be told. No amplitude is given.');
+        expect(text(summarizeModulations(box('parity_triple')))).toContain('explains more motion than q = (0, 0, ½).');
+        expect(say({ waves: [wave([1/3,0,0])] })).toContain('No amplitude is given: Cu sits in too few different places to fix it.');
+        expect(say({ outcome: 'not_named', pAnyWave: .0003, waves: [], wavevectorNotTold: true }))
+            .toContain('(p ≤ 0.0003 for a pattern of any wavevector), but the test could not tell its wavevector.');
+    });
+    it('uses every name for long waves and periods reduced by axis', () => {
+        expect(say({ waves: [wave(long)] })).toContain('most like the long wave q = (0, ⅙, 0); one period fills the box along b. The tool does not count waves this long as order that enlarges the cell.');
+        expect(say({ waves: [wave(a,b,c,long)] })).toContain('and 1 more cannot be ruled out. The tool cannot tell whether this is a long wave or one that enlarges the cell.');
+        expect(say({ waves: [wave([1/6,1/4,0])] }, [12,8,6])).toContain('every 6 cells along a and every 4 along b');
+        expect(text(summarizeModulations(box('ninth')))).toContain('2 periods fill the box along a');
+        expect(text(summarizeModulations(box('alias')))).toContain('cannot tell whether');
+    });
+    it('separates no wave, no test and no movement', () => {
+        const quiet = { waves: [], pAnyWave: null };
+        const reason = 'too few atoms, or badly placed ones, for this test.';
+        expect(say({ ...quiet, outcome: 'not_found', notJudged: 70 })).toBe(`No wave was found for Cu on site 3. In the first test, 70 of 111 wavevectors could not be tested one by one for Cu on site 3: ${reason} A wave there can be missed. ${neighbours}`);
+        expect(say({ ...quiet, outcome: 'not_testable', atoms: 12 })).toBe(`Cu on site 3 (12 atoms) could not be tested for a wave: ${reason} ${neighbours}`);
+        expect(say({ ...quiet, outcome: 'below_limit' })).toBe(`The displacements of Cu on site 3 are below 0.0001 Å RMS: not tested. ${neighbours}`);
+    });
+    it.each(['first_site', 'second_site', 'both_sites'])('identifies each test on %s', (name) => {
+        const output = summarizeModulations(box(name));
+        expect(text(output)).toContain(name === 'first_site' ? 'Cu on site 2: No order' : 'Cu on site 2: Ordered Cu displacements');
+        expect(text(output)).toContain(name === 'first_site' ? 'Cu on site 1 follow a wave' : 'No wave was found for Cu on site 1.');
+        expect(text(output)).toContain('Shared sites and sites with one element are tested separately, by different tests. No wave found on one does not contradict a wave on another.');
+        expect(JSON.stringify({ref: 'r1', checks: output.checks, data: output.data}).length).toBeLessThan(MODULATION_RESULT_BUDGET);
+    });
+    it('prefixes a combined miss and counts extra sites', () => {
+        const payload = box('first_site'), [cu] = payload.elements;
+        const se = { ...cu, element: 'Se', siteRefs: [3,4] };
+        expect(text(summarizeModulations({ ...payload, elements: [cu,se] }))).toContain('Cu on site 2, Se on sites 3 and 4: No order');
+        expect(text(summarizeModulations({ ...payload, elements: [{ ...cu, siteRefs: [2,5,7,9,10] }] }))).toContain('Cu on 5 sites (2, 5, 7 and 2 more)');
+    });
+    it('groups unfinished questions per element and suggests a narrower call only for all elements', async () => {
+        const unfinished = (element, count) => Array.from({ length: count }, (_, i) =>
+            ({ ...row, element, site: i+5, outcome: 'too_long', pAnyWave: null, waves: [] }));
+        const cu = unfinished('Cu', 3);
+        const request = async (_, { element }) => ({ ...box('minority'), sharedSites: element ? cu : cu.concat(unfinished('Ni', 12)) });
+        const tool = buildCopilotTools({ request, elements: ['Cu', 'Ni'] }).find((t) => t.name === 'analyze_modulations');
+        const line = 'Cu on sites 5, 6 and 7 was not tested for a wave: the calculation would take too long.';
+        const other = 'Ni on 12 sites (5, 6, 7 and 9 more) was not tested for a wave: the calculation would take too long.';
+        const all = await tool.run({});
+        expect(text(all)).toBe(`${line} ${other} Ask for one element alone. ${neighbours}`);
+        expect(text(await tool.run({ element: 'Cu' }))).toBe(`${line} ${neighbours}`);
+        expect(all.facts.modulation.elements).toEqual([]);
+    });
+    it('uses the singular for one atom', () => {
+        expect(say({ outcome: 'not_testable', atoms: 1, waves: [], pAnyWave: null })).toContain('Cu on site 3 (1 atom) could not be tested');
+    });
+    it('records every omitted name beside both shortened lists', () => {
+        const names = Array(500).fill(a);
+        const output = summary({ waves: [wave(...names)], strongerNotJudged: { names, than: c } });
+        const { waves: [item], stronger_not_judged: stronger } = output.data.shared_sites[0];
+        expect(item.wavevectors.length + item.wavevectors_omitted).toBe(500);
+        expect(stronger.names.length + stronger.names_omitted).toBe(500);
+    });
+    it('shortens long name lists only in the model data', () => {
+        const output = summary({ waves: [wave(ab,...Array(500).fill(a),long)] });
+        expect(text(output)).toContain('and 499 more');
+        expect(text(output)).toContain('cannot tell whether');
+        expect(JSON.stringify({ ref: 'r1', checks:output.checks, data:output.data }).length).toBeLessThan(MODULATION_RESULT_BUDGET);
+        expect(output.data.shared_sites[0].waves[0].wavevectors.length).toBeGreaterThan(2);
+    });
+});
+
+describe('answer checks for shared sites', () => {
+    const base = modulationsFixture.cases.find((item) => item.name === 'minority').expected[0];
+    const oneElement = modulationsFixture.cases.find((item) => item.name === 'first_site').expected[0];
+    const skipped = (outcome) => ({ ...base.sharedSites[0], outcome, waves: [], pAnyWave: null });
+    const judge = (payloads, sentence, supercell = [6, 6, 6]) => {
+        const context = { structure: { supercell, elements: { Cu: 1, Ni: 1, O: 1 } } };
+        const check = createVerification({ context, offered: [] });
+        const record = (name, facts) => check.record({ name, ...toolResult({ facts }) }, () => ({ data: null }));
+        record('list_sites', { sites: [{ ref: 1, element: 'Cu', elements: ['Cu', 'Ni'], split: true, flat: false }] });
+        for (const payload of payloads) record('analyze_modulations', summarizeModulations(payload).facts);
+        return check.judge(sentence).done;
+    };
+    const rules = (...args) => judge(...args).audit.map((finding) => finding.rule);
+    const unread = /what the answer says about waves and order was not compared with the result of analyze_modulations/;
+    // A structure without a shared site, as the engine returns it.
+    const { sharedSites: _, ...plain } = oneElement;
+
+    it.each([
+        'Cu on site 1 shows no correlation of displacements along a.', 'Cu on site 1 shows cell doubling at q = (0, 0, 1/2).',
+        'There is no order.', 'Cu shows cell doubling along a.', 'Cu has a superstructure.', 'Ni has order at q = (0, 1/6, 0).',
+        'Neighbouring cells are ordered.', 'The Cu displacements are uncorrelated.'
+    ])('does not judge the words on waves and order, and says so: %s', (sentence) => {
+        for (const payload of [base, { ...base, sharedSites: [skipped('not_found')] }, { ...base, sharedSites: [skipped('too_long')] }]) {
+            const { audit, outcome } = judge([payload], sentence, [5, 5, 5]);
+            expect(audit).toEqual([]);
+            expect(outcome.note).toMatch(unread);
+        }
+    });
+    it('covers the unshared sites of that structure, and a later call on another element', () => {
+        expect(oneElement.sharedSites).toBeTruthy();
+        expect(judge([oneElement], 'O shows cell doubling.').outcome.note).toMatch(unread);
+        expect(judge([plain, base], 'O shows cell doubling.').audit).toEqual([]);
+        // An element that sits on no shared site: the rows are empty, the structure still has one.
+        expect(judge([{ ...oneElement, sharedSites: [] }], 'O shows cell doubling.').outcome.note).toMatch(unread);
+    });
+    it('goes on judging a structure without a shared site, with no such line', () => {
+        const { audit, outcome } = judge([plain], 'Neighbouring cells are ordered at q = (1/2, 0, 0): a superstructure.');
+        expect(audit.length).toBeGreaterThan(0);
+        expect(outcome.note).not.toMatch(unread);
+        expect(judge([], 'Cu is a metal.').outcome.note).not.toMatch(unread);
+    });
+    it('keeps the grade, and stands before the model\'s own sentence', () => {
+        const { outcome } = judge([base], 'Cu follows a wave.\n\nOutcome: achieved - the wave was named');
+        expect(outcome.status).toBe('achieved');
+        expect(outcome.note).toMatch(/no check contradicts the answer\. In this structure .*: read it beside that result\. the wave was named/);
+    });
+    it('says it beside a finding of another check', () => {
+        const { audit, outcome } = judge([{ ...base, sharedSites: [skipped('too_long')] }], 'Site 1 is disordered.');
+        expect(audit.map((finding) => finding.rule)).toEqual(['disorder']);
+        expect(outcome.status).toBe('not verified');
+        expect(outcome.note).toMatch(unread);
+    });
+    it.each(['not_named', 'below_limit', 'not_testable', 'not_found', 'found', 'long_wave'])('counts tested elements for %s', (outcome) => {
+        const payload = { ...base, sharedSites: [{ ...base.sharedSites[0], outcome, waves: [] }] };
+        expect(rules([payload], 'Site 1 is disordered.')).toEqual(['below_limit', 'not_testable'].includes(outcome) ? ['disorder'] : []);
+    });
+    it.each(['too_long', 'not_testable'])('reports a completed call that returned %s', (outcome) => {
+        const [finding] = judge([{ ...base, sharedSites: [skipped(outcome)] }], 'Site 1 is disordered.').audit;
+        expect(finding.text).toContain('analyze_modulations ran but could not test Cu on site 1');
+    });
+    it.each([false, true])('checks the element and reference number for disorder, partner tested %s', (partner) => {
+        const rows = [skipped('not_testable')];
+        if (partner) rows.push({ ...base.sharedSites[0], element: 'Ni' });
+        const payload = { ...oneElement, elements: [{ ...oneElement.elements[0], element: 'Cu' }], sharedSites: rows };
+        expect(rules([payload], 'Site 1 is disordered.')).toContain('disorder');
+        expect(rules([payload, base], 'Site 1 is disordered.')).toEqual([]);
+    });
+});
+
+it('keeps both elements of four ordered sites in the result budget', () => {
+    const payload = modulationsFixture.cases.find((item) => item.name === 'opposite').expected[0];
+    const sharedSites = Array.from({length: 4}, (_, i) => payload.sharedSites.map((row) => ({ ...row, site: i+1 }))).flat();
+    const { checks, data } = summarizeModulations({ ...payload, sharedSites });
+    expect(data.shared_sites).toHaveLength(8);
+    expect(JSON.stringify({ ref: 'r1', checks, data }).length).toBeLessThan(MODULATION_RESULT_BUDGET);
+});
+
+it('delivers every shared-site verdict and testing limit when the data are shortened', async () => {
+    const elements = ['Cu', 'Ni', 'Fe', 'Co', 'Zn'];
+    // One layer per element, so points along a alone are untestable.
+    const cells = Array.from({ length: 180 }, (_, i) => [Math.floor(i/36), Math.floor(i/6)%6, i%6]);
+    const elementCounts = Object.fromEntries(elements.map((el) => [el, 36]));
+    const sites = Array.from({ length: 4 }, (_, i) => ({
+        mixed: true, referenceNumber: i+1, cells, elementCounts, atomElements: cells.map(([x]) => elements[x]),
+        displacements: cells.map((_, j) => [0, 1, 2].map((k) => .05*Math.sin((j+k+1)**2+i)))
+    }));
+    const payload = displacementModulations({ supercell: [5, 6, 6], latticeVectors: [[20,0,0], [0,24,0], [0,0,24]], sites });
+    const request = async () => payload;
+    const tool = buildCopilotTools({ request, elements }).find((entry) => entry.name === 'analyze_modulations');
+    const result = await executeToolCall(tool, '{}', {});
+    const { content, data } = toolMessage(result, { budget: tool.resultBudget, ref: 'r1' });
+    const delivered = JSON.parse(content).checks;
+    expect(delivered).toEqual(summarizeModulations(payload).checks);
+    for (const { element, site } of payload.sharedSites) {
+        expect(delivered.some(({ text }) => text.includes(`tested one by one for ${element} on site ${site}:`))).toBe(true);
+    }
+    expect(result.data.shared_sites).toHaveLength(20);
+    expect(data.truncated).toBe(true);
 });

@@ -41,6 +41,7 @@ import {
 } from '../src/copilotTools';
 import { directionReadoutRequest } from '../src/directionSettings';
 import { isSplitSite, splitSiteEvidence } from '../src/workers/clusters';
+import { isLongWave } from '../src/workers/modulations';
 import { normalizeVerdict } from './verdict';
 
 // What the arms read of a case: the run as the Copilot is handed it
@@ -374,6 +375,7 @@ const isAntiphase = (entry) => SWEEP_RULES.diffuseOrder(entry.verdict.diffuseOrd
 const isInPhase = (entry) => isCorrelatedMotion(entry.verdict.diffuseOrder);
 const modulationReading = (payload) => {
     const tested = (payload.elements || []).filter((entry) => entry.sites);
+    const shared = payload.sharedSites ?? [];
     const named = (name) => tested.filter((entry) => entry.verdict[name].answer === true)
         .map((entry) => `${entry.element} at ${entry.verdict[name].decidedBy.map(qText).join(', ')}`);
     const polarisations = (entry) => ['cellDoubling', 'generalOrder']
@@ -385,16 +387,18 @@ const modulationReading = (payload) => {
         .map((entry) => `${entry.element} [${entry.diffuse.lag.join(' ')}] ${round(entry.diffuse.correlation, 2)} at ${round(entry.diffuse.sigma, 3)}σ`)
         .join('; ') || 'none';
     return {
-        value: Object.fromEntries(tested.map((entry) => {
+        value: { ...(shared.length ? { sharedSites: shared } : {}), ...Object.fromEntries(tested.map((entry) => {
             const verdicts = Object.fromEntries(MODULATION_FINDINGS_READ
                 .filter((name) => entry.verdict[name])
                 .map((name) => [name, said(entry.verdict[name])]));
             const rows = polarisations(entry);
             return [entry.element, rows.length ? { ...verdicts, polarisation: rows } : verdicts];
-        })),
+        })) },
         reading: [['cellDoubling', 'cell doubling'], ['generalOrder', 'order at a general q'], ['longWave', 'long wave']]
             .map(([name, label]) => `${label}: ${named(name).join('; ') || 'none'}`).join('; ')
             + `; diffuse order (antiphase): ${diffuse(isAntiphase)}; correlated motion (in phase, not order): ${diffuse(isInPhase)}`
+            + shared.map(({ element, site, outcome, waves }) => `; ${element} on site ${site} ${outcome}`
+                + (waves.length ? ' at ' + waves.map(({ wavevectors }) => qText(wavevectors[0])).join(', ') : '')).join('')
     };
 };
 
@@ -468,6 +472,14 @@ export const runArmSweep = async (copilotRun) => {
         // Polarisation: the engine's, at the q that decided the order (plan item 4.3).
         const polarisation = pointAt(entry, q)?.polarisation;
         features.push({ kind: 'modulation', element: entry.element, q, direction_uvw: polarisation ? uvwText(polarisation.uvw) : null });
+    }
+    for (const { element, outcome, waves } of modulations.sharedSites ?? []) {
+        if (outcome !== 'found' || modulated.has(element)) continue;
+        const wave = waves.find(({ wavevectors }) => !wavevectors.some(isLongWave));
+        if (!wave) continue;
+        modulated.add(element);
+        const vector = wave.amplitudeA?.vector;
+        features.push({ kind: 'modulation', element, q: wave.wavevectors[0], direction_uvw: vector ? uvwOf(run.structure, vector) : null });
     }
     // Diffuse order between cells in antiphase (the local-order interview,
     // protocol 2026-10-24.2): order with no single q, its element's split

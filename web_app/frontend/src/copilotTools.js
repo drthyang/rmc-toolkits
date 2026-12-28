@@ -25,8 +25,11 @@ import { symmetryNoiseFloor } from './llm/context/runContext';
 import { symmetryShifts } from './symmetryShift';
 import { nearestLowIndex } from './viewer3d';
 import { CLUSTER_BECAUSE, MIN_KIND_COUNT, SPLIT_SITE_KURTOSIS, SPLIT_SITE_SE, isSplitSite } from './workers/clusters';
+import { labelWarningChecks, shortenList } from './llm/copilot/tools';
 import { oneOf } from './llm/copilot/dataShape';
-import { labelWarningChecks } from './llm/copilot/tools';
+import { fractionText, gcd } from './cifWriter';
+import { isLongWave } from './workers/modulations';
+
 import { buildRippleTool } from './copilotRipples';
 
 // Each tool's `dataShape` (llm/copilot/dataShape.js) is the shape of the data
@@ -1616,8 +1619,15 @@ const MODULATIONS_SHAPE = {
     supercell: ['number', 'number', 'number'],
     wavevectors: 'number',
     elements: [{
-        element: 'string', sites: 'number', zone_boundary: [MODE_ROW], strongest: [MODE_ROW], 'polarisation?': [POLARISATION_ROW],
+        element: 'string', sites: oneOf('number', ['number']), zone_boundary: [MODE_ROW], strongest: [MODE_ROW], 'polarisation?': [POLARISATION_ROW],
         'diffuse?': DIFFUSE_ROW
+    }],
+    'shared_sites?': [{
+        element: 'string', site: 'number', atoms: 'number', outcome: 'string', p_any_wave: 'number|null',
+        not_judged: 'number', wavevector_not_told: 'boolean', more_may_exist: 'boolean',
+        stronger_not_judged: oneOf({ names: ['string'], 'names_omitted?': 'number', than: 'string' }, 'null'),
+        waves: [{ wavevectors: ['string'], 'wavevectors_omitted?': 'number', first_judged: 'boolean',
+            amplitude_A: oneOf({ 'vector?': XYZ, 'size?': 'number', error: 'number' }, 'null') }]
     }],
     'untestable_zone_boundary?': ['string']
 };
@@ -1796,6 +1806,117 @@ export const MODULATION_SENTENCES = {
     }
 };
 
+const limitedNames = (items, limit = 3) => items.length <= limit ? listText(items)
+    : `${items.slice(0, limit).join(', ')} and ${items.length-limit} more`;
+const sitePrefix = ({ element, siteRefs: refs }) => `${element} on ` + (refs.length > 3
+    ? `${refs.length} sites (${limitedNames(refs)})` : `site${refs.length > 1 ? 's' : ''} ${listText(refs)}`);
+const waveLabel = (q) => `(${q.map((v) => {
+    const fraction = fractionText(Math.abs(v));
+    return (v < 0 ? '−' : '') + ({ '1/2': '½', '1/3': '⅓', '1/4': '¼', '1/5': '⅕', '1/6': '⅙', '1/8': '⅛' }[fraction] || (Number.isInteger(Math.abs(v)*1000) ? String(Math.abs(v)) : fraction) || '0');
+}).join(', ')})`;
+const periods = (q, box) => {
+    const parts = [];
+    q.forEach((v, axis) => {
+        if (!v) return;
+        const count = Math.round(Math.abs(v)*box[axis]), length = box[axis]/gcd(count, box[axis]);
+        const period = length < box[axis] ? `every ${length}${parts.some((s) => s.startsWith('every')) ? '' : ' cells'}`
+            : count === 1 ? 'one period fills the box' : `${count} periods fill the box`;
+        parts.push(`${period} along ${'abc'[axis]}`);
+    });
+    return listText(parts);
+};
+const patternText = (row, box) => {
+    const { element, site, waves, outcome, strongerNotJudged: stronger, wavevectorNotTold, notJudged, total } = row;
+    const subject = `${element} on site ${site}`, start = `The displacements of ${subject}`;
+    const reason = 'too few atoms, or badly placed ones, for this test.';
+    if (outcome === 'below_limit') return `${start} are below 0.0001 Å RMS: not tested.`;
+    if (outcome === 'not_testable') return `${subject} (${row.atoms} atom${row.atoms === 1 ? '' : 's'}) could not be tested for a wave: ${reason}`;
+    const many = waves.length > 1, uncertain = waves.some((w) => w.wavevectors.length > 1);
+    const probability = Math.ceil(row.pAnyWave*1e6 - 1e-9)/1e6;
+    let text = `${start} follow ${many ? waves.length + ' wave patterns' : 'a wave pattern'} (p ≤ ${probability} for a pattern of any wavevector)`;
+    if (outcome === 'not_named') text += ', but the test could not tell its wavevector.';
+    if (outcome === 'not_found') text = `No wave was found for ${subject}.`;
+    waves.forEach(({ wavevectors, firstJudged, amplitudeA }, i) => {
+        const [first, ...rest] = wavevectors, long = isLongWave(first);
+        const ordinal = ['first','second','third','fourth','fifth','sixth'][i];
+        text += (many ? `${i ? '' : '.'} The ${ordinal} is ` : ', ') + `most like ${long ? 'the long wave ' : ''}q = ${waveLabel(first)}`;
+        if (!firstJudged) text += ' (this wavevector itself could not be judged)';
+        if (rest.length) text += `; ${limitedNames(rest.map(waveLabel), 2)} cannot be ruled out`;
+        if (amplitudeA) {
+            const size = amplitudeA.size ?? Math.hypot(...amplitudeA.vector);
+            text += `: ${size.toFixed(3)} ± ${amplitudeA.error.toFixed(3)} Å`;
+        }
+        if (!rest.length && first.some((v) => v && v !== .5)) text += `; ${periods(first, box)}`;
+        text += '.';
+        if (rest.some((q) => isLongWave(q) !== long)) text += ' The tool cannot tell whether this is a long wave or one that enlarges the cell.';
+        else if (long) text += ' The tool does not count waves this long as order that enlarges the cell.';
+    });
+    if (row.moreMayExist) text += ' Six waves were fitted; more may exist.';
+    if (stronger) text += ` ${limitedNames(stronger.names.map(waveLabel))} could not be judged, but explain${stronger.names.length === 1 ? 's' : ''} more motion than q = ${waveLabel(stronger.than)}.`;
+    if (waves.length && wavevectorNotTold) text += ' There is also a wave pattern whose wavevector could not be told.';
+    if (waves.length && !waves[0].amplitudeA) {
+        text += many ? ' No amplitudes are given' : ' No amplitude is given';
+        if (uncertain) text += `, because ${many ? 'one wavevector' : 'the wavevector'} is not certain`;
+        else if (!stronger && !wavevectorNotTold) text += `: ${element} sits in too few different places to fix it`;
+        text += '.';
+    }
+    if (notJudged) text += ` In the first test, ${notJudged} of ${total} wavevectors could not be tested one by one for ${subject}: ${reason} A wave there can be missed.`;
+    return text;
+};
+
+const shownAmplitude = (a) => a && {
+    ...(a.vector ? { vector: a.vector.map((v) => roundFixed(v, 6)) } : { size: roundFixed(a.size, 6) }),
+    error: roundFixed(a.error, 6)
+};
+const addSharedSites = (rows, data, checks, facts, requested) => {
+    const start = checks.length;
+    const unfinished = new Map();
+    const note = (text) => checks.push({ level: 'note', text });
+    const named = 'On a shared site, each element is tested on its own atoms, from their own mean position. The mean positions of the elements are not compared.';
+    data.note = data.elements.length ? data.note + ' ' + named : named;
+    data.shared_sites = rows.map((row) => {
+        if (row.outcome === 'too_long') {
+            if (!unfinished.has(row.element)) unfinished.set(row.element, []);
+            unfinished.get(row.element).push(row.site);
+        } else note(patternText(row, data.supercell));
+        const stronger = row.strongerNotJudged;
+        return {
+            element: row.element, site: row.site, atoms: row.atoms, outcome: row.outcome, p_any_wave: row.pAnyWave,
+            not_judged: row.notJudged, wavevector_not_told: row.wavevectorNotTold, more_may_exist: row.moreMayExist,
+            stronger_not_judged: stronger && { names: stronger.names.map(waveLabel), than: waveLabel(stronger.than) },
+            waves: row.waves.map((w) => ({ wavevectors: w.wavevectors.map(waveLabel), first_judged: w.firstJudged, amplitude_A: shownAmplitude(w.amplitudeA) }))
+        };
+    });
+    for (const [element, siteRefs] of unfinished) {
+        note(`${sitePrefix({ element, siteRefs })} was not tested for a wave: the calculation would take too long.`);
+    }
+    if (unfinished.size && !requested) note('Ask for one element alone.');
+    const hasSize = rows.some((row) => row.waves.some((wave) => wave.amplitudeA?.size != null));
+    if (hasSize) {
+        note('A size without a direction is the peak on a line or ≈1.4× a circle’s radius.');
+    }
+    if (rows.some((row) => row.pAnyWave)) note('Neighbouring atoms that move together can look the same. A few atoms that jump, or move far more than the rest, can give a wrong wavevector or a wave that is not there.');
+    if (data.elements.length) note('Shared sites and sites with one element are tested separately, by different tests. No wave found on one does not contradict a wave on another.');
+    note('Order between neighbouring cells is not tested on shared sites.');
+    facts.shared = rows.map(({ element, site, outcome }) => ({ element, site, outcome }));
+    for (const { outcome, element } of rows) {
+        if (['found','long_wave','not_named','not_found'].includes(outcome) && !facts.elements.includes(element)) facts.elements.push(element);
+    }
+    const lists = data.shared_sites.flatMap((row) => [
+        ...row.waves.map((wave) => [wave, 'wavevectors']),
+        ...(row.stronger_not_judged ? [[row.stronger_not_judged, 'names']] : [])
+    ]);
+    const length = ([parent, key]) => parent[key].length;
+    const overBudget = () => JSON.stringify({ checks, data }).length > MODULATION_RESULT_BUDGET - 30;
+    // Share one note header when a size explanation would crowd out data.
+    if (hasSize && overBudget()) note(checks.splice(start).map((check) => check.text).join(' '));
+    while (lists.length && overBudget()) {
+        const longest = lists.reduce((a,b) => length(a) > length(b) ? a : b);
+        if (length(longest) <= 3) break;
+        shortenList(...longest, Math.max(3, Math.floor(length(longest) / 2)));
+    }
+};
+
 /**
  * The modulation result the model reads: the engine's points as compact rows,
  * each ordered point's polarisation, and its verdict said through
@@ -1804,10 +1925,11 @@ export const MODULATION_SENTENCES = {
  * `unitCell` (rows a, b, c in Å) names a polarisation's nearest low-index
  * direction.
  */
-export const summarizeModulations = (payload, { unitCell = null } = {}) => {
+export const summarizeModulations = (payload, { unitCell = null, requested = null } = {}) => {
     const checks = [...parseWarningCheck(payload), ...labelWarningChecks(payload)];
+
     const tested = (payload.elements || []).filter((entry) => entry.sites);
-    const { family, rules } = payload;
+    const { family, rules, sharedSites = [] } = payload;
     const familyElements = family.elements ?? tested.map((entry) => entry.element);
     // The ordered points (a zone-boundary point, or a general mode) and their polarisation rows.
     const orderedPoints = (entry) => [
@@ -1846,7 +1968,7 @@ export const summarizeModulations = (payload, { unitCell = null } = {}) => {
         wavevectors: payload.wavevectors,
         elements: tested.map((entry) => ({
             element: entry.element,
-            sites: entry.sites,
+            sites: entry.siteRefs ?? entry.sites,
             // [q, ratio to the median, percentile, σ] — compact rows: 7 points × elements.
             zone_boundary: entry.zoneBoundary.map((point) => [
                 qLabel(point.q), ratioCell(point.ratio, rules), roundFixed(point.percentile, 1), sigmaCell(point.sigma, rules)
@@ -1858,12 +1980,20 @@ export const summarizeModulations = (payload, { unitCell = null } = {}) => {
             ...(diffuseRow(entry) ? { diffuse: diffuseRow(entry) } : {})
         }))
     };
-    if (payload.untestable?.length) data.untestable_zone_boundary = payload.untestable.map((flags) => qLabel(flags.map((flag) => flag / 2)));
-    if (!data.elements.length) {
+    if ((!sharedSites.length || tested.length) && payload.untestable?.length) data.untestable_zone_boundary = payload.untestable.map((flags) => qLabel(flags.map((flag) => flag / 2)));
+    if (!data.elements.length && !sharedSites.length) {
         checks.push({ level: 'fail', text: 'No site has displacements to analyse (zero spread everywhere).' });
         return { data, checks };
     }
-    const say = sayInto(checks, MODULATION_SENTENCES, 'analyze_modulations');
+    const render = sayInto(checks, MODULATION_SENTENCES, 'analyze_modulations');
+    const say = (name, finding, context) => {
+        const before = checks.length;
+        render(name, finding, context);
+        if (checks.length > before && payload.sharedSites) {
+            const group = tested.filter(({ element }) => context.elements?.includes(element) || !context.elements && (!context.element || element === context.element));
+            checks.at(-1).text = group.map(sitePrefix).join(', ') + ': ' + checks.at(-1).text;
+        }
+    };
     const doubling = tested.filter((entry) => entry.verdict.cellDoubling.answer === true);
     if (doubling.length) {
         doubling.forEach((entry) => entry.verdict.cellDoubling.decidedBy.forEach((q) => say('cellDoubling', entry.verdict.cellDoubling, {
@@ -1872,7 +2002,7 @@ export const summarizeModulations = (payload, { unitCell = null } = {}) => {
             family: family.zoneBoundaryPoints,
             polarisation: polarisationOf(entry.element, q)
         })));
-    } else {
+    } else if (tested.length) {
         // Each element's nearest miss; the largest σ of them, the first element on a tie.
         const best = tested
             .map((entry) => ({ element: entry.element, point: entry.verdict.cellDoubling.nearest }))
@@ -1905,8 +2035,9 @@ export const summarizeModulations = (payload, { unitCell = null } = {}) => {
     }
     tested.filter((entry) => entry.verdict.diffuseOrder && !['correlated_antiphase', 'correlated_in_phase'].includes(diffuseBecause(entry)))
         .forEach((entry) => say('diffuseOrder', entry.verdict.diffuseOrder, {}));
-    if (payload.untestable?.length) {
-        checks.push({ level: 'note', text: `An odd supercell axis cannot hold ${data.untestable_zone_boundary.join(', ')}: not tested.` });
+    if (tested.length && payload.untestable?.length) {
+        const prefix = payload.sharedSites ? tested.map(sitePrefix).join(', ') + ': ' : '';
+        checks.push({ level: 'note', text: prefix + `An odd supercell axis cannot hold ${data.untestable_zone_boundary.join(', ')}: not tested.` });
     }
     // For the answer check: a superstructure claim needs an ordered point.
     // A claim of order at a box-scale wavevector (a long wave: every
@@ -1938,6 +2069,10 @@ export const summarizeModulations = (payload, { unitCell = null } = {}) => {
                 }))
         }
     };
+    if (payload.sharedSites) {
+        facts.modulation.single = data.elements.map(({ element, sites }) => ({ element, sites }));
+        if (sharedSites.length) addSharedSites(sharedSites, data, checks, facts.modulation, requested);
+    }
     return { data, checks, facts };
 };
 
@@ -2429,7 +2564,8 @@ export const buildCopilotTools = ({ request, structure, elements = [], plotFiles
                 + 'cannot show (cell doubling as in low-temperature phases, octahedral tilts, '
                 + 'charge-density waves). Fourier-transforms every site\'s displacements over the supercell\'s cell grid and '
                 + 'compares the zone-boundary points (½,0,0)…(½,½,½) and the strongest modes with the configuration\'s own '
-                + 'diffuse background (ratio to the median power, percentile). Optionally one element.',
+                + 'diffuse background (ratio to the median power, percentile). Optionally one element. '
+                + "On a site shared by several elements, each element's own atoms are followed.",
             // Which other tool cannot show it.
             method: [{ after: 'the folded average structure', text: ' and detect_symmetry' }],
             parameters: {
@@ -2447,7 +2583,7 @@ export const buildCopilotTools = ({ request, structure, elements = [], plotFiles
             resultBudget: MODULATION_RESULT_BUDGET,
             run: async ({ element }, { signal } = {}) => summarizeModulations(
                 await request('modulations', element ? { element } : {}, { signal }),
-                { unitCell: unitCellFrom(null) }
+                { unitCell: unitCellFrom(null), requested: element }
             )
         });
     }

@@ -89,7 +89,7 @@ import { TURN_METHODS } from '../method';
 import { RESULT_STATUSES, ran as toolRan, severityOf } from '../tools';
 import { CLAIM_IDS, claimsOf, evidenceFinding, sendBackOf } from './claims';
 import { DEFAULT_MAX_REPAIRS, REFERENCE_REPAIR, referenceRepair } from './repair';
-import { FACTS, contextAuditFacts } from './facts';
+import { FACTS, contextAuditFacts, uncheckedNote } from './facts';
 import { parseOutcome } from './outcome';
 import { sentencesOf } from './reading';
 import { computeOutcome, isAnalysis } from './verdict';
@@ -193,7 +193,7 @@ export const createVerification = ({
             // backs is not verified, whether or not one could have run.
             ...reader.unmet(answer, ran()).map(evidenceFinding)
         ];
-        const outcome = computeOutcome({ text: answer, steps, findings, stoppedBy, cut, incomplete: reason, modelOutcome: parseOutcome(answer) });
+        const outcome = computeOutcome({ text: answer, steps, findings, stoppedBy, cut, incomplete: reason, unchecked: uncheckedNote(facts), modelOutcome: parseOutcome(answer) });
         judged = true;
         return {
             type: 'done',

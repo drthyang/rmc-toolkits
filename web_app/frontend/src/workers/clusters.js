@@ -50,10 +50,17 @@ export const mix32 = (value) => {
 };
 
 /** A permutation of 0..n−1 from hashed keys, ties by index (shuffle_permutation). */
-export const shufflePermutation = (n, shuffle, template, member, seed = SHUFFLE_SEED) => {
+export const shufflePermutation = (n, shuffle, template, member, seed = SHUFFLE_SEED, order) => {
     let head = mix32((seed ^ mix32(shuffle + 1)) >>> 0);
     head = mix32((head ^ (template + 1)) >>> 0);
     head = mix32((head ^ (member + 1)) >>> 0);
+    if (order && n <= 2**21) {
+        // Pack the tie breaker in the low bits while the key is an exact integer.
+        for (let i = 0; i < n; i++) order[i] = mix32(head ^ i)*n + i;
+        order.sort();
+        for (let i = 0; i < n; i++) order[i] %= n;
+        return order;
+    }
     const keys = new Float64Array(n);
     for (let c = 0; c < n; c += 1) keys[c] = mix32((head ^ c) >>> 0);
     return Array.from({ length: n }, (_, c) => c).sort((a, b) => (keys[a] - keys[b]) || (a - b));

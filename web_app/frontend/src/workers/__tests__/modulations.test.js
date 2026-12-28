@@ -47,8 +47,14 @@ describe('Python parity (modulations_fixture.json)', () => {
         const parsed = siteDisplacementsFromRmc6f(testCase.text);
         testCase.elements.forEach((element, index) => {
             it(`${testCase.name}: ${element ?? 'every element'}`, () => {
-                expectClose(displacementModulations(parsed, element), testCase.expected[index], 'result');
-            });
+                const actual = displacementModulations(parsed, element);
+                expectClose(actual, testCase.expected[index], 'result');
+                actual.sharedSites?.forEach(({ pAnyWave, waves }, i) => {
+                    const row = testCase.expected[index].sharedSites[i];
+                    expect(pAnyWave).toBe(row.pAnyWave);
+                    expect(waves.map((w) => w.wavevectors)).toEqual(row.waves.map((w) => w.wavevectors));
+                });
+            }, testCase.expected[index].sharedSites ? 60000 : undefined);
         });
     }
 });
@@ -444,3 +450,90 @@ describe('diffuse order between cells (plan item 4.4; diffuse_order is the refer
 // The worker's modulations request (every element by default, 'all' in any
 // case, one element, an unknown one) is the request contract,
 // fixtures/analysis_requests.json, replayed by src/__tests__/analysisRequests.test.js.
+
+describe('site selection before the wave test', () => {
+    const text = (name) => fixture.cases.find((box) => box.name === name).text;
+    const cube = Array.from({ length: 64 }, (_, i) => [i >> 4, (i >> 2)%4, i%4]);
+    const shared = (cells, motion, d = 4, workLimit) => {
+        const site = { cells: [...cells, [0,0,d-1]], displacements: [...motion, [0,0,0]], mixed: true, referenceNumber: 1,
+            atomElements: [...cells.map(() => 'Cu'), 'Ni'], elementCounts: { Cu: cells.length, Ni: 1 } };
+        const parsed = { supercell: [d,d,d], latticeVectors: [[d,0,0],[0,d,0],[0,0,d]], sites: [site] };
+        return displacementModulations(parsed, 'Cu', { workLimit }).sharedSites[0];
+    };
+    it('matches the per-atom shuffle test with repeated cells in both fits', () => {
+        const cells = Array.from({ length: 96 }, (_, i) => cube[i%64]).filter((_, i) => i%7);
+        const motion = cells.map((cell, i) => [2,5,9].map((k, j) => .04*Math.sin(i*i+k) + (j === 2 ? .13*(-1)**cell[2] : 0)));
+        // Rank one passes after 9999 draws, rank two stops on draw ten.
+        const limit = 64*12*(2*9999 + 3*10);
+        expect(shared(cells, motion, 4, limit-1).outcome).toBe('too_long');
+        const row = shared(cells, motion, 4, limit);
+        expect(row).toMatchObject({ outcome: 'found', pAnyWave: .0001, waves: [{ wavevectors: [[0,0,.5]] }] });
+        expectClose(row.waves[0].amplitudeA, { vector: [.003840057749,-.004075492469,.131620049164], error: .003311552792 }, 'amplitude');
+    });
+    it('keeps tied names in grid order for a corner and one distant atom', () => {
+        const motion = cube.map(([, , z]) => [0,0,.08*(-1)**z]);
+        const row = shared([...cube, [7,7,7]], [...motion, [.8,0,0]], 8);
+        expect(row).toMatchObject({ pAnyWave: .0001, notJudged: 3,
+            waves: [{ wavevectors: [[0,0,.5],[0,0,.375],[0,.125,.5],[.125,0,.5]] }] });
+        // A stopped test keeps nothing of its unfinished round.
+        expect(shared([...cube, [7,7,7]], [...motion, [.8,0,0]], 8, 1)).toMatchObject({ outcome: 'too_long', notJudged: 0, untested: [] });
+    });
+    it('names the fitted wavevector first among equally good names', () => {
+        const cells = [...cube.filter((cell) => cell[2] < 2), [7,7,7]];
+        const row = shared(cells, cells.map((cell) => [0,0,.08*(-1)**cell[2]]), 8);
+        expect(row.waves).toMatchObject([{ firstJudged: true, wavevectors: [[0,0,.5],[0,0,.125],[0,0,.25],[0,0,.375]] }]);
+    });
+    it('uses grid order for symmetric waves and groups near ties from the largest power', () => {
+        const ordered = (sizes) => shared(cube, cube.map((cell) => cell.map((v,k) => sizes[k]*(-1)**v)))
+            .waves.map((wave) => wave.wavevectors[0]);
+        expect(ordered([.08,0,.08])).toEqual([[0,0,.5],[.5,0,0]]);
+        expect(ordered([1,1-.75e-9,1-1.5e-9].map((v) => .08*Math.sqrt(v)))).toEqual([[0,.5,0],[.5,0,0],[0,0,.5]]);
+    });
+    it('does not offer vacancies confined to shared sites', () => {
+        expect(() => displacementModulations(siteDisplacementsFromRmc6f(text('vacancies')), 'Va'))
+            .toThrow(/^no site holds Va; elements: Cu$/);
+    });
+    it('charges through the sixth exceedance and clears an unfinished second round', () => {
+        const parsed = siteDisplacementsFromRmc6f(text('minority'));
+        const expected = displacementModulations(parsed).sharedSites;
+        const unit = 216*18, cu = unit*(2*9999 + 3*23);
+        for (const [workLimit, finished] of [[cu-1, 0], [cu, 1], [cu+19*unit, 1], [cu+20*unit, 2]]) {
+            const { sharedSites } = displacementModulations(parsed, null, { workLimit });
+            expect(sharedSites.slice(0, finished)).toEqual(expected.slice(0, finished));
+            for (const row of sharedSites.slice(finished)) expect(row).toMatchObject({ outcome: 'too_long', pAnyWave: null, waves: [] });
+        }
+        expect(displacementModulations(parsed, 'Ni', { workLimit: 20*unit }).sharedSites).toEqual(expected.slice(1));
+    });
+    it('returns the Fourier result when the first shuffle costs too much', () => {
+        const parsed = siteDisplacementsFromRmc6f(text('second_site'));
+        const limited = displacementModulations(parsed, null, { workLimit: 1 });
+        expect(limited.elements).toEqual(displacementModulations(parsed).elements);
+        expect(limited.sharedSites[0].outcome).toBe('too_long');
+    });
+    it('cannot test a single atom against its own mean', () => {
+        const parsed = siteDisplacementsFromRmc6f(text('minority').replaceAll('Cu', 'Ni').replace(' Ni ', ' Cu '));
+        expect(displacementModulations(parsed, 'Cu').sharedSites[0]).toMatchObject({ atoms: 1, outcome: 'not_testable' });
+    });
+    it('counts only moving sites in the Fourier references', () => {
+        const parsed = siteDisplacementsFromRmc6f(text('second_site'));
+        parsed.sites.push({ ...parsed.sites[1], referenceNumber: 3, displacements: parsed.sites[1].cells.map(() => [0,0,0]) });
+        expect(displacementModulations(parsed, 'Cu').elements[0]).toMatchObject({ sites: 1, siteRefs: [2] });
+    });
+    it.each(['Va', 'Ni'])('leaves one missing atom on a %s site on the original path', (element) => {
+        const lines = text('minority').replaceAll(/Ni|Cu/g, element).trimEnd().split('\n');
+        const parsed = siteDisplacementsFromRmc6f(lines.slice(0,-1).join('\n').replace('atoms: 216','atoms: 215'));
+        const original = displacementModulations({ ...parsed, sites: parsed.sites.map((site) => ({ ...site, mixed: undefined })) });
+        expect(displacementModulations(parsed)).toEqual(original);
+        expect(original).not.toHaveProperty('sharedSites');
+        expect(original.elements[0].missingCopies).toBe(1);
+    });
+    it('preserves a non-minimum probability with reversed rows, another site number and a shifted origin', () => {
+        const parsed = siteDisplacementsFromRmc6f(text('sparse_seven'));
+        const site = parsed.sites[0];
+        const changed = { ...site, atomElements: site.atomElements.toReversed(), displacements: site.displacements.toReversed(),
+            referenceNumber: 17, cells: site.cells.toReversed().map((cell) => cell.map((x) => x+1)) };
+        const result = displacementModulations({ ...parsed, sites: [changed] }, 'cu');
+        const [before] = displacementModulations(parsed, 'Cu').sharedSites;
+        expect(result.sharedSites[0]).toEqual({ ...before, site: 17 });
+    });
+});

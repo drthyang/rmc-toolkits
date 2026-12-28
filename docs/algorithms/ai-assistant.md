@@ -1486,7 +1486,7 @@ not answer as asked". A tool is offered only when its inputs exist.
 | `measure_symmetry_lowering(parent_tolerance_A = 0.2, tolerance_A = 1.25 × noise floor)` | the structure has a `basis` | `symmetryShifts` (`symmetryShift.js`): the parent group at `parent_tolerance_A` (`analyseSymmetry`), each orbit averaged over its operations (`averageOrbit`), each member's ideal position the nearest image of that average; a member's shift = its mean − its ideal position, the common part the least-squares origin leaves removed by the geometric median of all members' shifts (Weiszfeld: the parent on the majority of the atoms, the description that moves the fewest); the lower group by `describeSymmetry` at `tolerance_A` | the parent and lower groups (the lower with its point-group facts), the noise floor, up to 12 sites (largest first) with `shift_A`, `direction_uvw`, `nearest_low_index` (within 15°, `LOW_INDEX_CONE_DEG`), `se_A` (the mean's sampling error along the shift) and `above_noise_floor`; `facts.lowering` = `{parent, lower, shifted: [{element, shift_A, direction_uvw}]}` | ok: each element whose largest shift exceeds the noise floor ("Ta shifted 0.065 Å along [0 0 1] (3.7° off) from the Pm-3m positions … a coherent shift every copy shares"); note when fillings limit the parent group; note: the parent → lower change in inversion and polarity; ok: no site above the noise floor; note: the lower tolerance still gives the parent group; warn: not analysed; fail: no basis, or no parent operation (review L4: the shift had to be worked out by hand from the orbit positions) |
 | `compare_fit(dataset, n_ranges = 6)` | a fit file with a model and a measured column (`xpdf`, `npdf`, `xray_sq`, `neutron_sq`, `bragg`; repeated kinds keyed `npdf_2`, …) | `fitTool` in `runTools.js` (roles by label `/exp\|obs/` vs `/calc\|rmc\|fit/`, else column order — `rwpColumns`, duplicated) | the dataset's $R$ (Step 10) over its range; per equal-width range of r or Q: $R$ there and its share of $\sum (y^\mathrm{calc}-y^\mathrm{expt})^2$; the 5 largest local extrema of the 5-point mean residual (position, model − data, relative to the data's rms). For an X-ray G(r) (`xpdf`, RMCProfile's transform of F(Q); since 2026-10-24) its σ(r): the file's own σ column, else the one propagated from F(Q)'s σ (`plotData.uncertainty`, [run-dashboard.md, The G(r) error ribbon](run-dashboard.md#the-gr-error-ribbon-fourier-transform-error-propagation)) — each feature's `relative_to_sigma` (signed) and `above_noise` (≥ `ABOVE_NOISE_SIGMA` = 3 σ at its position; the 5-point mean of correlated points has no smaller σ than one point, so the test is conservative), and `noise`: `sigma` (`file` / `propagated`), `from` (the file), `rms_residual_over_sigma` (≈ 1 for a fit at the noise, < 1 below it), `above_noise_at`, and for the propagated σ `reproduction` (the r-space reproduction's `residual` and `tolerance`) and `correlation` (`neighbour` ρ, `effective_points`, `points`); a G(r) whose σ is known to be unavailable gets `noise: {sigma: null, why}` | ok (the card's headline): the overall $R$ and where the misfit lives — one range holding ≥ 40 % of the squared residual (`MISFIT_CONCENTRATION`), else spread; note: another range's own $R$ ≥ 3× the dataset's (`RELATIVE_MISFIT_FACTOR`) — weak signal poorly fitted, e.g. high-Q F(Q); note (a G(r) with σ(r)): "Against σ(r) propagated from scale_ft_rmc.fq's σ (RMCProfile's transform reproduces this G(r) to 1.5e-14 of its maximum, tolerance 0.000001): 1 of the 5 largest residual features is above noise (≥ 3 σ: r = 3.5 Å); the residual's rms is … σ. The r points are correlated (ρ = 0.97 between neighbours, ≈ 62 independent of 1767): adjacent points beyond σ are one feature, not several." (the file's own σ: "Against the G(r) file's own σ: …"); note (no σ(r)): "No σ(r) for this G(r) (\<why\>): whether a residual feature is above noise is not judged." — the Demo's, whose input file is not in the folder; fail: < 10 points |
 | `analyze_clusters(element, r_min, r_max)` | a browser-loaded run with site/cell columns, or Flask mode | worker `clusters` / `/api/clusters` (Step 18) | the selected cluster kind (members, edges, count, templates), other sizes or, when the element shares a site, up to ten kinds, single atoms, network atoms and distances to foreign neighbours; the average cluster's sorted edges, spread, median edge sampling error and spread/SE, with `average_structure.clusters` when those numbers cover only part of the analysed kind; per statistic obs / null mean / z / change = obs/null − 1 — the shape rows (edge ladder, ladder width, shape rms; tetrahedra: E and T2 rms and T2 trigonality; the fractions of long / short gyration axes within 15° of <100>, <110>, <111>) against `shapeNull`, the size rows (breathing sd, mean edge) against independent atoms (Step 18; review L2); `split_member_sites`: the analysed kind's member sites whose PC1 is resolved and whose PC1 excess kurtosis is ≤ −0.5 (`SPLIT_SITE_KURTOSIS`: two equal wells δ = σ, the onset of bimodality) and ≤ −3√(24/n) (`SPLIT_SITE_SE`) — `isSplitSite`, the rule `list_sites` reports — from the engine's verdict (`splitMemberSites`: the engine reads its own member clouds; until 2026-10-19 the tool made a second `sites` request, and a failed one dropped the note silently); bonds outside the window, contacts between clusters per atom. `facts.cluster` = `{element, members, window, distorted, static, breathing, rigid, split, families}`, the verdict's answers, for the cluster answer check. Every check below is a finding of the engine's verdict said through `CLUSTER_SENTENCES` (Step 18, *The verdict*) | fail: extended network; fail: no clusters; warn: other sizes hold > 10 % of clusters on the site walk; note: counts by size on the atom walk; note: the average cluster is distorted or regular (5 SE baseline, adjusted for multiple groups on shared sites), or the test has partial or no coverage; ok: dimers (one edge) — the shape is the bond length, read from the size row; ok: ladder width departs from the shape null (\|z\| ≥ 3 **and** \|change\| ≥ 5 %: more distorted — a correlated distortion — or less — rigid units, unless an axis family or the trigonality shows a pattern: then a distortion whose amplitude the null already holds), or matches it while the pattern does not (a correlated distortion held by the sites' own displacements), or matches it; note: breathing departs (same rule): more — collective breathing, a size fluctuation, not a shape distortion; less — stiffer bonds, the atoms move together; note: trigonality departs (\|z\| ≥ 3, \|Δ\| ≥ 0.02); note: an axis family enhanced (z ≥ 3, obs/null ≥ 1.1); note: split sites — at least half the member sites split: the null holds the amplitude, "no distortion" does not make the clusters regular; warn: > 5 % of bonds outside the window; warn: > 0.05 inter-cluster contacts per atom |
-| `analyze_modulations(element?)` | same | worker `modulations` / `/api/modulations` (Step 19) | per element: the zone-boundary points as `[q, ratio to the median, percentile, σ]` rows, the three strongest modes as `[q, ratio, percentile, σ]` (σ only at a general q); a ratio or σ below its bar never rounded onto it (F2: 2.96, not 3; `'<3'` nearer than six significant digits); each ordered point's `polarisation` row (`q`, `uvw` to two decimals, `share`, `nearest_low_index` within 15°, plan item 4.3); the supercell, wavevector count and untestable points; `facts.modulation` = `{elements, ordered: [{element, q}], general: [{element, q}], long_wave_q, long_waves, diffuse: [{element, phase, lag, correlation, sigma}]}`, the element verdicts' `decidedBy` and the diffuse verdicts that passed their bar (`antiphase` or `in_phase`; 2026-10-24). σ and every check below come from the engine's verdict, said through `MODULATION_SENTENCES` (Step 19, *The verdict*); each element's `diffuse` row ([lag, correlation, σ], plan item 4.4); its own result budget, 4,500 characters (`MODULATION_RESULT_BUDGET`) | ok: ordered displacements at a zone-boundary point (ratio ≥ 3 and ≥ 3σ against independent cells, each cell's own correlations kept (F1), corrected over the points of every element, whichever the call names: F3), with its polarisation ("polarised along [0 0 1] (5.5° off; 100 % of the power at q)"); ok: no cell doubling (the most significant point named; "2.96σ after the correction: below the 3σ bar" where its usual rounding would read the bar); ok: correlated displacements between cells at a general q — one of the strongest modes that is neither a zone-boundary point nor a long wave, with ratio ≥ 3 and ≥ 3σ against independent cells (a complex Fourier sum, `generalModeSigma`), Šidák-corrected over the compared modes of every element — incommensurate or short-range order between cells, not a cell doubling (review L4), with its polarisation; note: a long-wavelength wave dominates (≥ 5×, every \|q_i\| ≤ 0.25); ok: short-range order between cells, an element correlated in antiphase between neighbouring cells (diffuse order, plan item 4.4); note: every element correlated in phase between neighbouring cells, in one sentence (neighbouring cells moving together (correlated motion), not order; until 2026-10-24 "not a superstructure"); note: untestable points (odd axes); fail: no displacements |
+| `analyze_modulations(element?)` | same | worker `modulations` / `/api/modulations` (Step 19) | `shared_sites` reports one shuffle test per element and shared site with the pattern probability, possible names, amplitude when resolved and any limits on the assignment. The following Fourier rows cover only sites with one species. Per element, the zone-boundary points as `[q, ratio to the median, percentile, σ]` rows, the three strongest modes as `[q, ratio, percentile, σ]` (σ only at a general q); a ratio or σ below its bar never rounded onto it (F2: 2.96, not 3; `'<3'` nearer than six significant digits); each ordered point's `polarisation` row (`q`, `uvw` to two decimals, `share`, `nearest_low_index` within 15°, plan item 4.3); the supercell, wavevector count and untestable points; `facts.modulation` = `{elements, ordered: [{element, q}], general: [{element, q}], long_wave_q, long_waves, diffuse: [{element, phase, lag, correlation, sigma}]}`, the element verdicts' `decidedBy` and the diffuse verdicts that passed their bar (`antiphase` or `in_phase`; 2026-10-24). For shared sites the facts add `shared` (the outcome by element and site, for the disorder check) and `single` (Fourier site references by element). The Fourier σ and checks below come from the engine's verdict, said through `MODULATION_SENTENCES` (Step 19, *The verdict*); each element's `diffuse` row ([lag, correlation, σ], plan item 4.4); its own result budget, 4,500 characters (`MODULATION_RESULT_BUDGET`) | ok: ordered displacements at a zone-boundary point (ratio ≥ 3 and ≥ 3σ against independent cells, each cell's own correlations kept (F1), corrected over the points of every element, whichever the call names: F3), with its polarisation ("polarised along [0 0 1] (5.5° off; 100 % of the power at q)"); ok: no cell doubling (the most significant point named; "2.96σ after the correction: below the 3σ bar" where its usual rounding would read the bar); ok: correlated displacements between cells at a general q — one of the strongest modes that is neither a zone-boundary point nor a long wave, with ratio ≥ 3 and ≥ 3σ against independent cells (a complex Fourier sum, `generalModeSigma`), Šidák-corrected over the compared modes of every element — incommensurate or short-range order between cells, not a cell doubling (review L4), with its polarisation; note: a long-wavelength wave dominates (≥ 5×, every \|q_i\| ≤ 0.25); ok: short-range order between cells, an element correlated in antiphase between neighbouring cells (diffuse order, plan item 4.4); note: every element correlated in phase between neighbouring cells, in one sentence (neighbouring cells moving together (correlated motion), not order; until 2026-10-24 "not a superstructure"); note: untestable points (odd axes); fail: no displacements |
 
 **Atom labels.** When site numbers or cells in the `.rmc6f` do not fit the positions
 ([pca-ellipsoid.md, Step 1](pca-ellipsoid.md#step-1--parse-rmc6f-into-per-site-displacement-clouds)), the page's
@@ -2249,7 +2249,139 @@ port [`workers/modulations.js`](../../web_app/frontend/src/workers/modulations.j
 for numpy's `fftn`), parity-tested against `modulations_fixture.json`
 (`tests/generate_modulations_fixture.py`; the 5 K run agrees to $10^{-15}$).
 
-**Method.** For each reference site $s$ of an element, its displacements $\mathbf u_s(\mathbf c)$ from the
+**Which atoms enter each test.** A reference site holding two or more species names is
+shared, including a site with one element and `Va`. The engines check this before changing the
+input. Missing atoms alone do not make a site shared. With no shared site the Fourier path and
+its result are unchanged. Otherwise the following two analyses run separately.
+
+- Only sites filled by one species enter the Fourier calculation below, including any site of
+  `Va` alone. Its significance family counts the elements moving on those sites. The engine
+  keeps the moving-site count in `sites` and lists only those sites in `siteRefs`.
+  The summary uses those numbers for `sites` and names the sites before the findings.
+- On each shared site, take each real element's occupied cells separately. Subtract the mean
+  Cartesian position of just those atoms on that site. Atoms sharing a site number and cell
+  each contribute one observation, including in the shuffle. Empty places contribute no rows.
+  A single atom fixes its own mean and leaves no independent displacement. It gives
+  `not_testable` before the RMS check.
+  The test never compares element means, combines different shared sites, or tests correlations
+  between neighbouring cells. A wave can be visible in one set of atoms and absent in the other.
+
+**Waves on a shared site** (`occupied_waves` in [`site_waves.py`](../../rmc_toolkits/site_waves.py) and `occupiedWaves` in `workers/modulations.js`).
+The assumption is “If there is no wave, the element's displacements could be exchanged among its cells, and only chance would change”.
+For the current element let $E$ count all real elements in the file and $S$ count the shared sites
+holding that element. Neither count changes when a call names one element.
+Use the one-sided three-standard-deviation tail $\alpha=0.0013498980316301$ and the per-site
+limit $\alpha/(ES)$. The following steps apply to one element and site.
+
+1. Test every nonzero grid point, keeping the smaller linear index of each $\pm q$ pair,
+   including long waves. Start the fit with a constant. For each $q$ remove the current fit
+   from the columns $\cos(2\pi q\cdot c)$ and $\sin(2\pi q\cdot c)$ at the occupied cells $c$.
+   Rotate to orthogonal columns, keeping squared lengths above $10^{-6}n$ for $n$ atoms, then
+   normalise. Write $U$ for these $r$ columns. A doubling has one column. Occupation alone
+   can leave only one even at a general $q$. With $Y$ the $n\times3$ residual displacements,
+   explained motion is $\lVert U^T Y\rVert_F^2$ in Å².
+2. Judge a point only for $r>0$ with every row leverage $\sum_j U_{ij}^2\le1/8$
+   (absolute tolerance $10^{-9}$). If the phase groups have counts $m_j$ and $b_k$ groups
+   have size $k$, require $n!/(\prod_j m_j!\prod_k b_k!)\ge ES/\alpha$.
+   Count groups by phase modulo one cycle to six decimals and compare in logs. This rough
+   screen ignores exchanges of equal-sized groups. The phase groups are fixed by occupation.
+   Apply both screens in every round, with the current fit removed for leverage.
+3. Put $V=U^T\mathrm{diag}(\lVert Y_i\rVert^2)U$ and
+   $R=\mathrm{tr}(V^{-1}U^TYY^TU)$. Compare ranks on the common scale
+   $z=((R/r)^{1/3}-1+d)/\sqrt d$, $d=2/(27r)$. Each atom contributes its own scatter,
+   including the cross term of the two columns.
+4. Shuffle whole residual vectors among the same occupied cells and remove the current fit again.
+   For each observed score count the shuffled **maximum** over all judged points that reaches
+   it, counting ties against the wave ($z_\mathrm{shuffle}\ge z-10^{-9}|z|$).
+   Include the observation once among $5000ES$ arrangements. A passing count is at most six.
+   A negative decision can stop early only after the sixth shuffled exceedance of the largest observed score.
+   `shuffle_permutation` / `shufflePermutation` uses the cluster hash and fixed seed, the draw
+   number, atom count and fitted rank. Sort the atoms by displacement rounded to $10^{-9}$ Å,
+   then by wrapped cell, comparing $z,y,x$ in that order. No site number or input row number
+   enters the seed. Keep the first passing maximum's probability throughout. It refers to
+   a pattern anywhere on the grid, never to the selected name.
+5. Of the points that pass, choose the one explaining the most motion.
+   If an unjudged point explains more and remains necessary
+   after fitting the chosen point by the difference test below, fit the strongest such
+   point instead and leave its name unreported. Repeat on the residuals. Stop at the first
+   failed test, below 0.0001 Å RMS, or after six fits including unnamed ones. At six, warn that
+   more waves may exist. If the initial RMS is already below the floor, skip the test.
+6. In the joint fit test each selected wave beyond the others. Drop the weakest unnecessary
+   wave and repeat until none can be dropped. For each remaining reported wave $A$ replace it
+   in turn by every other point $B$ with a nonzero column beyond the other fits, judged or
+   unjudged. Keep $B$ if $A$ is no longer necessary. Sort $A$ and these alternatives by
+   motion explained beyond the other fits, preferring $A$ on a tie. The first name is “most
+   like”. Its eligibility is the one in the round that selected $A$.
+7. A surviving unnamed fit outside all lists gives an untold pattern, even beside later
+   detections. Separately, fit the first names together, substituting the reported points
+   for **all** the first names if any coincide. The smallest motion any one of these explains
+   beyond the others sets the bar. With these names fitted, name every unjudged point outside
+   all lists that explains more additional motion than that bar ($10^{-9}$ relative tolerance).
+   The comparison names the point setting the bar.
+
+**Ties.** For every ranking in steps 5–7, first sort by the exact value, largest first
+(or smallest first when dropping a wave or setting the bar). Start a group at the next
+unused value $v$ and include successive values within $10^{-9}|v|$ of $v$. Use increasing
+grid index inside the group, after $A$ itself in step 6. Comparing to the first value
+prevents a chain of near ties from joining widely separated values.
+
+**Difference test.** Test the extra columns of $A$ after fitting the other waves and any
+replacement. Use the same $z$, with the scatter in $V$ now taken from each atom's residual
+in the joint fit divided by $1-h_i$ before squaring, where $h_i$ is joint leverage
+(floor $10^{-9}$ on $1-h_i$). Require $z\ge3$ for the full sample and again after omitting,
+one at a time, each atom carrying over one eighth of the extra columns' leverage.
+No remaining column means no distinction. For effectively zero scatter (trace of $V$ at most
+$10^{-18}$ of total centred motion) require explained motion above $10^{-12}$ of that total.
+The 3 is a rule of thumb, not a chance limit.
+
+**Size and error.** Show amplitudes only with one name per reported wave, no untold or
+stronger unjudged pattern and a full-rank joint fit including the mean. A wave
+$C\cos(2\pi q\cdot c)+S\sin(2\pi q\cdot c)$ has size
+$a=\sqrt{|C|^2+|S|^2}$. For motion along one direction this is the peak of the continuous
+wave. No atom need reach it. For circular motion the size is $\sqrt{2}$ times the radius,
+so a radius of 0.100 Å gives 0.141 Å. The summary explains this once when it gives a size
+without a direction.
+For doubling $S=0$ and the result includes the signed Cartesian vector $C$.
+With $P$ the pseudoinverse of the joint design and $e_i$ the joint residual,
+the squared error is $\sum_i[(P_{Ci}C+P_{Si}S)\cdot e_i/a]^2/\max(1-h_i,10^{-9})$.
+The dot product before squaring retains cross terms between Cartesian components.
+For each nonzero component the period in cells is its reduced denominator.
+When that equals the box length the absolute numerator gives the number of periods in the box.
+
+**Reading the result.** `sharedSites` (`shared_sites` in the summary) gives the element, site, atom
+count, outcome, `pAnyWave`, `waves` (each `wavevectors`, `firstJudged`, `amplitudeA`), `wavevectorNotTold`, `strongerNotJudged`, `notJudged` and `moreMayExist`.
+The first test supplies the count and the engine's `untested` points. A failed naming step with
+a surviving pattern gives `not_named`. A detection with only long names gives `long_wave`.
+Other detections give `found`. A list crossing the long-wave boundary leaves the kind of order
+open, even when the long name is beyond the three shown in prose.
+`not_found` means points were judged without a detection. `not_testable` and `below_limit`
+mean no test. An unfinished question gives `too_long` (see Cost below). For disorder the
+check matches the element and site and counts `found`, `long_wave`, `not_named` and
+`not_found` as tested. Shared sites give no evidence about neighbouring cells.
+The summary rounds amplitudes to six decimal places, displays three in prose, and shortens
+long name lists for the character budget, recording `wavevectors_omitted` or `names_omitted`
+beside a shortened list.
+
+For a structure with a shared site, the answer's own words on waves and order are not compared
+with this result, at its unshared sites either: free wording about several elements and sites
+was misread too often. The outcome line under the answer says so (`uncheckedNote` in
+`verification/facts.js`). The disorder check above and all checks on other analyses still run.
+
+**Limits and calibration.** Atoms moving together without a wave, including ordinary thermal
+motion, can look like a long wave. A few atoms that jump or move much more than others can give
+a wave that is not there or a wrong name. A weak wave shared by all atoms of a mixed site is
+found less often than with the former pooled calculation. Selection makes displayed weak
+waves too large on average. The stated error does not cover this bias.
+
+In `tests/calibrate_site_waves.py`, 10,000 unordered boxes per case at $E=2$, $S=1$
+gave 13 Gaussian, 5 heavy-tailed and 7 exponential detections for 98 and 16 atoms in the two
+halves. With four times the Gaussian spread in the smaller half the counts were 5, 6 and 7
+for 8, 16 and 30 atoms. Two positions in an 80/20 ratio at four times the spread gave **274**
+for 16 atoms. Random 30 % occupation gave 10 Gaussian detections. The three naming checks
+missed the planted point in 0, 0 and 2 of 200 boxes. Among 65 atoms in $6^3$ cells, doublings
+of 0.030 and 0.060 Å averaged 0.037 and 0.060 Å when shown.
+
+**Fourier calculation for sites with one species.** For each reference site $s$ of an element, its displacements $\mathbf u_s(\mathbf c)$ from the
 site mean are placed on the $N_1\times N_2\times N_3$ cell grid (a missing copy is a zero, and
 counted) and transformed,
 
@@ -2389,7 +2521,7 @@ superstructure.
   displacement gives `no_displacements`. `diffuseOrder` is `{answer, because, evidence}` (below).
 - **The payload** carries `family` (the zone-boundary points and compared modes the corrections
   counted, `diffuse` the diffuse tests (one per element), and `elements`, the elements they belong
-  to: every element with displacements, whatever the call names; for a call without an element the
+  to: every element with displacements on sites it fills alone, whatever the call names; for a call without an element the
   sizes are what the tool counted before) and `rules` (with the diffuse test's constants).
 - **One long-wave predicate**, `is_long_wave` / `isLongWave`: every |q_i| ≤ 0.25 + 10⁻¹². It
   replaces the engine's compared-mode test and the tool's |q_i| ≤ 0.25. On a grid they never
@@ -2513,9 +2645,49 @@ strongest modes are box-scale waves — GaNb₄Se₈ 5 K: q = (0.1, −0.2, −0
 carries neither the orthorhombic cell doubling nor a cluster distortion beyond independent atoms
 (Step 18), where diffraction finds both: the RMC started from, and stayed near, the cubic model.
 
-**Cost.** One 3-D transform per site and component, and per element the null's eigenvalues (a 3m × 3m
+**Cost.** On sites with one species, one 3-D transform per site and component, and per element the null's eigenvalues (a 3m × 3m
 matrix) and the diffuse regression: 0.02 s (numpy) and 0.1 s (port; 0.05 s before F1 and 4.4) for
 52 sites on a 10³ grid.
+
+For $n$ atoms of one element on a shared site in $N$ cells, each shuffle sorts $n$ hashed keys
+and transforms $3+K$ real fields for a fit of rank $K$. These are the three residual
+components and the squared length times each fit row, with the constant row scaled to one.
+Each field sums contributions at the same cell. In particular, sum the individual squared
+lengths, and use each atom's weight once in the fit's Gram matrix.
+The values at zero, $q$ and $2q$ give the projections and the weighted scatter. For fixed
+rank, the transforms cost $O(N\log N)$ in Python and $O(N(N_a+N_b+N_c))$ for the separable
+direct transforms in the browser, which pack two fields together. A round uses up to
+$5000ES-1$ shuffles. Building columns and comparing alternative names still scan atoms
+for each point outside the shuffle loop. Columns are temporary, so working storage grows
+linearly with grid size for fixed rank and box proportions. With only the mean fitted,
+the browser can combine atoms at equal phase. It scales each column by the square root
+of the count, divides the sum of displacements by that root and uses the mean of the
+squared residuals for scatter. Leverage is still per atom.
+
+One call has a shared-site budget of 30,000,000,000 units (`SHUFFLE_WORK_LIMIT` in both
+engines). For a box of $N=N_aN_bN_c$ cells a shuffle costs
+$N(N_a+N_b+N_c)\lceil(3+K)/2\rceil$ units. The observed arrangement costs no shuffle.
+Count through the sixth exceedance when it ends the test, even within a batch. At 10³
+and rank one this allows 500,000 shuffles. This deterministic estimate targets about
+a minute under Node, leaving room for the Fourier calculation and fitting in the
+120-second call. Other work and machine speed still affect elapsed time.
+
+Process elements in name order and their sites in increasing site-number order, independent
+of where their atoms appear in the file. If a round runs out
+of work units before a decision, discard that question's partial results. It and every
+later question give `too_long`, with no probability or waves. Earlier answers and the
+whole Fourier part remain available. A call for all elements may leave more sites
+untested. Asking for one element gives it the full budget, keeping the same correction
+and the same results wherever both calls finish.
+
+For one ordered element occupying half a site ($ES=2$), measured times were 0.76 s
+in Python and 1.44 s under Node at 10³, then 9.05 s and 26.71 s at 20³. Peak memory
+above imports at 20³ was 101 MB and 189 MB respectively. With both elements ordered
+at 10³, one shared site took 1.61 s and 2.92 s, four took 23.61 s and 40.91 s.
+With eight such sites (30% Cu), all elements took 27.76 s in Python and 49.02 s under
+Node. Cu alone took 27.32 s and 50.67 s. Both calls finished the first six Cu sites.
+One ordered element occupying half a site ($ES=2$) reached `too_long` at 30³ in 19.89 s
+and 33.79 s, and at 40³ in 58.86 s and 37.32 s, respectively.
 
 ---
 
@@ -2954,7 +3126,8 @@ Flask analyses read ([run-dashboard.md](run-dashboard.md), Step 9).
   differ from what accompanied an earlier answer. Analysis results stay inspectable on their step cards.
 - **The Outcome chip is computed from checks, which see only what they test.** *Achieved* means
   every analysis the answer rests on ran and passed its checks and no answer check contradicts it
-  (THY-18); it cannot know a claim the checks do not cover is wrong. The validation reports how
+  (THY-18); it cannot know a claim the checks do not cover is wrong, and says so where the answer's
+  words on waves were not compared (a structure with a shared site, Step 19). The validation reports how
   often an *achieved* answer still scored below 1 against the planted truth ("over").
 - **The peak finder is a cue extractor, not a PDF refinement.** No baseline model, no profile function,
   no interpolation, no uncertainty. The reported `r` is the grid abscissa of the *smoothed* local

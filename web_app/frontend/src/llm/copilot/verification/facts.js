@@ -415,11 +415,17 @@ const directionRule = (reading, facts) => {
 // list_sites ran (its facts name the split and flat-topped sites).
 const siteRefsIn = (text) => [...String(text).matchAll(SITE_REFS)].flatMap((match) => match[1].split(/\s*(?:,|and|&)\s*/).map(Number));
 
+const sharedTested = ({ outcome }) => ['found', 'long_wave', 'not_named', 'not_found'].includes(outcome);
 const disorderRule = (reading, facts) => {
     const sites = facts.flatMap((fact) => fact.sites || []);
     const shaped = sites.filter((site) => site.split || site.flat);
     if (!shaped.length) return [];
-    const tested = new Set(facts.flatMap((fact) => fact.modulation?.elements || []));
+    const calls = facts.map((fact) => fact.modulation).filter(Boolean);
+    const bySite = calls.some((call) => call.single || call.shared);
+    const tested = (ref, element) => calls.some((call) => call.single || call.shared
+        ? call.single?.some((row) => row.element === element && row.sites.includes(ref))
+            || call.shared?.some((row) => row.element === element && row.site === ref && sharedTested(row))
+        : call.elements?.includes(element));
     const elements = [...new Set(sites.flatMap((site) => site.elements || [site.element]))];
     for (const sentence of reading.sentences) {
         for (const clause of clausesOf(sentence)) {
@@ -430,13 +436,25 @@ const disorderRule = (reading, facts) => {
                 ? shaped.filter((site) => refs.includes(site.ref))
                 : shaped.filter((site) => (named.length ? named : elements.filter((element) => namesElement(sentence, element)))
                     .some((element) => (site.elements || [site.element]).includes(element)));
-            const untested = about.filter((site) => !(site.elements || [site.element]).some((element) => tested.has(element)));
+            const untested = about.flatMap((site) => {
+                const occupants = site.elements || [site.element];
+                if (!bySite) return occupants.some((el) => tested(site.ref, el)) ? [] : [site];
+                const namedHere = named.filter((el) => occupants.includes(el));
+                return (namedHere.length ? namedHere : [site.element]).filter((el) => !tested(site.ref, el))
+                    .map((element) => ({ ...site, element }));
+            });
             if (!untested.length) continue;
             const which = untested.slice(0, 3).map((site) => `site ${site.ref} (${site.element}, ${site.split ? 'split' : 'flat-topped'})`).join(', ');
-            const missing = [...new Set(untested.map((site) => site.element))];
+            const attempted = untested.filter(({ ref, element }) => calls.some((call) => call.shared?.some((row) =>
+                row.element === element && row.site === ref)));
+            const missing = [...new Set(untested.filter((site) => !attempted.includes(site)).map((site) => site.element))];
+            const scope = bySite ? ' at the named site' : '';
+            const reasons = [];
+            if (attempted.length) reasons.push('ran but could not test ' + attempted.map((site) => `${site.element} on site ${site.ref}`).join(', '));
+            if (missing.length) reasons.push(`has not run for ${missing.join(', ')}${scope}`);
             return [{
                 rule: 'disorder',
-                text: `The answer calls ${which} disorder, but analyze_modulations has not run for ${missing.join(', ')} in this question: ordered `
+                text: `The answer calls ${which} disorder, but analyze_modulations ${reasons.join(' and ')} in this question: ordered `
                     + 'antiphase displacements (a superstructure) give a site the same split cloud as random disorder, and only the '
                     + 'correlation between cells tells them apart.'
             }];
@@ -667,10 +685,22 @@ const noCorrelationRule = (reading, facts) => {
     return [];
 };
 
-const modulationRules = (reading, facts, context) => [
+const ordinaryRules = (reading, facts, context) => [
     ...superstructureRule(reading, facts, context), ...longWaveRule(reading, facts), ...cellDoublingRule(reading, facts, context),
     ...noOrderRule(reading, facts), ...correlatedMotionRule(reading, facts), ...noCorrelationRule(reading, facts)
 ];
+
+// With a shared site in the structure, the answer's own words on waves and
+// order are not compared with the result (the user, 2026-12-28): free wording
+// about several elements and sites was misread too often. The outcome says so.
+const sharesSites = (fact) => Boolean(fact.modulation?.single || fact.modulation?.shared);
+const modulationRules = (reading, facts, context) => (facts.some(sharesSites) ? [] : ordinaryRules(reading, facts, context));
+
+/** What no check compared in this turn's answer, as one sentence, or null. */
+export const uncheckedNote = (facts) => (facts.some(sharesSites)
+    ? 'In this structure a site holds more than one species, so what the answer says about waves and order was not compared with the '
+        + 'result of analyze_modulations: read it beside that result'
+    : null);
 
 // --- distributions from one configuration (the user's rule, 2026-10-24) -----------------
 
@@ -937,6 +967,8 @@ export const FACTS = Object.freeze([
             elements: ['string'],
             ordered: [{ element: 'string', q: ['number', 'number', 'number'] }],
             general: [{ element: 'string', q: ['number', 'number', 'number'] }],
+            'shared?': [{ element: 'string', site: 'number', outcome: 'string' }],
+            'single?': [{ element: 'string', sites: ['number'] }],
             long_wave_q: 'number',
             long_waves: [{ element: 'string', q: ['number', 'number', 'number'] }],
             // The elements whose diffuse verdict passed its bar, in phase or antiphase (the local-order interview, 2026-10-24).
