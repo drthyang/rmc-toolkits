@@ -10,9 +10,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { structureFromRmc6f } from '../browserData.js';
-import { exactGroup } from '../averageStructure.js';
 import { brickCif } from '../symmetryCif.js';
 import { toleranceLadder } from '../symmetryModel.js';
+import { exactGroup } from '../symmetry.js';
 import { itaOperations } from '../itaOperations.js';
 import { demoStructure } from './fixtures/symmetryStructures.js';
 

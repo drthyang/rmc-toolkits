@@ -46,6 +46,7 @@ export function det3(m) {
 
 const wrap01 = (x) => x - Math.floor(x);
 const nearestInt = (x) => x - Math.round(x);
+const mul3 = (X, Y) => X.map((row) => [0, 1, 2].map((j) => row[0] * Y[0][j] + row[1] * Y[1][j] + row[2] * Y[2][j]));
 const meanEdge = (A) => (Math.hypot(A[0][0], A[0][1], A[0][2]) + Math.hypot(A[1][0], A[1][1], A[1][2]) + Math.hypot(A[2][0], A[2][1], A[2][2])) / 3;
 
 /** Metric tensor G = A·Aᵀ (A rows = lattice vectors, cartesian). */
@@ -118,7 +119,6 @@ function latticeCandidates(A, tol) {
   const Mt = [[M[0][0], M[1][0], M[2][0]], [M[0][1], M[1][1], M[2][1]], [M[0][2], M[1][2], M[2][2]]];
   const Mi = inv3(M).map((row) => row.map((x) => Math.round(x)));
   const MiT = [[Mi[0][0], Mi[1][0], Mi[2][0]], [Mi[0][1], Mi[1][1], Mi[2][1]], [Mi[0][2], Mi[1][2], Mi[2][2]]];
-  const mul = (X, Y) => X.map((row) => [0, 1, 2].map((j) => row[0] * Y[0][j] + row[1] * Y[1][j] + row[2] * Y[2][j]));
   const G = metricTensor(Ar);
   const Ainv = inv3(Ar);
   const out = [];
@@ -132,7 +132,7 @@ function latticeCandidates(A, tol) {
     if (d !== 1 && d !== -1) continue;
     const strain = latticeStrain(Ar, R, G, Ainv);
     // x_reduced = M⁻ᵀ·x, so R in the given basis is Mᵀ·R·M⁻ᵀ.
-    if (strain <= tol) out.push({ R: mul(mul(Mt, R), MiT).map((row) => row.map((x) => Math.round(x))), strain });
+    if (strain <= tol) out.push({ R: mul3(mul3(Mt, R), MiT).map((row) => row.map((x) => Math.round(x))), strain });
   }
   return out;
 }
@@ -404,11 +404,8 @@ const rotKey = (R) => R.flat().join(',');
 
 /** {Ra|ta}·{Rb|tb} = {Ra·Rb | Ra·tb + ta}, translation reduced mod 1. */
 function composeOps(a, b) {
-  const R = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++)
-    R[i][j] = a.R[i][0] * b.R[0][j] + a.R[i][1] * b.R[1][j] + a.R[i][2] * b.R[2][j];
   const t = applyR(a.R, b.t);
-  return { R, t: [wrap01(t[0] + a.t[0]), wrap01(t[1] + a.t[1]), wrap01(t[2] + a.t[2])] };
+  return { R: mul3(a.R, b.R), t: [wrap01(t[0] + a.t[0]), wrap01(t[1] + a.t[1]), wrap01(t[2] + a.t[2])] };
 }
 
 // Slack (Å) on the product match, for round-off in exact structures.
@@ -641,6 +638,75 @@ export function isClosedSet(ops, ttol = 1e-3) {
     }
   }
   return true;
+}
+
+// Two exact translations are the same within this (cell fractions): round-off only.
+const EXACT_EPS = 1e-6;
+
+/**
+ * The exact space group nearest a detected one. `ops` is the detected set {R, t} in the
+ * fractional basis of A (rows, Å), t the refined translations (any lift). The finder matches
+ * products within the operations' residuals (symmetry.js productTable), so at a loose
+ * tolerance its set need not be a group: that is checked here, on the exact operations.
+ *
+ * @returns {{ ops:{R,t}[], s:number[][], origin:number[], lifts:number[][], defect:number }|null}
+ *   ops    — exact operations, same order (t unwrapped: s + (R − I)·origin)
+ *   s      — the exact translations at the cocycle's own origin (denominators divide |G|)
+ *   origin — o, the data's origin relative to s's
+ *   lifts  — the detected translations the cocycle was computed from
+ *   defect — the largest |t_g + R_g·t_h − t_gh − n(g,h)|, cell fractions: how far the
+ *            detected set is from closing exactly
+ * null when the set is not a group: a product's rotation is missing, the products miss by a
+ * quarter of a cell or more, or the exact operations do not close or are not all distinct.
+ */
+export function exactGroup(ops, A) {
+  const n = ops.length;
+  if (!n) return null;
+  const byR = new Map();
+  ops.forEach((o, k) => {
+    const key = rotKey(o.R);
+    if (!byR.has(key)) byR.set(key, []);
+    byR.get(key).push(k);
+  });
+  const s = ops.map(() => [0, 0, 0]);
+  let defect = 0;
+  for (let i = 0; i < n; i++) {
+    const a = ops[i];
+    for (let j = 0; j < n; j++) {
+      const b = ops[j];
+      const same = byR.get(rotKey(mul3(a.R, b.R)));
+      if (!same) return null;
+      const c = applyR(a.R, b.t).map((v, q) => v + a.t[q]);
+      let k = same[0];
+      let best = Infinity;
+      for (const m of same) {
+        const d = cartDist(c, ops[m].t, A);
+        if (d < best) { best = d; k = m; }
+      }
+      for (let q = 0; q < 3; q++) {
+        const v = c[q] - ops[k].t[q];
+        const r = Math.round(v);
+        defect = Math.max(defect, Math.abs(v - r));
+        s[i][q] += r;
+      }
+    }
+  }
+  if (!(defect < 0.25)) return null;
+  for (const v of s) for (let q = 0; q < 3; q++) v[q] /= n;
+  const sum = [0, 0, 0];
+  ops.forEach((o, g) => { for (let q = 0; q < 3; q++) sum[q] += o.t[q] - s[g][q]; });
+  const origin = sum.map((v) => -v / n);
+  const exact = ops.map((o, g) => ({ R: o.R, t: applyR(o.R, origin).map((v, q) => s[g][q] + (v - origin[q])) }));
+  const distinct = [...byR.values()].every((same) => same.every((g, i) => same.slice(0, i)
+    .every((h) => exact[g].t.some((v, q) => Math.abs(nearestInt(v - exact[h].t[q])) > EXACT_EPS))));
+  if (!distinct || !isClosedSet(exact, EXACT_EPS)) return null;
+  return {
+    ops: exact,
+    s,
+    origin,
+    lifts: ops.map((o) => o.t.slice()),
+    defect,
+  };
 }
 
 const isIdentityR = (R) => R[0][0] === 1 && R[1][1] === 1 && R[2][2] === 1
