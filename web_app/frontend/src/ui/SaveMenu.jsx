@@ -19,7 +19,7 @@ const DEFAULT_OPTIONS = [{ id: 'png', label: 'PNG image', hint: '.png' }];
 // Problems section ("Save · <name>" and the error) until the same save
 // succeeds, or, outside a page scope, logged. A caller that shows its own
 // failure catches it and resolves instead.
-const SaveMenu = ({ onSave, options = DEFAULT_OPTIONS, label = 'Save', name = null, align = 'right', disabled = false, busy = false, className = '' }) => {
+const SaveMenu = ({ onSave, options = DEFAULT_OPTIONS, label = 'Save', name = null, align = 'right', disabled = false, busy = false, className = '', issueKey = null }) => {
     const [open, setOpen] = useState(false);
     const rootRef = useRef(null);
 
@@ -42,8 +42,10 @@ const SaveMenu = ({ onSave, options = DEFAULT_OPTIONS, label = 'Save', name = nu
     const report = useReportIssue();
     const resolve = useResolveIssue();
     // This button's failures are its own: keyed by the instance, so a chart
-    // with the same title saving fine does not clear this one's failure.
-    const key = `save:${useId()}`;
+    // with the same title saving fine does not clear this one's failure. A
+    // caller that takes the button away for a while passes its own `issueKey`.
+    const ownKey = useId();
+    const key = `save:${issueKey ?? ownKey}`;
     const source = name ? `Save · ${name}` : 'Save';
 
     const fail = (error) => {

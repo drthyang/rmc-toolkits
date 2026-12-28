@@ -255,6 +255,16 @@ describe('cluster and coordination claims (review L5)', () => {
     const breathing = { facts: [{ cluster: { element: 'Mo', members: 3, distorted: false, static: false, breathing: true, rigid: false, split: false } }] };
     const jt = { facts: [{ cluster: { element: 'F', members: 6, distorted: true, static: false, breathing: false, rigid: false, split: true } }] };
 
+    it.each([
+        ['distorted', 'The Mo3 triangles are distorted.'],
+        ['static', 'The Mo3 triangles are distorted.'],
+        ['breathing', 'The Mo3 clusters breathe.'],
+        ['rigid', 'The Mo clusters move as rigid units.']
+    ])('does not contradict a claim when %s was not tested', (key, text) => {
+        const cluster = { ...breathing.facts[0].cluster, breathing: false };
+        expect(rules(text, { facts: [{ cluster }, { cluster: { ...cluster, [key]: null } }] })).toEqual([]);
+    });
+
     it('flags a cluster distortion, breathing or rigidity every analysis of that element contradicts', () => {
         expect(rules('The Mo3 triangles are distorted beyond thermal motion.', breathing)).toEqual(['cluster']);
         expect(rules('The Mo clusters move as rigid units.', breathing)).toEqual(['cluster']);

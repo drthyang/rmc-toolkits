@@ -212,7 +212,7 @@ const ribbonPath = (series, sigma, xDomain, sx, sy) => {
 };
 
 const InteractivePlot = ({ file, variant, plotData, refreshKey, attempt = 0, legend = true, actionsTarget, marks = null, ribbon = null, onHoverX = null,
-    range = null, onRangeChange = null, rangeStep = null, figureName = null }) => {
+    range = null, onRangeChange = null, rangeStep = null, figureName = null, run = null }) => {
     const wide = variant === 'wide';
     // 'fit' takes its viewBox from the rendered box instead of a fixed aspect,
     // so the drawing fills the card rather than letterboxing inside it. Opt-in:
@@ -240,8 +240,12 @@ const InteractivePlot = ({ file, variant, plotData, refreshKey, attempt = 0, leg
         observer.observe(node);
         return () => observer.disconnect();
     }, [fit]);
-    const [plot, setPlot] = useState(null);
-    const [error, setError] = useState(null);
+    // The fetched curve and the last failure, each with the run it is of (`run`:
+    // whose history the chart shows): another run's is never drawn or listed.
+    const [fetched, setFetched] = useState(null);
+    const [failed, setFailed] = useState(null);
+    const plot = fetched?.run === run ? fetched.plot : null;
+    const error = failed?.run === run ? failed.message : null;
     // A failed figure save goes to the page's Problems section; outside a page
     // scope it shows under the toolbar (the chart stays), cleared by the next
     // save. Separate from `error`, which replaces an unloaded chart.
@@ -269,24 +273,25 @@ const InteractivePlot = ({ file, variant, plotData, refreshKey, attempt = 0, leg
         if (plotData) return undefined;
         return followPlotData(file.path, refreshKey, {
             onData(payload) {
-                setError(null);
+                setFailed(null);
                 if (loadedPathRef.current !== file.path) {
                     setHidden(new Set());
                     setXDomain(null);
+                    setYDomain(null);
                     setHover(null);
                     setDrag(null);
                     loadedPathRef.current = file.path;
                 }
-                setPlot(payload);
+                setFetched((current) => (current?.plot === payload && current.run === run ? current : { run, plot: payload }));
             },
             onFailure(failure) {
                 // A body that is not plot data replaces the chart; a failed
                 // reload keeps the older chart on screen.
-                if (failure.invalidPayload) setPlot(null);
-                setError(failure.message);
+                if (failure.invalidPayload) setFetched(null);
+                setFailed({ run, message: failure.message });
             }
         });
-    }, [file.path, plotData, refreshKey, attempt]);
+    }, [file.path, run, plotData, refreshKey, attempt]);
 
     // Reset view state (zoom, hover, hidden series) when direct plotData is
     // swapped for a different dataset, honoring per-series defaultHidden flags.
@@ -893,7 +898,7 @@ const InteractivePlot = ({ file, variant, plotData, refreshKey, attempt = 0, leg
                     Reset zoom
                 </Pill>
             )}
-            <SaveMenu onSave={saveFigure} options={CHART_SAVE_OPTIONS} label="Save" name={effectivePlot?.title || file.name} align="right" />
+            <SaveMenu onSave={saveFigure} options={CHART_SAVE_OPTIONS} label="Save" name={effectivePlot?.title || file.name} align="right" issueKey={clipId} />
         </div>
     );
     const actionsElsewhere = actionsTarget !== undefined;
