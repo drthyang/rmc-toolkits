@@ -50,6 +50,7 @@ from rmc_toolkits.triplets import APP_MAX_ANGLES, bond_angle_summary_from_file
 from rmc_toolkits.clusters import cluster_distortion
 from rmc_toolkits.distortion import APP_MAX_BONDS, polyhedral_distortion_from_file
 from rmc_toolkits.ripples import dataset_file, ripples_for_run
+from rmc_toolkits.site_labels import label_warnings
 from rmc_toolkits.structure_basis import MAX_BASIS_SITES, basis_site_count, structure_basis
 from rmc_toolkits.modulations import displacement_modulations
 from rmc_toolkits.parsers import (
@@ -1142,6 +1143,8 @@ def structure():
                 "moves": moves,
                 "parseReport": parse_report.to_dict(),
                 "parseWarning": parse_report.warning(),
+                # Site and cell labels that do not fit the positions: [] or sentences.
+                "labelWarnings": label_warnings(atoms, lattice_vectors, supercell),
                 "points": points,
             }
         )
@@ -1350,6 +1353,7 @@ def pca_sites_endpoint():
                 # coordinates, unparsed lines, a header count mismatch), or
                 # null for a clean file -- a dropped atom is never silent.
                 "parseWarning": sites.parse_warning,
+                "labelWarnings": list(sites.label_warnings),
             }
         )
     except PermissionError as exc:
@@ -1396,6 +1400,7 @@ def pca_kde_endpoint():
             probability=probability,
             projections=request.args.get("projections", "true").lower() in ("1", "true", "yes"),
         )
+        result["labelWarnings"] = list(sites.label_warnings)
         result["source"] = str(rmc6f_path)
         return _strict_result_response(result)
     except PermissionError as exc:
@@ -1735,6 +1740,7 @@ def pca_orientation_endpoint():
         )
         result["source"] = str(rmc6f_path)
         result["parseWarning"] = sites.parse_warning
+        result["labelWarnings"] = list(sites.label_warnings)
         return _strict_result_response(result)
     except PermissionError as exc:
         return jsonify({"error": str(exc)}), 403

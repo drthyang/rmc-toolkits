@@ -62,6 +62,7 @@ import numpy as np
 from scipy.stats import chi2
 
 from .parsers import Rmc6fParseReport, iter_rmc6f_atoms, read_cell_vectors
+from .site_labels import label_report, report_sentences
 from .structure_basis import site_species
 
 # Cap on the number of cloud points fed to the KDE (the ADP table never
@@ -162,6 +163,7 @@ class SiteDisplacements:
     # 0.9999 but site_cell_fractional -0.0001; pairing atoms by cell must use
     # the latter.
     site_cell_fractional: np.ndarray | None = None
+    label_warnings: tuple[str, ...] = ()  # site_labels: site and cell labels that do not fit the positions
 
     @property
     def species(self) -> list[str]:
@@ -290,6 +292,9 @@ def load_site_displacements(rmc6f_path: str | Path) -> SiteDisplacements:
         parse_warning=report.warning(),
         cell_indices=cells_array.astype(int),
         site_cell_fractional=site_mean * supercell,
+        label_warnings=tuple(report_sentences(
+            label_report(references, cells_array, coords_array, elements, lattice_vectors, supercell)
+        )),
     )
 
 

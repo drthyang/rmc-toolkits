@@ -113,10 +113,11 @@ describe('the worker\'s distortion request', () => {
     const text = fixture.cases.find((entry) => entry.name === 'perovskite-thermal').text;
     const ask = (params) => handlePcaMessage({ kind: 'distortion', ...params }, async () => text);
 
-    it('answers the engine\'s payload with the parse warning, under the request caps', async () => {
+    it('answers the engine\'s payload with the warnings, under the request caps', async () => {
         const result = await ask({ centre: 'ti', ligand: 'o', rMin: 1.5, rMax: 2.5 });
-        const { parseWarning, ...payload } = result;
+        const { parseWarning, labelWarnings, ...payload } = result;
         expect(parseWarning).toBeNull();
+        expect(labelWarnings).toEqual([]);
         expectGolden(payload, fixture.cases.find((entry) => entry.name === 'perovskite-thermal').expected[0], 'result');
         await expect(ask({ centre: 'Ti', ligand: 'O', rMin: 1.5, rMax: 8.5 })).rejects.toThrow('rMax must be <= 8');
         await expect(ask({ centre: 'Ti', ligand: 'O', rMin: 1.5 })).rejects.toThrow('rMax required');

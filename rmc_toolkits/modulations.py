@@ -546,6 +546,7 @@ def displacement_modulations(sites: SiteDisplacements, element: str | None = Non
                        if any(flags) and list(flags) not in [list(b) for b in boundary]],
         "elements": [],
         "parseWarning": sites.parse_warning,
+        "labelWarnings": list(sites.label_warnings),
     }
     for name in elements:
         power, tensor, missing, used = element_spectrum(sites, name)

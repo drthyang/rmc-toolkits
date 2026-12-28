@@ -528,7 +528,8 @@ export const displacementModulations = (parsed, element = null, { top = TOP_MODE
         wavevectors: nQ - 1,
         untestable,
         elements: [],
-        parseWarning: parsed.parseWarning ?? null
+        parseWarning: parsed.parseWarning ?? null,
+        labelWarnings: parsed.labelWarnings
     };
     const linear = gridLinear(supercell);
     const unravel = (q) => [Math.floor(q / (supercell[1] * supercell[2])), Math.floor(q / supercell[2]) % supercell[1], q % supercell[2]];

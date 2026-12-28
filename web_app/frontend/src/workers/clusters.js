@@ -515,7 +515,8 @@ export const clusterDistortion = (parsed, element, [rmin, rmax], { shuffles = DE
         isolatedSites: 0,
         templates: [],
         kinds: [],
-        parseWarning: parsed.parseWarning ?? null
+        parseWarning: parsed.parseWarning ?? null,
+        labelWarnings: parsed.labelWarnings
     };
     const layout = shared
         ? occupiedTemplates(jointBonds(sites, members, unit, supercell, rowOf, cellOf, result, insideWindow), supercell, result)
