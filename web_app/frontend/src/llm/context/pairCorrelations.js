@@ -10,6 +10,7 @@
 // signal the average structure cannot express. Pure functions of plain data,
 // like runContext.
 
+import { imageSpan, isWide } from './cellImages';
 import { shellCatalogue } from './shells';
 
 // 3-sig-digit rounding, duplicated from runContext to avoid a circular import.
@@ -37,8 +38,8 @@ const pairKey = (a, b) => [a, b].sort().join('-');
 
 /**
  * Nearest-neighbour distance (Å) for every element pair of the average
- * structure: minimum over basis-site pairs and ±1 periodic images. Returns a
- * Map "El1-El2" (elements alphabetical) → distance, or null without a basis.
+ * structure: minimum over basis-site pairs and every periodic image that can
+ * hold it (cellImages.js). Returns a Map "El1-El2" (elements alphabetical) → distance, or null without a basis.
  */
 export const nearestNeighborDistances = (structure) => {
     if (!structure?.basis?.length || !structure?.latticeVectors || !structure?.supercell) return null;
@@ -49,20 +50,27 @@ export const nearestNeighborDistances = (structure) => {
         for (let j = i; j < sites.length; j++) {
             const key = pairKey(sites[i].el, sites[j].el);
             let min = best.get(key) ?? Infinity;
-            for (let ix = -1; ix <= 1; ix++) {
-                for (let iy = -1; iy <= 1; iy++) {
-                    for (let iz = -1; iz <= 1; iz++) {
-                        if (i === j && ix === 0 && iy === 0 && iz === 0) continue;
-                        const d = cartDistance([
-                            sites[j].frac[0] + ix - sites[i].frac[0],
-                            sites[j].frac[1] + iy - sites[i].frac[1],
-                            sites[j].frac[2] + iz - sites[i].frac[2]
-                        ], A);
-                        // Ignore numerically-coincident sites (duplicated basis entries).
-                        if (d > 1e-3 && d < min) min = d;
+            const search = (span) => {
+                for (let ix = -span[0]; ix <= span[0]; ix++) {
+                    for (let iy = -span[1]; iy <= span[1]; iy++) {
+                        for (let iz = -span[2]; iz <= span[2]; iz++) {
+                            if (i === j && ix === 0 && iy === 0 && iz === 0) continue;
+                            const d = cartDistance([
+                                sites[j].frac[0] + ix - sites[i].frac[0],
+                                sites[j].frac[1] + iy - sites[i].frac[1],
+                                sites[j].frac[2] + iz - sites[i].frac[2]
+                            ], A);
+                            // Ignore numerically-coincident sites (duplicated basis entries).
+                            if (d > 1e-3 && d < min) min = d;
+                        }
                     }
                 }
-            }
+            };
+            search([1, 1, 1]);
+            // Nothing beyond the distance found can be nearer: an oblique
+            // cell may need more cells to be sure of it.
+            const span = imageSpan(A, min, [0, 1, 2].map((axis) => Math.abs(sites[j].frac[axis] - sites[i].frac[axis])));
+            if (isWide(span)) search(span);
             if (Number.isFinite(min)) best.set(key, min);
         }
     }

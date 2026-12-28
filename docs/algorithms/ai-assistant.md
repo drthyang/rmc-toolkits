@@ -547,14 +547,14 @@ fractional in the *conventional* cell), `latticeVectors`, `supercell`. Returns `
 
 **Math.** Conventional cell matrix (rows, Å): $\mathsf A_{ij} = L_{ij}/\max(N_i,1)$. For basis sites
 $p,q$ with fractional coordinates $\mathbf x_p,\mathbf x_q$ and an image offset
-$\mathbf n \in \{-1,0,1\}^3$,
+$\mathbf n \in \mathbb Z^3$,
 
 $$d_{pq}(\mathbf n) = \left\lVert (\mathbf x_q + \mathbf n - \mathbf x_p)\,\mathsf A \right\rVert
 \quad\text{(row-vector convention: } c_k = \textstyle\sum_m \Delta f_m\, \mathsf A_{mk}).$$
 
 For each unordered element pair $(A,B)$ the reported distance is
 
-$$d^{\,\mathrm{avg}}_{AB} = \min_{\substack{p\le q,\ \{e_p,e_q\}=\{A,B\} \\ \mathbf n \in \{-1,0,1\}^3,\ d>10^{-3}\,\text{Å}}} d_{pq}(\mathbf n),$$
+$$d^{\,\mathrm{avg}}_{AB} = \min_{\substack{p\le q,\ \{e_p,e_q\}=\{A,B\} \\ \mathbf n \in \mathbb Z^3,\ d>10^{-3}\,\text{Å}}} d_{pq}(\mathbf n),$$
 
 with the self-term ($p=q$, $\mathbf n=\mathbf 0$) skipped and any distance $\le 10^{-3}$ Å discarded so
 duplicated basis entries cannot produce a spurious zero. Keys are `"El1-El2"` with the two symbols sorted
@@ -563,19 +563,24 @@ chemical symbols. Test fixture: an 8 Å box with a $2\times2\times2$ supercell, 
 $(\tfrac12,0,0)$, gives Na–Cl = 2 Å and Na–Na = Cl–Cl = 4 Å.
 
 **Self-pairs can degenerate into a lattice repeat.** Only the $\mathbf n=\mathbf 0$ image is skipped for
-$p=q$. If an element occupies **exactly one basis site**, the only surviving candidates are the 26
-non-zero $\pm1$ lattice translations, so `avg_structure_d_A` for that A–A pair is simply the **shortest
+$p=q$. If an element occupies **exactly one basis site**, the only surviving candidates are the
+non-zero lattice translations, so `avg_structure_d_A` for that A–A pair is simply the **shortest
 conventional-cell lattice translation** — the cell edge in the fixture above — and not a coordination
 distance at all. For a low-symmetry or supercell-derived conventional cell this number is meaningless as
 a bond length, yet it is handed to the model beside a real $g(r)$ peak and the system prompt invites a
 comparison. **Nothing in the context marks such entries.**
 
-**Approximation:** only $\pm1$ images are searched. Since fractional coordinates lie in $[0,1)$, offsets
-of $\pm1$ cover every minimum-image candidate for a reasonably compact cell, but a strongly skewed cell
-could in principle place the true nearest image outside that shell.
+**How far the images go** (`context/cellImages.js`, `imageSpan`). The $\pm1$ images give a distance $r$
+that the shortest cannot exceed. An image $n_i$ cells away along axis $i$ is at least
+$(|n_i|-|\Delta f_i|)\,w_i$ off, $w_i$ the cell's perpendicular width, so the search goes to
+$n_i=\lfloor r/w_i+|\Delta f_i|\rfloor$, at least 1. In most cells that is the $\pm1$ already done; in a
+strongly oblique one ($a=2.5$, $b=3$, $c=10$ Å, $\beta=155°$) the nearest partner can lie two cells away.
+The limit is 20 cells, so that a faulty cell cannot stop the page. `averageStructureBonds` (Step 9)
+searches the same way, for every bond of the first shell.
 
 **Code:** [`llm/context/pairCorrelations.js`](../../web_app/frontend/src/llm/context/pairCorrelations.js) →
-`nearestNeighborDistances()`, `conventionalCell()`, `cartDistance()`, `pairKey()`.
+`nearestNeighborDistances()`, `conventionalCell()`, `cartDistance()`, `pairKey()`;
+[`llm/context/cellImages.js`](../../web_app/frontend/src/llm/context/cellImages.js) → `imageSpan()`.
 
 ---
 
@@ -2737,7 +2742,7 @@ Flask analyses read ([run-dashboard.md](run-dashboard.md), Step 9).
 | smoothing width | 5 | grid points | `pairCorrelations.js` | Moving-average window (truncated at **both** edges: divisors 3/4/5/4/3) |
 | peak floor | 0.15 | × window max | `pairCorrelations.js` | Minimum smoothed height for a peak |
 | coincidence cutoff | $10^{-3}$ | Å | `pairCorrelations.js` | Distances below this are ignored |
-| image shell | $\pm1$ | cells | `pairCorrelations.js` | Periodic images searched for nearest neighbours |
+| image shell | at least $\pm1$, at most $\pm20$ | cells | `context/cellImages.js` | Periodic images searched for nearest neighbours: as many as the cell's perpendicular widths ask for |
 | `maxPairs` | 10 | pairs | `pairCorrelations.js` | Cap on `pair_correlations` entries |
 | `HISTORY_MESSAGES` | 8 | messages | `prompts/copilot.js` | Memory messages re-sent (questions + final answers, in-memory only) |
 | `maxRounds` | 6 | rounds | `copilot/agentLoop.js` | Model requests with tool calls per question |
