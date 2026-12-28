@@ -77,7 +77,7 @@ export const normalizeView = (view = DEFAULT_VIEW) => {
     }
     const hidden = merged.hiddenPlots || [];
     return Object.freeze({
-        toleranceA,
+        toleranceA: Math.min(toleranceA, toleranceMaxA),   // as the card reads it
         toleranceMaxA,
         hiddenPlots: isNormalHiddenList(hidden) ? hidden : Object.freeze([...new Set([...hidden].map(String))].sort()),
         pcaSites: merged.pcaSites ?? null,
@@ -120,7 +120,9 @@ export const runLadder = (structure, ladder, toleranceMaxA) => (
 export const runSymmetry = (structure, toleranceA, ladder, toleranceMaxA) => {
     if (!structure?.basis?.length && !structure?.basisOmitted) return null;
     const detected = describeSymmetry(structure, toleranceA, toleranceMaxA);
-    return detected ? { ...detected, toleranceA, ladder } : null;
+    // The limit is named only where the user set another one.
+    const limit = toleranceMaxA === LADDER_TOL_MAX ? {} : { toleranceMaxA };
+    return detected ? { ...detected, toleranceA, ...limit, ladder } : null;
 };
 
 /** The run's elements: the sorted keys of the structure's element counts. */

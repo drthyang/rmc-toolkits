@@ -157,8 +157,8 @@ export function analyseSymmetry(structure, tol = 0.2, tolMax = LADDER_TOL_MAX) {
     const t = budget.translations;
     return notAnalysed(`≥ ${t} translations per cell`,
       `At least ${t} pure translations map the average structure onto itself within `
-      + `${loosest} Å, so the cell is a supercell of the structure's repeat unit `
-      + '(check the .rmc6f "Supercell dimensions"). With its lattice rotations that is more than '
+      + `${loosest} Å: the cell is a supercell of the structure's repeat unit (check the .rmc6f `
+      + `"Supercell dimensions"), or ${loosest} Å is too loose for atoms this close. ` + 'With its lattice rotations that is more than '
       + `${MAX_SYMMETRY_OPS} candidate operations, too many to analyse on the page.`);
   }
   // Detected in the ladder's own pass (pairing and near-duplicate radii of `tolMax`),

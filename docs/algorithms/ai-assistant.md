@@ -389,7 +389,8 @@ run's context. Every field of this block — `space_group`, `point_group`, `n_op
 entire Wyckoff-orbit partition that decides which sites exist and how `mean_disp_A` is averaged — is
 recomputed at whatever tolerance is currently set. Only `tolerance_A` records which one was used. Two
 chat sessions on the same run can therefore legitimately receive different space groups and different
-site lists. The ladder itself is always computed up to a maximum tolerance of **1.0 Å**.
+site lists. The ladder is computed up to the card's *Max. tolerance*, **1.0 Å** unless the user sets another
+one; then the block names it (`ladder_max_tolerance_A`).
 
 **Fields.**
 

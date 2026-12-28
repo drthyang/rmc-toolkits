@@ -39,6 +39,9 @@ it('sets where the ladder ends, moves a looser pick onto it, and refuses a limit
     await set('0.1');
     expect(last().title).toContain('–0.10 Å');
     expect(last().getAttribute('aria-pressed')).toBe('true');
+    await set('1');   // the pick (0.2 Å) holds again
+    expect(host.querySelector('.sym-brick[aria-pressed="true"]').textContent).toBe('F-43m');
+    await set('0.1');
     for (const refused of ['0', '9', '']) {
         await set(refused);
         expect([input.value, last().title]).toEqual(['0.1', expect.stringContaining('–0.10 Å')]);
@@ -57,6 +60,7 @@ it('a tighter limit analyses a cell that 1 Å leaves out: headline, ladder, CIF 
     expect(ladder.at(-1)).toMatchObject({ spaceGroup: 'P1', to: 0.1 });
     expect(brickCif(dense, ladder[0], { tolMax: 0.1 }).text).toContain("'P 1'");
     const run = copilotRun({ name: 'dense', files: [], structure: dense, structurePath: null, settings: null, engine: null },
-        { toleranceA: 0.05, toleranceMaxA: 0.1 });
-    expect(run.props.symmetry).toMatchObject({ spaceGroup: 'P1', ladder });
+        { toleranceA: 0.2, toleranceMaxA: 0.1 });
+    expect(run.view.toleranceA).toBe(0.1);   // a pick above the limit reads as the limit
+    expect(run.props.symmetry).toMatchObject({ spaceGroup: 'P1', toleranceMaxA: 0.1, ladder });
 });

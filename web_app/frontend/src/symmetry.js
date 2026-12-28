@@ -798,7 +798,7 @@ export function symmetryLadder(A, basis, tolMax = 1.5, latticeTol = tolMax, N = 
  * A pass pairs each seed within 2·passTol while refining it and merges translations of one
  * rotation closer than passTol (detectOperations), so which operations it keeps depends on
  * passTol. With passTol = the ladder's tolMax (what describeSymmetry passes: the card's
- * 1 Å) the pass IS the ladder's, and the result is exactly the ladder's group at `tol`.
+ * limit) the pass IS the ladder's, and the result is exactly the ladder's group at `tol`.
  * The default, a pass at `tol` alone, is cheaper but can differ from the ladder where a
  * seed refines to another least-squares optimum or near-duplicates are merged differently.
  *

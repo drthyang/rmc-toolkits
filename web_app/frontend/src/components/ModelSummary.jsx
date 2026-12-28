@@ -55,7 +55,7 @@ const ToleranceLimit = ({ value, onChange }) => {
             invalid={!valid}
             title={`Loosest atomic-position tolerance of the ladder, ${min}–${max} Å`}
             inputProps={{
-                type: 'number', min, max, step: 0.1, 'aria-label': 'Maximum tolerance', 'aria-invalid': !valid,
+                type: 'number', min, max, step: 0.05, 'aria-label': 'Maximum tolerance', 'aria-invalid': !valid,
                 value: draft ?? value,
                 onChange: (event) => setDraft(event.target.value),
                 onBlur: commit,
@@ -93,12 +93,9 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
     const sharedSymTol = useContext(SymTolContext);
     const localSymTol = useState(0.2);
     const localTolMax = useState(LADDER_TOL_MAX);
-    const [symTol, setSymTol, tolMax, setTolMax] = sharedSymTol ?? [...localSymTol, ...localTolMax];
-    // A pick above a new limit moves onto the ladder's last brick.
-    const limitTolerance = (limit) => {
-        setTolMax(limit);
-        setSymTol((tol) => Math.min(tol, 0.999 * limit));
-    };
+    const [pick, setSymTol, tolMax, setTolMax] = sharedSymTol ?? [...localSymTol, ...localTolMax];
+    // A pick above the limit reads the ladder's last brick, and holds again when the limit is raised.
+    const symTol = Math.min(pick, tolMax);
 
     // Symmetry finder (FINDSYM-like): space group + Wyckoff orbits at `symTol`,
     // plus the full symmetry-vs-tolerance ladder. Runs client-side, no backend.
@@ -124,7 +121,7 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
     // its symmetry-averaged CIF (symmetryCif.js) from the button under the card's title. A
     // failed export is listed in the page's Problems section until an export succeeds, as
     // SaveMenu does for figures.
-    const selectedBrick = ladder.find((b) => symTol >= b.from && symTol < b.to) ?? null;
+    const selectedBrick = ladder.findLast((b) => symTol >= b.from) ?? null;
     const reportIssue = useReportIssue();
     const resolveIssue = useResolveIssue();
     const downloadCif = (brick) => {
@@ -380,7 +377,7 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
                     </Stat>
                     {/* Also without a ladder: a tighter limit can bring a cell within the operation budget. */}
                     <Stat label="Max. tolerance">
-                        <ToleranceLimit value={tolMax} onChange={limitTolerance} />
+                        <ToleranceLimit value={tolMax} onChange={setTolMax} />
                     </Stat>
                     {ladder.length > 0 && (
                         <Stat
@@ -395,7 +392,7 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
                         >
                             <div className="sym-ladder" role="group" aria-label="Space group vs. tolerance — click to select">
                                 {ladder.map((b, i) => {
-                                    const active = symTol >= b.from && symTol < b.to;
+                                    const active = b === selectedBrick;
                                     return (
                                         <button
                                             key={i}

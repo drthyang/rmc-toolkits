@@ -4078,7 +4078,7 @@ tens of milliseconds for the 52-site GaNb₄Se₈ and GaTa₄Se₈ bases.
 #### Step 13. The tolerance ladder
 
 `symmetryLadder(A, basis, tolMax, latticeTol, N)` builds the coloured brick strip from **one** detection
-pass at the loosest tolerance (`tolMax`; the app passes **1.0 Å**):
+pass at the loosest tolerance (`tolMax`; the app passes the card's *Max. tolerance*, **1.0 Å** unless set):
 
 1. Walk every distinct residual threshold $r_i$ with the same filling test (Step 11). The group at $r_i$ holds over
    $[r_i, r_{i+1})$; the last one extends to `tolMax`.
@@ -4207,9 +4207,8 @@ its primitive cell (`4a`/`4b`). Pinned by `llm/__tests__/runContextWyckoff.test.
   when $\texttt{from} \le \tau < \texttt{to}$ — **a half-open interval, closed at `from` and open at
   `to`**. In practice this covers
   every reachable $\tau$: `bricks[0].from` is 0 (the identity's residual) and the last brick's `to` is `tolMax`, the
-  bricks are contiguous, and the only setter is the midpoint click (which always yields
-  $\tau < \texttt{tolMax}$), so exactly one brick highlights for any $\tau\in[0,1)$. A $\tau$ of
-  exactly 1.0 Å would highlight nothing, but no code path produces it.
+  bricks are contiguous, and the highlighted one is the last that starts at or below $\tau$. A pick
+  above the limit reads as $\tau = \texttt{tolMax}$, the last brick, and holds again when the limit is raised.
 - A **`⤓ CIF · <group>` button** under the card's title downloads the **symmetry-averaged CIF**
   (Part C) of the selected brick, the one holding $\tau$ and named in the headline. Its label
   follows the selection, and its tooltip and accessible name read "Download CIF for <group>". It
@@ -4286,7 +4285,7 @@ ladder of a noisy $3\times3\times3$ one (216 sites, 5184) took over a minute (No
 `operationEstimate(A, basis, tol, limit)` (`symmetry.js`) for the lattice rotations admitted at the
 tolerance (Step 7) times the pure translations $\{I\,|\,\mathbf t\}$ of the structure there
 (Steps 8–9 for the identity alone, stopped as soon as the product passes `limit`). It is judged at
-the ladder's loosest tolerance, $\max(\tau, 1.0)$ Å, for the headline as well, so the card either
+the ladder's loosest tolerance, $\max(\tau, \texttt{tolMax})$, for the headline as well, so the card either
 analyses a structure at every tolerance or says why not. Above **`MAX_SYMMETRY_OPS` = 384** — twice
 the 48 × 4 = 192 a correctly declared cell can reach (F centring), enough for a $2\times2\times2$
 supercell of a primitive cubic cell — `describeSymmetry` returns the same `skipped` shape with
@@ -4550,7 +4549,7 @@ Problems row, including the refusal of a file that would lose atoms.
 | widest-brick width | `ModelSummary.jsx` `brickWidth()` | `34 %` | — | remaining `66 %` split evenly |
 | search space | `latticePointOps()` | $3^9=19\,683$ | — | 6960 have $\lvert\det R\rvert=1$ |
 | `MAX_SYMMETRY_SITES` | `symmetryModel.js` | `2000` | sites | larger bases are not analysed (`skipped: true`), and the ladder is empty |
-| `MAX_SYMMETRY_OPS` | `symmetryModel.js` | `384` | operations | lattice rotations × pure translations (`operationEstimate`, at $\max(\tau,1.0)$ Å) above which a structure is not analysed (`skipped: true`) and the ladder is empty; with mixed sites, only if all three pairing rules of Step 11 are above it |
+| `MAX_SYMMETRY_OPS` | `symmetryModel.js` | `384` | operations | lattice rotations × pure translations (`operationEstimate`, at $\max(\tau, \texttt{tolMax})$) above which a structure is not analysed (`skipped: true`) and the ladder is empty; with mixed sites, only if all three pairing rules of Step 11 are above it |
 | `ALPHA` | `siteFillings.js` | `0.0026997960632602` | probability | divided among multi-site orbits with two or more kinds; in the second search, among all pairs of sites |
 | `EXACT_ATOMS` | `siteFillingChance.js` | `100` | atoms | a kind with at most this many atoms can be summed exactly (Step 11) |
 | `SPARSE_ATOMS` | `siteFillingChance.js` | `300` | atoms | the same on many sites, at least 0.6 per atom (Step 11) |
@@ -4591,7 +4590,7 @@ Problems row, including the refusal of a file that would lose atoms.
   symmetry below its strain and as the higher one above it, and the ladder shows where. The strain
   is measured on the three cell edges; an atom far from the origin of a large cell can be displaced
   more by the same strain than an edge-length figure suggests. There is still no separate knob: the
-  only user-adjustable parameter on this page is $\tau$, set by clicking a ladder brick.
+  user-adjustable parameters are $\tau$, set by clicking a ladder brick, and the ladder's limit, *Max. tolerance*.
 - **The answer is tolerance-dependent by design.** An RMC configuration is disordered; the basis is
   a circular mean over supercell copies, and residual displacements of 0.05–0.5 Å are normal. There
   is no "correct" $\tau$ — the ladder exists precisely because the reported group is a function of
@@ -4606,10 +4605,10 @@ Problems row, including the refusal of a file that would lose atoms.
 - **Minimum image is component-wise.** `cartDist()` rounds each fractional component independently,
   which is exact for orthogonal cells and can over-estimate distances for strongly oblique ones.
 - **Translation dedup radius equals the detection tolerance.** At the ladder's `tolMax = 1.0` Å,
-  distinct translations less than 1 Å apart are merged for *every* rung. On a small cell this can
+  distinct translations less than `tolMax` (1 Å by default) apart are merged for *every* rung. On a small cell this can
   suppress real centering vectors.
 - **The headline pays for the ladder's pass.** The card's headline is walked from the ladder's
-  own 1 Å detection pass (Step 12), so it is exactly the ladder's group at $\tau$, and every τ change
+  own detection pass at `tolMax` (Step 12), so it is exactly the ladder's group at $\tau$, and every τ change
   reruns that pass. A direct `spaceGroupAtTolerance(A, basis, τ)` call without `passTol` runs a
   cheaper pass at $\tau$ and can differ from the ladder at a brick midpoint.
 - **A merged brick shows its loosest rung's operation count.** Merging keeps `from` and takes the
