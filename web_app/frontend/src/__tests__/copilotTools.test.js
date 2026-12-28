@@ -402,16 +402,12 @@ describe('compute_bond_angles: one cut rule with the Workbench, the CN margin (a
         expect(refused(cut)).toBe(true);
         expect(cut.checks[0].text).toMatch(/^Refused: The window cuts the first Se–Ta shell: .*\(shell_bc\.cn_in_window\).* This is the B–C window \(r23_min, r23_max\)\./);
         expect(cut).toEqual(explicit);
-        // The Workbench asks before the run, and the whole shell goes to the B–C window alone.
-        const asked = buildClarifier(runs.demo.props).beforeCall(bondAngles('demo'), args);
+        // The Workbench's question stays with the windows the call gives: B–C only once written out.
+        const ask = (each) => buildClarifier(runs.demo.props).beforeCall(bondAngles('demo'), each);
+        expect(ask(args)).toBeNull();
         const ta = catalogueOf('demo').shell('Se', 'Ta').window;
-        expect(asked.choices[0].apply().args).toEqual({ ...args, r23_min: ta[0], r23_max: ta[1] });
-        // An answer confirms the whole call, so B–C is not asked about where A–B misses its shell: the tool refuses.
-        expect(buildClarifier(runs.demo.props).beforeCall(bondAngles('demo'), { end1: 'Ta', apex: 'Se', end2: 'Se', r12_min: 3.6, r12_max: 4.2 })).toBeNull();
-        // A window picked for A–B is B–C's too while the call gives none; half a B–C window is an error.
-        const [ab, bc] = bondAngles('demo').shellWindows(bondAngles('demo').shellWindows(args)[0].apply([2, 3]));
-        expect([ab.window, bc.window]).toEqual([[2, 3], [2, 3]]);
-        expect(buildClarifier(runs.demo.props).beforeCall(bondAngles('demo'), { ...args, r23_max: 2.6 })).toBeNull();
+        expect(ask(written).choices[0].apply().args).toEqual({ ...args, r23_min: ta[0], r23_max: ta[1] });
+        // Half a B–C window is an error.
         await expect(bondAngles('demo').run({ ...args, r23_max: 2.6 })).rejects.toThrow(/r23_min and r23_max together/);
     });
 

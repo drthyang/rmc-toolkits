@@ -686,8 +686,7 @@ the model's own `ask_user` still works beside it.
   choice is remembered by (centre, partner, window), and a later call with that window runs in the
   chosen one unasked (a model that repeats its cut window every round is asked once); a call
   identical to one already answered from the cache asks nothing. A typed "Other" window goes to the
-  window the question was about (r12 or r23). An answer confirms the whole call, so a second window is
-  put to the user only where the first meets its shell; elsewhere the tool judges the call.
+  window the question was about (r12 or r23).
 - **Not asked:** a question that settles the choice itself — an ideal polyhedron it names that
   exactly one option's CN matches ("…compare them with an ideal octahedron": only the whole Ta–Se
   shell holds 6), the shell it names ("only the first Ta–Se peak" keeps a partial window as the
