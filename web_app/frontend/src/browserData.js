@@ -745,7 +745,8 @@ const TWO_PI = 2 * Math.PI;
  * One average site (a basis row) for each of `centres` ({ referenceNumber, frac }, frac the
  * site's centre in fractions of the unit cell latticeVectors / supercell), from the atoms that
  * `siteOf(atom, at)` gives it (`at`: the atom in that cell, [0,1)³; no index, no site). Each
- * copy's offset from the centre (wrapped to the nearest image) goes to Cartesian Å through the
+ * copy's offset from the centre (wrapped to the image nearest along each axis, or by the whole
+ * cells in `atom.image` where siteOf sets them) goes to Cartesian Å through the
  * unit-cell vectors a_i = L_i / N_i, so the full metric enters:
  *   dr = Σ_i d_i a_i,   dispA = √(⟨|dr|²⟩ − |⟨dr⟩|²)  = √(trace of the Cartesian covariance)
  * (= √(3·U_iso) of the PCA page; the local-distortion signal the AI assistant's run context
@@ -768,7 +769,7 @@ export const averageSites = (centres, atoms, supercell, latticeVectors, siteOf) 
         const df = [0, 0, 0];
         for (let i = 0; i < 3; i++) {
             let d = at[i] - mean[i];
-            d -= Math.round(d);
+            d -= atom.image ? atom.image[i] : Math.round(d);
             df[i] = d;
             for (let k = 0; k < 3; k++) dr[k] += d * unitVectors[i][k];
         }

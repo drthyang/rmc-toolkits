@@ -112,6 +112,9 @@ describe('a set-up cell folded into the true cell gives the sites of the same bo
         expectKnownAnswer(folded, answer);
         expect(describeSymmetry(folded).spaceGroup).toBe('Fm-3m');
         expect(folded.fold).toEqual({ cells: [2, 2, 2], farShare: 0 });
+        // A model is folded once for each division: the card and the Copilot share it.
+        expect(foldStructure(file, [2, 2, 2])).toBe(folded);
+        expect(foldStructure(file, [2, 2, 1])).not.toBe(folded);
     });
 
     it('a swapped element gives a mixed site, a missing atom a partly empty one', () => {
@@ -130,6 +133,18 @@ describe('a set-up cell folded into the true cell gives the sites of the same bo
         const motif = [['Sr', [0.02, 0.97, 0.99]], ['Ti', [0.47, 0.52, 0.55]], ['O', [0.98, 0.49, 0.03]]];
         const { file, answer } = boxes(motif, cell, [2, 1, 3]);
         expectKnownAnswer(foldStructure(file, [2, 1, 3]), answer);
+    });
+
+    it('an atom far from its place goes to the place that is nearest over every image of a hexagonal cell, and is spread from there', () => {
+        // O at the origin and at (½ ½ ½) of a = 3.6, c = 4.8 Å; one atom of the first lies at (0.49 0.51 0): 1.80 Å from the
+        // origin and 2.40 Å from the other place, but 3.06 Å from the image of the origin that is nearest along each axis.
+        const cell = [[3.6, 0, 0], [-1.8, 1.8 * Math.sqrt(3), 0], [0, 0, 4.8]];
+        const { file } = boxes([['O', [0, 0, 0]], ['O', [0.5, 0.5, 0.5]]], cell, [2, 1, 1], { sd: 0 });
+        const moved = { ...file, points: file.points.map((point, k) => (k ? point : { ...point, boxX: 0.49 / 6, boxY: 0.51 / 3 })) };
+        const folded = foldStructure(moved, [2, 1, 1]);
+        expect(folded.basis.map((site) => site.count)).toEqual([54, 54]);
+        expect(folded.fold.farShare).toBeCloseTo(1 / 108, 12);
+        expect(folded.basis[0].dispA).toBeCloseTo(3.6 * Math.sqrt(0.2503 * 53) / 54, 6);
     });
 
     // A hexagonal cell set up as 2 × 2 × 1; 45 % of two of its sites are vacancies, written with the site
@@ -164,18 +179,36 @@ describe('which atoms are laid together (perovskite or rock salt, 2 × 2 × 2, 2
         expect(titanium.dispA).toBeCloseTo(Math.hypot(0.08 * Math.sqrt(3), off * Math.sqrt(7 / 64)), 1);
     });
 
+    // A place that only some parts have, `only` of them: [motif entries, their places].
+    const pair = (one, other, only) => [[...SALT, one, other], (el, m, part) => (m >= 8 && !only(part) ? null : el)];
+    const lithium = [['Li', [0.25, 0.25, 0.25]], ['Li', [0.75, 0.75, 0.75]]];
+    const hydroxyl = [['O', [0.25, 0.25, 0.25]], ['H', [0.25 + 0.96 / 5.6, 0.25, 0.25]]];
+    const hydrogens = [['H', [0.25, 0.25, 0.25]], ['H', [0.25 + 0.76 / 5.6, 0.25, 0.25]]];
+    // The K place of the last row: full but for part 0, where K sits on the first Na site instead.
+    const potassium = [...SALT, ['K', [0.25, 0.25, 0.25]]];
     it.each([
-        ['a site missing in 1 of 8 parts stays, partly empty', SALT, (el, m, part) => (m === 0 && part === 0 ? null : el), ['Na 0.875']],
-        ['a site missing in 5 of 8 parts stays', SALT, (el, m, part) => (m === 0 && part < 5 ? null : el), ['Na 0.375']],
-        ['an atom between the places, in 1 of 8 parts, keeps its own place', between, (el, m, part) => (m === 8 && part !== 3 ? null : el), ['Na 0.125']],
+        ['a site missing in 1 of 8 parts stays, partly empty', SALT, (el, m, part) => (m === 0 && part === 0 ? null : el), 3, ['Na 0.875']],
+        ['a site missing in 5 of 8 parts stays', SALT, (el, m, part) => (m === 0 && part < 5 ? null : el), 3, ['Na 0.375']],
+        ['an atom between the places, in 1 of 8 parts, keeps its own place', between, (el, m, part) => (m === 8 && part !== 3 ? null : el), 4, ['Na 0.125']],
         ['two Na places, each in 4 of 8 parts and 2.4 Å apart, stay two half-full places', between,
-            (el, m, part) => ((m === 0 && part < 4) || (m === 8 && part >= 4) ? null : el), ['Na 0.5', 'Na 0.5']],
+            (el, m, part) => ((m === 0 && part < 4) || (m === 8 && part >= 4) ? null : el), 3, ['Na 0.5', 'Na 0.5']],
         ['a Li atom 0.5 Å from a full Na place, in 1 of 8 parts, keeps its own place', [...SALT, ['Li', [0.09, 0, 0]]],
-            (el, m, part) => (m === 8 && part !== 3 ? null : el), ['Li 0.125']],
-        ['K on a Na site in 1 of 8 parts is a mixed place', SALT, (el, m, part) => (m === 0 && part === 0 ? 'K' : el), ['K 0.125 + Na 0.875']],
-        ['K on a Na site in 4 of 8 parts is a mixed place', SALT, (el, m, part) => (m === 0 && part < 4 ? 'K' : el), ['K 0.5 + Na 0.5']]
-    ])('%s', (name, motif, element, special) => {
-        const others = [...Array(4).fill('Cl 1'), ...Array(motif.length === 9 && special.length === 1 ? 4 : 3).fill('Na 1')];
+            (el, m, part) => (m === 8 && part !== 3 ? null : el), 4, ['Li 0.125']],
+        ['K on a Na site in 1 of 8 parts is a mixed place', SALT, (el, m, part) => (m === 0 && part === 0 ? 'K' : el), 3, ['K 0.125 + Na 0.875']],
+        ['K on a Na site in 4 of 8 parts is a mixed place', SALT, (el, m, part) => (m === 0 && part < 4 ? 'K' : el), 3, ['K 0.5 + Na 0.5']],
+        // Two places are joined far away only when one of them has at least half its sites.
+        ['K on two Na sites, one part each, is two mixed places', SALT, (el, m, part) => (m < 2 && part === m ? 'K' : el), 2,
+            ['K 0.125 + Na 0.875', 'K 0.125 + Na 0.875']],
+        ['Li at two places 4.8 Å apart, both in the same part only, stays two places', ...pair(...lithium, (part) => part === 3), 4, ['Li 0.125', 'Li 0.125']],
+        // Within 1 Å only images of one another in different parts are one place.
+        ['O and H 0.96 Å apart in the same part only stay two places', ...pair(...hydroxyl, (part) => part === 3), 4, ['H 0.125', 'O 0.125']],
+        ['O and H 0.96 Å apart in the same 4 parts stay two places', ...pair(...hydroxyl, (part) => part < 4), 4, ['H 0.5', 'O 0.5']],
+        ['two H sites 0.76 Å apart in the same part only stay two places', ...pair(...hydrogens, (part) => part === 3), 4, ['H 0.125', 'H 0.125']],
+        // The far rule comes last: a swapped K meets its own Na place before the K place 2.4 Å away that has room for it.
+        ['K on a Na site in the one part where the K place is empty is a mixed place', potassium,
+            (el, m, part) => (part === 0 && m === 8 ? null : part === 0 && m === 0 ? 'K' : el), 3, ['K 0.125 + Na 0.875', 'K 0.875']]
+    ])('%s', (name, motif, element, full, special) => {
+        const others = [...Array(4).fill('Cl 1'), ...Array(full).fill('Na 1')];
         expect(places(fold(motif, 5.6, { element })).sort()).toEqual([...others, ...special].sort());
     });
 
@@ -215,6 +248,12 @@ it('1 × 1 × 1 is the model itself; what cannot be folded says why, or is left 
         expect(foldStructure(model, [2, 2, 2])).toBe(model);
         expect(describeSymmetry(model).pointGroup).toMatch(/sites > 2000 limit/);
     }
+    // Too much to measure in a few seconds (2,000 sites that do not repeat in a 60 Å cell, the atoms anywhere): declined, with the reason.
+    let seed = 3;
+    const anywhere = () => [0, 1, 2].map(() => (seed = (seed * 16807) % 2147483647) / 2147483647);
+    const points = Array.from({ length: 20000 }, () => anywhere()).map(([boxX, boxY, boxZ], k) => ({ element: 'Na', referenceNumber: (k % 2000) + 1, boxX, boxY, boxZ }));
+    const scattered = { ...file, latticeVectors: cubic(60), totalAtoms: 20000, points, basis: Array.from({ length: 2000 }, (_, k) => ({ ...file.basis[0], referenceNumber: k + 1, frac: anywhere() })) };
+    expect(foldStructure(scattered, [2, 2, 2]).fold.refused).toBe('too many of its atoms lie far from the places of that cell to lay them all in a few seconds');
     const noSites = { ...file, basis: [] };
     expect(foldStructure(noSites, [2, 2, 2])).toBe(noSites);
 });
