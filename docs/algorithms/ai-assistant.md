@@ -398,6 +398,17 @@ one; then the block names it (`ladder_max_tolerance_A`).
   `symmetry.spaceGroupNumber` is truthy, so a bare symbol such as `"F-43m"` is possible.
 - `point_group`; `n_ops` (order of the space group).
 - `tolerance_A` and `max_residual_A` (2 s.f., Å).
+- `folded_cell` — present only when the card's *Cell repeats* are not 1 × 1 × 1 and the cell was
+  folded (run-dashboard.md, Step 6b). The whole block (group, ladder, sites, noise floor) is then about
+  the smaller cell, and each site's displacement is read from the folded sites, which the orbits index
+  (`symmetry.fold.basis`; `symmetrySites` in `runContext.js`, which the sites question of
+  `clarify.js` reads too). It holds `file_cell_divided_by` (the three repeats),
+  `atoms_past_halfway_share` (the share of atoms farther from their place than halfway to the next
+  place of their element, 2 s.f.) and a `note` saying that every atom was laid on the nearest place of
+  its element, that a pattern between the parts counts as displacement or as a mixed or partly empty
+  site, and that the other blocks and every tool, `detect_symmetry` and `measure_symmetry_lowering`
+  included, use the file's cell. While the atoms are still being read, or where the cell cannot be
+  folded, the block is the "not analysed" one, and its `note` says that the cell is not divided and why.
 - `note` — present only for a structure the finder did **not analyse** (over the 2000-site cap or
   the 384-operation budget): the finder's `reason`, so the model reads why instead of a bare
   "not analysed". Since 0.6.0 `space_group` carries no `(No. N)` when the card shows a crystal class
