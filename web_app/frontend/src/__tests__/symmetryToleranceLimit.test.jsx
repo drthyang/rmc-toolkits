@@ -64,3 +64,18 @@ it('a tighter limit analyses a cell that 1 Å leaves out: headline, ladder, CIF 
     expect(run.view.toleranceA).toBe(0.1);   // a pick above the limit reads as the limit
     expect(run.props.symmetry).toMatchObject({ spaceGroup: 'P1', toleranceMaxA: 0.1, ladder });
 });
+
+const cubic = (box, edge) => ({ ...box, latticeVectors: [[edge, 0, 0], [0, edge, 0], [0, 0, edge]] });
+
+it('a looser limit declines a box, and never lowers the group at the same pick or blocks the page', () => {
+    const grid = [...Array(27)].map((_, n) => [Math.floor(n / 9), Math.floor(n / 3) % 3, n % 3].map((v) => [0, 3.7, 6.2][v] / 9.9));
+    const mixed = cubic(fillingBox(grid, grid.map((_, n) => (n === 1 ? { Cu: 13, Ni: 14 } : { Cu: 14, Ni: 13 })), { n: 3 }), 29.7);
+    expect(describeSymmetry(mixed, 0.2, 1).spaceGroup).toBe('Pm-3m');
+    expect(describeSymmetry(mixed, 0.2, 1.5).spaceGroup).toBe('not analysed');
+    let seed = 1;
+    const offset = () => 2 * (seed = seed * 16807 % 2147483647) / 2147483647 - 1;
+    const loose = [...Array(125)].map((_, n) => [Math.floor(n / 25), Math.floor(n / 5) % 5, n % 5].map((v) => ((v * 3.5 + offset()) / 17.5 + 1) % 1));
+    const noisy = cubic(fillingBox(loose, Array(125).fill({ Cu: 1 }), { n: 1 }), 17.5);
+    expect(describeSymmetry(noisy, 0.2, 1).spaceGroup).toBe('P1');
+    expect(describeSymmetry(noisy, 0.2, 1.5).reason).toMatch(/Set a smaller Max\. tolerance/);
+});

@@ -5,5 +5,6 @@
   across pages and Live Data saves, and returns to 1 Å when another run opens.
 - A smaller limit can bring a cell that was "not analysed" (too many translations) within reach. With
   a large one, towards the distance between neighbouring atoms, different sites can be taken for one
-  another, or the cell is "not analysed"; the reason given now names that case.
+  another, or the cell is "not analysed"; the reason given now names that case. A search that would
+  block the page for longer than a few seconds is not started; the card then asks for a smaller limit.
 - The Copilot's own `detect_symmetry` and `measure_symmetry_lowering` still search with a 1 Å limit.

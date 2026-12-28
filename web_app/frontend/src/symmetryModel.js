@@ -63,16 +63,23 @@ const notAnalysed = (subtitle, reason) => ({
   orbits: [],
 });
 
+/** Most site pairs one search above LADDER_TOL_MAX may compare (about 2 s). */
+const MAX_SYMMETRY_WORK = 5e7;
+
 /**
  * How the finder pairs sites, by the operation budget at the loosest tolerance `tol`: the first of pairRules within it. A few swapped atoms let every site
  * share an element, which can multiply the candidates; the next rule leaves out pairs with
- * clearly different fillings, and the last pairs sites of one name only.
+ * clearly different fillings, and the last pairs sites of one name only. Above LADDER_TOL_MAX
+ * the rule stays the one of LADDER_TOL_MAX, so a looser limit declines a box, never lowers its group.
  */
 function chooseRule(A, basis, tol, N) {
+  const estimate = (at, allow, maxWork) => operationEstimate(A, basis, Math.max(at, 1e-3), MAX_SYMMETRY_OPS, allow, maxWork);
   let budget;
   for (const allow of pairRules(basis, N)) {
-    budget = operationEstimate(A, basis, Math.max(tol, 1e-3), MAX_SYMMETRY_OPS, allow);
-    if (!budget.exceeds) return { allow };
+    budget = estimate(Math.min(tol, LADDER_TOL_MAX), allow);
+    if (budget.exceeds) continue;
+    if (tol > LADDER_TOL_MAX) budget = estimate(tol, allow, MAX_SYMMETRY_WORK);
+    return budget.exceeds ? { budget } : { allow };
   }
   return { budget };
 }
@@ -156,6 +163,11 @@ export function analyseSymmetry(structure, tol = 0.2, tolMax = LADDER_TOL_MAX) {
   const { allow, budget } = chooseRule(A, basis, loosest, N);
   if (budget) {
     const t = budget.translations;
+    if (budget.operations <= MAX_SYMMETRY_OPS) {
+      return notAnalysed(`max. tolerance ${loosest} Å too loose`,
+        `Within ${loosest} Å each site has so many possible partners that the search would block the page. `
+        + 'Set a smaller Max. tolerance.');
+    }
     return notAnalysed(`≥ ${t} translations per cell`,
       `At least ${t} pure translations map the average structure onto itself within `
       + `${loosest} Å: the cell is a supercell of the structure's repeat unit (check the .rmc6f `

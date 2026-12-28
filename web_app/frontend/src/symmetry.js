@@ -224,6 +224,7 @@ function partnerIndex(basis, A, radius, allow = null) {
   return {
     partners,
     allowed,
+    work: 0,   // site pairs compared so far (matchImages)
     near(site, p) {
       const cells = cellsOf.get(site);
       if (oneCell) return cells[0];
@@ -251,7 +252,9 @@ function matchImages(R, t, basis, index, A, radius) {
     img[0] += t[0]; img[1] += t[1]; img[2] += t[2];
     let best = Infinity;
     let bestD = null;
-    for (const o of index.near(s, img)) {
+    const near = index.near(s, img);
+    index.work += near.length;
+    for (const o of near) {
       const { d, dist } = offset(img, o.frac, A);
       if (dist < best) { best = dist; bestD = d; }
     }
@@ -354,10 +357,10 @@ function detectOperations(A, basis, tol, latticeTol, pointOps = latticeCandidate
       const residual = Math.max(op.residual, strain);
       ops.push({ R, t: op.t, residual });
       if (residual > maxResidual) maxResidual = residual;
-      if (ops.length >= maxOps) return { ops, maxResidual };
+      if (ops.length >= maxOps) return { ops, maxResidual, work: index.work };
     }
   }
-  return { ops, maxResidual };
+  return { ops, maxResidual, work: index.work };
 }
 
 // Order-independent tie-break for operations of equal residual.
@@ -372,18 +375,20 @@ const translationKey = (t) => t.map(v => Math.round(wrap01(v) * 1e6) % 1e6).join
  * 192 (F centring); far more means the cell is a supercell of the structure's repeat
  * unit. Counting stops once rotations × translations exceeds `limit` (then `exceeds` is
  * true and `translations` is a lower bound), so declining a large box stays cheap.
+ * `maxWork` bounds the site pairs the whole pass would compare: rotations × those of the
+ * identity's own search.
  *
  * @returns {{ translations:number, rotations:number, operations:number, exceeds:boolean }}
  */
-export function operationEstimate(A, basis, tol, limit = Infinity, allow = null) {
+export function operationEstimate(A, basis, tol, limit = Infinity, allow = null, maxWork = Infinity) {
   if (!basis || !basis.length) return { translations: 0, rotations: 0, operations: 0, exceeds: false };
   const rotations = latticeCandidates(A, tol).length;
   if (!rotations) return { translations: 0, rotations: 0, operations: 0, exceeds: false };
   const identity = [{ R: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], strain: 0 }];
   const cap = Number.isFinite(limit) ? Math.floor(limit / rotations) + 1 : Infinity;
-  const translations = detectOperations(A, basis, tol, tol, identity, cap, allow).ops.length;
+  const { ops: { length: translations }, work } = detectOperations(A, basis, tol, tol, identity, cap, allow);
   const operations = translations * rotations;
-  return { translations, rotations, operations, exceeds: operations > limit };
+  return { translations, rotations, operations, exceeds: operations > limit || work * rotations > maxWork };
 }
 
 /* ── group closure ───────────────────────────────────────────────────────────
