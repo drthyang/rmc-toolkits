@@ -1172,17 +1172,16 @@ const lessReading = ({ width, pattern }) => ({
             ? `, yet ${pattern}: a correlated shape distortion whose amplitude the independent-atom null already holds (split or disordered sites).`
             : ', and there is no correlated shape distortion on top.')
 });
-const nullSpread = ({ width, bar }) => `(${width.null} Å; change ${round(width.change * 100, 2)} %, z = ${width.z}; `
-    + `above chance only beyond ${bar.change * 100} % and z = ${round(bar.z, 2)})`;
+const edgeSpread = ({ width, spread: { change, z, bar } }, scope = '') => `edge spread (${width.obs} Å) ${z == null ? 'could not be tested'
+    : `matches the shuffle null ${scope}(${width.null} Å; change ${round(change * 100, 3)} %, z = ${width.z}; above chance only beyond ${bar.change * 100} % and z = ${round(bar.z, 2)})`}`;
 const patternReading = (context) => (context.less ? lessReading(context) : {
     level: 'ok',
-    text: `The edge spread (${context.width.obs} Å) matches the shuffle null ${SIZE_TEXT} ${nullSpread(context)}, `
-        + `but the pattern does not: ${context.pattern}. A correlated shape distortion whose amplitude the sites' own displacements already hold.`
+    text: `The ${edgeSpread(context, `${SIZE_TEXT} `)}, `
+        + `but the pattern stands out: ${context.pattern}. A correlated shape distortion whose amplitude the sites' own displacements already hold.`
 });
 const noDistortion = (context) => ({
     level: 'ok',
-    text: `No cluster shape distortion beyond independent atoms ${SIZE_TEXT}: the edge spread (${context.width.obs} Å) matches the shuffle null `
-        + `${nullSpread(context)}.`
+    text: `No cluster shape distortion beyond independent atoms ${SIZE_TEXT}: the ${edgeSpread(context)}.`
 });
 // A cluster with one edge (a dimer) has no edge spread: its shape reading, whatever `distorted` says.
 const singleEdgeReading = ({ kind, pattern }) => ({
@@ -1536,7 +1535,7 @@ export const summarizeClusters = (payload) => {
     const context = {
         element, lo, hi, payload, data, verdict, kind, pattern,
         width: data.local.ladder_width_A,
-        bar: verdict.distorted.evidence.find(({ statistic }) => statistic === 'ladderWidth').bar,
+        spread: verdict.distorted.evidence.find(({ statistic }) => statistic === 'ladderWidth'),
         breathing: data.local.breathing_sd_A,
         trig: data.local.tetrahedral_modes?.t2_trigonality,
         ideal: data.average_structure,

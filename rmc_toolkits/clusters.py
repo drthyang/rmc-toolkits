@@ -770,7 +770,7 @@ def cluster_distortion_from_file(path: str, element: str, rmin: float, rmax: flo
 #: effect size clear these: with thousands of clusters a 1 % effect reaches
 #: z > 3 and still means nothing physically. "distorted" asks more (cluster_verdict).
 CLUSTER_Z = 3
-TIE = 1e-12  # a value on its bar clears it, whichever way its last digits rounded
+TIE = 3e-14  # a value on its bar clears it, whichever way its last digits rounded
 #: Relative change (observed / null - 1) of a width or an rms.
 CLUSTER_EFFECT = 0.05
 #: Change (observed - null) of the tetrahedral T2 trigonality (range 1/3 to 1).
@@ -853,13 +853,8 @@ def evidence_clears(record: dict) -> bool:
         value = record.get(field)
         if value is None:
             return False
-        if side == "above":
-            passed = value > threshold if strict else value >= threshold - TIE
-        elif side == "below":
-            passed = value < -threshold if strict else value <= TIE - threshold
-        else:
-            passed = abs(value) > threshold if strict else abs(value) >= threshold - TIE
-        if not passed:
+        margin = (value if side == "above" else -value if side == "below" else abs(value)) - threshold
+        if not (margin > 0 if strict else margin >= -TIE):
             return False
     return True
 

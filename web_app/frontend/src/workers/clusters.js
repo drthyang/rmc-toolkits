@@ -753,7 +753,7 @@ export const clusterDistortion = (parsed, element, [rmin, rmax], { shuffles = DE
 
 /** A cluster statistic departs from its null only when both its z and its effect size clear these. */
 export const CLUSTER_Z = 3;
-const TIE = 1e-12; // a value on its bar clears it, whichever way its last digits rounded
+const TIE = 3e-14; // a value on its bar clears it, whichever way its last digits rounded
 /** Relative change (observed / null − 1) of a width or an rms. */
 export const CLUSTER_EFFECT = 0.05;
 /** Change (observed − null) of the tetrahedral T2 trigonality (range 1/3 to 1). */
@@ -819,9 +819,8 @@ export const evidenceClears = (record) => {
     return entries.every(([field, threshold]) => {
         const value = record[field];
         if (value == null) return false;
-        if (record.side === 'above') return strict ? value > threshold : value >= threshold - TIE;
-        if (record.side === 'below') return strict ? value < -threshold : value <= TIE - threshold;
-        return strict ? Math.abs(value) > threshold : Math.abs(value) >= threshold - TIE;
+        const margin = (record.side === 'above' ? value : record.side === 'below' ? -value : Math.abs(value)) - threshold;
+        return strict ? margin > 0 : margin >= -TIE;
     });
 };
 
