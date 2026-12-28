@@ -31,7 +31,7 @@ import {
 } from './browserData';
 import { serverConfiguration, withReadModel } from './modelFile';
 import { beginListing, listFolder, retryFailedReads } from './serverReads';
-import { SymTolContext, useRunTolerance } from './symTolContext';
+import { SymTolContext, useEveryAtom, useRunTolerance } from './symTolContext';
 import { NO_FOLD } from './cellFold';
 import {
   Hint, IconButton, IssueScope, IssueStoreProvider, IssueWatcher, PageIssues, Segmented, SegmentedButton
@@ -197,7 +197,11 @@ function App() {
   const symTolState = useRunTolerance(runKey, DEFAULT_VIEW.toleranceA);
   const symTolMaxState = useRunTolerance(runKey, DEFAULT_VIEW.toleranceMaxA);
   const foldCellsState = useRunTolerance(runKey, NO_FOLD);
-  const symTolContext = useMemo(() => [...symTolState, ...symTolMaxState, ...foldCellsState], [symTolState, symTolMaxState, foldCellsState]);
+  const everyAtom = useEveryAtom({
+    directory: currentDirectory, localRun, structure: dashboardRun?.structure, wanted: foldCellsState[0] !== NO_FOLD
+  });
+  const symTolContext = useMemo(() => [...symTolState, ...symTolMaxState, ...foldCellsState, everyAtom],
+    [symTolState, symTolMaxState, foldCellsState, everyAtom]);
   // The run as the AI Copilot sees it (copilotRun.js, through its browser
   // adapter useCopilotRun.js): CopilotChat's eight run props, and the
   // analyses it may run, which compute through the same engines as the pages
@@ -209,6 +213,7 @@ function App() {
     // Without a Dashboard on screen, what it last published is a closed run's.
     dashboard: firstScreen ? null : dashboardRun,
     view: { toleranceA: symTolState[0], toleranceMaxA: symTolMaxState[0], foldCells: foldCellsState[0], pcaSites, liveData: watchFiles },
+    everyAtom,
     enabled: copilotOpened,
   });
   const { plotFiles: copilotPlotFiles, rValueFile: copilotRValueFile, symmetry: copilotSymmetry } = copilotRun.props;

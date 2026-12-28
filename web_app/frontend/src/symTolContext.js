@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Tsung-Han Yang
 
-import { createContext, useCallback, useMemo, useState } from 'react';
+import { createContext, useCallback, useEffect, useMemo, useState } from 'react';
+import axios from 'axios';
+import API_BASE_URL from './api';
+import { structureFromRmc6f } from './browserData';
 
 // Shared symmetry-detection tolerance so the "Detected SG" ladder selection is
 // kept when switching between the Dashboard and KDE/3D pages (both keep their
 // ModelSummary mounted). Value is
-// [symTol, setSymTol, tolMax, setTolMax, foldCells, setFoldCells], tolMax the loosest
-// tolerance of the ladder and foldCells the cell repeats (cellFold.js);
+// [symTol, setSymTol, tolMax, setTolMax, foldCells, setFoldCells, everyAtom], tolMax the loosest
+// tolerance of the ladder, foldCells the cell repeats (cellFold.js) and everyAtom useEveryAtom's;
 // null when no provider is present, so ModelSummary can fall back to local state.
 export const SymTolContext = createContext(null);
 
@@ -30,4 +33,24 @@ export const useRunTolerance = (runKey, initial) => {
         value: typeof next === 'function' ? next(current.value) : next
     })), []);
     return useMemo(() => [value, setValue], [value, setValue]);
+};
+
+/**
+ * The open model read once more with every atom in its `points`, while `wanted` (the cell
+ * repeats are not 1 × 1 × 1: cellFold.js folds atom by atom), from the run's own file or from
+ * Flask. `structure` is the model on screen, read again whenever it changes; null until then.
+ */
+export const useEveryAtom = ({ directory, localRun, structure, wanted }) => {
+    const [read, setRead] = useState(null);
+    const file = localRun?.structureFile;
+    useEffect(() => {
+        if (!wanted || !structure) return undefined;
+        let current = true;
+        const reading = file
+            ? file.sourceFile.text().then((text) => structureFromRmc6f({ ...file, text }, Infinity))
+            : axios.get(`${API_BASE_URL}/api/structure`, { params: { dir: directory || '.' } }).then((response) => response.data);
+        reading.then((model) => current && setRead(model), () => current && setRead(null));
+        return () => { current = false; };
+    }, [directory, file, structure, wanted]);
+    return wanted && read?.source === structure?.source ? read : null;
 };

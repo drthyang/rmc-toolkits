@@ -121,8 +121,8 @@ export const runLadder = (structure, ladder, toleranceMaxA) => (
  * before /api/structure sent one, before load) or no result. A server folder
  * above the finder's site cap sends only the count (`basisOmitted`): its card
  * is the 'not analysed' one the browser shows for the same files. Of a folded
- * structure (cellFold.js) it also carries `fold`: the division, the largest
- * distance laid together and the folded sites, which its orbits' `members` index.
+ * structure (cellFold.js) it also carries `fold`: the division, the share of atoms
+ * past halfway to the next place and the folded sites, which its orbits' `members` index.
  */
 export const runSymmetry = (structure, toleranceA, ladder, toleranceMaxA) => {
     if (!structure?.basis?.length && !structure?.basisOmitted) return null;

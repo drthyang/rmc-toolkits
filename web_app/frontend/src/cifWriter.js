@@ -153,10 +153,8 @@ export function writeCif(model, { dataName = 'rmc_average', date = null, tolRang
   const box = p.supercell ? `, supercell ${p.supercell.join('x')}` : '';
   const atoms = Number.isFinite(p.atoms) ? `${p.atoms} atoms, ` : '';
   comment(`Source: ${source} (${atoms}${p.sites} reference sites${box}).`);
-  if (p.fold) {
-    comment(`  Its unit cell was divided by ${p.fold.cells.join(' x ')} first (sites laid together from up to ${fixed(p.fold.maxDistanceA, 3)} A`
-      + ' away): the sites, the supercell and "the .rmc6f unit cell" here are the smaller cell\'s.');
-  }
+  // A folded structure (cellFold.js): the lines below name the smaller cell.
+  if (p.fold) comment(`  Its unit cell was divided by ${p.fold.cells.join(' x ')} first, atom by atom: sites, supercell and ".rmc6f unit cell" here are the smaller cell's.`);
   const range = tolRange ? `holds from ${fixed(tolRange[0], 3)} to ${fixed(tolRange[1], 3)} A on the tolerance ladder; ` : '';
   const residual = Number.isFinite(p.maxResidual) ? `, worst residual ${fixed(p.maxResidual, 3)} A` : '';
   comment(`Space group: ${spaceGroup.label}${spaceGroup.number ? ` (No. ${spaceGroup.number})` : ''}; ${range}`

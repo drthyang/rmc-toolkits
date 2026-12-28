@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Tsung-Han Yang
 
-// The average structure folded on into the true cell, for a box that was set up with a
+// The structure folded on into the true cell, atom by atom, for a box that was set up with a
 // supercell (2 × 2 × 2, say) as its "unit cell": what the Detected SG card and the Copilot's
 // symmetry block read when the card's cell repeats are not 1 × 1 × 1.
 
-import { wrapTidy } from './averageStructure.js';
-import { orbitElement, totals, withSiteCounts } from './siteFillings.js';
-import { inv3, metricTensor, reduceBasis } from './symmetry.js';
-import { MAX_SYMMETRY_SITES, conventionalCell } from './symmetryModel.js';
+import { averageSites } from './browserData.js';
+import { conventionalCell } from './symmetryModel.js';
 
 /** The cell as the file gives it, and the range of a repeat along one axis. */
 export const NO_FOLD = Object.freeze([1, 1, 1]);
@@ -18,113 +16,99 @@ export const FOLD_RANGE = Object.freeze([1, 8]);
 export const isFold = (cells) => Array.isArray(cells) && cells.length === 3
   && cells.every((n) => Number.isInteger(n) && n >= FOLD_RANGE[0] && n <= FOLD_RANGE[1]);
 
-/** Sites closer than this (Å) are paired before the rest is compared: it saves time, and changes no result. */
-const CLOSE_A = 1;
+/** Sites that lie within this (Å) of one another in the small cell are one place. */
+const SAME_PLACE_A = 1;
+/** How often every atom is laid on its nearest place and the places are averaged again. */
+const PASSES = 5;
+/** From this share of atoms beyond halfway to the next place on, the card says so. */
+const FAR_SHARE = 0.01;
 
-const rowTimes = (x, M) => [0, 1, 2].map((q) => x[0] * M[0][q] + x[1] * M[1][q] + x[2] * M[2][q]);
+/** What the card says of a fold whose places take each other's atoms, or null. */
+export const farNote = (fold) => (fold?.farShare >= FAR_SHARE
+  ? `${(100 * fold.farShare).toFixed(1)} % of the atoms lie more than halfway to the next place of their element: `
+    + 'a place then takes some of its neighbour\'s atoms, so counts and U are uncertain by about that much.'
+  : null);
+
+const wrap = (x) => x - Math.floor(x);
 
 /**
- * `structure` with its cell divided by `cells` = [n₁, n₂, n₃], the average sites of the
- * n₁n₂n₃ parts laid together. A place of the small cell takes at most one site from each
- * part: the closest pairs first (nearest image; at one distance the same main element
- * first), whatever the distance and the order of the sites. A site whose part its place
- * already holds stays a place of its own, and a part a place lacks counts as empty.
- * Returns { source, totalAtoms, latticeVectors, supercell, basis, fold: { cells,
- * maxDistanceA } }: basis rows as structureFromRmc6f's, from the pooled atoms (`frac` is
- * their mean, `referenceNumber` the lowest one laid on the place), maxDistanceA the
- * largest distance (Å) of a site from its place. 1 × 1 × 1 gives `structure` itself; one
- * without its sites, or with more than the finder reads, comes back with fold.refused.
+ * `structure` with its cell divided by `cells` = [n₁, n₂, n₃]; `everyAtom` is the same model
+ * read with every atom in `points`, where `structure` holds a sample. The places of the small
+ * cell start from the file's average sites, joined closest first by three rules in turn:
+ * sites within SAME_PLACE_A that share an element; a place less than half full with the
+ * nearest place of its element that has room for it (one atom per small cell), however far;
+ * places within SAME_PLACE_A that share no element, if there is room. Then each atom goes
+ * to the nearest place where its element occurs, however far, the places are averaged again
+ * (PASSES times), and a place no atom came to is dropped. Returns the model's source,
+ * totalAtoms and latticeVectors with the small cell's supercell, basis (rows as
+ * structureFromRmc6f's, `referenceNumber` the lowest site number of the place) and fold:
+ * { cells, farShare }, the share of atoms farther from their place than halfway to the next
+ * place that shares an element. 1 × 1 × 1 gives `structure` itself; a model that cannot be
+ * folded comes back with fold: { cells, refused }, the reason in a few words.
  */
-export function foldStructure(structure, cells = NO_FOLD) {
-  const parts = cells[0] * cells[1] * cells[2];
-  if (parts === 1 || !structure) return structure;
-  const rows = structure.basis?.length ?? 0;
-  if (!rows || rows > MAX_SYMMETRY_SITES) {
-    return { ...structure, fold: { cells, refused: `The cell is not divided: that takes its average sites, at most ${MAX_SYMMETRY_SITES} of them.` } };
-  }
-  const { source, totalAtoms, latticeVectors } = structure;
-  const folded = { source, totalAtoms, latticeVectors, supercell: structure.supercell.map((n, i) => n * cells[i]) };
-  const A = conventionalCell(folded);
-  const N = structure.supercell.reduce((n, v) => n * v, 1);
-  // Positions in the small cell, in an order the file's does not decide.
-  const sites = structure.basis.map((row) => {
-    const site = withSiteCounts(row, N);
-    return { site, x: (site.mean ?? site.frac).map((v, i) => v * cells[i]) };
-  }).sort((p, q) => p.x[0] - q.x[0] || p.x[1] - q.x[1] || p.x[2] - q.x[2] || (p.site.el > q.site.el) - (p.site.el < q.site.el));
-
-  // The nearest image of a difference d, as { e, length }: the rounded one where it is shorter than
-  // `near`, half the smallest spacing of the cell's planes; else, if `far`, the shortest of those
-  // one cell either way in a reduced basis (rows M·A), which holds it for an oblique cell too.
-  const Ai = inv3(A);
-  const near = 0.5 / Math.max(...[0, 1, 2].map((q) => Math.hypot(Ai[0][q], Ai[1][q], Ai[2][q])));
-  const M = reduceBasis(A);
-  const Mi = inv3(M);
-  const Ar = M.map((row) => rowTimes(row, A));
-  const nearest = (d, far) => {
-    const e = d.map((v) => v - Math.round(v));
-    let best = { e, length: Math.hypot(...rowTimes(e, A)) };
-    if (best.length < near || !far) return best;
-    const f = rowTimes(d, Mi).map((v) => v - Math.round(v));
-    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) {
-      const image = [f[0] + a, f[1] + b, f[2] + c];
-      const length = Math.hypot(...rowTimes(image, Ar));
-      if (length < best.length) best = { e: rowTimes(image, M), length };
-    }
-    return best;
+export function foldStructure(structure, cells = NO_FOLD, everyAtom = null) {
+  if (cells.every((n) => n === 1) || !structure) return structure;
+  const model = everyAtom?.source === structure.source ? everyAtom : structure;
+  const refused = !model.basis?.length ? 'the model has no average sites'
+    : model.points?.length !== model.totalAtoms && 'waiting for every atom (the page reads up to 1,000,000)';
+  if (refused) return { ...structure, fold: { cells, refused } };
+  const { source, totalAtoms, latticeVectors } = model;
+  const supercell = model.supercell.map((n, i) => n * cells[i]);
+  const A = conventionalCell({ latticeVectors, supercell });
+  const distance = (x, y) => {
+    const d = x.map((v, i) => v - y[i] - Math.round(v - y[i]));
+    return Math.hypot(...[0, 1, 2].map((k) => d[0] * A[0][k] + d[1] * A[1][k] + d[2] * A[2][k]));
   };
 
-  // A place lists its sites; cell[k] is the small cell that site k lies in, counted from its place.
-  const place = sites.map((_, k) => [k]);
-  const cell = sites.map(() => [0, 0, 0]);
-  const part = (k) => k.map((v, q) => ((v % cells[q]) + cells[q]) % cells[q]).join();
-  // The close pairs first, then every pair of the sites whose place still lacks a part: a full
-  // place takes no site, so this is the order of all pairs by distance, without listing them all.
-  let open = sites.map((_, k) => k);
-  for (const reach of [Math.min(CLOSE_A, near), Infinity]) {
+  // The first places: the sites laid into the small cell, in an order the file's does not decide.
+  let places = model.basis.map(({ referenceNumber, frac, count, elementCounts }) => ({
+    referenceNumber, frac: frac.map((v, i) => wrap(v * cells[i])), count, elements: new Set(Object.keys(elementCounts)),
+  })).sort((p, q) => p.frac[0] - q.frac[0] || p.frac[1] - q.frac[1] || p.frac[2] - q.frac[2]);
+  const room = supercell[0] * supercell[1] * supercell[2];
+  const shares = (p, q) => [...q.elements].some((el) => p.elements.has(el));
+  const hasRoom = (p, q) => p.count + q.count <= room;
+  for (const [reach, joins] of [
+    [SAME_PLACE_A, shares],
+    [Infinity, (p, q) => shares(p, q) && hasRoom(p, q) && Math.min(p.count, q.count) < room / 2],
+    [SAME_PLACE_A, (p, q) => !shares(p, q) && hasRoom(p, q)],
+  ]) {
     const pairs = [];
-    for (const i of open) for (const j of open) {
-      if (j >= i) continue;
-      const d = sites[i].x.map((v, q) => v - sites[j].x[q]);
-      const { e, length } = nearest(d, reach === Infinity);
-      if (length >= reach) continue;
-      // Site i lies `shift` small cells from the image of j nearest to it: the parts between them.
-      pairs.push({ i, j, shift: d.map((v, q) => Math.round(v - e[q])), length: Math.round(length * 1e6), other: sites[i].site.el !== sites[j].site.el });
+    places.forEach((p, i) => places.slice(0, i).forEach((q) => {
+      const length = distance(p.frac, q.frac);
+      if (length < reach) pairs.push({ p, q, length });
+    }));
+    // A joined place leads to the place that took it.
+    const taken = new Map();
+    const now = (p) => (taken.has(p) ? now(taken.get(p)) : p);
+    for (const pair of pairs.sort((x, y) => x.length - y.length)) {
+      const [p, q] = [now(pair.p), now(pair.q)].sort((x, y) => y.count - x.count);
+      if (p === q || !joins(p, q)) continue;
+      p.count += q.count;
+      p.referenceNumber = Math.min(p.referenceNumber, q.referenceNumber);
+      q.elements.forEach((el) => p.elements.add(el));
+      taken.set(q, p);
     }
-    pairs.sort((p, q) => p.length - q.length || p.other - q.other || p.i - q.i || p.j - q.j);
-    for (const { i, j, shift } of pairs) {
-      const [g, h] = [place[i], place[j]];
-      if (g === h || g.length + h.length > parts) continue;
-      const moved = h.map((k) => cell[k].map((v, q) => v + cell[i][q] - shift[q] - cell[j][q]));
-      const held = new Set(g.map((k) => part(cell[k])));
-      if (moved.some((k) => held.has(part(k)))) continue;
-      h.forEach((k, m) => { cell[k] = moved[m]; place[k] = g; });
-      g.push(...h);
-    }
-    open = open.filter((k) => place[k].length < parts);
+    places = places.filter((p) => !taken.has(p));
   }
 
-  const G = metricTensor(A);
-  let maxDistanceA = 0;
-  const basis = [...new Set(place)].map((members) => {
-    const laid = members.map((k) => ({ ...sites[k].site, at: sites[k].x.map((v, q) => v - cell[k][q]) }));
-    const count = laid.reduce((n, s) => n + s.count, 0);
-    const mean = [0, 1, 2].map((q) => laid.reduce((sum, s) => sum + s.count * s.at[q], 0) / count);
-    // Each site's own covariance (in the small cell's fractions) and its offset from the pooled mean.
-    const covFrac = [0, 1, 2].map((p) => [0, 1, 2].map((q) => laid.reduce((sum, s) => sum + s.count
-      * ((s.covFrac?.[p][q] ?? 0) * cells[p] * cells[q] + (s.at[p] - mean[p]) * (s.at[q] - mean[q])), 0) / count));
-    for (const s of laid) maxDistanceA = Math.max(maxDistanceA, Math.hypot(...rowTimes(s.at.map((v, q) => v - mean[q]), A)));
-    const frac = mean.map(wrapTidy);
-    return {
-      el: orbitElement(laid),
-      referenceNumber: Math.min(...laid.map((s) => s.referenceNumber)),
-      frac,
-      mean: frac,
-      covFrac,
-      // √ of the Cartesian covariance's trace, as the file's rows have it.
-      dispA: Math.sqrt(covFrac.reduce((sum, row, p) => sum + row.reduce((s, v, q) => s + v * G[p][q], 0), 0)),
-      count,
-      elementCounts: totals(laid.map((s) => s.elementCounts)),
-    };
-  }).sort((p, q) => p.referenceNumber - q.referenceNumber);
-  return { ...folded, basis, fold: { cells, maxDistanceA } };
+  const atoms = model.points.map((p) => ({ element: p.element, coords: [p.boxX, p.boxY, p.boxZ] }));
+  let basis;
+  let far;
+  for (let pass = 0; pass < PASSES; pass++) {
+    const halfway = places.map((p) => Math.min(...places.filter((q) => q !== p && shares(p, q)).map((q) => distance(p.frac, q.frac) / 2)));
+    far = 0;
+    const rows = averageSites(places, atoms, supercell, latticeVectors, ({ element }, at) => {
+      let nearest;
+      let length = Infinity;
+      places.forEach((place, k) => {
+        const d = place.elements.has(element) ? distance(at, place.frac) : Infinity;
+        if (d < length) { nearest = k; length = d; }
+      });
+      if (length > halfway[nearest]) far += 1;
+      return nearest;
+    });
+    basis = rows.filter((row) => row.count);
+    places = places.filter((_, k) => rows[k].count).map((place, k) => ({ ...place, frac: basis[k].mean.map(wrap) }));
+  }
+  return { source, totalAtoms, latticeVectors, supercell, basis, fold: { cells, farShare: far / atoms.length } };
 }

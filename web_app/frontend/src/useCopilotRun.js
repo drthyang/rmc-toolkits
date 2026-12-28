@@ -120,9 +120,9 @@ const useRunSettings = ({ localRun, enabled }) => {
  * goes whole to CopilotChat. `directory` and `localRun` are App's open run,
  * `dashboard` what the Dashboard publishes (or null), `view` the state on
  * screen ({ toleranceA, toleranceMaxA, foldCells, pcaSites, liveData }; hiddenPlots come from the
- * Dashboard), `enabled` whether the Copilot has been opened.
+ * Dashboard), `everyAtom` the model with every atom (useEveryAtom), `enabled` whether the Copilot has been opened.
  */
-export default function useCopilotRun({ directory, localRun, dashboard = null, view = DEFAULT_VIEW, enabled = false }) {
+export default function useCopilotRun({ directory, localRun, dashboard = null, view = DEFAULT_VIEW, everyAtom = null, enabled = false }) {
     const engine = useRunEngine({ directory, localRun });
     const settings = useRunSettings({ localRun, enabled });
     // check_ripples' source: a browser-loaded run's own files (every picked
@@ -150,7 +150,7 @@ export default function useCopilotRun({ directory, localRun, dashboard = null, v
         [toleranceA, toleranceMaxA, foldCells, hiddenPlots, pcaSites, liveData, ladder]
     );
     // What the Detected SG card analyses: the structure in the cell its cell repeats give.
-    const folded = useMemo(() => foldStructure(structure, foldCells), [structure, foldCells]);
+    const folded = useMemo(() => foldStructure(structure, foldCells, everyAtom), [structure, foldCells, everyAtom]);
     const plotFiles = useMemo(() => runPlotFiles(files, structurePath), [files, structurePath]);
     const rValueFile = useMemo(() => runRValueFile(plotFiles, hiddenPlots, structurePath), [plotFiles, hiddenPlots, structurePath]);
     const ladderList = useMemo(

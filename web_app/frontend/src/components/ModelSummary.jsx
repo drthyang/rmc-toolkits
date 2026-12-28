@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Tsung-Han Yang
 
 import React, { useContext, useMemo, useState } from 'react';
-import { FOLD_RANGE, foldStructure, NO_FOLD } from '../cellFold';
+import { farNote, FOLD_RANGE, foldStructure, NO_FOLD } from '../cellFold';
 import { conventionalCell, describeSymmetry, LADDER_TOL_MAX, LADDER_TOL_RANGE, toleranceLadder } from '../symmetryModel';
 import { fillingNotes, fillingHelp } from '../siteFillingText';
 import { brickCif } from '../symmetryCif';
@@ -97,12 +97,15 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
     const localSymTol = useState(0.2);
     const localTolMax = useState(LADDER_TOL_MAX);
     const localFoldCells = useState(NO_FOLD);
-    const [pick, setSymTol, tolMax, setTolMax, foldCells = NO_FOLD, setFoldCells] = sharedSymTol
+    const [pick, setSymTol, tolMax, setTolMax, foldCells = NO_FOLD, setFoldCells, everyAtom] = sharedSymTol
         ?? [...localSymTol, ...localTolMax, ...localFoldCells];
     // A pick above the limit reads the ladder's last brick, and holds again when the limit is raised.
     const symTol = Math.min(pick, tolMax);
     // What the card analyses: the structure itself, or in the smaller cell the cell repeats give (cellFold.js).
-    const folded = useMemo(() => (showSymmetry ? foldStructure(structure, foldCells) : structure), [structure, foldCells, showSymmetry]);
+    const folded = useMemo(
+        () => (showSymmetry ? foldStructure(structure, foldCells, everyAtom) : structure),
+        [structure, foldCells, everyAtom, showSymmetry]
+    );
 
     // Symmetry finder (FINDSYM-like): space group + Wyckoff orbits at `symTol`,
     // plus the full symmetry-vs-tolerance ladder. Runs client-side, no backend.
@@ -331,9 +334,9 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
                                 </p>
                                 <p>
                                     For a run set up with a supercell as its unit cell (2 × 2 × 2, say), set <em>Cell
-                                    repeats</em> to how often the true cell repeats along a, b and c. The average sites
-                                    of the parts are then laid together, each at the nearest place, and the card and its
-                                    CIF describe that smaller cell; a real pattern between the parts turns into thermal
+                                    repeats</em> to how often the true cell repeats along a, b and c. Every atom is
+                                    then laid on the nearest place of its element in that smaller cell, however far, and
+                                    the card and its CIF describe it; a real pattern between the parts turns into thermal
                                     motion, or into a mixed or partly empty site.
                                 </p>
                                 <p>
@@ -416,8 +419,7 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
                         ))}
                         {folded?.fold && (
                             <span className="ui-stat__sub">
-                                {folded.fold.refused ?? `cell ${conventionalCell(folded).map((row) => formatNumber(vectorLength(row))).join(' × ')} Å`
-                                    + ` · sites laid together from up to ${folded.fold.maxDistanceA.toFixed(3)} Å`}
+                                {folded.fold.refused ?? `cell ${conventionalCell(folded).map((row) => formatNumber(vectorLength(row))).join(' × ')} Å`}
                             </span>
                         )}
                     </Stat>
@@ -450,7 +452,7 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
                                     );
                                 })}
                             </div>
-                            {fillingNotes(symmetry).map(note => <CardNote key={note}>{note}</CardNote>)}
+                            {[...fillingNotes(symmetry), farNote(folded.fold)].filter(Boolean).map(note => <CardNote key={note}>{note}</CardNote>)}
                         </Stat>
                     )}
                 </StatRail>

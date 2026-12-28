@@ -3,18 +3,20 @@
 /* @vitest-environment jsdom */
 
 // The Detected SG card's cell repeats (cellFold.js): a box set up with a supercell as its
-// "unit cell" is folded on into the true cell. The known answer is the same box written with
-// the true cell as its unit cell: the same atoms, so the same average sites.
+// "unit cell" is folded on into the true cell, atom by atom. The known answer is the same box
+// written with the true cell as its unit cell: the same atoms, so the same average sites.
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import axios from 'axios';
 import { structureFromRmc6f } from '../browserData';
 import { foldStructure } from '../cellFold';
 import ModelSummary from '../components/ModelSummary';
 import { copilotRun } from '../copilotRun';
 import { buildClarifier } from '../llm/copilot/clarify';
 import { buildRunContext } from '../llm/context/runContext';
+import { useEveryAtom } from '../symTolContext';
 import { brickCif } from '../symmetryCif';
 import { describeSymmetry, toleranceLadder } from '../symmetryModel';
 
@@ -22,18 +24,20 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const cubic = (a) => [[a, 0, 0], [0, a, 0], [0, 0, a]];
 const F = [[0, 0, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.5, 0.5, 0]];
-const PEROVSKITE = [['Sr', [0, 0, 0]], ['Ti', [0.5, 0.5, 0.5]], ['O', [0, 0.5, 0.5]], ['O', [0.5, 0, 0.5]], ['O', [0.5, 0.5, 0]]];
 const SALT = [...F.map((x) => ['Na', x]), ...F.map(([x, y, z]) => ['Cl', [x + 0.5, y, z]])];
+const PEROVSKITE = [['Sr', [0, 0, 0]], ['Ti', [0.5, 0.5, 0.5]], ['O', [0, 0.5, 0.5]], ['O', [0.5, 0, 0.5]], ['O', [0.5, 0.5, 0]]];
 
 /**
- * One invented box written twice. `motif` fills the true cell (rows `cell`, Å), which repeats
- * `n` times along a, b, c in the cell the run was set up with, and that `M` times in the box;
- * every atom is moved by `sd` Å (rms, each axis). `element(el, m, part)` names the atom of
- * motif entry m in part `part` of the set-up cell, or leaves it out.
- * @returns {{ file: object, answer: object }} the box with the set-up cell (its site numbers
- *   run over the parts) and with the true cell (the motif's site numbers)
+ * One invented box written twice, with every atom read. `motif` fills the true cell (rows
+ * `cell`, Å), which repeats `n` times along a, b, c in the cell the run was set up with, and
+ * that `M` times in the box; every atom is moved by `sd` Å (rms, each axis). For motif entry m
+ * in part `part` of the set-up cell: `element(el, m, part, random)` names the atom or leaves
+ * it out, `shift(m, part)` moves it (Å along a, b, c), `site(m, part, name, random)` gives the
+ * part whose site number the file writes for it.
+ * @returns {{ file: object, answer: object }} the box as set up (a site number for each part)
+ *   and the same atoms with the true cell and the motif's own site numbers
  */
-function boxes(motif, cell, n, { M = 3, sd = 0.08, element = (el) => el } = {}) {
+function boxes(motif, cell, n, { M = 3, sd = 0.08, element = (el) => el, shift = () => [0, 0, 0], site = (m, part) => part } = {}) {
     let seed = 5;
     const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
     const normal = () => Math.sqrt(-2 * Math.log(random() + 1e-12)) * Math.cos(2 * Math.PI * random());
@@ -46,24 +50,25 @@ function boxes(motif, cell, n, { M = 3, sd = 0.08, element = (el) => el } = {}) 
         let part = 0;
         each(n, (sub) => {
             motif.forEach(([el, x], m) => {
-                const name = element(el, m, part);
-                const at = x.map((v, i) => ((v + sub[i] + n[i] * box[i] + sd * normal() / Math.hypot(...cell[i])) / repeats[i] + 1) % 1);
+                const moved = shift(m, part);
+                const at = x.map((v, i) => ((v + sub[i] + n[i] * box[i] + (sd * normal() + moved[i]) / Math.hypot(...cell[i])) / repeats[i] + 1) % 1);
+                const name = element(el, m, part, random);
                 if (!name) return;
                 const line = `${name} [1] ${at.map((v) => v.toFixed(6)).join(' ')}`;
-                rows.file.push(`${line} ${part * motif.length + m + 1} ${box.join(' ')}`);
+                rows.file.push(`${line} ${site(m, part, name, random) * motif.length + m + 1} ${box.join(' ')}`);
                 rows.answer.push(`${line} ${m + 1} ${box.map((v, i) => v * n[i] + sub[i]).join(' ')}`);
             });
             part += 1;
         });
     });
-    const text = (lines, supercell) => ['(Version 6f format configuration file)', `Number of atoms: ${lines.length}`,
-        `Supercell dimensions: ${supercell.join(' ')}`, 'Lattice vectors (Ang):',
-        ...cell.map((row, i) => row.map((v) => v * repeats[i]).join(' ')), 'Atoms:',
-        ...lines.map((line, i) => `${i + 1} ${line}`)].join('\n');
-    return {
-        file: structureFromRmc6f({ path: 'box.rmc6f', text: text(rows.file, [M, M, M]) }),
-        answer: structureFromRmc6f({ path: 'box.rmc6f', text: text(rows.answer, repeats) })
-    };
+    const read = (lines, supercell) => structureFromRmc6f({
+        path: 'box.rmc6f',
+        text: ['(Version 6f format configuration file)', `Number of atoms: ${lines.length}`,
+            `Supercell dimensions: ${supercell.join(' ')}`, 'Lattice vectors (Ang):',
+            ...cell.map((row, i) => row.map((v) => v * repeats[i]).join(' ')), 'Atoms:',
+            ...lines.map((line, i) => `${i + 1} ${line}`)].join('\n')
+    }, Infinity);
+    return { file: read(rows.file, [M, M, M]), answer: read(rows.answer, repeats) };
 }
 
 const cyclic = (x) => x - Math.round(x);
@@ -80,12 +85,11 @@ function expectKnownAnswer(folded, answer) {
         expect([site.el, site.count, site.elementCounts]).toEqual([known.el, known.count, known.elementCounts]);
         expect(site.dispA).toBeCloseTo(known.dispA, 9);
         site.covFrac.flat().forEach((v, k) => expect(v).toBeCloseTo(known.covFrac.flat()[k], 12));
-        // The file's `frac` is a circular mean, which the pooled moments do not give: the mean stands in.
+        // The file's `frac` is a circular mean; the fold's is the mean of the pass before.
         site.frac.forEach((v, i) => expect(Math.abs(cyclic(v - known.frac[i]))).toBeLessThan(1e-4));
     }
     const groups = (structure) => toleranceLadder(structure).map((brick) => brick.spaceGroup);
     expect(groups(folded)).toEqual(groups(answer));
-    expect(describeSymmetry(folded)).toMatchObject({ spaceGroup: describeSymmetry(answer).spaceGroup });
     // The CIF is the answer's, but for the line that names the division and, in the last digit, the
     // origin's shift in the header (the finder places the operations by `frac`).
     const lines = cifOf(folded).split('\n');
@@ -105,10 +109,7 @@ describe('a set-up cell folded into the true cell gives the sites of the same bo
         const folded = foldStructure(file, [2, 2, 2]);
         expectKnownAnswer(folded, answer);
         expect(describeSymmetry(folded).spaceGroup).toBe('Fm-3m');
-        expect(folded.fold.cells).toEqual([2, 2, 2]);
-        // Each site's mean is that of 27 atoms moved by 0.08 Å along each axis.
-        expect(folded.fold.maxDistanceA).toBeGreaterThan(0.005);
-        expect(folded.fold.maxDistanceA).toBeLessThan(0.08);
+        expect(folded.fold).toEqual({ cells: [2, 2, 2], farShare: 0 });
     });
 
     it('a swapped element gives a mixed site, a missing atom a partly empty one', () => {
@@ -117,7 +118,7 @@ describe('a set-up cell folded into the true cell gives the sites of the same bo
         });
         const folded = foldStructure(file, [2, 2, 2]);
         expectKnownAnswer(folded, answer);
-        expect(folded.basis.map((site) => site.elementCounts)).toContainEqual({ Na: 189, K: 27 });
+        expect(folded.basis.map((site) => site.elementCounts)).toContainEqual({ K: 27, Na: 189 });
         expect(folded.basis.filter((site) => site.count === 189)).toHaveLength(1);
     });
 
@@ -127,87 +128,127 @@ describe('a set-up cell folded into the true cell gives the sites of the same bo
         const { file, answer } = boxes(motif, cell, [2, 1, 3]);
         expectKnownAnswer(foldStructure(file, [2, 1, 3]), answer);
     });
-});
 
-describe('which sites are laid together', () => {
-    // Sites of a 2 × 1 × 1 cell, 8 × 4 × 4 Å, 10 atoms each.
-    const sites = (rows) => ({
-        source: 'rows.rmc6f', totalAtoms: 10 * rows.length, supercell: [10, 1, 1], latticeVectors: [[80, 0, 0], [0, 4, 0], [0, 0, 4]],
-        basis: rows.map(([el, x, y = 0], i) => ({ el, referenceNumber: i + 1, frac: [x, y, 0], mean: [x, y, 0], covFrac: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], dispA: 0, count: 10, elementCounts: { [el]: 10 } }))
-    });
-    const places = (rows) => foldStructure(sites(rows), [2, 1, 1]).basis
-        .map((site) => [site.elementCounts, Number(site.mean[0].toFixed(4)), site.referenceNumber]);
-
-    it('a site just across a part\'s border belongs to the place it lies at', () => {
-        expect(places([['Na', 0.999], ['Na', 0.499]])).toEqual([[{ Na: 20 }, 0.998, 1]]);
-        expect(places([['Na', 0.001], ['Na', 0.499]])).toEqual([[{ Na: 20 }, 0, 1]]);
-    });
-
-    it('a place takes one site from each part: the nearer one, and the other stays its own partly filled site', () => {
-        // Sites 1 and 2 lie in the same part; site 3 is site 1's place in the other part.
-        expect(places([['Na', 0.1], ['Na', 0.13], ['Na', 0.6]])).toEqual([[{ Na: 20 }, 0.2, 1], [{ Na: 10 }, 0.26, 2]]);
-        expect(places([['Na', 0.13], ['Na', 0.1], ['Na', 0.6]])).toEqual([[{ Na: 10 }, 0.26, 1], [{ Na: 20 }, 0.2, 2]]);
-    });
-
-    it('however far: a site with no place of its own goes to the nearest one that lacks its part', () => {
-        const folded = foldStructure(sites([['Na', 0.1], ['Na', 0.8]]), [2, 1, 1]);
-        expect(folded.basis).toHaveLength(1);
-        expect(folded.fold.maxDistanceA).toBeCloseTo(0.8, 9);   // 0.2 and 0.6 of 4 Å, each 0.8 Å from their mean
-    });
-
-    it('at one distance the same element is preferred, whatever the order of the sites', () => {
-        // Na and K lie on one another in both parts.
-        const rows = [['Na', 0.1], ['K', 0.1], ['K', 0.6], ['Na', 0.6]];
-        const pure = [{ K: 20 }, { Na: 20 }];
-        for (const order of [[0, 1, 2, 3], [3, 2, 1, 0], [1, 3, 0, 2]]) {
-            const counts = places(order.map((k) => rows[k])).map(([elementCounts]) => elementCounts);
-            expect(counts.sort((a, b) => (a.K ? -1 : 1) - (b.K ? -1 : 1))).toEqual(pure);
-        }
+    // A hexagonal cell set up as 2 × 2 × 1; 45 % of two of its sites are vacancies, written with the site
+    // number of the same site in the next part along a (all of them, or 3 in 10).
+    it.each([1, 0.3])('vacancies with the site number of another part (share %s): the atoms decide', (wrong) => {
+        const cell = [[4.2, 0, 0], [-2.1, 2.1 * Math.sqrt(3), 0], [0, 0, 5.3]];
+        const motif = [['Fe', [0, 0, 0]], ['Fe', [0, 0, 0.5]], ['Y', [1 / 3, 2 / 3, 0.25]], ['Y', [2 / 3, 1 / 3, 0.75]],
+            ['Mn', [1 / 3, 2 / 3, 0.75]], ['Mn', [2 / 3, 1 / 3, 0.25]]];
+        const { file, answer } = boxes(motif, cell, [2, 2, 1], {
+            M: 4,
+            sd: 0.05,
+            element: (el, m, part, random) => (el === 'Mn' && random() < 0.45 ? 'Va' : el),
+            site: (m, part, name, random) => (name === 'Va' && random() < wrong ? part ^ 2 : part)
+        });
+        expectKnownAnswer(foldStructure(file, [2, 2, 1]), answer);
     });
 });
 
-it('1 × 1 × 1 is the structure itself, and a cell without its sites is not folded', () => {
+describe('which atoms are laid together (perovskite or rock salt, 2 × 2 × 2, 27 set-up cells)', () => {
+    const fold = (motif, a, options) => foldStructure(boxes(motif, cubic(a), [2, 2, 2], options).file, [2, 2, 2]);
+    // Each place as its atoms per small cell, by element (sorted, as text).
+    const places = (folded) => folded.basis.map((site) => Object.entries(site.elementCounts)
+        .map(([el, count]) => `${el} ${count / (folded.totalAtoms > 3000 ? 512 : 216)}`).sort().join(' + '));
+    // The Na at (¼ ¼ ¼) of rock salt, 2.4 Å from the nearest Na.
+    const between = [...SALT, ['Na', [0.25, 0.25, 0.25]]];
+
+    it.each([0.9, 1.5, 2])('a Ti site %s Å off along a in one part is that Ti place, with more motion; O stays pure', (off) => {
+        const folded = fold(PEROVSKITE, 3.9, { shift: (m, part) => (m === 1 && part === 3 ? [off, 0, 0] : [0, 0, 0]) });
+        expect(places(folded).sort()).toEqual(['O 1', 'O 1', 'O 1', 'Sr 1', 'Ti 1']);
+        // 0.08 Å each way, and one part in eight off by `off`.
+        const titanium = folded.basis.find((site) => site.el === 'Ti');
+        expect(titanium.dispA).toBeCloseTo(Math.hypot(0.08 * Math.sqrt(3), off * Math.sqrt(7 / 64)), 1);
+    });
+
+    it.each([
+        ['a site missing in 1 of 8 parts stays, partly empty', SALT, (el, m, part) => (m === 0 && part === 0 ? null : el), ['Na 0.875']],
+        ['a site missing in 5 of 8 parts stays', SALT, (el, m, part) => (m === 0 && part < 5 ? null : el), ['Na 0.375']],
+        ['an atom between the places, in 1 of 8 parts, keeps its own place', between, (el, m, part) => (m === 8 && part !== 3 ? null : el), ['Na 0.125']],
+        ['two Na places, each in 4 of 8 parts and 2.4 Å apart, stay two half-full places', between,
+            (el, m, part) => ((m === 0 && part < 4) || (m === 8 && part >= 4) ? null : el), ['Na 0.5', 'Na 0.5']],
+        ['a Li atom 0.5 Å from a full Na place, in 1 of 8 parts, keeps its own place', [...SALT, ['Li', [0.09, 0, 0]]],
+            (el, m, part) => (m === 8 && part !== 3 ? null : el), ['Li 0.125']],
+        ['K on a Na site in 1 of 8 parts is a mixed place', SALT, (el, m, part) => (m === 0 && part === 0 ? 'K' : el), ['K 0.125 + Na 0.875']],
+        ['K on a Na site in 4 of 8 parts is a mixed place', SALT, (el, m, part) => (m === 0 && part < 4 ? 'K' : el), ['K 0.5 + Na 0.5']]
+    ])('%s', (name, motif, element, special) => {
+        const others = [...Array(4).fill('Cl 1'), ...Array(motif.length === 9 && special.length === 1 ? 4 : 3).fill('Na 1')];
+        expect(places(fold(motif, 5.6, { element })).sort()).toEqual([...others, ...special].sort());
+    });
+
+    it('very broad motion (0.5 Å each way): places take a little of each other, and the fold says how much', () => {
+        const folded = fold(PEROVSKITE, 3.9, { M: 4, sd: 0.5 });
+        expect(folded.basis).toHaveLength(5);
+        for (const site of folded.basis) expect(Math.abs(site.count / 512 - 1)).toBeLessThan(0.02);
+        expect(folded.fold.farShare).toBeGreaterThan(0.02);
+        expect(folded.fold.farShare).toBeLessThan(0.04);
+    });
+});
+
+it('1 × 1 × 1 is the structure itself; a model without its sites or without every atom is not folded, and shows no group', () => {
     const { file } = boxes(SALT, cubic(5.6), [2, 2, 2], { M: 1 });
     expect(foldStructure(file, [1, 1, 1])).toBe(file);
-    for (const basis of [null, []]) {
-        const omitted = { ...file, basis, basisOmitted: { sites: 5000, cap: 2000 } };
-        const kept = foldStructure(omitted, [2, 2, 2]);
-        expect(kept).toMatchObject({ ...omitted, fold: { cells: [2, 2, 2], refused: expect.stringMatching(/not divided/) } });
-        expect(describeSymmetry(kept)).toEqual(describeSymmetry(omitted));
+    const sampled = { ...file, points: file.points.slice(0, 10) };
+    for (const [model, words] of [[{ ...file, basis: null, basisOmitted: { sites: 5000, cap: 2000 } }, /no average sites/], [sampled, /every atom/]]) {
+        const kept = foldStructure(model, [2, 2, 2]);
+        expect(kept).toEqual({ ...model, fold: { cells: [2, 2, 2], refused: expect.stringMatching(words) } });
+        expect(toleranceLadder(kept)).toEqual([]);
     }
+    expect(describeSymmetry(foldStructure(sampled, [2, 2, 2]))).toMatchObject({ spaceGroup: 'not analysed', reason: expect.stringMatching(/not divided: waiting/) });
+    // The same model read with every atom folds it; another model's atoms do not.
+    expect(foldStructure(sampled, [2, 2, 2], file).basis).toHaveLength(8);
+    expect(foldStructure(sampled, [2, 2, 2], { ...file, source: 'other.rmc6f' }).fold.refused).toMatch(/every atom/);
 });
 
 describe('the card and the Copilot read the folded cell; everything else keeps the file\'s', () => {
     const { file } = boxes(SALT, cubic(5.6), [2, 2, 2]);
     const perovskite = boxes(PEROVSKITE, cubic(3.9), [2, 2, 2]).file;
     const loaded = { name: 'box', files: [], structure: perovskite, structurePath: null, settings: null, engine: null };
-
-    it('the card: three whole numbers from 1 to 8, taken on Enter', async () => {
+    const mount = async (node) => {
         const host = document.createElement('div');
         const root = createRoot(host);
-        await act(async () => root.render(<ModelSummary structure={file} />));
-        const fields = ['a', 'b', 'c'].map((axis) => host.querySelector(`[aria-label="Cell repeats along ${axis}"]`));
-        const set = async (input, value) => {
-            await act(async () => {
-                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
-                input.dispatchEvent(new Event('input', { bubbles: true }));
-            });
-            await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
-        };
-        const card = () => host.querySelector('[data-copilot-card="detected-sg"]').textContent;
+        await act(async () => root.render(node));
+        return { host, root };
+    };
+    const set = async (input, value) => {
+        await act(async () => {
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    };
+    const fieldsOf = (host) => ['a', 'b', 'c'].map((axis) => host.querySelector(`[aria-label="Cell repeats along ${axis}"]`));
+    const cardOf = (host) => host.querySelector('[data-copilot-card="detected-sg"]');
+
+    it('the card: three whole numbers from 1 to 8, taken on Enter', async () => {
+        const { host, root } = await mount(<ModelSummary structure={file} />);
+        const fields = fieldsOf(host);
         const repeats = () => fields[0].closest('dd').textContent;
         expect(fields.map((input) => input.value)).toEqual(['1', '1', '1']);
-        expect(card()).toContain('not analysed');
-        expect(repeats()).toBe('abc');
+        expect([cardOf(host).textContent.includes('not analysed'), repeats()]).toEqual([true, 'abc']);
         for (const input of fields) await set(input, '2');
-        expect(card()).toContain('Fm-3m');
-        expect(repeats()).toMatch(/^abccell 5\.6 × 5\.6 × 5\.6 Å · sites laid together from up to 0\.0\d+ Å$/);
         expect(host.querySelector('.sym-cif-label').textContent).toBe('CIF · Fm-3m');
+        expect(repeats()).toBe('abccell 5.6 × 5.6 × 5.6 Å');
         for (const refused of ['0', '9', '1.5', '']) {
             await set(fields[0], refused);
             expect(fields[0].value).toBe('2');
         }
         await act(async () => root.unmount());
+    });
+
+    it('the card while the atoms are not there says so, with no group of the file\'s cell; very broad motion gets its sentence', async () => {
+        const waiting = await mount(<ModelSummary structure={{ ...perovskite, points: perovskite.points.slice(0, 100) }} />);
+        expect(cardOf(waiting.host).textContent).toContain('Pm-3m');
+        await set(fieldsOf(waiting.host)[0], '2');
+        expect(cardOf(waiting.host).querySelector('dd').textContent).toBe('not analysedcell not divided');
+        expect(fieldsOf(waiting.host)[0].closest('dd').textContent).toMatch(/^abcwaiting for every atom/);
+        expect(waiting.host.querySelector('.sym-brick, .sym-cif-label')).toBeNull();
+        await act(async () => waiting.root.unmount());
+
+        const broad = await mount(<ModelSummary structure={boxes(PEROVSKITE, cubic(3.9), [2, 2, 2], { M: 4, sd: 0.5 }).file} />);
+        for (const input of fieldsOf(broad.host)) await set(input, '2');
+        expect(cardOf(broad.host).textContent).toMatch(/[23]\.\d % of the atoms lie more than halfway to the next place of their element/);
+        await act(async () => broad.root.unmount());
     });
 
     it('the Copilot: the symmetry block names the division, and its sites are the folded ones', () => {
@@ -220,7 +261,7 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         expect(context.structure.supercell).toEqual([3, 3, 3]);
         expect(context.symmetry.folded_cell).toEqual({
             file_cell_divided_by: [2, 2, 2],
-            largest_distance_laid_together_A: Number(folded.fold.maxDistanceA.toPrecision(2)),
+            atoms_past_halfway_share: 0,
             note: expect.stringMatching(/detect_symmetry.*use the file's cell/)
         });
         // Each orbit's displacement is its folded sites', not that of the file's sites with the same index.
@@ -233,6 +274,10 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         expect(ask.request.options.at(-1).label).toBe('All 3 O sites pooled');
         const first = run.props.symmetry.orbits.find((orbit) => orbit.element === 'O').members[0];
         expect(ask.choices[0].apply()).toContain(`site_ref ${folded.basis[first].referenceNumber} `);
+        // Without every atom the block says why there is no group.
+        const sampled = { ...loaded, structure: { ...perovskite, points: [] } };
+        expect(buildRunContext(copilotRun(sampled, { foldCells: [2, 2, 2] }).props).symmetry)
+            .toMatchObject({ space_group: 'not analysed', note: expect.stringMatching(/not divided: waiting for every atom/) });
     });
 
     it('1 × 1 × 1: the view, the symmetry and the context are what they were', () => {
@@ -244,5 +289,28 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         expect(plain.props.symmetry).not.toHaveProperty('fold');
         expect(buildRunContext(plain.props).symmetry).not.toHaveProperty('folded_cell');
         for (const foldCells of [[2, 2], [0, 1, 1], [9, 1, 1], [1.5, 1, 1]]) expect(() => copilotRun(loaded, { foldCells })).toThrow(RangeError);
+    });
+
+    it('every atom is read only while a repeat is set: from the run\'s own file, or from the server', async () => {
+        const seen = [];
+        const Probe = (props) => {
+            seen.push(useEveryAtom(props));
+            return null;
+        };
+        const text = ['Number of atoms: 2', 'Supercell dimensions: 1 1 1', 'Lattice vectors (Ang):', '4 0 0', '0 4 0', '0 0 4', 'Atoms:',
+            '1 Na [1] 0 0 0 1 0 0 0', '2 Cl [1] 0.5 0.5 0.5 2 0 0 0'].join('\n');
+        const structure = structureFromRmc6f({ path: 'run/two.rmc6f', text }, 1);
+        const localRun = { structureFile: { path: 'run/two.rmc6f', sourceFile: { text: async () => text } } };
+        const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: { ...structure, points: 'the server\'s' } });
+        const { root } = await mount(<Probe localRun={localRun} structure={structure} wanted={false} />);
+        expect(seen.at(-1)).toBeNull();
+        await act(async () => root.render(<Probe localRun={localRun} structure={structure} wanted />));
+        expect(seen.at(-1)).toMatchObject({ source: 'run/two.rmc6f', sampledAtoms: 2 });
+        expect(get).not.toHaveBeenCalled();
+        await act(async () => root.render(<Probe directory="run" structure={structure} wanted />));
+        expect(get).toHaveBeenCalledWith(expect.stringMatching(/\/api\/structure$/), { params: { dir: 'run' } });
+        expect(seen.at(-1).points).toBe('the server\'s');
+        await act(async () => root.unmount());
+        get.mockRestore();
     });
 });
