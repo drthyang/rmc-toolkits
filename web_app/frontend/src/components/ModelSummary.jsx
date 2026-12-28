@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Tsung-Han Yang
 
 import React, { useContext, useMemo, useState } from 'react';
-import { farNote, FOLD_RANGE, NO_FOLD, READING } from '../cellFold';
+import { farNote, foldStructure, FOLD_RANGE, NO_FOLD } from '../cellFold';
 import { conventionalCell, describeSymmetry, LADDER_TOL_MAX, LADDER_TOL_RANGE, toleranceLadder } from '../symmetryModel';
 import { fillingNotes, fillingHelp } from '../siteFillingText';
 import { brickCif } from '../symmetryCif';
@@ -95,14 +95,12 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
     const sharedSymTol = useContext(SymTolContext);
     const localSymTol = useState(0.2);
     const localTolMax = useState(LADDER_TOL_MAX);
-    const [pick, setSymTol, tolMax, setTolMax, foldCells = NO_FOLD, setFoldCells, sharedFold] = sharedSymTol ?? [...localSymTol, ...localTolMax];
+    const [pick, setSymTol, tolMax, setTolMax, foldCells = NO_FOLD, setFoldCells] = sharedSymTol ?? [...localSymTol, ...localTolMax];
     // A pick above the limit reads the ladder's last brick, and holds again when the limit is raised.
     const symTol = Math.min(pick, tolMax);
-    // What the card analyses: the structure, or App's fold of the open model for the cell repeats (cellFold.js).
-    const folded = (showSymmetry && sharedFold) || structure;
-    const refused = folded?.fold?.refused;
-    const foldedCell = folded?.fold && (refused ?? `cell ${conventionalCell(folded).map((row) => formatNumber(vectorLength(row))).join(' × ')} Å`);
-    useIssue('cell-repeats', refused && refused !== READING && `The cell is not divided: ${refused}.`, { severity: 'warning', source: 'Cell repeats' });
+    // What the card analyses: the structure it shows, folded for the cell repeats (cellFold.js); under them, the smaller cell or why there is none.
+    const folded = useMemo(() => (showSymmetry ? foldStructure(structure, foldCells) : structure), [structure, foldCells, showSymmetry]);
+    const foldedCell = folded?.fold && (folded.fold.refused ?? `cell ${conventionalCell(folded).map((row) => formatNumber(vectorLength(row))).join(' × ')} Å`);
 
     // Symmetry finder (FINDSYM-like): space group + Wyckoff orbits at `symTol`,
     // plus the full symmetry-vs-tolerance ladder. Runs client-side, no backend.
@@ -400,7 +398,7 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
                             title={`Loosest atomic-position tolerance of the ladder, ${LADDER_TOL_RANGE.join('–')} Å`}
                         />
                     </Stat>
-                    {/* App folds the model, so a card outside it has no repeats to set. */}
+                    {/* The repeats live in App's shared state: a card outside it has none to set. */}
                     {setFoldCells && (
                     <Stat label="Cell repeats">
                         <span className="ui-pair sym-repeats">

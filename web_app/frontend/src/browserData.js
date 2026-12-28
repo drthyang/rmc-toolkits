@@ -745,9 +745,9 @@ const TWO_PI = 2 * Math.PI;
  * One average site (a basis row) for each of `centres` ({ referenceNumber, frac }, frac the
  * site's centre in fractions of the unit cell latticeVectors / supercell), from the atoms that
  * `siteOf(atom, at)` gives it (`at`: the atom in that cell, [0,1)³; no index, no site). Each
- * copy's offset from the centre (wrapped to the image nearest along each axis, or by the whole
- * cells in `atom.image` where siteOf sets them) goes to Cartesian Å through the
- * unit-cell vectors a_i = L_i / N_i, so the full metric enters:
+ * copy's offset from the centre (to the image nearest along each axis, or by the whole cells
+ * of `atom.image` where it has them) goes to Cartesian Å through the unit-cell vectors
+ * a_i = L_i / N_i, so the full metric enters:
  *   dr = Σ_i d_i a_i,   dispA = √(⟨|dr|²⟩ − |⟨dr⟩|²)  = √(trace of the Cartesian covariance)
  * (= √(3·U_iso) of the PCA page; the local-distortion signal the AI assistant's run context
  * aggregates per Wyckoff orbit), and gives the first two moments in unit-cell fractions:

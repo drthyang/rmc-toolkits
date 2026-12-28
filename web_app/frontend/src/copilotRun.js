@@ -15,7 +15,7 @@
 // The seam is the LoadedRun below; whatever builds one, the Copilot is
 // handed the same thing for the same files and view.
 //
-//   LoadedRun  { name, files, structure, structurePath, settings, engine, ripples?, folded? }
+//   LoadedRun  { name, files, structure, structurePath, settings, engine, ripples?, foldCells? }
 //     name:          the run folder's name (the picked or Demo root, the
 //                    Flask directory, the harness's root folder)
 //     files:         as the Dashboard holds them (plotKind from
@@ -26,7 +26,7 @@
 //     structurePath: the .rmc6f the Model card describes (picks the χ² logs and the partials)
 //     settings:      the parsed <stem>.dat, or null (always null in Flask mode)
 //     engine:        (kind, params, { signal }) => Promise<payload>, or null
-//     folded:        App's fold of the model (cellFold.js) while the card's cell repeats are set: the symmetry reads it
+//     foldCells:     the Detected SG card's cell repeats (cellFold.js; the page's run only): the symmetry reads the structure folded by them
 //     ripples:       (paths, args, { signal }) => Promise<result>, the run's
 //                    termination-ripple source (ripplesRun.js over the run's
 //                    files, or Flask's /api/ripples), or null/absent
@@ -35,6 +35,7 @@
 
 import { chartedRValueFile, dashboardPlotFiles, modelPartials } from './browserData';
 import { buildCopilotTools } from './copilotTools';
+import { foldStructure } from './cellFold';
 import { describeSymmetry, LADDER_TOL_MAX, toleranceLadder } from './symmetryModel';
 
 /**
@@ -172,7 +173,7 @@ export const copilotRun = (loaded, view = DEFAULT_VIEW) => {
     const engine = loaded?.engine || null;
     const plotFiles = runPlotFiles(loaded?.files, loaded?.structurePath);
     const elements = runElements(structure);
-    const analysed = loaded?.folded ?? structure;
+    const analysed = foldStructure(structure, loaded?.foldCells);
     return assembleCopilotRun({
         name: loaded?.name ?? '',
         plotFiles,

@@ -78,6 +78,7 @@ vi.mock('../browserData', async (importOriginal) => ({
 vi.mock('../llm', async (importOriginal) => ({ ...(await importOriginal()), WatchdogBadge: () => null }));
 
 const { default: Dashboard } = await import('../components/Dashboard');
+const { default: axios } = await import('axios');
 const {
     CHI_HISTORY_Y_LABEL, chiHistoryLabels, combineChiTerms, detectPlotKind, plotDataFromText, structureFromRmc6f, WATCH_INTERVAL_MS
 } = await import('../browserData');
@@ -372,6 +373,16 @@ describe('Flask mode: the Copilot gets the run a picked folder gives it', () => 
         await flush();
         expect(container.querySelector('[data-copilot-card="chi2-history"] .interactive-plot svg')).not.toBeNull();
         expect(LOGS.map(callsFor)).toEqual([1, 0, 0]);
+
+        // A cell repeat set on the Detected SG card (`everyAtom`): the model alone is asked for again, with every
+        // atom (no maxPoints); back at 1 × 1 × 1, with the sample.
+        const modelCalls = () => axios.get.mock.calls.filter(([url]) => url.endsWith('/api/structure')).map(([, { params }]) => params.maxPoints);
+        const before = modelCalls().length;
+        expect(modelCalls().at(-1)).toBe(100);
+        await render({ everyAtom: true });
+        await render({ everyAtom: false });
+        expect(modelCalls().slice(before)).toEqual([undefined, 100]);
+        expect([...plotFileNames.map(callsFor), ...LOGS.map(callsFor)]).toEqual([...plotFileNames.map(() => 1), 1, 0, 0]);
     });
 
     it('Live Data: only the files whose version moved are asked again', async () => {

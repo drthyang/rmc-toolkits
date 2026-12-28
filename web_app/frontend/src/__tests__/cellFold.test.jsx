@@ -9,15 +9,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import axios from 'axios';
 import { structureFromRmc6f } from '../browserData';
-import { foldStructure, isFolded, NO_FOLD, READING } from '../cellFold';
+import { foldStructure, isFolded, NO_FOLD } from '../cellFold';
+import Dashboard from '../components/Dashboard';
 import ModelSummary from '../components/ModelSummary';
 import { copilotRun } from '../copilotRun';
 import { buildClarifier } from '../llm/copilot/clarify';
 import { buildRunContext } from '../llm/context/runContext';
-import { SymTolContext, useEveryAtom } from '../symTolContext';
-import { IssueScope, IssueStoreProvider, PageIssues } from '../ui';
+import { SymTolContext } from '../symTolContext';
+import { IssueScope, IssueStoreProvider } from '../ui';
 import { handleStructureMessage } from '../workers/localStructureWorker';
 import { brickCif } from '../symmetryCif';
 import { describeSymmetry, toleranceLadder } from '../symmetryModel';
@@ -36,8 +36,8 @@ const PEROVSKITE = [['Sr', [0, 0, 0]], ['Ti', [0.5, 0.5, 0.5]], ['O', [0, 0.5, 0
  * in part `part` of the set-up cell: `element(el, m, part, random)` names the atom or leaves
  * it out, `shift(m, part)` moves it (Å along a, b, c), `site(m, part, name, random)` gives the
  * part whose site number the file writes for it.
- * @returns {{ file: object, answer: object }} the box as set up (a site number for each part)
- *   and the same atoms with the true cell and the motif's own site numbers
+ * @returns {{ file: object, answer: object, text: string }} the box as set up (a site number for each
+ *   part), the same atoms with the true cell and the motif's own site numbers, and the first one's .rmc6f
  */
 function boxes(motif, cell, n, { M = 3, sd = 0.08, element = (el) => el, shift = () => [0, 0, 0], site = (m, part) => part } = {}) {
     let seed = 5;
@@ -63,14 +63,12 @@ function boxes(motif, cell, n, { M = 3, sd = 0.08, element = (el) => el, shift =
             part += 1;
         });
     });
-    const read = (lines, supercell) => structureFromRmc6f({
-        path: 'box.rmc6f',
-        text: ['(Version 6f format configuration file)', `Number of atoms: ${lines.length}`,
-            `Supercell dimensions: ${supercell.join(' ')}`, 'Lattice vectors (Ang):',
-            ...cell.map((row, i) => row.map((v) => v * repeats[i]).join(' ')), 'Atoms:',
-            ...lines.map((line, i) => `${i + 1} ${line}`)].join('\n')
-    }, Infinity);
-    return { file: read(rows.file, [M, M, M]), answer: read(rows.answer, repeats) };
+    const text = (lines, supercell) => ['(Version 6f format configuration file)', `Number of atoms: ${lines.length}`,
+        `Supercell dimensions: ${supercell.join(' ')}`, 'Lattice vectors (Ang):',
+        ...cell.map((row, i) => row.map((v) => v * repeats[i]).join(' ')), 'Atoms:',
+        ...lines.map((line, i) => `${i + 1} ${line}`)].join('\n');
+    const read = (lines, supercell) => structureFromRmc6f({ path: 'box.rmc6f', text: text(lines, supercell) }, Infinity);
+    return { file: read(rows.file, [M, M, M]), answer: read(rows.answer, repeats), text: text(rows.file, [M, M, M]) };
 }
 
 const cyclic = (x) => x - Math.round(x);
@@ -234,14 +232,12 @@ describe('which atoms are laid together (perovskite or rock salt, 2 × 2 × 2, 2
 it('1 × 1 × 1 is the model itself; what cannot be folded says why, or is left to the finder\'s own limit', () => {
     const { file } = boxes(SALT, cubic(5.6), [2, 2, 2], { M: 1 });
     expect(foldStructure(file, [1, 1, 1])).toBe(file);
-    // No model yet, a failed read, a sample of the atoms: no group of the file's cell, and the reason.
-    const sampled = { ...file, points: file.points.slice(0, 10) };
-    for (const [model, words] of [[null, READING], [{ failed: 'every atom could not be read (gone)' }, 'every atom could not be read (gone)'], [sampled, 'only 10 of its 64 atoms were read']]) {
-        const kept = foldStructure(model, [2, 2, 2]);
-        expect(kept).toEqual({ fold: { cells: [2, 2, 2], refused: words } });
-        expect(describeSymmetry(kept)).toMatchObject({ spaceGroup: 'not analysed', pointGroup: 'cell not divided', reason: `The cell is not divided: ${words}.` });
-        expect(toleranceLadder(kept)).toEqual([]);
-    }
+    expect(foldStructure(null, [2, 2, 2])).toBeNull();
+    // A sample of the atoms: no group of the file's cell, and the reason.
+    const kept = foldStructure({ ...file, points: file.points.slice(0, 10) }, [2, 2, 2]);
+    expect(kept).toEqual({ fold: { cells: [2, 2, 2], refused: 'only 10 of its 64 atoms are read' } });
+    expect(describeSymmetry(kept)).toMatchObject({ spaceGroup: 'not analysed', pointGroup: 'cell not divided', reason: 'The cell is not divided: only 10 of its 64 atoms are read.' });
+    expect(toleranceLadder(kept)).toEqual([]);
     // More sites than the finder reads (or none sent): not folded, and the finder's own sentence stands.
     const many = { ...file, basis: Array.from({ length: 2001 }, (_, k) => ({ ...file.basis[0], referenceNumber: k + 1 })) };
     for (const model of [many, { ...file, basis: null, basisOmitted: { sites: 5000, cap: 2000 } }]) {
@@ -262,19 +258,18 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
     const { file } = boxes(SALT, cubic(5.6), [2, 2, 2]);
     const perovskite = boxes(PEROVSKITE, cubic(3.9), [2, 2, 2]).file;
     const loaded = { name: 'box', files: [], structure: perovskite, structurePath: null, settings: null, engine: null };
-    // The card as App holds it: the shared state, and the fold of `model` (the every-atom read) made once.
-    const Card = ({ structure, model = structure }) => {
+    // The shared state as App holds it, around a page; `stray` is a member more than App gives it.
+    const Shared = ({ stray, children }) => {
         const [tolerance, limit, cells] = [useState(0.2), useState(1), useState(NO_FOLD)];
-        const folded = isFolded(cells[0]) ? foldStructure(model, cells[0]) : null;
         return (
             <IssueStoreProvider>
                 <IssueScope page="page">
-                    <PageIssues />
-                    <SymTolContext.Provider value={[...tolerance, ...limit, ...cells, folded]}><ModelSummary structure={structure} /></SymTolContext.Provider>
+                    <SymTolContext.Provider value={[...tolerance, ...limit, ...cells, stray]}>{children(isFolded(cells[0]))}</SymTolContext.Provider>
                 </IssueScope>
             </IssueStoreProvider>
         );
     };
+    const Card = ({ structure, stray }) => <Shared stray={stray}>{() => <ModelSummary structure={structure} />}</Shared>;
     const mount = async (node) => {
         const host = document.createElement('div');
         const root = createRoot(host);
@@ -310,19 +305,18 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         for (const mounted of [alone.root, root]) await act(async () => mounted.unmount());
     });
 
-    it.each([
-        ['while the atoms are read', null, /^abcreading every atom…$/, false],
-        ['when the read failed', { failed: 'every atom could not be read (gone)' }, /^abcevery atom could not be read \(gone\)$/, true],
-        ['with only a sample of the atoms', { ...perovskite, points: perovskite.points.slice(0, 100) }, /^abconly 100 of its 1080 atoms were read$/, true]
-    ])('the card %s says so, with no group of the file\'s cell', async (name, model, words, problem) => {
-        const { host, root } = await mount(<Card structure={perovskite} model={model} />);
-        expect(cardOf(host).textContent).toContain('Pm-3m');
-        await set(fieldsOf(host)[0], '2');
-        expect(cardOf(host).querySelector('dd').textContent).toBe('not analysedcell not divided');
-        expect(fieldsOf(host)[0].closest('dd').textContent).toMatch(words);
+    it('the card folds the structure it shows: never another file\'s group, and none while it holds a sample of the atoms', async () => {
+        const sample = { ...perovskite, points: perovskite.points.slice(0, 100) };
+        const { host, root } = await mount(<Card structure={file} stray={foldStructure(file, [2, 2, 2])} />);
+        const shown = () => [cardOf(host).querySelector('dd').textContent, fieldsOf(host)[0].closest('dd').textContent];
+        for (const input of fieldsOf(host)) await set(input, '2');
+        expect(shown()).toEqual(['Fm-3mNo. 225 · m-3m', 'abccell 5.6 × 5.6 × 5.6 Å']);
+        // Another file opens with the repeats still set: first a sample of its atoms, then all of them.
+        await act(async () => root.render(<Card structure={sample} stray={foldStructure(file, [2, 2, 2])} />));
+        expect(shown()).toEqual(['not analysedcell not divided', 'abconly 100 of its 1080 atoms are read']);
         expect(host.querySelector('.sym-brick, .sym-cif-label')).toBeNull();
-        // Reading is no fault; every other reason is listed among the page's problems.
-        expect(/The cell is not divided/.test(host.querySelector('.ui-issues')?.textContent ?? '')).toBe(problem);
+        await act(async () => root.render(<Card structure={perovskite} stray={foldStructure(file, [2, 2, 2])} />));
+        expect(shown()).toEqual(['Pm-3mNo. 221 · m-3m', 'abccell 3.9 × 3.9 × 3.9 Å']);
         await act(async () => root.unmount());
     });
 
@@ -335,7 +329,7 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
 
     it('the Copilot: the symmetry block names the division, and its sites are the folded ones', () => {
         const folded = foldStructure(perovskite, [2, 2, 2]);
-        const run = copilotRun({ ...loaded, folded });
+        const run = copilotRun({ ...loaded, foldCells: [2, 2, 2] });
         expect(run.props.structure).toBe(perovskite);
         expect(run.props.symmetry).toMatchObject({ spaceGroup: 'Pm-3m', fold: { ...folded.fold, basis: folded.basis } });
         const context = buildRunContext(run.props);
@@ -355,58 +349,46 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         expect(ask.request.options.at(-1).label).toBe('All 3 O sites pooled');
         const first = run.props.symmetry.orbits.find((orbit) => orbit.element === 'O').members[0];
         expect(ask.choices[0].apply()).toContain(`site_ref ${folded.basis[first].referenceNumber} `);
-        // While the atoms are read the block says why there is no group; without a fold it is what it was.
-        expect(buildRunContext(copilotRun({ ...loaded, folded: foldStructure(null, [2, 2, 2]) }).props).symmetry)
-            .toMatchObject({ space_group: 'not analysed', note: `The cell is not divided: ${READING}.` });
+        // With a sample of the atoms the block says why there is no group; without a fold it is what it was.
+        const sample = { ...perovskite, points: perovskite.points.slice(0, 100) };
+        expect(buildRunContext(copilotRun({ ...loaded, structure: sample, foldCells: [2, 2, 2] }).props).symmetry)
+            .toMatchObject({ space_group: 'not analysed', note: 'The cell is not divided: only 100 of its 1080 atoms are read.' });
         const plain = copilotRun(loaded);
-        expect(copilotRun({ ...loaded, folded: null }).props.symmetry).toEqual(plain.props.symmetry);
+        expect(copilotRun({ ...loaded, foldCells: [1, 1, 1] }).props.symmetry).toEqual(plain.props.symmetry);
         expect(plain.props.symmetry).not.toHaveProperty('fold');
         expect(buildRunContext(plain.props).symmetry).not.toHaveProperty('folded_cell');
     });
 
-    it('every atom is read only while a repeat is set, for the model it was asked for: by the worker, or from the server', async () => {
-        const seen = [];
-        const Probe = (props) => {
-            seen.push(useEveryAtom(props));
-            return null;
-        };
-        const text = ['Number of atoms: 2', 'Supercell dimensions: 1 1 1', 'Lattice vectors (Ang):', '4 0 0', '0 4 0', '0 0 4', 'Atoms:',
-            '1 Na [1] 0 0 0 1 0 0 0', '2 Cl [1] 0.5 0.5 0.5 2 0 0 0'].join('\n');
-        const localRun = { structureFile: { path: 'run/two.rmc6f', sourceFile: { text: async () => text } } };
-        // The structure worker, in this thread; it is asked for every point (no maxPoints).
+    it('the Dashboard reads every atom of the model only while a repeat is set, and its card folds that read', async () => {
+        const { text } = boxes(SALT, cubic(5.6), [2, 2, 2]);
+        const structureFile = { name: 'box.rmc6f', path: 'run/box.rmc6f', modified: 1, size: text.length, sourceFile: { text: async () => text } };
+        // The structure worker, in this thread: what it is asked for, and its answers held back until `answer`.
         const asked = [];
+        const held = [];
         vi.stubGlobal('Worker', class {
             postMessage(message) {
-                asked.push(message);
-                handleStructureMessage(message).then((result) => this.onmessage({ data: { result } }), (error) => this.onmessage({ data: { error: error.message } }));
+                asked.push(message.maxPoints);
+                held.push(() => handleStructureMessage(message).then((result) => this.onmessage({ data: { result } })));
             }
 
             terminate() {}
         });
-        const server = { source: 'run/two.rmc6f', points: 'the server\'s' };
-        const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: server });
-        const { root } = await mount(<Probe localRun={localRun} modelKey={1} wanted={false} />);
-        expect([seen.at(-1), asked]).toEqual([null, []]);
-        await act(async () => root.render(<Probe localRun={localRun} modelKey={1} wanted />));
-        expect(seen.at(-1)).toMatchObject({ source: 'run/two.rmc6f', sampledAtoms: 2 });
-        expect([asked, get.mock.calls]).toEqual([[{ id: 1, file: localRun.structureFile }], []]);
-        // Another configuration: the earlier read is not its own, so there is none until the new one has come.
-        const reads = seen.length;
-        await act(async () => root.render(<Probe localRun={localRun} modelKey={2} wanted />));
-        expect([seen[reads], asked.length]).toEqual([null, 2]);
-        expect(seen.at(-1)).toMatchObject({ sampledAtoms: 2 });
-        // A server folder; a save caught half written and a failed request say so.
-        await act(async () => root.render(<Probe directory="run" modelKey={3} wanted />));
-        expect(get).toHaveBeenCalledWith(expect.stringMatching(/\/api\/structure$/), { params: { dir: 'run' } });
-        expect(seen.at(-1)).toBe(server);
-        get.mockResolvedValue({ data: { ...server, parseReport: { declaredAtoms: 9, parsedAtoms: 2 } } });
-        await act(async () => root.render(<Probe directory="run" modelKey={4} wanted />));
-        expect(seen.at(-1)).toEqual({ failed: 'every atom could not be read (the file is not complete)' });
-        get.mockRejectedValue({ response: { data: { error: 'No .rmc6f file' } } });
-        await act(async () => root.render(<Probe directory="run" modelKey={5} wanted />));
-        expect(seen.at(-1)).toEqual({ failed: 'every atom could not be read (No .rmc6f file)' });
+        const answer = () => act(async () => { await held.pop()(); });
+        const localRun = { name: 'run', runId: 1, files: [], structureFile };
+        const { host, root } = await mount(<Shared>{(everyAtom) => <Dashboard localRun={localRun} everyAtom={everyAtom} />}</Shared>);
+        const shown = () => [cardOf(host).querySelector('dd').textContent, fieldsOf(host)[0].closest('dd').textContent];
+        await answer();
+        expect([asked, shown()]).toEqual([[100], ['not analysed≥ 9 translations per cell', 'abc']]);
+        // A repeat is set: the sample on the page is not folded, and the page reads the model again, whole.
+        await set(fieldsOf(host)[0], '2');
+        expect([asked, shown()]).toEqual([[100, undefined], ['not analysedcell not divided', 'abconly 96 of its 1728 atoms are read']]);
+        await answer();
+        for (const input of fieldsOf(host).slice(1)) await set(input, '2');
+        expect([asked, shown()]).toEqual([[100, undefined], ['Fm-3mNo. 225 · m-3m', 'abccell 5.6 × 5.6 × 5.6 Å']]);
+        // Back at 1 × 1 × 1 the sample is read again, as before any repeat was set.
+        for (const input of fieldsOf(host)) await set(input, '1');
+        expect(asked).toEqual([100, undefined, 100]);
         await act(async () => root.unmount());
-        get.mockRestore();
         vi.unstubAllGlobals();
     });
 });
