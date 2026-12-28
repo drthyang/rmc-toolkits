@@ -93,15 +93,44 @@ describe('bonds of the average structure in an oblique cell', () => {
         }
     });
 
-    it('rounds a length halfway between two the same way, however the lattice is written', () => {
-        for (const [m, at] of [[0, 1.15], [1, 0.9], [7, -0.6]]) {
-            // The O lies (1.875, 1, 0) Å from the Ti: 2.125 Å, to three digits 2.13.
-            const half = structureOf([[7.5, 0, 0], [7.5 * m, 4, 0], [0, 0, 6]], [{ el: 'Ti', frac: [0.9, 0, 0] }, { el: 'O', frac: [at, 0.25, 0] }]);
-            expect(Number(nearestNeighborDistances(half).get('O-Ti').toPrecision(3))).toBe(2.13);
-            // Two equal bonds of 2.12495 Å are one.
+    it('keeps to the last digit what one cell either way gives, where that is enough', () => {
+        // Just below 2.12495 Å and just below 2.125 Å: both round down.
+        const cube = [[5, 0, 0], [0, 5, 0], [0, 0, 5]];
+        const ti = { el: 'Ti', frac: [0, 0, 0] };
+        for (const [x, y, z, bond] of [[0.010389, 0.424863, 0, 2.1249], [0.009219, 0.4249, 0, 2.125], [0.31, 0.27, 0.19, null]]) {
+            const structure = structureOf(cube, [ti, { el: 'O', frac: [x, y, z] }]);
+            const [px, py, pz] = [x, y, z].map((f) => f * 5);
+            const length = Math.sqrt(px * px + py * py + pz * pz);
+            expect(nearestNeighborDistances(structure).get('O-Ti')).toBe(length);
+            expect(averageStructureBonds(structure, 'Ti', 'O')[0]).toBe(bond ?? Math.round(length * 1e4) / 1e4);
+        }
+    });
+
+    it('lists two equal bonds halfway between two rounded lengths once, however the lattice is written', () => {
+        for (const m of [0, 1, 2, 3, 7, 20]) {
+            // Both 2.12495 Å; from a shear of one cell on, one cell either way holds one of them at most.
             const pair = structureOf([[6.79984, 0, 0], [6.79984 * m, 5.09988, 0], [0, 0, 6]], [{ el: 'Ti', frac: [0.6, 0, 0] },
                 ...[0.25, 0.75].map((y) => ({ el: 'O', frac: [0.6 + 0.25 - m * y, y, 0] }))]);
             expect(averageStructureBonds(pair, 'Ti', 'O')).toHaveLength(1);
+        }
+    });
+
+    it('gives a bond farther out without the trace of its sum, which would round it down', () => {
+        for (const m of [8, 9, 10]) {
+            // The O lies (1.875, 1, 0) Å from the Ti: 2.125 Å, two or three cells along a.
+            const half = structureOf([[7.5, 0, 0], [7.5 * m, 4, 0], [0, 0, 6]], [{ el: 'Ti', frac: [0.3, 0, 0] }, { el: 'O', frac: [(0.3 + 0.25 - m * 0.25 + 3) % 1, 0.25, 0] }]);
+            expect(nearestNeighborDistances(half).get('O-Ti')).toBe(2.125);
+        }
+    });
+
+    it('takes one cell either way, as before, for a cell no crystal has', () => {
+        const [ti, o] = [{ el: 'Ti', frac: [0, 0, 0] }, { el: 'O', frac: [0.5, 0.5, 0.5] }];
+        for (const cell of [[[0.05, 0, 0], [0, 0.05, 0], [0, 0, 0.05]], [[10, 0, 0], [0, 10, 0], [7.3697, 4.4397, 1.5e-7]]]) {
+            const structure = structureOf(cell, [ti, o]);
+            const near = everyDistance(structure, 'Ti', 'O', 1);
+            expect(nearestNeighborDistances(structure).get('O-Ti')).toBeCloseTo(near[0], 12);
+            expect(averageStructureBonds(structure, 'Ti', 'O'))
+                .toEqual([...new Set(near.filter((r) => r <= near[0] + AVERAGE_SHELL_REACH_A).map((r) => Math.round(r * 1e4) / 1e4))]);
         }
     });
 
@@ -159,14 +188,14 @@ describe('bonds of the average structure in an oblique cell', () => {
 });
 
 describe('imageDistances', () => {
-    // The shortest distance between two places, and how many images were visited for it.
+    // The shortest distance between two places, and how many images lie within it.
     const search = (cell, s, t) => {
         const images = imageDistances(cell);
         let shortest = Infinity;
         let visited = 0;
-        const measure = (r) => { visited += 1; if (r < shortest) shortest = r; };
-        images.near(s, t, measure);
-        images.within(s, t, shortest, measure);
+        images.near(s, t, (r) => { if (r < shortest) shortest = r; });
+        shortest = images.shorter(s, t, shortest);
+        images.within(s, t, shortest, () => { visited += 1; });
         return { shortest, visited };
     };
     const add = (p, q, n) => p.map((value, x) => value + n * q[x]);
@@ -201,14 +230,28 @@ describe('imageDistances', () => {
         }
     });
 
-    it('ends for a flat cell, all its searches within one allowance', () => {
+    it('adds nothing for a flat cell or one with an edge below 1 Å', () => {
         const flat = [0, 1e-9, 1e-3].map((height) => [[10, 0, 0], [0, 10, 0], [10, 10, height]]);
-        for (const cell of [...flat, [[0, 0, 0], [0, 10, 0], [0, 0, 10]], [[500, 0, 0], [0, 0.001, 0], [0, 0, 0.001]], [0, 1, 2].map(() => [NaN, NaN, NaN])]) {
+        for (const cell of [...flat, [[0, 0, 0], [0, 10, 0], [0, 0, 10]], [[500, 0, 0], [0, 0.9, 0], [0, 0, 5]], [0, 1, 2].map(() => [NaN, NaN, NaN])]) {
             const images = imageDistances(cell);
             let visited = 0;
-            for (let n = 0; n < 1000; n += 1) images.within([0, 0, 0], [0.5, n / 1000, 0.5], 250, () => { visited += 1; });
-            expect(visited).toBeLessThan(1e7 + 1000 * 150);
+            images.within([0, 0, 0], [0.5, 0.3, 0.5], 250, () => { visited += 1; });
+            expect(visited).toBe(0);
+            expect(images.shorter([0, 0, 0], [0.5, 0.3, 0.5], 250)).toBe(250);
         }
+    });
+
+    it('ends all the searches of a cell far longer than wide within one allowance, and still takes the first steps of each', () => {
+        const images = imageDistances([[1, 0, 0], [0, 1, 0], [0, 0, 100000]]);
+        const visits = (reach) => {
+            let visited = 0;
+            images.within([0, 0, 0], [0.5, 0.5, 0], reach, () => { visited += 1; });
+            return visited;
+        };
+        // Some twelve million images lie within 2,000 Å.
+        expect(visits(2000)).toBeLessThan(1e7 + 20);
+        expect(visits(2000)).toBeLessThan(20);
+        expect(visits(0.8)).toBe(4);
     });
 
     it('ends for a position that is no place in the cell', () => {

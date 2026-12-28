@@ -37,17 +37,22 @@ export const nearestNeighborDistances = (structure) => {
     const sites = structure.basis;
     const images = imageDistances(conventionalCell(structure));
     const best = new Map();
-    for (let i = 0; i < sites.length; i++) {
-        for (let j = i; j < sites.length; j++) {
-            const key = pairKey(sites[i].el, sites[j].el);
-            let min = best.get(key) ?? Infinity;
-            const measure = (d) => { if (d < min) min = d; };
-            images.near(sites[i].frac, sites[j].frac, measure);
-            if (Number.isFinite(min)) images.within(sites[i].frac, sites[j].frac, min, measure);
-            // Without the trace of its sum, which would tip a later rounding.
-            if (Number.isFinite(min)) best.set(key, Math.round(min * 1e9) / 1e9);
+    // Every pair of sites, with the shortest distance so far of their elements.
+    const each = (search) => {
+        for (let i = 0; i < sites.length; i++) {
+            for (let j = i; j < sites.length; j++) {
+                const key = pairKey(sites[i].el, sites[j].el);
+                const min = search(sites[i].frac, sites[j].frac, best.get(key) ?? Infinity);
+                if (Number.isFinite(min)) best.set(key, min);
+            }
         }
-    }
+    };
+    each((s, t, limit) => {
+        let min = limit;
+        images.near(s, t, (d) => { if (d < min) min = d; });
+        return min;
+    });
+    each(images.shorter);
     return best;
 };
 

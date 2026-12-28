@@ -570,21 +570,23 @@ distance at all. For a low-symmetry or supercell-derived conventional cell this 
 a bond length, yet it is handed to the model beside a real $g(r)$ peak and the system prompt invites a
 comparison. **Nothing in the context marks such entries.**
 
-**How far the images go** (`context/cellImages.js`, `imageDistances`). The lattice is first given its
-short edges: whole multiples of a shorter edge are taken off a longer one while that shortens it, then the
-two shorter ones together off the longest, which changes none of its images. The 27 images nearby give a
-distance $r$ that the shortest cannot exceed, and every image within $r$ is then visited, layer by layer
-and row by row:
-with $\mathbf b_\perp$ the part of $\mathbf b$ across $\mathbf a$ and $\mathbf c_\perp$ the part of
-$\mathbf c$ across both, the layers are $|\mathbf c_\perp|$ apart and the rows in a layer
-$|\mathbf b_\perp|$, so each index runs only over the range that can lie within $r$, however oblique the
-cell is. In most cells the shortest is one cell away at most; in a strongly oblique one ($a=2.5$, $b=3$,
-$c=10$ Å, $\beta=155°$) the nearest partner can lie two cells away. A crystal
-asks for a few to some hundred steps (rows and images) a search. So that a faulty file (a flat cell) takes
-little longer than a sound one, all the searches of one structure share an allowance of $10^7$ steps beyond
-the first 20 of each (`FREE_STEPS`, `FURTHER_STEPS`); past it, longer bonds of the shell can be missing. The
-distance is given to $10^{-9}$ Å, so that a value halfway between two rounded ones is rounded the same way
-however the lattice is written.
+**How far the images go** (`context/cellImages.js`, `imageDistances`). The 27 images one cell either way
+come first; in most cells they hold the shortest, and what they give is kept to the last digit. In a
+strongly oblique cell ($a=2.5$, $b=3$, $c=10$ Å, $\beta=155°$) the nearest partner can lie two cells away.
+So the images they leave out are searched next. The lattice is given its short edges: whole multiples of a
+shorter edge are taken off a longer one while that shortens it, then the two shorter ones together off the
+longest, which changes none of its images. Every image within the shortest distance $r$ found so far is
+then visited, layer by layer and row by row: with $\mathbf b_\perp$ the part of $\mathbf b$ across
+$\mathbf a$ and $\mathbf c_\perp$ the part of $\mathbf c$ across both, the layers are $|\mathbf c_\perp|$
+apart and the rows in a layer $|\mathbf b_\perp|$, so each index runs only over the range that can lie
+within $r$, however oblique the cell is. A distance found this way counts only where it is shorter by more
+than $10^{-10}$ Å (`SAME_DISTANCE_A`), and is given to $10^{-11}$ Å, without the trace its sum leaves.
+
+Two limits keep a faulty file from holding up the page. A lattice whose shortest edge is below 1 Å
+(`SHORTEST_EDGE_A`; no crystal has one, and a flat cell ends there) gets the 27 images only. And all the
+searches of one structure share an allowance of $10^7$ steps (rows and images) beyond the first 20 of each
+(`FREE_STEPS`, `FURTHER_STEPS`), where a crystal asks for a few to some hundred a search; past it, images
+farther than one cell either way can be missing.
 `averageStructureBonds` (Step 9) searches the same way, for every bond of the first shell.
 
 **Code:** [`llm/context/pairCorrelations.js`](../../web_app/frontend/src/llm/context/pairCorrelations.js) →
@@ -2751,7 +2753,7 @@ Flask analyses read ([run-dashboard.md](run-dashboard.md), Step 9).
 | smoothing width | 5 | grid points | `pairCorrelations.js` | Moving-average window (truncated at **both** edges: divisors 3/4/5/4/3) |
 | peak floor | 0.15 | × window max | `pairCorrelations.js` | Minimum smoothed height for a peak |
 | coincidence cutoff | $10^{-3}$ | Å | `context/cellImages.js` | Distances up to this are ignored |
-| images searched | all within reach | – | `context/cellImages.js` | Periodic images searched for nearest neighbours; $10^7$ steps for all the searches of a structure beyond the first 20 of each, far above what a crystal asks for |
+| images searched | all within reach | – | `context/cellImages.js` | Periodic images searched for nearest neighbours; one cell either way only where the shortest edge is below 1 Å; $10^7$ steps for all the searches of a structure beyond the first 20 of each, far above what a crystal asks for |
 | `maxPairs` | 10 | pairs | `pairCorrelations.js` | Cap on `pair_correlations` entries |
 | `HISTORY_MESSAGES` | 8 | messages | `prompts/copilot.js` | Memory messages re-sent (questions + final answers, in-memory only) |
 | `maxRounds` | 6 | rounds | `copilot/agentLoop.js` | Model requests with tool calls per question |

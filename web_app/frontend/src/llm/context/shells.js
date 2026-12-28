@@ -88,7 +88,7 @@
 // Pure functions of plain data (no React), inside the llm module (its import
 // boundary: README.md), so the context, the copilot and the host all reach it.
 
-import { imageDistances } from './cellImages';
+import { imageDistances, SAME_DISTANCE_A } from './cellImages';
 
 // --- constants ---------------------------------------------------------------------
 
@@ -674,21 +674,18 @@ export const averageStructureBonds = (structure, a, b) => {
     const to = basis.filter((site) => site.el === b && Array.isArray(site.frac));
     const images = imageDistances(cell);
     const each = (search) => from.forEach((s) => to.forEach((t) => search(s.frac, t.frac)));
-    // The images nearby give a distance the shortest cannot exceed; the shell
-    // is then sought within its own reach.
     let shortest = Infinity;
-    const measure = (r) => { if (r < shortest) shortest = r; };
-    each((s, t) => images.near(s, t, measure));
+    each((s, t) => images.near(s, t, (r) => { if (r < shortest) shortest = r; }));
     if (!Number.isFinite(shortest)) return [];
-    each((s, t) => images.within(s, t, shortest, measure));
-    const kept = new Set();
+    each((s, t) => { shortest = images.shorter(s, t, shortest); });
     const reach = shortest + AVERAGE_SHELL_REACH_A + 1e-9;
-    // A length halfway between two rounded ones goes up, whatever trace its sum left.
-    const keep = (r) => { if (r <= reach) kept.add(Math.round(r * 1e4 + 1e-6) / 1e4); };
-    each((s, t) => {
-        images.near(s, t, keep);
-        images.within(s, t, reach, keep);
-    });
+    const rounded = (r) => Math.round(r * 1e4) / 1e4;
+    const kept = new Set();
+    each((s, t) => images.near(s, t, (r) => { if (r <= reach) kept.add(rounded(r)); }));
+    // The images farther out add only new lengths: one listed already can come
+    // back a trace longer or shorter, and must not round to a second one.
+    const listed = (r) => kept.has(rounded(r - SAME_DISTANCE_A)) || kept.has(rounded(r + SAME_DISTANCE_A));
+    each((s, t) => images.within(s, t, reach, (r) => { if (r <= reach && !listed(r)) kept.add(rounded(r)); }));
     return [...kept].sort((x, y) => x - y);
 };
 
