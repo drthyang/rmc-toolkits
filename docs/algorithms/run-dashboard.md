@@ -3663,7 +3663,7 @@ with the classification of Step 10. (`maxResidual` here is the max over *accepte
 
 #### Step 10. Classification: centering, point group, Hermann–Mauguin symbol
 
-`classifyOperations(ops, tolFrac)` reduces an operation set to labels.
+`classifyOperations(ops, A)` reduces an operation set to labels.
 
 **(a) Distinct rotation parts.** Operations are keyed by the flattened matrix string;
 `nPoint = ` number of distinct $R$. This set *is* the point group of the detected space group.
@@ -3671,9 +3671,6 @@ with the classification of Step 10. (`maxResidual` here is the max over *accepte
 **(b) Pure translations.** Operations whose rotation is the identity are collected. Their count,
 `nTrans`, uses the key `Math.round(wrap01(t_i) * 1000) % 1000` per component — a fixed $10^{-3}$
 fractional grid, folded mod 1 so that a translation recovered as 0.9997 and an exact 0 count once.
-
-`tolFrac` $=\tau/\overline a$ with $\overline a = \tfrac13(|\mathbf a_1|+|\mathbf a_2|+|\mathbf a_3|)$
-(`meanEdge()`) is used only by the closure check of a set handed in directly (Step 11).
 
 **(c) Centering letter** (`centeringOfOps()` → `bravaisCentering()`, `spaceGroupSymbol.js`). The
 pure translations are snapped to exact fractions as a **group** (`pureTranslations()`): the $n$
@@ -3876,8 +3873,7 @@ $\varrho \le r$ are an arbitrary **subset** of the group — and a subset of the
 group. (Before 0.6.0 only the size was checked, and the ladder of the bundled demo showed sets such as
 `{E, 2, m, m'}` with a missing product as "P2 (No. 3)".) Nothing is classified unless it is
 **closed under composition** modulo lattice translations, with products matched within the
-operations' residuals. At tight tolerances that is a group; at loose ones it need not be (see
-"What closed means here" below).
+operations' residuals, **and exactly a group** (see "What closed means here" below).
 
 **Products.** $\{R_a|\mathbf t_a\}\{R_b|\mathbf t_b\} = \{R_aR_b\,|\,R_a\mathbf t_b+\mathbf t_a\}$ (`composeOps()`),
 matched to the detected operation $k$ with the same rotation and the nearest translation, accepted
@@ -4000,15 +3996,43 @@ breaking ties by `opKey`. For each offer, add all products in both orders until 
 the same `productTable`. Accept only if the closure stays inside the position group and all
 its orbits pass, recounting $g$ for that trial. Offers known to generate the same rejected
 closure can be skipped until the accepted group changes. If the resulting group is smaller
-than the previous rung's, retain the previous group. This greedy rule preserves a nondecreasing
-operation count without requiring consecutive groups to be nested.
+than the previous rung's, or is not exactly a group (see below), retain the previous group. This
+greedy rule preserves a nondecreasing operation count without requiring consecutive groups to be nested.
 
 **What closed means here.** The match allows $\varrho_a+\varrho_b+\varrho_k$, which can approach
 3 Å on the last rungs of the 1 Å ladder. In a small cell almost any translation is that close to a
-detected one, so a set can pass and still not be a group. In a sweep of random boxes (cells of
-4.5–7.5 Å, at most 12 atoms, half of them noisy) 73 of 15,442 rungs were not groups. Such rungs
-have been seen from about 0.5 Å. Most read `not a group`, but some carried a symbol, such as `P4/nmm`. The card and its
-ladder do not test for this; the CIF export does, and refuses (Step C1).
+detected one, so a set can pass and still not be a group. A rung's own group — what the filling rule
+leaves of the walk's set, from either search — is therefore put to the test the CIF export uses
+(`exactGroup`, Step C1: the translations must close exactly after the 2-cocycle average), in
+`fillingWalk()`, once for each distinct set. A set that fails is no rung, and the rung before it
+stays: its operations still hold at every looser threshold. The walk itself is untouched, so every
+rung that passes is the rung it was. One test then decides for the ladder, the headline, the Copilot's
+tolerance question and the CIF, and the card names no group whose file is refused as "not a closed
+group". `positionOnlyGroup` (Step 12) is named on the same condition: positions alone are not said to
+fit a set that is not a group.
+
+Three limits. The rung before is not always the largest group that holds: the walk goes on from the
+set that failed, and where both searches gave a group the larger was chosen before the test. After a
+set that failed, a later rung is compared in size with the last rung that passed, so in a box with
+mixed sites a group that the larger set used to hide can appear (3 new rungs in 400 such cells, all
+above 1.48 Å of a 1.5 Å ladder). A set of more than 384 operations (`EXACT_TEST_MAX_OPS`) is reported
+untested, since the test is quadratic in the operations. The page declines a cell whose estimate is
+larger (`MAX_SYMMETRY_OPS`, the same number), and a group it names has no more operations than that
+estimate, so this is met through the library only (`symmetryObliqueCells.test.js` names a
+6000-operation group in 2 s; tested, it took 2 minutes). `findSpaceGroupOps()` classifies the walk's
+last set without this test.
+
+Until this test the card and its ladder did not check closure beyond the residuals; only the export
+did. In 800 random cells of one element (2–5 atoms, edges 3.5–5.5 Å; cubic, tetragonal, orthorhombic
+and hexagonal) 231 of the 2647 rungs of the 1 Å ladders were not groups, the tightest from 0.48 Å, the
+largest of 96 operations (177 with a 1.5 Å limit). Most read `not a group`, but 48 cells showed a numbered group there
+(`P4_322` from 0.81 Å in a 4 Å cubic cell of three atoms with a 1.25 Å limit; 9 cells with a 0.8 Å
+limit, 96 with 1.25 Å, 158 with 1.5 Å). With the test none is left at any of the four limits, nor in
+400 such cells with mixed sites (7 with the 1 Å limit, 15 with 1.25 Å and 54 with 1.5 Å before). Every
+rung whose file was written keeps its group, its lower edge, its orbits and its file; where a rung that
+failed followed, it now reaches up to the next rung or the limit (146 of 1984 written rungs at 1 Å), and
+the file's comment line gives that end. Where the positions' set failed, the file loses its sentence
+about it (2 files in the mixed cells).
 
 **Cardinality pre-filter.** `isValidGroup(cls)` additionally requires
 
@@ -4016,22 +4040,20 @@ $$n_\mathrm{space} \;=\; |P|\times \max(n_\mathrm{trans},1),$$
 
 which any closed set satisfies ($|P|$ = tabulated order of the point group, `POINT_GROUP_ORDER`;
 $n_\mathrm{trans}$ = distinct pure translations, keyed on a $10^{-3}$ grid **after folding mod 1**, so
-0.9997 and 0 count once). `classifyOperations(ops, tolFrac, { closed })` names a set only if it
-passes this and is closed — by construction when the walk built it (`closed: true`), otherwise by an
-all-pairs check (`isClosedSet()`, products matched within $3\cdot$`tolFrac` per fractional
-component). A set that fails is labelled `not a group` with no number. The walk's products are
-matched within the residuals, so this is not excluded by construction at loose thresholds. Before
+0.9997 and 0 count once). `classifyOperations(ops, A)` names a set only if it passes this; closure
+is tested before, on the rung. A set that fails is labelled `not a group` with no number. A rung
+is an exact group, whose operations are its point group's times its pure translations, so the
+label is not expected on the card any more: the 800 random cells above show none at any of the four
+limits, where 149 rungs of the 1 Å ladders read it before. An untested set of more than 384
+operations can still carry it. Before
 0.6.0 it was reached through the Step 8 near-duplicates (a noisy $P4_322$ ladder ended in `not a
-group`). It can still be reached: a 4-site noisy Pm structure read `not a group` (6–7 operations
-with two pure translations) at 0.90–0.98 Å in a pass at that τ. In the ladder's 1 Å pass —
-the one the card uses for its headline too (Step 12) — that structure reads `Pm` and `≥ Amm2`. The
-ladder itself can still end in one: in two sweeps of noisy fixture groups at physical density in
-random cells (2065 rungs), one rung was `not a group` (a two-orbit Ccc2 from 0.98 Å to the 1 Å
-end); the earlier sweeps of 1380 noisy fixture ladders to 1 Å in their conventional cells and 790
-well-known structures in eight cells found none. The card shows it as such, with no number.
+group`), and until the exact test through sets closed within the residuals only: a 4-site
+noisy Pm structure read `not a group` (6–7 operations with two pure translations) at 0.90–0.98 Å in
+a pass at that τ, and in two sweeps of noisy fixture groups at physical density in random cells
+(2065 rungs) one rung of a 1 Å ladder did (a two-orbit Ccc2 from 0.98 Å to the 1 Å end).
 
 **Code**: `symmetry.js` → `composeOps()`, `productTable()`, `growingGroup()`, `closeUnder()`,
-`groupsByThreshold()`, `isClosedSet()`, `isValidGroup()`.
+`groupsByThreshold()`, `fillingWalk()`, `exactGroup()`, `isClosedSet()`, `isValidGroup()`.
 
 #### Step 12. The reported space group at the selected tolerance
 
@@ -4043,15 +4065,15 @@ well-known structures in eight cells found none. The card shows it as such, with
    `passTol = τ` is a cheaper pass at τ alone.
 2. Walk its residual thresholds $\le\tau$ and apply the orbit filling test (Step 11).
    Take the group holding at the last one. When fillings lowered the group, also return
-   `positionOnlyGroup` and `fillingDifference`, but only if the position group has a certain number
-   (no `≥` bound, no crystal class) and there are two sites (`namedDifference`) that have the
+   `positionOnlyGroup` and `fillingDifference`, but only if the position group is exactly a group
+   (Step 11), has a certain number (no `≥` bound, no crystal class) and there are two sites (`namedDifference`) that have the
    same name, the position group joins them, the reported group separates them, and the joined
    sites of that name fail the test. `fillingDifference` is the largest difference between two such
    sites in one kind, empty places included, that fails the test by itself (that kind against the
    rest, 3σ divided by the $n(n-1)/2$ pairs of sites of that name and by $g$). An element goes before empty
    places that differ equally. If no kind differs that much by itself, it is left out, and the
    sentence names no numbers.
-3. Classify it (Step 10) with `tolFrac = max(τ, 10⁻⁶)/meanEdge(A)`.
+3. Classify it (Step 10).
 
 `maxResidual` is the **worst residual of the operations returned** (0 only when that group is the
 identity alone, whose residual is exactly 0) — shown in the card's tooltip as `fits to <maxResidual>
@@ -4082,7 +4104,7 @@ pass at the loosest tolerance (`tolMax`; the app passes the card's *Max. toleran
 
 1. Walk every distinct residual threshold $r_i$ with the same filling test (Step 11). The group at $r_i$ holds over
    $[r_i, r_{i+1})$; the last one extends to `tolMax`.
-2. Classify each distinct group once (`tolFrac = tolMax/meanEdge`).
+2. Classify each distinct group once.
 3. Consecutive thresholds with the same symbol are **merged**; the merged brick keeps its first
    `from` and takes the latest `to` and `nSpace`.
 
@@ -4333,10 +4355,12 @@ on the data's own origin, is
 $$\hat{\mathbf t}_g = \mathbf s_g + (R_g - I)\,\mathbf o .$$
 
 `defect` $=\max|\mathbf t_g + R_g\mathbf t_h - \mathbf t_{gh} - n(g,h)|$ measures the detected set's
-closure error. The walk of Step 11 matches products within the residuals, so its set need not be a
-group. The export is refused ("do not form a closed group") when a product's rotation is missing,
+closure error. A set is not a group when a product's rotation is missing,
 when the defect is $\ge \tfrac14$, or when the exact operations are not all distinct or do not close
-to $10^{-6}$ of a cell (`isClosedSet`).
+to $10^{-6}$ of a cell (`isClosedSet`). The walk of Step 11 matches products within the residuals
+only, so each rung is put to this same test before the card names it (`exactGroup` is in
+`symmetry.js` for that; Step 11, "What closed means here"). The export keeps its own refusal ("do
+not form a closed group") as a guard; an untested set of more than 384 operations can still meet it.
 
 **Where the elements end up.** Step 9 fits each translation by least squares over **all** sites, each
 reference site counting once. A distortion carried by a few sites therefore pulls the symmetry
@@ -4513,8 +4537,10 @@ written on ITA's origin with exactly ITA's operations and a letter for every sit
 checks that diamond built on origin choice 1 lands on choice 2's 8a. `cifAtomCount.test.js` reads
 written files back with its own CIF expander and compares the atoms per cell with the box. It covers
 split and fully occupied pairs, six noisy boxes that lose or gain atoms, errors that cancel between
-elements and between sites of one element, an error of a fifth, rare elements, the advice, and a set
-that is not a group. `cifAsWritten.test.js` checks that the count uses the printed occupancies.
+elements and between sites of one element, an error of a fifth, rare elements, the advice, and four
+ladders whose loose rungs were not groups: the last exact group stays to the limit, the headline agrees
+and every rung's file is written. Two boxes with mixed sites hold the rest: a group that the fillings
+leave of a rough set stays, and positions are not said to fit such a set. `cifAsWritten.test.js` checks that the count uses the printed occupancies.
 `itaOrigin.test.js` checks the diagonal form, the solver on all 230 groups, the nearest origin and polar axes; `itaOperations.test.js`
 checks the table against spglib. `cifWriter.test.js` checks the spelling (`:2`, `:H`), the CIF 1.1
 syntax and a read-back of the demo F-43m file.
@@ -4533,14 +4559,12 @@ Problems row, including the refusal of a file that would lose atoms.
 | `latticeTol` ($\tau_L$) | `findSpaceGroupOps`, `symmetryLadder`, `spaceGroupAtTolerance` | $\tau$ (the pass tolerance) | Å | largest Cartesian lattice strain $\varrho_L(R)$ of an admitted point operation (Step 7); the strain is also a floor on that operation's residual. Not forwarded by `symmetryModel.js`, so it follows $\tau$ |
 | `tol` | `latticePointOps()` signature | `0.01` | Å | exported wrapper only; the finder calls `latticeCandidates()` with $\tau_L$ |
 | `tol` | `siteOrbits()` signature | `0.1` | Å | never used (`describeSymmetry` always passes `symTol`) |
-| `tolFrac` | `classifyOperations()` signature | `0.02` | cell fractions | never used (all callers pass `tol / meanEdge(A)`) |
 | translation snap | `pureTranslations()` (`spaceGroupSymbol.js`) | grid $1/d$, $d$ = the smallest order dividing the group order $n$ with every component within `0.02`; $d\le25$ | cell fractions | pure translations are snapped as a group before the exact Bravais match (Step 10c) |
 | lattice-completeness strain | `spaceGroupHM()` → `allLatticeOpsTested()` | the group's worst residual, at least `1e-3` | Å | strain up to which a rotation of the translation lattice counts in the lower-bound check (Step 10f) |
 | translation-key granularity | `classifyOperations()` | `1e-3` | cell fractions | rounding used to count distinct pure translations (no fold of 1000 → 0) |
 | Wyckoff coordinate tolerance | `assignWyckoffLetters()` (from `describeSymmetry`) | $\tau/\overline{a'}$ | cell fractions | per-component fit to a tabulated coordinate form, in the naming cell |
 | threshold epsilon | `symmetryLadder`, `spaceGroupAtTolerance` | `1e-9` | Å | float-safety slack on `residual ≤ r` |
 | $\tau$ floor (detection) | `spaceGroupAtTolerance()` | `1e-3` | Å | `Math.max(tol, 1e-3)` for the full detection pass |
-| $\tau$ floor (`tolFrac`) | `spaceGroupAtTolerance()` | `1e-6` | Å | `Math.max(tol, 1e-6)` before dividing by `meanEdge(A)` for the classification tolerance — **distinct** from the `1e-3` detection floor |
 | resultant floor | `structureFromRmc6f()` | `1e-6` | dimensionless | floor on $\bar R$ inside $\sqrt{-2\ln\bar R}$ |
 | `maxPoints` | `Dashboard.jsx` (Flask query and `localStructureWorker` post) | `100` | atoms | 3D-preview subsample only; **not** used by the summary or symmetry |
 | `maxPoints` = `STRUCTURE_MAX_POINTS` | `StructurePage.jsx` (Flask query and worker post) | `1000000` | atoms | KDE/3D page — effectively stride 1, no subsampling |
@@ -4556,10 +4580,11 @@ Problems row, including the refusal of a file that would lose atoms.
 | `SPARSE_ATOMS` | `siteFillingChance.js` | `300` | atoms | the same on many sites, at least 0.6 per atom (Step 11) |
 | `ERROR` | `siteFillingChance.js` | `1e-6` | — | a summed chance this far outside 0 to 1 gives way to the $\chi^2$ tail (Step 11) |
 | `EXPECTED`, `DILUTE` | `siteFillingChance.js` | `5`, `0.1` | atoms per site; share of the copies | with three or more kinds, a kind is summed exactly only below both |
+| `EXACT_TEST_MAX_OPS` | `symmetry.js` | `384` | operations | a rung of more operations is not put to the exact test (quadratic); equals the page's budget `MAX_SYMMETRY_OPS` (`symmetryPerformance.test.js`) |
 | `ELIMINATION_MAX_OPS` | `symmetry.js` | `256` | operations | the quadratic elimination of Step 11 runs only up to this many candidate operations |
 | $\tau_\mathrm{CIF}$ | `symmetryCif.js` `brickTolerance()` | brick `from` $+10^{-6}$ | Å | tolerance of a brick's CIF: orbits, site symmetries and the stabilizer projection (Part C) |
-| closure defect limit | `averageStructure.js` `exactGroup()` | `0.25` | cell fractions | a detected set whose products miss by this much is not exported |
-| `EXACT_EPS` | `averageStructure.js` `exactGroup()` | `1e-6` | cell fractions | the exact operations must be distinct and closed to this, or nothing is exported |
+| closure defect limit | `symmetry.js` `exactGroup()` | `0.25` | cell fractions | a detected set whose products miss by this much is no rung and is not exported |
+| `EXACT_EPS` | `symmetry.js` `exactGroup()` | `1e-6` | cell fractions | the exact operations must be distinct and closed to this, or the set is no rung and nothing is exported |
 | atom-count match | `averageStructure.js` `atomCountErrors()` | exact occupancy `1e-6`; printed: half the last digit (plus a share's own adjustment), at most `0.005` | relative | file against box, per orbit and element; a larger difference refuses the export |
 | translation grid | `averageStructure.js` `niceDenominator()` | divisors of 48, within `1e-6` | cell fractions | the denominators the CIF's operations are put on by the origin shift (Step C2) |
 | ridge | `averageStructure.js` `leastSquaresPoint()` | `1e-10` | — | keeps the point-on-an-element solve well posed along a rotation axis or mirror plane |
@@ -4598,11 +4623,11 @@ Problems row, including the refusal of a file that would lose atoms.
   $\tau$, and the default 0.2 Å is a UI convenience, not a physical constant.
 - **The acceptance test is a covering test, not a bijection.** Distinct sites may map onto the same
   partner without being rejected. There is no check that an accepted operation permutes the basis.
-- **Closure is matched within the residuals, maximality is heuristic.** A reported operation set is
-  closed under composition only as far as its residuals allow (Step 11). At loose tolerances in a
-  small cell it may not be a group, whether the card reads `not a group` or a symbol; the CIF export
-  refuses such a set (Step C1). The largest closed set at a threshold is found greedily (growth, plus
-  elimination for up to 256 operations), not by enumerating subgroups.
+- **Maximality is heuristic.** A rung is an exact group (Step 11; up to 384 operations, more are not
+  tested), but not always the largest one among the candidates. The largest closed set at a threshold is found greedily (growth, plus
+  elimination for up to 256 operations), not by enumerating subgroups, and where that set is not a
+  group the rung before stays although a larger group may hold: at loose tolerances in a small
+  cell the ladder can stop early.
 - **Minimum image is component-wise.** `cartDist()` rounds each fractional component independently,
   which is exact for orthogonal cells and can over-estimate distances for strongly oblique ones.
 - **Translation dedup radius equals the detection tolerance.** At the ladder's `tolMax = 1.0` Å,
