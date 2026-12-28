@@ -1168,7 +1168,7 @@ caches (KDE slice, PCA, triplets, scaling) are keyed on a full file signature (`
 | circular-resultant floor | `1e-6` | `browserData.js` → `structureFromRmc6f` | guards $\sqrt{-2\ln R}$ |
 | `.rmc6f` header window | `4000` characters | `browserData.js` → `readMovesMetadata` | fallback when `Atoms:` is not found early |
 | symmetry tolerance (default) | `0.2` Å | `ModelSummary.jsx` | model-summary space-group search |
-| symmetry ladder limit | `1.0` Å, the user's 0.05–3 Å | `symmetryModel.js` `LADDER_TOL_MAX`, `LADDER_TOL_RANGE` | upper bound of the tolerance sweep |
+| symmetry ladder limit | `1.0` Å, the user's 0.05–1.5 Å | `symmetryModel.js` `LADDER_TOL_MAX`, `LADDER_TOL_RANGE` | upper bound of the tolerance sweep |
 | χ² clamp | `1e-12` | `browserData.js`, `app.py` | floor before `ln`; ⇒ y ≥ −27.63. **Absent** in `plots.py` |
 | R-value log-header skip | first **2** lines | `read_chi_log()` / `readChi()` | fixed, not sniffed (line 2 holds the discarded `WEIGHT PARAMETERS`) |
 | R-value row token count | = number of names on line 1 (first data row's count when line 1 names < 2) | `read_chi_log()` / `readChi()` | other counts are skipped; an unterminated final line is always dropped |
@@ -3589,7 +3589,7 @@ starting points refine to the same translation; which atom is $a_0$ is fixed ind
 basis order (above), so even a seed that settles in another local optimum does so in every order.
 
 **Deduplication**: every seed is refined (Step 9). Refined translations of one $R$ closer than
-$\tau$ Å to each other — $\tau$ being the **pass** tolerance, 1 Å in the card's ladder and headline
+$\tau$ Å to each other — $\tau$ being the **pass** tolerance, `tolMax` (1 Å unless set) in the card's ladder and headline
 (Step 12) — (minimum-image Cartesian distance) are one operation at this resolution, and
 the **best-fitting** one is kept: they are taken in order of residual (ties by translation) and
 each is dropped if it lies within $\tau$ of one already kept. Before 0.6.0 the first one found, in
@@ -4091,7 +4091,7 @@ The first threshold is always 0 — the identity maps every site onto itself wit
 left → right (Step 11). Each brick carries `{ from, to, spaceGroup, spaceGroupNumber, pointGroup, nSpace }`.
 
 **One-pass caveat.** The ladder's translation dedup radius (Step 8) is `tolMax` for every rung
-(the card's headline shares it, Step 12): distinct translations of one rotation closer than 1 Å are
+(the card's headline shares it, Step 12): distinct translations of one rotation closer than `tolMax` are
 one operation at every tolerance.
 
 **Code**: `symmetry.js` → `symmetryLadder()`; `symmetryModel.js` → `toleranceLadder()`.
@@ -4528,7 +4528,7 @@ Problems row, including the refusal of a file that would lose atoms.
 | `symTol` ($\tau$) | `App.jsx` `useRunTolerance` (reset per run), `ModelSummary.jsx` fallback, `Dashboard.jsx` fallback | `0.2` | Å (Cartesian) | atomic-position tolerance for accepting an operation |
 | `tol` | `spaceGroupAtTolerance()` | `0.2` | Å | same, function-level default |
 | `tol` | `findSpaceGroupOps()` | `0.1` | Å | never used from the app (callers always pass) |
-| `tolMax` | `LADDER_TOL_MAX`; the card's *Max. tolerance* sets 0.05–3 | `1.0` | Å | loosest tolerance the ladder explores; also the pass radius of the headline and the CIF, and where the operation budget is judged, so another limit can change a rung below it |
+| `tolMax` | `LADDER_TOL_MAX`; the card's *Max. tolerance* sets 0.05–1.5 | `1.0` | Å | loosest tolerance the ladder explores; also the pass radius of the headline and the CIF, and where the operation budget is judged, so another limit can change a rung below it |
 | `tolMax` | `symmetryLadder()` signature | `1.5` | Å | never used (callers pass `1.0`) |
 | `latticeTol` ($\tau_L$) | `findSpaceGroupOps`, `symmetryLadder`, `spaceGroupAtTolerance` | $\tau$ (the pass tolerance) | Å | largest Cartesian lattice strain $\varrho_L(R)$ of an admitted point operation (Step 7); the strain is also a floor on that operation's residual. Not forwarded by `symmetryModel.js`, so it follows $\tau$ |
 | `tol` | `latticePointOps()` signature | `0.01` | Å | exported wrapper only; the finder calls `latticeCandidates()` with $\tau_L$ |

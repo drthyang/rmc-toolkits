@@ -42,11 +42,12 @@ export const MAX_SYMMETRY_OPS = 384;
 
 /**
  * The loosest tolerance (Å) the card's ladder explores, unless the user sets another one
- * within LADDER_TOL_RANGE. The operation budget is judged there for the headline too, so the
+ * within LADDER_TOL_RANGE (above 1.5 Å a search can take minutes and real centring
+ * translations merge with the identity). The operation budget is judged there for the headline too, so the
  * card either analyses a structure at every tolerance or explains why it does not.
  */
 export const LADDER_TOL_MAX = 1.0;
-export const LADDER_TOL_RANGE = Object.freeze([0.05, 3]);
+export const LADDER_TOL_RANGE = Object.freeze([0.05, 1.5]);
 
 /** A 'not analysed' description, rendered as-is by the card (headline + subtitle). */
 const notAnalysed = (subtitle, reason) => ({

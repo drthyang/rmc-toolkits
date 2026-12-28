@@ -178,7 +178,7 @@ const symmetryContext = (structure, symmetry) => {
     if (symmetry.pointGroup) block.point_group = symmetry.pointGroup;
     if (Number.isFinite(symmetry.nSpace)) block.n_ops = symmetry.nSpace;
     if (Number.isFinite(symmetry.toleranceA)) block.tolerance_A = roundSig(symmetry.toleranceA, 2);
-    if (symmetry.toleranceMaxA) block.ladder_max_tolerance_A = roundSig(symmetry.toleranceMaxA, 2);
+    if (symmetry.toleranceMaxA) block.ladder_max_tolerance_A = symmetry.toleranceMaxA;
     if (Number.isFinite(symmetry.maxResidual)) block.max_residual_A = roundSig(symmetry.maxResidual, 2);
     // A structure the finder did not analyse (too many sites, over the
     // operation budget) says why, instead of a bare 'not analysed'.

@@ -1,6 +1,6 @@
 ### Detected SG: set the largest tolerance
 
-- The *Detected SG* card has a **Max. tolerance** field, 0.05–3 Å (default 1 Å, as before). The ladder
+- The *Detected SG* card has a **Max. tolerance** field, 0.05–1.5 Å (default 1 Å, as before). The ladder
   ends there, and the space group, the CIF and the AI Copilot's run context follow it. It is kept
   across pages and Live Data saves, and returns to 1 Å when another run opens.
 - A smaller limit can bring a cell that was "not analysed" (too many translations) within reach. With

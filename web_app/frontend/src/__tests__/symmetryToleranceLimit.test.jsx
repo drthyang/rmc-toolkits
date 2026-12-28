@@ -34,15 +34,15 @@ it('sets where the ladder ends, moves a looser pick onto it, and refuses a limit
     };
     const last = () => [...host.querySelectorAll('.sym-brick')].at(-1);
     expect([input.value, last().title]).toEqual(['1', expect.stringContaining('–1.00 Å')]);
-    await set('2');
-    expect(last().title).toContain('–2.00 Å');
+    await set('1.5');
+    expect(last().title).toContain('–1.50 Å');
     await set('0.1');
     expect(last().title).toContain('–0.10 Å');
     expect(last().getAttribute('aria-pressed')).toBe('true');
     await set('1');   // the pick (0.2 Å) holds again
     expect(host.querySelector('.sym-brick[aria-pressed="true"]').textContent).toBe('F-43m');
     await set('0.1');
-    for (const refused of ['0', '9', '']) {
+    for (const refused of ['0', '1.6', '']) {
         await set(refused);
         expect([input.value, last().title]).toEqual(['0.1', expect.stringContaining('–0.10 Å')]);
     }
