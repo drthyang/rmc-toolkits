@@ -94,9 +94,9 @@ describe('bonds of the average structure in an oblique cell', () => {
     });
 
     it('rounds a length halfway between two the same way, however the lattice is written', () => {
-        for (const [m, at] of [[0, 1.05], [1, 0.8], [7, -0.7]]) {
+        for (const [m, at] of [[0, 1.15], [1, 0.9], [7, -0.6]]) {
             // The O lies (1.875, 1, 0) Å from the Ti: 2.125 Å, to three digits 2.13.
-            const half = structureOf([[7.5, 0, 0], [7.5 * m, 4, 0], [0, 0, 6]], [{ el: 'Ti', frac: [0.8, 0, 0] }, { el: 'O', frac: [at, 0.25, 0] }]);
+            const half = structureOf([[7.5, 0, 0], [7.5 * m, 4, 0], [0, 0, 6]], [{ el: 'Ti', frac: [0.9, 0, 0] }, { el: 'O', frac: [at, 0.25, 0] }]);
             expect(Number(nearestNeighborDistances(half).get('O-Ti').toPrecision(3))).toBe(2.13);
             // Two equal bonds of 2.12495 Å are one.
             const pair = structureOf([[6.79984, 0, 0], [6.79984 * m, 5.09988, 0], [0, 0, 6]], [{ el: 'Ti', frac: [0.6, 0, 0] },
