@@ -157,22 +157,24 @@ const TWO_LARGEST_SKILLS_TODAY = Object.freeze([
 // 8,990; the dock's headroom at 48k 2,647 → 2,885).
 // detect_symmetry's description says that equal sites need equal fillings
 // (2026-12-26): 24 (the tools 8,990 → 9,014; the headroom at 48k 2,885 → 2,861).
+// analyze_clusters' description names shared sites (2026-12-27): 31 (the tools
+// 9,014 → 9,044; the headroom at 48k 2,861 → 2,830).
 const DOCK_WORST_TURN_TODAY = Object.freeze({
     systemPrompt: 5321,
-    toolJson: 9014,
+    toolJson: 9044,
     contextBlock: 2480,
     question: 70,
     skills: 12492,
     analyses: 8724,
     replyReserve: 8192,
-    firstRequest: 16883,
-    prompt: 38099,
-    needed: 46291,
-    headroom: -13523,
-    lmStudioHeadroom: -9427
+    firstRequest: 16914,
+    prompt: 38130,
+    needed: 46322,
+    headroom: -13554,
+    lmStudioHeadroom: -9458
 });
 // By how much the dock's worst turn overflows the window today.
-const DOCK_OVERFLOW_TOKENS_TODAY = 13523;
+const DOCK_OVERFLOW_TOKENS_TODAY = 13554;
 
 // Arm B's first request on each dev case is 9.7k–11.2k tokens; the largest,
 // since plan item 4.6, is the fit-data case: its fit tools (assess_convergence,
@@ -198,22 +200,23 @@ const ARM_B_LARGEST_DEV_CASE = 'dev-fit-unconverged';
 // The FT error propagation (2026-10-24, measured after the merge of main) adds
 // 57: compare_fit's description (the tools +56).
 // detect_symmetry's description on equal fillings (2026-12-26) adds 24 (the tools +24).
+// analyze_clusters' description on shared sites (2026-12-27) adds 30 (the tools +31).
 const ARM_B_WORST_TURN_TODAY = Object.freeze({
     systemPrompt: 4719,
-    toolJson: 5697,
+    toolJson: 5728,
     contextBlock: 1700,
     question: 610,
     skills: 12492,
     analyses: 8723,
     replyReserve: 8192,
-    firstRequest: 12725,
-    prompt: 33940,
-    needed: 42132,
-    headroom: -9364,
-    lmStudioHeadroom: -5268
+    firstRequest: 12756,
+    prompt: 33970,
+    needed: 42162,
+    headroom: -9394,
+    lmStudioHeadroom: -5298
 });
 // By how much arm B's worst turn (largest dev case) overflows the window today.
-const ARM_B_OVERFLOW_TOKENS_TODAY = 9364;
+const ARM_B_OVERFLOW_TOKENS_TODAY = 9394;
 
 // --- the turn ------------------------------------------------------------------------
 
@@ -422,8 +425,8 @@ describe('the worst realistic turn in a 32,768-token window (plan 5.5)', () => {
     // The run policy's minimum for an LM Studio model (48k) holds both worst
     // turns with the full reply reserve, under both of the guard's rules
     // (planContext's, and LM Studio's prompt + LMSTUDIO_REPLY_MIN_TOKENS):
-    // the dock's with 2,861 tokens to spare, arm B's (dev-fit-unconverged since 4.6) with 7,020
-    // (2,885 and 7,044 before detect_symmetry's description named equal fillings; 2,647 and 7,044 before check_ripples was reduced to first principles; 3,258 and 7,044
+    // the dock's with 2,830 tokens to spare, arm B's (dev-fit-unconverged since 4.6) with 6,990
+    // (2,861 and 7,020 before analyze_clusters' description named shared sites; 2,885 and 7,044 before detect_symmetry's description named equal fillings; 2,647 and 7,044 before check_ripples was reduced to first principles; 3,258 and 7,044
     // before check_ripples; 3,520 and 7,044 before the dock's answer shape, ANSWER_RULES, which took 262 of the dock's;
     // 4,241 and 7,044 before the dock's change tool, set_bond_geometry, which took 721 of the dock's;
     // 4,297 and 7,101 before the FT error propagation's compare_fit description; 5,120 and 7,919 before polyhedral_distortion, which took 823 and 818 with its fact sync in
@@ -440,6 +443,6 @@ describe('the worst realistic turn in a 32,768-token window (plan 5.5)', () => {
             expect(plan.needed).toBe(turn.numbers.needed);
             expect(turn.numbers.prompt + LMSTUDIO_REPLY_MIN_TOKENS).toBeLessThanOrEqual(window);
         }
-        expect([window - dockTurn.numbers.needed, window - armBTurn.numbers.needed]).toEqual([2861, 7020]);
+        expect([window - dockTurn.numbers.needed, window - armBTurn.numbers.needed]).toEqual([2830, 6990]);
     });
 });

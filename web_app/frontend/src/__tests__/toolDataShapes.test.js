@@ -33,6 +33,7 @@ import { MESSAGE_DATA_KEY } from '../llm/copilot/references';
 import { executeToolCall, toRequestTools } from '../llm/copilot/tools';
 import { SET_BOND_GEOMETRY, SET_BOND_GEOMETRY_SHAPE } from '../copilotChangeTools';
 import { copilotSkills } from '../copilotSkills';
+import clusterBoxes from './fixtures/clusters_fixture.json';
 import { buildCopilotTools } from '../copilotTools';
 import { bcc, fillingBox } from './fixtures/fillingBox';
 import { describeSymmetry } from '../symmetryModel';
@@ -259,11 +260,19 @@ describe('every live tool\'s data fits its declared dataShape', () => {
         const structure = fillingBox(bcc, [{ Cu: 125 }, { Cu: 50 }]);
         const tools = [...buildRunTools({ structure, symmetry: describeSymmetry(structure) }), ...buildCopilotTools({ structure })];
         results.set('fillings', { tools, calls: await exercise(tools, structure) });
+        const clusters = [];
+        for (const [name, element] of [['third-place', 'Mo'], ['partial-network', 'Mo'], ['strays', 'Cu'], ['exchanged-ends', 'Mo']]) {
+            const request = inProcessEngine(clusterBoxes.cases.find((box) => box.name === name).text);
+            const tool = buildCopilotTools({ request, elements: [element] }).find((entry) => entry.name === 'analyze_clusters');
+            const args = { element, r_min: 2, r_max: 3 };
+            clusters.push({ tool, args, ...await executeToolCall(tool, JSON.stringify(args), {}) });
+        }
+        results.set('clusters', { tools: clusters.map(({ tool }) => tool), calls: clusters });
         const conversation = await exerciseConversationTools();
         results.set('conversation', { tools: [...new Set(conversation.map((entry) => entry.tool))], calls: conversation });
     }, 120000);
 
-    it.each([...RUNS, 'fillings', 'conversation'])('%s: every result fits its tool\'s dataShape', (name) => {
+    it.each([...RUNS, 'fillings', 'conversation', 'clusters'])('%s: every result fits its tool\'s dataShape', (name) => {
         const { calls } = results.get(name);
         expect(calls.length).toBeGreaterThan(0);
         const problems = calls.flatMap(({ tool, args, data, error }) => {

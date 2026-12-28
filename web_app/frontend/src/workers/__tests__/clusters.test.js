@@ -53,6 +53,39 @@ describe('Python parity (clusters_fixture.json)', () => {
     }
 });
 
+describe('shared places', () => {
+    const text = (name) => fixture.cases.find((entry) => entry.name === name).text;
+
+    it('reports the strongest of four faces with the four-group bar', () => {
+        const result = clusterDistortion(siteDisplacementsFromRmc6f(text('shared-vertex')), 'Mo', [2, 2.8]);
+        const face = result.templates[3];
+        expect(result.ideal.clusters).toBe(face.clusters);
+        expect(result.ideal.ladder).toEqual([...face.idealEdges].sort((a, b) => a - b));
+        const { answer, evidence } = result.verdict.staticDistortion;
+        expect(answer).toBe(false);
+        expect(evidence).toHaveLength(1);
+        expect(evidence[0].bar.z).toBeCloseTo(Math.sqrt(25 + 4 * Math.log(4)), 12);
+        expect(evidence[0].z).toBe(result.ideal.spreadOverSe);
+        expect(evidenceClears(evidence[0])).toBe(false);
+    });
+
+    it('orders foreign bonds by element even when Zr occurs first', () => {
+        const box = text('exchanged-ends').replace(/Ni|Zr/g, (name) => name === 'Ni' ? 'Zr' : 'Ni');
+        const result = clusterDistortion(siteDisplacementsFromRmc6f(box), 'Mo', [2, 2.8]);
+        expect(Object.keys(result.bondLengthsForeign)).toEqual(['Ni', 'Zr']);
+    });
+
+    it('does not report a network when every atom was overwritten', () => {
+        const parsed = siteDisplacementsFromRmc6f(text('shared-pairs'));
+        const site = parsed.sites.find((s) => s.mixed);
+        site.cells = site.cells.map(() => [0, 0, 0]);
+        site.atomElements[site.cells.length - 1] = 'Mo';
+        const result = clusterDistortion(parsed, 'Zr', [2, 2.8]);
+        expect(result.extended).toBe(false);
+        expect(result.verdict.distorted.because).toBe('no_clusters');
+    });
+});
+
 describe('a site at fraction 0 (review 2026-10-12 #1)', () => {
     it('pairs each atom with its partner of the same cell when the site mean is a hair below 0', () => {
         // The rigid V2 dimers' first site averages −0.0001 Å: wrapped to

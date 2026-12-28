@@ -1485,7 +1485,7 @@ not answer as asked". A tool is offered only when its inputs exist.
 | `detect_symmetry(tolerance_A ∈ [0.001, 1])` | the structure has a `basis` (a browser-loaded run's `structureFromRmc6f`, or a server folder's `/api/structure`, `structure_basis.py`; not a coords-only file) | `describeSymmetry` (the Detected SG card's finder), *not* changing the card | group, number (only when certain), point group and its facts (`point_group_facts`, as in the context), n ops, max residual, every orbit with `orbitLabel` Wyckoff label, site symmetry and representative fractional coordinates (4 decimals), optional `filling` per orbit including vacancies as `empty`, optional `position_only_group` when fillings lower symmetry (also in the run context) | ok: group holds; notes on mixed or partly vacant orbits and any lowering by fillings; note: the point group's facts ("take inversion, chirality and polarity from this"); note: undetermined; note: "≥" lower bound; warn: not analysed (caps); fail: no basis |
 | `measure_symmetry_lowering(parent_tolerance_A = 0.2, tolerance_A = 1.25 × noise floor)` | the structure has a `basis` | `symmetryShifts` (`symmetryShift.js`): the parent group at `parent_tolerance_A` (`analyseSymmetry`), each orbit averaged over its operations (`averageOrbit`), each member's ideal position the nearest image of that average; a member's shift = its mean − its ideal position, the common part the least-squares origin leaves removed by the geometric median of all members' shifts (Weiszfeld: the parent on the majority of the atoms, the description that moves the fewest); the lower group by `describeSymmetry` at `tolerance_A` | the parent and lower groups (the lower with its point-group facts), the noise floor, up to 12 sites (largest first) with `shift_A`, `direction_uvw`, `nearest_low_index` (within 15°, `LOW_INDEX_CONE_DEG`), `se_A` (the mean's sampling error along the shift) and `above_noise_floor`; `facts.lowering` = `{parent, lower, shifted: [{element, shift_A, direction_uvw}]}` | ok: each element whose largest shift exceeds the noise floor ("Ta shifted 0.065 Å along [0 0 1] (3.7° off) from the Pm-3m positions … a coherent shift every copy shares"); note when fillings limit the parent group; note: the parent → lower change in inversion and polarity; ok: no site above the noise floor; note: the lower tolerance still gives the parent group; warn: not analysed; fail: no basis, or no parent operation (review L4: the shift had to be worked out by hand from the orbit positions) |
 | `compare_fit(dataset, n_ranges = 6)` | a fit file with a model and a measured column (`xpdf`, `npdf`, `xray_sq`, `neutron_sq`, `bragg`; repeated kinds keyed `npdf_2`, …) | `fitTool` in `runTools.js` (roles by label `/exp\|obs/` vs `/calc\|rmc\|fit/`, else column order — `rwpColumns`, duplicated) | the dataset's $R$ (Step 10) over its range; per equal-width range of r or Q: $R$ there and its share of $\sum (y^\mathrm{calc}-y^\mathrm{expt})^2$; the 5 largest local extrema of the 5-point mean residual (position, model − data, relative to the data's rms). For an X-ray G(r) (`xpdf`, RMCProfile's transform of F(Q); since 2026-10-24) its σ(r): the file's own σ column, else the one propagated from F(Q)'s σ (`plotData.uncertainty`, [run-dashboard.md, The G(r) error ribbon](run-dashboard.md#the-gr-error-ribbon-fourier-transform-error-propagation)) — each feature's `relative_to_sigma` (signed) and `above_noise` (≥ `ABOVE_NOISE_SIGMA` = 3 σ at its position; the 5-point mean of correlated points has no smaller σ than one point, so the test is conservative), and `noise`: `sigma` (`file` / `propagated`), `from` (the file), `rms_residual_over_sigma` (≈ 1 for a fit at the noise, < 1 below it), `above_noise_at`, and for the propagated σ `reproduction` (the r-space reproduction's `residual` and `tolerance`) and `correlation` (`neighbour` ρ, `effective_points`, `points`); a G(r) whose σ is known to be unavailable gets `noise: {sigma: null, why}` | ok (the card's headline): the overall $R$ and where the misfit lives — one range holding ≥ 40 % of the squared residual (`MISFIT_CONCENTRATION`), else spread; note: another range's own $R$ ≥ 3× the dataset's (`RELATIVE_MISFIT_FACTOR`) — weak signal poorly fitted, e.g. high-Q F(Q); note (a G(r) with σ(r)): "Against σ(r) propagated from scale_ft_rmc.fq's σ (RMCProfile's transform reproduces this G(r) to 1.5e-14 of its maximum, tolerance 0.000001): 1 of the 5 largest residual features is above noise (≥ 3 σ: r = 3.5 Å); the residual's rms is … σ. The r points are correlated (ρ = 0.97 between neighbours, ≈ 62 independent of 1767): adjacent points beyond σ are one feature, not several." (the file's own σ: "Against the G(r) file's own σ: …"); note (no σ(r)): "No σ(r) for this G(r) (\<why\>): whether a residual feature is above noise is not judged." — the Demo's, whose input file is not in the folder; fail: < 10 points |
-| `analyze_clusters(element, r_min, r_max)` | a browser-loaded run with site/cell columns, or Flask mode | worker `clusters` / `/api/clusters` (Step 18) | the cluster kind (members, edges, count, templates; other sizes); the average cluster's sorted edges, spread, median edge sampling error and spread/SE; per statistic obs / null mean / z / change = obs/null − 1 — the shape rows (edge ladder, ladder width, shape rms; tetrahedra: E and T2 rms and T2 trigonality; the fractions of long / short gyration axes within 15° of <100>, <110>, <111>) against `shapeNull`, the size rows (breathing sd, mean edge) against independent atoms (Step 18; review L2); `split_member_sites`: the analysed kind's member sites whose PC1 is resolved and whose PC1 excess kurtosis is ≤ −0.5 (`SPLIT_SITE_KURTOSIS`: two equal wells δ = σ, the onset of bimodality) and ≤ −3√(24/n) (`SPLIT_SITE_SE`) — `isSplitSite`, the rule `list_sites` reports — from the engine's verdict (`splitMemberSites`: the engine reads its own member clouds; until 2026-10-19 the tool made a second `sites` request, and a failed one dropped the note silently); bonds outside the window, contacts between clusters per atom. `facts.cluster` = `{element, members, window, distorted, static, breathing, rigid, split, families}`, the verdict's answers, for the cluster answer check. Every check below is a finding of the engine's verdict said through `CLUSTER_SENTENCES` (Step 18, *The verdict*) | fail: extended network; fail: no clusters; warn: other sizes hold > 10 % of clusters; note: the average cluster is distorted (spread ≥ 5 SE, `STATIC_SPREAD_SE`) or regular; ok: dimers (one edge) — the shape is the bond length, read from the size row; ok: ladder width departs from the shape null (\|z\| ≥ 3 **and** \|change\| ≥ 5 %: more distorted — a correlated distortion — or less — rigid units, unless an axis family or the trigonality shows a pattern: then a distortion whose amplitude the null already holds), or matches it while the pattern does not (a correlated distortion held by the sites' own displacements), or matches it; note: breathing departs (same rule): more — collective breathing, a size fluctuation, not a shape distortion; less — stiffer bonds, the atoms move together; note: trigonality departs (\|z\| ≥ 3, \|Δ\| ≥ 0.02); note: an axis family enhanced (z ≥ 3, obs/null ≥ 1.1); note: split sites — at least half the member sites split: the null holds the amplitude, "no distortion" does not make the clusters regular; warn: > 5 % of bonds outside the window; warn: > 0.05 inter-cluster contacts per atom |
+| `analyze_clusters(element, r_min, r_max)` | a browser-loaded run with site/cell columns, or Flask mode | worker `clusters` / `/api/clusters` (Step 18) | the selected cluster kind (members, edges, count, templates), other sizes or, when the element shares a site, up to ten kinds, single atoms, network atoms and distances to foreign neighbours; the average cluster's sorted edges, spread, median edge sampling error and spread/SE, with `average_structure.clusters` when those numbers cover only part of the analysed kind; per statistic obs / null mean / z / change = obs/null − 1 — the shape rows (edge ladder, ladder width, shape rms; tetrahedra: E and T2 rms and T2 trigonality; the fractions of long / short gyration axes within 15° of <100>, <110>, <111>) against `shapeNull`, the size rows (breathing sd, mean edge) against independent atoms (Step 18; review L2); `split_member_sites`: the analysed kind's member sites whose PC1 is resolved and whose PC1 excess kurtosis is ≤ −0.5 (`SPLIT_SITE_KURTOSIS`: two equal wells δ = σ, the onset of bimodality) and ≤ −3√(24/n) (`SPLIT_SITE_SE`) — `isSplitSite`, the rule `list_sites` reports — from the engine's verdict (`splitMemberSites`: the engine reads its own member clouds; until 2026-10-19 the tool made a second `sites` request, and a failed one dropped the note silently); bonds outside the window, contacts between clusters per atom. `facts.cluster` = `{element, members, window, distorted, static, breathing, rigid, split, families}`, the verdict's answers, for the cluster answer check. Every check below is a finding of the engine's verdict said through `CLUSTER_SENTENCES` (Step 18, *The verdict*) | fail: extended network; fail: no clusters; warn: other sizes hold > 10 % of clusters on the site walk; note: counts by size on the atom walk; note: the average cluster is distorted or regular (5 SE baseline, adjusted for multiple groups on shared sites), or the test has partial or no coverage; ok: dimers (one edge) — the shape is the bond length, read from the size row; ok: ladder width departs from the shape null (\|z\| ≥ 3 **and** \|change\| ≥ 5 %: more distorted — a correlated distortion — or less — rigid units, unless an axis family or the trigonality shows a pattern: then a distortion whose amplitude the null already holds), or matches it while the pattern does not (a correlated distortion held by the sites' own displacements), or matches it; note: breathing departs (same rule): more — collective breathing, a size fluctuation, not a shape distortion; less — stiffer bonds, the atoms move together; note: trigonality departs (\|z\| ≥ 3, \|Δ\| ≥ 0.02); note: an axis family enhanced (z ≥ 3, obs/null ≥ 1.1); note: split sites — at least half the member sites split: the null holds the amplitude, "no distortion" does not make the clusters regular; warn: > 5 % of bonds outside the window; warn: > 0.05 inter-cluster contacts per atom |
 | `analyze_modulations(element?)` | same | worker `modulations` / `/api/modulations` (Step 19) | per element: the zone-boundary points as `[q, ratio to the median, percentile, σ]` rows, the three strongest modes as `[q, ratio, percentile, σ]` (σ only at a general q); a ratio or σ below its bar never rounded onto it (F2: 2.96, not 3; `'<3'` nearer than six significant digits); each ordered point's `polarisation` row (`q`, `uvw` to two decimals, `share`, `nearest_low_index` within 15°, plan item 4.3); the supercell, wavevector count and untestable points; `facts.modulation` = `{elements, ordered: [{element, q}], general: [{element, q}], long_wave_q, long_waves, diffuse: [{element, phase, lag, correlation, sigma}]}`, the element verdicts' `decidedBy` and the diffuse verdicts that passed their bar (`antiphase` or `in_phase`; 2026-10-24). σ and every check below come from the engine's verdict, said through `MODULATION_SENTENCES` (Step 19, *The verdict*); each element's `diffuse` row ([lag, correlation, σ], plan item 4.4); its own result budget, 4,500 characters (`MODULATION_RESULT_BUDGET`) | ok: ordered displacements at a zone-boundary point (ratio ≥ 3 and ≥ 3σ against independent cells, each cell's own correlations kept (F1), corrected over the points of every element, whichever the call names: F3), with its polarisation ("polarised along [0 0 1] (5.5° off; 100 % of the power at q)"); ok: no cell doubling (the most significant point named; "2.96σ after the correction: below the 3σ bar" where its usual rounding would read the bar); ok: correlated displacements between cells at a general q — one of the strongest modes that is neither a zone-boundary point nor a long wave, with ratio ≥ 3 and ≥ 3σ against independent cells (a complex Fourier sum, `generalModeSigma`), Šidák-corrected over the compared modes of every element — incommensurate or short-range order between cells, not a cell doubling (review L4), with its polarisation; note: a long-wavelength wave dominates (≥ 5×, every \|q_i\| ≤ 0.25); ok: short-range order between cells, an element correlated in antiphase between neighbouring cells (diffuse order, plan item 4.4); note: every element correlated in phase between neighbouring cells, in one sentence (neighbouring cells moving together (correlated motion), not order; until 2026-10-24 "not a superstructure"); note: untestable points (odd axes); fail: no displacements |
 
 **Show in \<page\>.** A tool may declare `page` and `pageParams(args)`. The loop computes the
@@ -1673,8 +1673,11 @@ has converged" is a claim; "To check whether the run has converged" is not). "Co
   "cluster distortion"; "breathe / breathing"; "rigid", "move as (rigid) units / bodies" — checked
   against the `analyze_clusters` facts of the element the clause or sentence names (as a symbol or a
   formula, Mo or Mo₃), or of every analysis for a clause that says "cluster(s)" and names none; it
-  fires when every one of them found otherwise (distorted: no shape distortion, no pattern, no split
-  sites, a regular average cluster; breathing; rigid). A polyhedron word with neither the element
+  fires only on explicit contradictions from every applicable analysis. A null answer gives no
+  contradiction. When the element shares a site, an analysis supplies facts only if its analysed
+  clusters account for at least half the finite clusters, excluding single atoms. A distortion
+  claim needs explicit negatives for shape distortion, split sites and static distortion to
+  trigger the check. Breathing and rigidity each use their own answer. A polyhedron word with neither the element
   nor "cluster" may be about another polyhedron (TaSe₆ octahedra beside Ta₄ clusters) and is left;
 - *coordination* (review L5): "(n)-(fold-)coordinate(d)", "coordination (number) (of) n", "CN n",
   "tetrahedral / octahedral / square-planar / cubic coordination" (4, 6, 4, 8) for the element
@@ -1958,7 +1961,7 @@ demo's 4000 clusters agree to $6\times10^{-11}$ relative).
 `siteDisplacementsFromRmc6f`), which now keep each atom's cell indices; an element; a window
 $[r_\min, r_\max]$ (Å, ≤ 8 at the boundaries). A coordinates-only file (no site/cell columns) is refused.
 
-**Templates (average structure).** Sites whose label is the element are bonded when the distance
+**Templates (the requested element shares no site).** Sites whose label is the element are bonded when the distance
 between site means, over unit-cell image shifts $|n_i| \le \lceil r_\max/w_i\rceil + 1$ ($w_i$ the
 perpendicular widths), lies in the window (± `WINDOW_TOL`). A breadth-first walk from each unvisited site
 assigns integer cell offsets; a site bonded to its own image, or reached twice at different offsets,
@@ -1979,7 +1982,74 @@ Member positions are $\mathbf b_m + \mathbf u$, with $\mathbf b_m = (\mathbf f_{
 template geometry and $\mathbf u$ the atom's displacement from its site mean — so a bond's length is
 measured however far it stretches.
 
-**Statistics** (pooled over the dominant kind's templates; $L_{ce}$ = length of bond $e$ in cluster $c$):
+**Elements that share a site.** Before building templates, check just the sites that hold
+the requested element. If any also holds another name, including `Va`, use the atom walk below
+(`_occupied_templates`, `occupiedTemplates`). Otherwise the site walk above applies unchanged.
+A missing row alone, a site of `Va` alone and sharing among other elements leave that walk intact.
+
+1. For the requested element, take every site where it occurs, even once. For each pair of sites
+   and relative cell offset, collect the cells where **both** places hold this element. Use the
+   length of the mean Cartesian bond vector over just those cells, with the same inclusive window
+   and $10^{-9}$ Å tolerance. Zero joint cells give no bond. Follow a bond supported by 1–7 cells,
+   but only count a cluster containing it. Every internal bond needs at least 8 joint cells for analysis.
+
+   **Image search** (`_stray_shifts`, `strayShifts`). If rows share a site and wrapped cell,
+   the last row supplies the occupant for both the search and the walk. Set aside displacements longer than
+   $\max(r_\max,1\,\text{Å})$ for the search only. If the largest remaining displacement is $r$
+   (zero if none), the two remaining means can move a bond vector by at most $2r$. Search out
+   to $r_\max+2r$ around the site means. For each wrapped offset pairing a stray with another
+   atom of this element, all box images have the same $n$ joint cells. Sum the stray displacements
+   at the second end minus those at the first, divide by $n$, and shift the search centre by that
+   correction. The perpendicular cell widths bound the possible images along each axis. Merge
+   the candidates in shift order and test the full mean vector, including every stray.
+2. Walk from each unvisited atom, following bonds to present atoms of the element. Identify an
+   atom by site and wrapped cell, and carry its unwrapped cell offset along the path. Reaching it
+   at another offset marks the component as a network. Report an extended network if at least
+   one atom belongs to such a component and together they hold at least half the visible atoms
+   of the element. Otherwise analyse the finite components.
+   Count single atoms separately. Keep the number of atoms in network components even when
+   they form a minority.
+3. A different occupant at a bonded place is a neighbour. A missing row and `Va` both mean an empty
+   place (`Va` in the counts), and `Va` cannot be queried as an element here. Count a neighbour once
+   per component by wrapped place, even if several bonds reach it. For each foreign element report
+   the count, mean and population sd in Å of all present bond lengths to it. Three bonds to one
+   neighbour give three distances. **Limits.** If the element never occupies both ends together
+   at that offset, the distance to a foreign neighbour is unknown. A foreign atom on a site where
+   the requested element never sits is invisible to this analysis.
+   One wrong cell index can create a bond seen in just one cell and make ordinary clusters appear next to an empty place.
+4. A kind has equal member and edge counts and the same multiset of neighbour names. List all
+   kinds by decreasing count. Within each kind, group clusters by member sites and relative
+   offsets, edges and the occupant of **each** neighbouring place relative to the first member,
+   modulo the box. The walk orders atoms by site position then displacement.
+   A cluster **can be tested** if every internal bond has at least 8 joint cells and at least
+   one other cluster belongs to its group. A cluster alone in its group is only counted.
+5. Rank kinds by the number of testable clusters. Require at least 20 and prefer a qualifying
+   kind without foreign or empty neighbours. Break ties by fewer members, fewer edges, then
+   the sorted list of neighbour names in lexical order. With no joint bond, return `no_clusters`
+   even when the site means lie in the window. If bonds exist but no finite kind qualifies and
+   the network rule does not apply, return `too_few_clusters`.
+6. Only the selected kind's testable clusters enter `kind.clusters`, the templates, observed
+   statistics, both shuffle nulls and outliers. Centre each member's displacements within its
+   group and pool those residuals by site for the split test. The summary returns facts only
+   when the analysed clusters make up at least half of **all** finite clusters, including
+   those only counted. Single atoms and network atoms are outside this denominator.
+
+The counting note subtracts the analysed clusters and combines the rest by size, calling
+those of the analysed size “other”. It names the two most frequent sizes (smaller first on
+ties) and a third if it is the only size left. Otherwise it totals the **clusters** of the
+remaining sizes. The total says “other clusters” if it includes the analysed size and
+“clusters of other sizes” otherwise. Single atoms and atoms in networks are always named when present. Without
+an analysed kind the same counts follow the reason, starting with “Counted”.
+
+The engine adds `neighbours` to the kinds and returns `singleAtoms`, `networkAtoms` and
+`bondLengthsForeign` in element-name order. The summary gives `kinds` (members, edges, neighbours, count),
+`single_atoms`, `network_atoms` when nonzero and `bond_lengths_foreign` (count, mean to four
+decimals and sd to three). The engine retains full precision and every kind, with count
+named `clusters`. The summary lists the ten most frequent kinds, replacing the tenth with
+the analysed kind if it ranks lower.
+Only when kinds are omitted, `more_kinds` gives their number (`kinds`) and total count (`clusters`).
+
+**Statistics** (pooled over the templates used for the shuffles; $L_{ce}$ = length of bond $e$ in cluster $c$):
 
 | Key | Definition |
 |---|---|
@@ -2037,12 +2107,42 @@ displacement spreads along it; `ideal` gives the sorted bonds averaged over temp
 spread, the median sampling error and the largest spread / error. Six independent normal bonds span
 ~2.5σ on average and exceed 5σ in under 1 % of cases.
 
+When the element shares a site, test **each shuffle group of the analysed kind with at
+least 8 clusters** (`_average_test`, `averageTest`). For a group of $n$ clusters use the sample
+variance of each member's projected displacements, with divisor $n-1$. The squared edge
+error is the sum of the two sample variances divided by $n$. Divide the group's edge
+spread by its median edge error (floor $10^{-12}$ Å). For $g$ tested groups, compare each
+ratio with $\sqrt{5^2 + 4\ln g}$, which is 5 for one group. The tail probability for the
+range of normal edges scales approximately as $\exp(-x^2/4)$, so the correction reduces
+the per-group probability by a factor of $g$.
+
+The group with the largest ratio supplies `ideal` and the single `idealSpread` evidence
+record, including the actual threshold in `bar.z`. Ties favour more clusters, then the
+first group in the geometric walk. If this group contains fewer than all analysed clusters,
+`ideal.clusters` gives its size and the summary copies it to `average_structure.clusters`.
+The summary uses the analysed count as the denominator.
+
+- If any group reaches the threshold, `staticDistortion` is true. When only some clusters
+  belong to passing groups, its `clusters` field counts **all** of them and the sentence
+  says “in at least … of the … clusters”. With all clusters passing, omit that qualifier.
+  When `ideal.clusters` is present, the next sentence names that many clusters as the
+  group where the distortion is clearest before giving its edge range and sampling error.
+- If none passes and all analysed clusters were tested, the finding is false (regular).
+  For several groups the sentence gives the number of groups and the minimum and maximum
+  over every template's `idealEdges`. For one group it gives the edges and sampling error.
+- If none passes and only some were tested, the finding is null (`partly_tested`).
+  Its `clusters` field counts the tested clusters. The summary reports that coverage and
+  the strongest group's numbers. The answer check has no static fact.
+- With no tested group the finding is null (`undefined_statistic`) with no evidence.
+  Omit `ideal` and the average-structure rows and report “Average shape: not tested.”
+
 **Outliers.** `brokenEdgeFraction` — bonds of the analysed clusters whose length in the configuration
 lies outside the window; `extraContacts` — pairs of the element within the window (the triplets
 engine's linked-cell count over every atom of the element, positions rebuilt as
 $(\mathbf f_s + \text{cell})/N + \mathbf u A^{-1}$) minus the template bonds inside it, those of
 clusters missing an atom included: atoms crossing the gap between clusters; per atom, $2\times$ that
-over the element's atom count.
+over the element's atom count. On shared sites the contact search, the bonds subtracted
+and the atom count all use only the atoms in the analysed clusters.
 
 **Synthetic checks** (`tests/test_clusters.py`, 6×6×6 cells of an Nb₄ tetrahedron, a Ga₂ dimer and a
 Se): independent noise — every \|z\| < 3, against both nulls; one random vertex per cluster pushed
@@ -2070,9 +2170,9 @@ the Demo, the dev cases, the fixtures or 1,010 compared tool results did: the ol
 new renderer gave the same data and checks for every one.
 
 - A **Finding** is `{answer, because, evidence}`. `answer` is true or false, or null where the
-  question does not apply or its statistic is undefined (never "not significant"). `because` is a
-  closed code (`CLUSTER_BECAUSE`). `evidence` holds every statistic the answer consulted, the ones
-  that clear their bar first, then the rest in a fixed order: a negative keeps them all.
+  question does not apply, its statistic is undefined or coverage is insufficient. `because`
+  is a closed code (`CLUSTER_BECAUSE`). The evidence lists passing records first, followed by
+  the rest in a fixed order. The average-shape test retains only the strongest group's record.
 - An **Evidence** record is `{statistic, against, observed, null, z, change, changeKind, bar,
   clears, side?, strict?, site?}`. `against` is `shapeNull`, `independentNull`, `samplingError`,
   `siteKurtosis` or `window`; `change` = observed/null − 1 (`ratio`) or observed − null
@@ -2088,14 +2188,14 @@ new renderer gave the same data and checks for every one.
 | `lessDistorted` | ladder width against the shape null (below) | true `below_null`; null for one edge (`single_edge`, a dimer) |
 | `breathing` | breathing sd against independent atoms | true `above_null`; false `below_null` (the size stiffer) or `within_null` |
 | `rigid` | ladder width (below) and breathing sd (below) | true when no split member sites and the width is below without a pattern (`less_distorted`) or the breathing is below (`stiffer_bonds`); false `split_sites`, `pattern` or `within_null` |
-| `staticDistortion` | the average cluster's edge spread (null 0) in sampling errors (`idealSpread`: z = the largest spread/error over the templates) | true at z ≥ 5 |
+| `staticDistortion` | the largest edge spread in sampling errors (`idealSpread`, null 0) across tested groups or site templates | true at $z \ge \sqrt{25 + 4\ln g}$ for $g$ tested groups on shared sites, otherwise at $z \ge 5$. A negative requires full coverage |
 | `splitMemberSites` | each member site's PC1 excess kurtosis (`split_site_evidence`, Step 20) | true when at least half of the analysed kind's member sites are split; `sites` lists every split one, `memberSites` the member sites |
 | `trigonalLean` | T2 trigonality against the shape null | true when \|z\| ≥ 3 and \|Δ\| ≥ 0.02: `leans_trigonal` below the null (C₃ᵥ), `leans_one_edge` above; null for other clusters (`not_tetrahedra`) |
 | `favouredAxes` | every long- and short-axis family against the shape null (above) | true when any family clears; `families` gives each its own answer |
-| `window.extendedNetwork`, `.mixedSizes`, `.bondsOutsideWindow`, `.contactsBetweenClusters` | the network; the other kinds' share of clusters; bonds outside the window; contacts between clusters per atom | an extended network; a share > 0.1; > 0.05; > 0.05 (`above_bar`) |
+| `window.extendedNetwork`, `.mixedSizes`, `.bondsOutsideWindow`, `.contactsBetweenClusters` | the network; the share of clusters outside the analysed set; bonds outside the window; contacts between clusters per atom | an extended network; a share > 0.1; > 0.05; > 0.05 (`above_bar`) |
 
-For an extended network or no clusters every shape finding is null, `because` `extended_network`
-or `no_clusters`, and `window.extendedNetwork` says which (true or false). The split member sites
+When no kind is analysed every shape finding is null, with `because` set to `extended_network`,
+`no_clusters` or `too_few_clusters`, and `window.extendedNetwork` says which (true or false). The split member sites
 come from the engine's own member clouds (`site_ellipsoids` / `siteEllipsoids`, pinned by
 `pca_sites_fixture.json`). The Demo's Ta₄: distorted (`axis_family`: <111> long and short axes),
 less distorted, breathing, not rigid (`pattern`), statically distorted (5.5 SE), no split member
@@ -2115,7 +2215,10 @@ distorted and not rigid (`split_sites`); rigid dimers give `stiffer_bonds`. On t
 dev cases (dev-breathing, dev-jahn-teller, dev-cell-wrap) the engine gives the decisions the tool
 gave.
 
-**Cost.** Templates: (sites of the element)² × image shifts. Clusters and each shuffle: linear in the
+**Cost.** The site walk checks (sites of the element)² × image shifts. The atom walk also checks
+all cells per candidate bond and sorts the atoms before traversal. For each site pair, each
+distinct offset involving a stray needs a joint count over the occupied cells of the first site.
+This cost depends on the occupations and number of strays. Each shuffle is linear in the
 atoms of the element. The demo: 1.5 s in Python (load included), 0.7 s in the port after a 0.2 s parse.
 
 ---
@@ -2787,7 +2890,7 @@ Flask analyses read ([run-dashboard.md](run-dashboard.md), Step 9).
 | `MAX_CLUSTER_WINDOW` | 8 | Å | `app.py`, `pcaKdeWorker.js` | Largest `rMax` of a cluster request |
 | `CLUSTER_Z`, `CLUSTER_EFFECT`, `TRIGONALITY_EFFECT`, `AXIS_ENHANCEMENT` | 3, 5 %, 0.02, 1.1 | — | `clusters.py`, `workers/clusters.js` (`CLUSTER_RULES`, echoed in the verdict) | A cluster statistic is a finding only when both its z and its size clear these (Step 18, the verdict) |
 | `SPLIT_SITE_KURTOSIS`, `SPLIT_SITE_SE` | −0.5, 3 | PC1 excess kurtosis; its sampling errors $\sqrt{24/n}$ | `clusters.py`, `workers/clusters.js` | A site with a resolved PC1 is split when $\kappa_1$ is at or below both (`is_split_site` / `isSplitSite`: `list_sites`' `delta_A`, the cluster verdict's split member sites; Step 20) |
-| `STATIC_SPREAD_SE` | 5 | sampling errors | `clusters.py`, `workers/clusters.js` | The average cluster counts as distorted at this spread or above |
+| `STATIC_SPREAD_SE` | 5 | sampling errors | `clusters.py`, `workers/clusters.js` | Baseline spread for the average cluster, adjusted for multiple groups on shared sites (Step 18) |
 | `CLUSTER_OUTLIER_FRACTION`, `MIXED_SIZE_SHARE` | 0.05, 0.1 | fraction / per atom; share of clusters | `clusters.py`, `workers/clusters.js` | Bonds outside the window, contacts between clusters (above); clusters of other sizes (above) |
 | `MODULATION_RATIO`, `MODULATION_SIGMA` | 3, 3σ | × median; family-wise σ (`zoneBoundarySigma`, `generalModeSigma`) | `modulations.py`, `workers/modulations.js` (`MODULATION_RULES`) | A zone-boundary point (or a general mode) is order at both or above |
 | `LONG_WAVE_Q`, `LONG_WAVE_TOL` | 0.25, 1e-12 | of the reciprocal axes | `modulations.py`, `workers/modulations.js` | A mode with every component within this (`is_long_wave` / `isLongWave`, the one predicate) is a long wave: left out of the compared modes, never tested as a general mode |

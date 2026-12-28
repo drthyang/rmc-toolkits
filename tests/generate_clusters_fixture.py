@@ -34,12 +34,15 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from cluster_configs import (  # noqa: E402
+    alloy_config_text,
     chains_config_text,
     cluster_config_text,
     octahedra_config_text,
     origin_dimer_config_text,
     rigid_dimer_config_text,
+    shared_config_text,
     tie_config_text,
+    triangle_config_text,
     with_vacancies,
 )
 from rmc_toolkits.clusters import (  # noqa: E402
@@ -82,6 +85,22 @@ CASES = [
     ("rigid", lambda: cluster_config_text("rigid", supercell=(4, 4, 4)), [("Nb", [2.5, 3.5])]),
     ("split-octahedra", octahedra_config_text, [("F", [2.5, 3.25])]),
     ("rigid-dimer", rigid_dimer_config_text, [("V", [2.0, 2.5])]),
+    ("shared-pairs", lambda: shared_config_text("pairs"), [("Mo", [2, 2.8]), ("Zr", [2, 2.8])]),
+    ("rare-pairs", lambda: shared_config_text("pairs", joint=7), [("Mo", [2, 2.8])]),
+    ("empty-bridge", lambda: shared_config_text("chain", bridge="Va"), [("Mo", [2, 2.8])]),
+    ("third-place", lambda: shared_config_text("third"), [("Mo", [2, 2.8])]),
+    ("shared-vertex", lambda: shared_config_text("tetrahedron"), [("Mo", [2, 2.8])]),
+    ("exchanged-ends", lambda: shared_config_text("ends"), [("Mo", [2, 2.8])]),
+    # One joint mean reaches the window beyond the ordinary search radius.
+    ("strays", lambda: alloy_config_text(5, .15, [[6, -4, 3], [-5, 3, -4], [4, 4, 4]], seed=21), [("Cu", [2, 3])]),
+    ("partial-network", lambda: shared_config_text("partial"), [("Mo", [2, 2.8])]),
+    ("missing-bridge", lambda: shared_config_text("chain", bridge=""), [("Mo", [2, 2.8])]),
+    ("weak-pairs", lambda: shared_config_text("separate", joint=7), [("Mo", [2, 2.8])]),
+    ("nineteen", lambda: shared_config_text("unique", groups=(19,)), [("Mo", [2, 2.8])]),
+    ("twenty", lambda: shared_config_text("unique", groups=(20,)), [("Mo", [2, 2.8])]),
+    ("small-groups", lambda: shared_config_text("unique", groups=(7,) * 4), [("Mo", [2, 2.8])]),
+    ("long-edge", lambda: triangle_config_text(1, filling="one-group", shape=(3, 6, 6), longer=.1), [("Mo", [2, 2.8])]),
+    ("unique", lambda: shared_config_text("unique"), [("Mo", [2, 2.8])]),
 ]
 
 

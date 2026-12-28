@@ -9,21 +9,29 @@ import json
 import sys
 import tempfile
 import unittest
+from itertools import permutations
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from cluster_configs import (  # noqa: E402
+    _atom_line,
+    _rmc6f,
+    alloy_config_text,
     chains_config_text,
     cluster_config_text,
     octahedra_config_text,
     origin_dimer_config_text,
     rigid_dimer_config_text,
+    shared_config_text,
     tie_config_text,
+    triangle_config_text,
     with_vacancies,
 )
+import rmc_toolkits.clusters as clusters
 from rmc_toolkits.clusters import (  # noqa: E402
     AXIS_ENHANCEMENT,
     CHANGE_KINDS,
@@ -553,6 +561,321 @@ class DemoRunTests(unittest.TestCase):
         )
         self.assertEqual(len(verdict["splitMemberSites"]["memberSites"]), 16)
         self.assertEqual(AXIS_ENHANCEMENT - 1.0, verdict["favouredAxes"]["evidence"][0]["bar"]["change"])
+
+
+class SharedSiteTests(unittest.TestCase):
+    def analyse(self, case, window=(2, 2.8), element="Mo", **options):
+        return cluster_distortion(_load_text(shared_config_text(case, **options)), element, window)
+
+    def split_pairs(self, together, lone, other=0, contact=False):
+        # Five neighbouring places. Eight full cells establish their bonds.
+        patterns = sorted(set(permutations(["Ni", "Ni", "Ti", "Zr", "Va"])))
+        neighbours = [patterns[0]] * together + patterns[1:lone + 1] + [("Zr",) * 5] * other + [("Mo",) * 5] * 8
+        points = np.array([[4, 5, 5], [6.4, 5, 5], [1.6, 5, 5], [4, 2.6, 5], [4, 7.4, 5],
+                           [4, 5, 2.6], [4, 5, 7.4]])
+        rng = np.random.default_rng(5)
+        shape = (len(neighbours), 1, 1)
+        lines = []
+        for i, names in enumerate(neighbours):
+            cell = (i, 0, 0)
+            xyz = points + rng.normal(0, .05, points.shape)
+            xyz[:2, 2] += .20 * (-1) ** i
+            if together <= i < together + lone:
+                xyz[1, 0] += .6  # broken edges outside the analysed set
+            if contact and i == together:
+                xyz[:2, 0] += 7.6  # lone pair approaches the next pair
+            for ref, (name, pos) in enumerate(zip(("Mo", "Mo", *names), xyz), 1):
+                lines.append(_atom_line(len(lines) + 1, name, (pos / 10 + cell) / shape, ref, cell))
+        return cluster_distortion(_load_text(_rmc6f(lines, shape, 10)), "Mo", (2, 2.8))
+
+    def test_lone_pairs_do_not_dilute_split_sites_or_add_outliers(self):
+        control = self.split_pairs(80, 0)
+        result = self.split_pairs(80, 44)
+        for box in (control, result):
+            self.assertEqual(box["verdict"]["splitMemberSites"]["sites"], [1, 2])
+            self.assertEqual(box["kind"]["clusters"], 80)
+            self.assertEqual(box["kind"]["templates"], 1)
+        baseline = control["verdict"]["splitMemberSites"]["evidence"]
+        for a, b in zip(baseline, result["verdict"]["splitMemberSites"]["evidence"]):
+            self.assertAlmostEqual(a["observed"], b["observed"])
+        self.assertEqual(result["outliers"], control["outliers"])
+
+    def test_lone_pairs_do_not_add_contacts(self):
+        self.assertEqual(self.split_pairs(80, 44, contact=True)["outliers"]["extraContacts"], 0)
+
+    def test_kind_rank_uses_testable_pairs(self):
+        result = self.split_pairs(22, 8, other=25)
+        self.assertEqual(result["kind"]["neighbours"], {"Zr": 5})
+
+    def test_lone_pairs_do_not_qualify_a_kind(self):
+        result = self.split_pairs(18, 7)
+        self.assertEqual(result["kinds"][0]["clusters"], 25)
+        self.assertEqual(result["verdict"]["breathing"]["because"], "too_few_clusters")
+        self.assertNotIn("kind", result)
+
+    def test_lone_pairs_count_only_in_total(self):
+        result = self.split_pairs(22, 8, other=17)
+        self.assertEqual(sum(k["clusters"] for k in result["kinds"]), 55)
+        self.assertEqual(result["kind"]["clusters"], 22)
+
+    def test_hidden_atom_is_not_a_network(self):
+        lines = [_atom_line(i, name, [.3, .5, .5], 1, (0, 0, 0)) for i, name in enumerate(("Mo", "Ti"), 1)]
+        result = cluster_distortion(_load_text(_rmc6f(lines, (1, 1, 1), 10)), "Mo", (2, 2.8))
+        self.assertFalse(result["extended"])
+        self.assertEqual(result["verdict"]["breathing"]["because"], "no_clusters")
+
+    def test_hidden_stray_has_no_joint_cells(self):
+        lines = [_atom_line(i, name, [x, .5, .5], ref, (0, 0, 0))
+                 for i, (name, x, ref) in enumerate([("Mo", .8, 1), ("Ti", .4, 1), ("Mo", .52, 2)], 1)]
+        sites = _load_text(_rmc6f(lines, (1, 1, 1), 20))
+        with np.errstate(divide="raise", invalid="raise"):
+            result = cluster_distortion(sites, "Mo", (2, 2.8))
+        self.assertEqual(result["singleAtoms"], 1)
+
+    def test_empty_and_rare_windows(self):
+        empty = self.analyse("pairs", (1, 1.8))
+        self.assertEqual(empty["verdict"]["window"]["extendedNetwork"]["because"], "no_clusters")
+        self.assertNotIn("observed", empty)
+        rare = self.analyse("pairs", joint=7)
+        self.assertEqual(rare["verdict"]["window"]["extendedNetwork"]["because"], "too_few_clusters")
+        self.assertNotIn("observed", rare)
+
+    def test_strays_match_full_search(self):
+        rng = np.random.default_rng(19)
+        for fraction in (.12, .65):
+            for count in (1, 2, 3):
+                with self.subTest(fraction=fraction, count=count):
+                    sites = _load_text(alloy_config_text(4, fraction, rng.uniform(-6, 6, (count, 3))))
+                    # Include every displacement in the ordinary search radius.
+                    with patch.object(clusters, "_STRAY_DISTANCE", np.inf):
+                        full = cluster_distortion(sites, "Cu", (2, 3))
+                    self.assertEqual(cluster_distortion(sites, "Cu", (2, 3)), full)
+
+    def test_stray_shift_budget(self):
+        # Count the images generated and the shifts that reach a full joint-cell scan.
+        original = clusters._image_shifts
+        for distance in (0, 10, 20, 35):
+            with self.subTest(distance=distance):
+                sites = _load_text(alloy_config_text(20, .12, [[distance] * 3]))
+
+                def images(unit, upper):
+                    shifts = original(unit, upper)
+                    self.assertEqual(len(shifts), 5 ** 3)  # same image grid at every distance
+                    return shifts
+
+                with patch.object(clusters, "_image_shifts", images), patch.object(
+                    clusters, "_cell_linear", wraps=clusters._cell_linear
+                ) as visits:
+                    cluster_distortion(sites, "Cu", (2, 3))
+                self.assertLessEqual(visits.call_count, 100)
+
+    def test_pairs(self):
+        result = self.analyse("pairs")
+        self.assertEqual(result["kind"]["clusters"], 100)
+        self.assertAlmostEqual(result["observed"]["meanEdge"], 2.4, delta=.01)
+        self.assertEqual(result["singleAtoms"], 25)
+        self.assertEqual(result["bondLengthsForeign"]["Zr"]["count"], 25)
+        self.assertEqual(self.analyse("pairs", element="Zr")["singleAtoms"], 25)
+
+    def test_pushed(self):
+        result = self.analyse("pushed", (2.3, 2.5))
+        self.assertEqual(result["kind"]["clusters"], 125)
+        self.assertEqual(result["singleAtoms"], 125)
+        self.assertAlmostEqual(result["bondLengthsForeign"]["Zr"]["mean"], 2.7, delta=.02)
+
+    def test_bridges(self):
+        for bridge in ("Zr", "Va", ""):
+            with self.subTest(bridge=bridge):
+                result = self.analyse("chain" if bridge else "missing", bridge=bridge)
+                self.assertFalse(result["extended"])
+                self.assertEqual(result["kinds"], [dict(members=5, edges=4, clusters=125,
+                                                       neighbours={bridge or "Va": 2})])
+                self.assertEqual(result["kind"]["clusters"], 125)
+                self.assertEqual(result["bondLengthsForeign"].keys(), {"Zr"} if bridge == "Zr" else set())
+        with self.assertRaises(ValueError):
+            self.analyse("chain", bridge="Va", element="Va")
+
+    def test_unrelated_shared_site(self):
+        text = shared_config_text("chain", bridge="")
+
+        def analyse(box):
+            return cluster_distortion(_load_text(box), "Mo", (2, 2.8))
+
+        self.assertEqual(analyse(text), analyse(text.replace("Zr [1]", "Ni [1]")))
+        self.assertTrue(analyse(text)["extended"])
+
+    def test_partial_network(self):
+        result = self.analyse("partial")
+        self.assertEqual(result["networkAtoms"], 9 * 10 * 3)
+        self.assertEqual(result["kind"]["clusters"], 16 * 10)
+        self.assertEqual(result["kind"]["neighbours"], {"Zr": 2})
+
+    def test_static_group_size(self):
+        small = self.analyse("unique", groups=(7,) * 4)
+        self.assertIsNone(small["verdict"]["staticDistortion"]["answer"])
+        self.assertNotIn("ideal", small)
+        self.assertIn("meanEdge", small["observed"])
+        large = self.analyse("unique", groups=(8, 6, 6))
+        self.assertIn("ideal", large)
+        for group in large["templates"]:
+            self.assertEqual("edgeSe" in group, group["clusters"] == 8)
+            self.assertEqual("idealEdges" in group, group["clusters"] == 8)
+
+    def test_edge_error_uses_sample_variance(self):
+        sites = _load_text(shared_config_text("pairs", joint=24))
+        # One end is fixed. At the other, four opposite pairs on each axis
+        # give the same sum of squares along any unit bond direction.
+        sites.displacements[:] = 0
+        moving = (sites.site_index == 1) & (sites.atom_elements == "Mo")
+        sites.displacements[moving] = .04 * np.tile(np.vstack([np.eye(3), -np.eye(3)]), (4, 1))
+        result = cluster_distortion(sites, "Mo", (2, 2.8))
+        self.assertAlmostEqual(result["ideal"]["edgeSe"], np.sqrt(8 * .04**2 / (23 * 24)))
+
+    def test_average_triangle(self):
+        def analyse(*args, **kwargs):
+            return cluster_distortion(_load_text(triangle_config_text(*args, **kwargs)), "Mo", (2, 2.8))
+        for places in (2, 4, 6):
+            self.assertIsNot(analyse(places)["verdict"]["staticDistortion"]["answer"], True)
+        result = analyse(1, filling="one-group", shape=(3, 6, 6), longer=.1)
+        self.assertEqual(result["kind"]["clusters"], 100)
+        self.assertNotIn("clusters", result["ideal"])
+        self.assertTrue(result["verdict"]["staticDistortion"]["answer"])
+
+    def test_average_can_only_rule_out_distortion_with_complete_coverage(self):
+        result = self.analyse("unique", groups=(8, 6, 6))
+        finding = result["verdict"]["staticDistortion"]
+        self.assertEqual(result["ideal"]["clusters"], 8)
+        self.assertIsNone(finding["answer"])
+        self.assertEqual(finding["because"], "partly_tested")
+        self.assertEqual(finding["clusters"], 8)
+        self.assertEqual(finding["evidence"][0]["bar"], {"z": 5})
+        self.assertFalse(evidence_clears(finding["evidence"][0]))
+
+    def test_average_uses_the_strongest_group_then_size_then_walk_order(self):
+        # Pairs have zero spread. Among the four triangular faces the last
+        # has the largest spread in sampling errors for this seed.
+        for case, sizes, index in (("unique", (9, 11, 8), None), ("ends", (), 0), ("tetrahedron", (), 3)):
+            first, shifted = [self.analyse(case, groups=sizes, shifted=s) for s in (False, True)]
+            groups = first["templates"]
+            winner = groups[index] if index is not None else next(g for g in groups if g["clusters"] == 11)
+            ladder = sorted(winner["idealEdges"])
+            spread, error = ladder[-1] - ladder[0], np.median(winner["edgeSe"])
+            self.assertEqual(first["ideal"], dict(ladder=ladder, spread=spread, edgeSe=error,
+                                                  spreadOverSe=spread / error, clusters=winner["clusters"]))
+            for key in first["ideal"]:
+                np.testing.assert_allclose(first["ideal"][key], shifted["ideal"][key], atol=1e-10)
+            finding = first["verdict"]["staticDistortion"]
+            self.assertIs(finding["answer"], False)
+            record, = finding["evidence"]
+            self.assertAlmostEqual(record["bar"]["z"], np.sqrt(25 + 4 * np.log(len(groups))))
+            self.assertEqual(record["z"], first["ideal"]["spreadOverSe"])
+
+    def test_smaller_distorted_triangle_group(self):
+        rng = np.random.default_rng(7)
+        shape = (5, 5, 5)
+        lines = []
+        for c, cell in enumerate(np.ndindex(shape)):
+            for g, count in enumerate((100, 86)):
+                triangle = np.array([[4., 4., 4.], [6.4, 4., 4.], [5.2, 4 + 1.2 * np.sqrt(3), 4.]])
+                triangle[:, 2] += 6 * g
+                triangle[2, 1] += .15 * g
+                for i, pos in enumerate(triangle + rng.normal(0, .05, triangle.shape)):
+                    lines.append(_atom_line(len(lines) + 1, "Mo" if c < count else "W",
+                                            (pos / 14 + cell) / shape, 3 * g + i + 1, cell))
+        result = cluster_distortion(_load_text(_rmc6f(lines, shape, 14)), "Mo", (2, 2.8))
+        self.assertEqual(result["kind"]["clusters"], 186)
+        finding = result["verdict"]["staticDistortion"]
+        self.assertIs(finding["answer"], True)
+        self.assertEqual(finding["clusters"], 86)
+        group = next(g for g in result["templates"] if g["clusters"] == 86)
+        self.assertEqual(result["ideal"]["clusters"], 86)
+        self.assertEqual(result["ideal"]["ladder"], sorted(group["idealEdges"]))
+        self.assertEqual(result["ideal"]["edgeSe"], np.median(group["edgeSe"]))
+        record, = finding["evidence"]
+        self.assertEqual(record["observed"], result["ideal"]["spread"])
+        self.assertAlmostEqual(record["bar"]["z"], np.sqrt(25 + 4 * np.log(2)))
+        self.assertTrue(evidence_clears(record))
+
+    def test_exchangeable_minimum(self):
+        small = self.analyse("unique", groups=(19,))
+        for question in ("distorted", "breathing", "rigid"):
+            self.assertIsNone(small["verdict"][question]["answer"])
+        large = self.analyse("unique", groups=(20,))
+        self.assertEqual(large["kind"]["clusters"], 20)
+        for key in ("observed", "nullMean"):
+            self.assertAlmostEqual(large[key]["meanEdge"], 2.4, delta=.03)
+
+    def test_network(self):
+        self.assertTrue(self.analyse("chain", bridge="Mo")["extended"])
+        self.assertTrue(self.analyse("network", joint=12)["extended"])  # 13 of 25 chains intact
+        self.assertFalse(self.analyse("network", joint=13)["extended"])
+
+    def test_short(self):
+        self.assertEqual(self.analyse("short")["kind"]["neighbours"], {"Zr": 1})
+
+    def test_third(self):
+        result = self.analyse("third")
+        self.assertEqual(result["kinds"], [dict(members=2, edges=1, clusters=190, neighbours={"Zr": 1}),
+                                           dict(members=3, edges=2, clusters=26, neighbours={})])
+        self.assertEqual(result["kind"]["clusters"], 26)
+        self.assertEqual(result["outliers"]["extraContacts"], 0)
+
+    def test_shared_vertex(self):
+        result = self.analyse("tetrahedron")
+        self.assertEqual(result["kinds"], [dict(members=3, edges=3, clusters=124, neighbours={"Zr": 1}),
+                                           dict(members=4, edges=6, clusters=1, neighbours={})])
+        self.assertEqual(result["kind"]["templates"], 4)
+        self.assertEqual(result["bondLengthsForeign"]["Zr"]["count"], 3 * 124)
+
+    def test_fixed_vertex(self):
+        for element in ("Zr", "Va"):
+            result = self.analyse("fixed", bridge=element)
+            self.assertEqual(result["kinds"], [dict(members=3, edges=3, clusters=125)])
+            self.assertNotIn("singleAtoms", result)
+
+    def test_noisy(self):
+        for case, pairs in (("noisy", 158), ("noisy-pairs", 160)):
+            results = [self.analyse(case, seed=i) for i in range(20)]
+            self.assertEqual({r["kind"]["clusters"] for r in results}, {pairs - 16})
+            self.assertLessEqual(sum(r["verdict"]["breathing"]["answer"] is True for r in results), 1)
+
+    def test_exchanged_ends(self):
+        for seed in range(20):
+            result = self.analyse("ends", seed=seed)
+            self.assertEqual(result["kind"]["clusters"], 150)
+            self.assertEqual(result["kind"]["templates"], 2)
+            self.assertFalse(result["verdict"]["breathing"]["answer"])
+
+    def test_joint_cells(self):
+        for joint in (3, 7, 8, 30):
+            with self.subTest(joint=joint):
+                result = self.analyse("pairs", joint=joint)
+                self.assertEqual(result["kinds"][0]["clusters"], joint)
+                self.assertEqual(result["singleAtoms"], 125 - joint)
+                if joint < 20:
+                    self.assertNotIn("observed", result)
+                    self.assertEqual(result["verdict"]["breathing"]["because"], "too_few_clusters")
+                else:
+                    self.assertEqual(result["kind"]["clusters"], joint)
+
+    def test_joint_minimum_is_per_bond(self):
+        # Three pairs per cell, at the same separation on three distinct sets of sites.
+        for joint in (7, 8):
+            result = self.analyse("separate", joint=joint)
+            self.assertEqual(result["kinds"][0]["clusters"], 3 * joint)
+            self.assertEqual("observed" in result, joint == 8)
+
+    def test_unshufflable(self):
+        result = self.analyse("unique")
+        self.assertEqual(result["kinds"][0]["clusters"], 28)
+        self.assertNotIn("kind", result)
+        self.assertEqual(result["templates"], [])
+
+    def test_order(self):
+        first, second = [self.analyse("ends", shifted=shift) for shift in (False, True)]
+        self.assertEqual(first["kinds"], second["kinds"])
+        for key in ("observed", "nullMean", "z"):
+            self.assertAlmostEqual(first[key]["breathingSd"], second[key]["breathingSd"], places=9)
 
 
 if __name__ == "__main__":

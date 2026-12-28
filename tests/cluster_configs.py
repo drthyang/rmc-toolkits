@@ -432,3 +432,132 @@ def wave_config_text(*, supercell=(8, 4, 4), order_amp=0.1, order_q=0.375, long_
                     coord = np.mod((frac + cell + shift / WAVE_CELL_A) / supercell, 1.0)
                     lines.append(_atom_line(len(lines) + 1, element, coord, ref, cell))
     return _rmc6f(lines, supercell, WAVE_CELL_A)
+
+
+def shared_config_text(case, *, seed=5, joint=100, bridge="Zr", shifted=False, groups=()):
+    """Noisy Mo boxes. The independent axes of each cell are in Angstroms."""
+    rng = np.random.default_rng(seed)
+    shape, unit = (5, 5, 5), [10., 10., 10.]
+    points = [[3., 5., 5.], [5.4, 5., 5.]]
+    if case == "pushed":
+        shape, joint = (5, 5, 10), 125
+    elif case == "separate":
+        shape, unit[1] = (3, 3, 3), 12.
+        points = [[x, y, 5.] for y in (2., 6., 10.) for x in (3., 5.4)]
+    elif case in ("chain", "short", "network", "partial", "missing"):
+        shape = (2 if case == "short" else 10, 5, 5)
+        unit[0] = 7.2
+        points = [[1., 5., 5.], [3.4, 5., 5.], [5.8, 5., 5.], [3., 1., 1.]]
+    elif case in ("third", "noisy", "noisy-pairs"):
+        shape = {"third": (6, 6, 6), "noisy": (4, 5, 8), "noisy-pairs": (3, 6, 9)}[case]
+        points.append([7.8, 5., 5.])
+    elif case in ("tetrahedron", "fixed"):
+        points = 5 + _VERTICES * 2.4 / np.sqrt(8)
+    elif case == "ends":
+        shape, unit[0] = (4, 5, 8), 12.
+        points += [[.6, 5., 5.], [7.8, 5., 5.]]
+    elif case == "unique":
+        shape = (3, 3, 4)
+        points += [[.6, 5., 5.], [3., 2.6, 5.], [3., 7.4, 5.], [3., 5., 2.6], [3., 5., 7.4]]
+    names = np.full((np.prod(shape), len(points)), "Mo", dtype=object)
+    positions = points + rng.normal(0, .03, (*names.shape, 3))
+    order = rng.permutation(len(names))
+    if case == "separate":
+        names[order[joint:], 1::2] = "Zr"
+    elif case in ("pairs", "pushed"):
+        names[order[joint:], 1] = "Zr"
+        if case == "pushed":
+            positions[order[joint:], 0, 0] -= .3
+    elif case in ("chain", "short", "network", "partial", "missing"):
+        names[:, 3] = "Ni"
+        if bridge != "Mo":
+            names[0, 3] = "Mo" if case == "missing" else "Zr"
+        for start in range(25, len(names), 50):
+            names[start:start + 25, 2] = bridge
+        if case == "partial":
+            names[:, 2] = "Zr"
+            names[:, 2].reshape(10, 25)[:, :9] = "Mo"
+        if case == "network":
+            names[:, 2] = "Mo"
+            names[:joint, 2] = "Zr"
+    elif case == "third":
+        names[order[26:], 2] = "Zr"
+    elif case == "tetrahedron":
+        names[order[1:], np.arange(124) % 4] = "Zr"
+    elif case == "fixed":
+        names[:, 3] = bridge
+    elif case in ("noisy", "noisy-pairs"):
+        # Two third-site Mo establish the bond. All other cells contain dimers.
+        names[order[2:], 2] = ""
+        noisy = order[2:18]
+        names[noisy, 2] = "Zr"
+        positions[noisy, :2] += 7 * (positions[noisy, :2] - points[:2])
+    elif case == "ends":
+        names[order[:75], 2:] = ["Ni", "Zr"]
+        names[order[75:150], 2:] = ["Zr", "Ni"]
+        positions[order[75:150], :2, 0] += [-.05, .05]
+    elif case == "unique":
+        from itertools import permutations
+        names[:28, 2:] = sorted(set(permutations(["Ni", "Ni", "Zr", "Zr", "Va"])))[:28]
+        start = 0
+        for count in groups:
+            names[start:start + count, 2:] = names[start, 2:]
+            start += count
+        if groups:
+            positions[start:28, 1, 0] += .3  # lengthen only the unexchangeable pairs
+    lines = []
+    for cell, occupants, xyz in zip(np.ndindex(shape), names, positions):
+        index = (np.array(cell) + int(shifted)) % shape
+        for ref, (name, pos) in enumerate(zip(occupants, xyz), 1):
+            if name:
+                coords = ((pos / unit + index) / shape) % 1
+                site = 100 - ref if shifted else ref
+                lines.append(f"{name} [1] " + " ".join(f"{x:.12f}" for x in coords)
+                             + f" {site} " + " ".join(map(str, index)))
+    if shifted:
+        rng.shuffle(lines)
+    return "\n".join([
+        "(Version 6f format configuration file)", f"Number of atoms: {len(lines)}",
+        "Supercell dimensions: " + " ".join(map(str, shape)), "Lattice vectors (Ang):",
+        *(" ".join(map(str, row)) for row in np.diag(np.multiply(shape, unit))), "Atoms:",
+        *(f"{i} {line}" for i, line in enumerate(lines, 1)), "",
+    ])
+
+
+def alloy_config_text(size, fraction, strays=(), seed=42):
+    """A random fcc box. Move selected Cu atoms while retaining their original cell labels."""
+    rng = np.random.default_rng(seed)
+    basis = np.array([[0, 0, 0], [0, 1, 1], [1, 0, 1], [1, 1, 0]]) / 2
+    cells = np.repeat(list(np.ndindex((size,) * 3)), 4, axis=0)
+    copper = rng.random(len(cells)) < fraction
+    xyz = cells + np.tile(basis, (size**3, 1)) + rng.normal(0, .05, cells.shape) / 3.6
+    if len(strays):
+        xyz[np.flatnonzero(copper)[:len(strays)]] += np.asarray(strays) / 3.6
+    lines = [_atom_line(i + 1, "Cu" if copper[i] else "Ni", pos, 1 + i % 4, cells[i])
+             for i, pos in enumerate((xyz / size) % 1)]
+    return _rmc6f(lines, np.full(3, size), 3.6)
+
+
+def triangle_config_text(places, *, seed=0, breathing=0., longer=0., filling="foreign", shape=(6, 6, 6)):
+    """Mo triangle with extra places 2.4 Å above and below its vertices."""
+    rng = np.random.default_rng(seed)
+    half = (2.4 + longer) / 2
+    triangle = np.array([[-half, 0., 0.], [half, 0., 0.], [0., np.sqrt(2.4**2 - half**2), 0.]])
+    triangle -= triangle.mean(axis=0)
+    extra = np.vstack([triangle + [0, 0, z] for z in (2.4, -2.4)])[:places]
+    points = 7 + np.vstack([triangle, extra])
+    names = np.full((np.prod(shape), len(points)), "Mo", dtype=object)
+    others = ["Ni", "Ti", "Zr"]
+    names[:, 3:] = rng.choice(others + (["Mo"] if filling == "mixed" else []), size=names[:, 3:].shape)
+    if filling == "foreign":
+        names[:8, 3:] = "Mo"  # establish the bonds in separate cells
+    if filling == "one-group":
+        names[:, 3:] = "Zr"
+        names[:8, 3:] = "Mo"
+    xyz = points + rng.normal(0, .05, (*names.shape, 3))
+    xyz[:, :3] += rng.normal(size=(len(names), 1, 1)) * breathing * triangle
+    lines = []
+    for cell, occupants, positions in zip(np.ndindex(shape), names, xyz):
+        for ref, (name, position) in enumerate(zip(occupants, positions), 1):
+            lines.append(_atom_line(len(lines) + 1, name, (position / 14 + cell) / shape, ref, cell))
+    return _rmc6f(lines, shape, 14.)

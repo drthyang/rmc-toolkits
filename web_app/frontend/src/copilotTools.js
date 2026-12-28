@@ -24,7 +24,7 @@ import { cnMatches, describePointGroup, lowerGroupTolerance, methodCheck, pointG
 import { symmetryNoiseFloor } from './llm/context/runContext';
 import { symmetryShifts } from './symmetryShift';
 import { nearestLowIndex } from './viewer3d';
-import { CLUSTER_BECAUSE, SPLIT_SITE_KURTOSIS, SPLIT_SITE_SE, isSplitSite } from './workers/clusters';
+import { CLUSTER_BECAUSE, MIN_KIND_COUNT, SPLIT_SITE_KURTOSIS, SPLIT_SITE_SE, isSplitSite } from './workers/clusters';
 import { oneOf } from './llm/copilot/dataShape';
 import { buildRippleTool } from './copilotRipples';
 
@@ -1093,6 +1093,7 @@ const polyhedronShellWindows = (args) => [{
 
 // analyze_clusters' own result budget (characters of the tool message).
 export const CLUSTER_RESULT_BUDGET = 4500;
+const MAX_LISTED_KINDS = 10;
 
 /**
  * analyze_clusters' method advice (llm copilot/method.js; arm C reads none):
@@ -1114,14 +1115,17 @@ export const clusterMethod = ({ polyhedra = false } = {}) => [
 
 // One statistic against its null: change = obs/null − 1, when both are finite.
 const NULL_ROW = { obs: 'number|null', null: 'number|null', z: 'number|null', 'change?': 'number' };
-// No clusters (an extended network, or no two sites in the window): element,
-// window_A, sites and sites_without_bond only; the rest comes together. The
-// axis families are keyed <100>, <110>, <111>.
+// Counts can stand alone. Average and local statistics have separate sample limits.
 const CLUSTERS_SHAPE = {
     element: 'string',
     window_A: ['number', 'number'],
     sites: 'number',
     'sites_without_bond?': 'number',
+    'kinds?': [{ members: 'number', edges: 'number', count: 'number', neighbours: { '*': 'number' } }],
+    'more_kinds?': { kinds: 'number', clusters: 'number' },
+    'single_atoms?': 'number',
+    'network_atoms?': 'number',
+    'bond_lengths_foreign?': { '*': { count: 'number', mean: 'number', sd: 'number' } },
     'clusters?': {
         members: 'number',
         edges: 'number',
@@ -1129,7 +1133,9 @@ const CLUSTERS_SHAPE = {
         templates: 'number',
         'other_sizes?': [{ members: 'number', count: 'number' }]
     },
-    'average_structure?': { edges_A: ['number|null'], spread_A: 'number|null', edge_se_A: 'number|null', spread_over_se: 'number|null' },
+    'average_structure?': {
+        edges_A: ['number|null'], spread_A: 'number|null', edge_se_A: 'number|null', spread_over_se: 'number|null', 'clusters?': 'number'
+    },
     'local?': {
         note: 'string',
         ladder_A: { obs: ['number|null'], null: ['number|null'], z: ['number|null'] },
@@ -1148,6 +1154,7 @@ const CLUSTERS_SHAPE = {
 // How a favoured gyration axis is said, and the size the shape is read at.
 const AXIS_VERB = { long: 'elongated', short: 'compressed' };
 const SIZE_TEXT = '(at each cluster\'s own size)';
+const roundAverageEdge = (edge) => round(edge, 4);
 
 // The shape readings (one per cluster result: the edge spread against the
 // shape null, with the pattern beside it). `width` is the data's rounded row.
@@ -1195,10 +1202,17 @@ export const CLUSTER_SENTENCES = {
                 + 'not finite clusters: narrow it',
             { method: ` to the intra-cluster bond (find_gr_peaks: first_shell.window_A of ${element}-${element})` },
             '.'),
-        no_clusters: ({ element, lo, hi }) => methodCheck('fail',
+        no_clusters: ({ element, lo, hi, shared }) => shared ? {
+            level: 'fail',
+            text: `No two ${element} places that both hold ${element} in some cell lie ${lo}–${hi} Å apart on average: `
+                + 'no clusters. If you expected clusters, check the window.'
+        } : methodCheck('fail',
             `No two ${element} sites of the average structure lie ${lo}–${hi} Å apart: no clusters. Widen the window`,
             { method: ` (find_gr_peaks gives the ${element}-${element} first shell)` },
             '.'),
+        too_few_clusters: ({ element }) => ({
+            level: 'note', text: `No kind of ${element} cluster has ${MIN_KIND_COUNT} clusters that can be tested: counts only.`
+        }),
         finite_clusters: null
     },
     'window.mixedSizes': {
@@ -1209,20 +1223,49 @@ export const CLUSTER_SENTENCES = {
         }),
         within_bar: null,
         extended_network: null,
+        too_few_clusters: null,
         no_clusters: null
     },
     staticDistortion: {
-        above_sampling_error: ({ ideal }) => ({
+        undefined_statistic: () => ({ level: 'note', text: 'Average shape: not tested.' }),
+        partly_tested: ({ verdict, kind }) => ({
             level: 'note',
-            text: `The average cluster is itself distorted: its edges span ${ideal.edges_A[0]}–${ideal.edges_A.at(-1)} Å, `
-                + `${ideal.spread_over_se}× their sampling error (${ideal.edge_se_A} Å) — a static distortion of the average structure.`
+            text: `Average shape: no distortion found in the ${verdict.staticDistortion.clusters} of ${kind.clusters} clusters that could be tested.`
         }),
-        within_sampling_error: ({ ideal }) => ({
-            level: 'note',
-            text: `The average cluster is regular within its sampling error: edges ${ideal.edges_A[0]}–${ideal.edges_A.at(-1)} Å `
-                + `(± ${ideal.edge_se_A} Å each).`
-        }),
+        above_sampling_error: ({ ideal, verdict, kind }) => {
+            const { clusters } = verdict.staticDistortion;
+            const scope = clusters == null ? '' : ` in at least ${clusters} of the ${kind.clusters} clusters`;
+            const group = ideal.clusters == null ? ':'
+                : `. In the ${ideal.clusters}${clusters == null ? ' clusters' : ''} where this is clearest,`;
+            return {
+                level: 'note',
+                text: `The average cluster is itself distorted${scope}${group} its edges span ${ideal.edges_A[0]}–${ideal.edges_A.at(-1)} Å, `
+                    + `${ideal.spread_over_se}× their sampling error (${ideal.edge_se_A} Å) — a static distortion of the average structure.`
+            };
+        },
+        within_sampling_error: ({ ideal, payload }) => {
+            if (ideal.clusters == null) return {
+                level: 'note',
+                text: `The average cluster is regular within its sampling error: edges ${ideal.edges_A[0]}–${ideal.edges_A.at(-1)} Å `
+                    + `(± ${ideal.edge_se_A} Å each).`
+            };
+            // A regular verdict covers every group, so every template has average edges.
+            let low = Infinity;
+            let high = -Infinity;
+            for (const { idealEdges } of payload.templates) {
+                for (const edge of idealEdges) {
+                    low = Math.min(low, edge);
+                    high = Math.max(high, edge);
+                }
+            }
+            return {
+                level: 'note',
+                text: `The average clusters are regular within their sampling error: ${payload.templates.length} groups `
+                    + `with average edges from ${roundAverageEdge(low)} to ${roundAverageEdge(high)} Å.`
+            };
+        },
         extended_network: null,
+        too_few_clusters: null,
         no_clusters: null
     },
     distorted: {
@@ -1238,6 +1281,7 @@ export const CLUSTER_SENTENCES = {
         within_null: noDistortion,
         undefined_statistic: noDistortion,
         extended_network: null,
+        too_few_clusters: null,
         no_clusters: null
     },
     lessDistorted: Object.fromEntries(CLUSTER_BECAUSE.lessDistorted.map((because) => [because, null])),
@@ -1260,6 +1304,7 @@ export const CLUSTER_SENTENCES = {
         within_null: null,
         undefined_statistic: null,
         extended_network: null,
+        too_few_clusters: null,
         no_clusters: null
     },
     rigid: Object.fromEntries(CLUSTER_BECAUSE.rigid.map((because) => [because, null])),
@@ -1276,6 +1321,7 @@ export const CLUSTER_SENTENCES = {
         not_tetrahedra: null,
         undefined_statistic: null,
         extended_network: null,
+        too_few_clusters: null,
         no_clusters: null
     },
     favouredAxes: Object.fromEntries(CLUSTER_BECAUSE.favouredAxes.map((because) => [because, null])),
@@ -1300,6 +1346,7 @@ export const CLUSTER_SENTENCES = {
         fewer_than_half_split: null,
         none_split: null,
         extended_network: null,
+        too_few_clusters: null,
         no_clusters: null
     },
     'window.bondsOutsideWindow': {
@@ -1310,6 +1357,7 @@ export const CLUSTER_SENTENCES = {
         }),
         within_bar: null,
         extended_network: null,
+        too_few_clusters: null,
         no_clusters: null
     },
     'window.contactsBetweenClusters': {
@@ -1320,6 +1368,7 @@ export const CLUSTER_SENTENCES = {
         }),
         within_bar: null,
         extended_network: null,
+        too_few_clusters: null,
         no_clusters: null
     }
 };
@@ -1333,6 +1382,77 @@ const sayInto = (checks, table, tool) => (name, finding, context) => {
     }
     const check = entries[finding.because]?.(context);
     if (check) checks.push(check);
+};
+
+const isAnalysedKind = (k, kind) => k.members === kind.members && k.edges === kind.edges
+    && Object.keys(k.neighbours).length === Object.keys(kind.neighbours).length
+    && Object.entries(k.neighbours).every(([name, count]) => kind.neighbours[name] === count);
+
+const clusterCounts = ({ element, kind, kinds, singleAtoms, networkAtoms }) => {
+    const plural = (n) => n === 1 ? '' : 's';
+    const label = ({ members, clusters }, other = false) => members === 1
+        ? `${clusters} single ${element} atom${plural(clusters)}`
+        : `${clusters} ${other ? 'other ' : ''}cluster${plural(clusters)} of ${members} ${element} atoms`;
+    const bySize = new Map();
+    for (const { members, clusters } of kinds) bySize.set(members, (bySize.get(members) ?? 0) + clusters);
+    if (kind) bySize.set(kind.members, bySize.get(kind.members) - kind.clusters);
+    const counted = [...bySize].filter(([, n]) => n).sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+    const rest = counted.length > 3 ? counted.splice(2) : [];
+    const shown = counted.map(([members, clusters]) => label({ members, clusters }, members === kind?.members));
+    if (rest.length) {
+        const description = rest.some(([members]) => members === kind?.members) ? 'other clusters' : 'clusters of other sizes';
+        shown.push(`${rest.reduce((sum, [, n]) => sum + n, 0)} ${description}`);
+    }
+    if (singleAtoms) shown.push(label({ members: 1, clusters: singleAtoms }));
+    if (networkAtoms) shown.push(`${networkAtoms} ${element} atom${plural(networkAtoms)} in an extended network`);
+    if (!kind) return `Counted: ${listText(shown) ?? `0 ${element} atoms`}.`;
+    const neighbours = Object.entries(kind.neighbours).map(([name, n]) =>
+        `${n} ${name === 'Va' ? 'empty place' : name + ' atom'}${plural(n)}`);
+    const next = neighbours.length ? `, each next to ${listText(neighbours)},` : '';
+    const verb = shown.length === 1 && (networkAtoms || singleAtoms || counted[0][1]) === 1 ? 'is' : 'are';
+    return `${label(kind)}${next} were analysed` + (shown.length ? `; ${listText(shown)} ${verb} only counted.` : '.');
+};
+
+const clusterStatisticsRows = (payload) => {
+    const { observed: obs } = payload;
+    const shape = { mean: payload.shapeNull.mean, z: payload.shapeNull.z };
+    const size = { mean: payload.nullMean, z: payload.z };
+    const row = (value, nullValue, zValue, digits = 3) => {
+        const entry = { obs: round(value, digits), null: round(nullValue, digits), z: round(zValue, 2) };
+        if (Number.isFinite(value) && Number.isFinite(nullValue) && nullValue !== 0) entry.change = round(value / nullValue - 1, 2);
+        return entry;
+    };
+    const local = {
+        note: 'obs = the configuration. Shape rows (ladder, edge spread, shape rms, modes, axis families): null = each '
+            + 'cluster keeps its own breathing (size) and each atom its own site\'s other displacements, taken from a '
+            + 'random other cluster. Size rows (breathing_sd_A, mean_edge_A): null = independent atoms (each atom\'s whole '
+            + 'displacement from a random other cluster). z = (obs − null) / null sd over the shuffles; change = obs/null − 1; '
+            + 'ladder_A[k] = the mean over clusters of each cluster\'s k-th shortest edge (not the range of single bonds)',
+        ladder_A: {
+            obs: obs.ladder.map((value) => round(value, 4)),
+            null: shape.mean.ladder.map((value) => round(value, 4)),
+            z: shape.z.ladder.map((value) => round(value, 2))
+        },
+        ladder_width_A: row(obs.ladderWidth, shape.mean.ladderWidth, shape.z.ladderWidth),
+        shape_rms_A: row(obs.shapeRms, shape.mean.shapeRms, shape.z.shapeRms),
+        breathing_sd_A: row(obs.breathingSd, size.mean.breathingSd, size.z.breathingSd),
+        mean_edge_A: row(obs.meanEdge, size.mean.meanEdge, size.z.meanEdge, 4)
+    };
+    if (Number.isFinite(obs.eRms)) {
+        local.tetrahedral_modes = {
+            note: 'E: opposite-edge-pair sums (tetragonal-type); T2: opposite-pair differences; t2_trigonality = '
+                + 'mean Σd⁴/(Σd²)², 1/3 when three edges at one vertex differ alike (trigonal, C3v), 1 when one edge differs from its opposite',
+            e_rms_A: row(obs.eRms, shape.mean.eRms, shape.z.eRms),
+            t2_rms_A: row(obs.t2Rms, shape.mean.t2Rms, shape.z.t2Rms),
+            t2_trigonality: row(obs.t2Trigonality, shape.mean.t2Trigonality, shape.z.t2Trigonality)
+        };
+    }
+    const familyRows = (name) => (obs[name] ? Object.fromEntries(Object.keys(obs[name]).map((family) => [
+        `<${family}>`, row(obs[name][family], shape.mean[name][family], shape.z[name][family], 3)
+    ])) : undefined);
+    if (obs.longAxis) local.long_axis_within_15deg = familyRows('longAxis');
+    if (obs.shortAxis) local.short_axis_within_15deg = familyRows('shortAxis');
+    return local;
 };
 
 /**
@@ -1354,18 +1474,27 @@ export const summarizeClusters = (payload) => {
     if (payload.isolatedSites) data.sites_without_bond = payload.isolatedSites;
     const checks = [...parseWarningCheck(payload)];
     const say = sayInto(checks, CLUSTER_SENTENCES, 'analyze_clusters');
-    if (verdict.window.extendedNetwork.because !== 'finite_clusters') {
-        say('window.extendedNetwork', verdict.window.extendedNetwork, { element, lo, hi });
-        return { data, checks };
+    const shared = payload.singleAtoms != null;
+    say('window.extendedNetwork', verdict.window.extendedNetwork, { element, lo, hi, shared });
+    if (shared) {
+        const listed = payload.kinds.slice(0, MAX_LISTED_KINDS);
+        const omitted = payload.kinds.slice(MAX_LISTED_KINDS);
+        if (omitted.length) {
+            const selected = payload.kind ? omitted.findIndex((k) => isAnalysedKind(k, payload.kind)) : -1;
+            if (selected >= 0) {
+                const last = listed.length - 1;
+                [listed[last], omitted[selected]] = [omitted[selected], listed[last]];
+            }
+            data.more_kinds = { kinds: omitted.length, clusters: omitted.reduce((sum, k) => sum + k.clusters, 0) };
+        }
+        data.kinds = listed.map(({ members, edges, neighbours, clusters }) => ({ members, edges, neighbours, count: clusters }));
+        data.single_atoms = payload.singleAtoms;
+        if (payload.networkAtoms) data.network_atoms = payload.networkAtoms;
+        data.bond_lengths_foreign = Object.fromEntries(Object.entries(payload.bondLengthsForeign).map(([name, { count, mean, sd }]) =>
+            [name, { count, mean: roundFixed(mean, 4), sd: roundFixed(sd, 3) }]));
+        checks.push({ level: 'note', text: clusterCounts(payload) });
     }
-    const { observed: obs } = payload;
-    const shape = { mean: payload.shapeNull.mean, z: payload.shapeNull.z };
-    const size = { mean: payload.nullMean, z: payload.z };
-    const row = (value, nullValue, zValue, digits = 3) => {
-        const entry = { obs: round(value, digits), null: round(nullValue, digits), z: round(zValue, 2) };
-        if (Number.isFinite(value) && Number.isFinite(nullValue) && nullValue !== 0) entry.change = round(value / nullValue - 1, 2);
-        return entry;
-    };
+    if (!payload.kind) return { data, checks };
     const kind = payload.kind;
     data.clusters = {
         members: kind.members,
@@ -1375,43 +1504,15 @@ export const summarizeClusters = (payload) => {
     };
     // The other kinds, never the one analysed (a tie once listed it here).
     const others = payload.kinds.filter((k) => k.members !== kind.members || k.edges !== kind.edges);
-    if (others.length) data.clusters.other_sizes = others.map((k) => ({ members: k.members, count: k.clusters }));
-    data.average_structure = {
-        edges_A: payload.ideal.ladder.map((value) => round(value, 4)),
+    if (!shared && others.length) data.clusters.other_sizes = others.map((k) => ({ members: k.members, count: k.clusters }));
+    if (payload.ideal) data.average_structure = {
+        edges_A: payload.ideal.ladder.map(roundAverageEdge),
         spread_A: round(payload.ideal.spread, 2),
         edge_se_A: round(payload.ideal.edgeSe, 2),
-        spread_over_se: round(payload.ideal.spreadOverSe, 2)
+        spread_over_se: round(payload.ideal.spreadOverSe, 2),
+        ...(payload.ideal.clusters != null && { clusters: payload.ideal.clusters })
     };
-    data.local = {
-        note: 'obs = the configuration. Shape rows (ladder, edge spread, shape rms, modes, axis families): null = each '
-            + 'cluster keeps its own breathing (size) and each atom its own site\'s other displacements, taken from a '
-            + 'random other cluster. Size rows (breathing_sd_A, mean_edge_A): null = independent atoms (each atom\'s whole '
-            + 'displacement from a random other cluster). z = (obs − null) / null sd over the shuffles; change = obs/null − 1; '
-            + 'ladder_A[k] = the mean over clusters of each cluster\'s k-th shortest edge (not the range of single bonds)',
-        ladder_A: {
-            obs: obs.ladder.map((value) => round(value, 4)),
-            null: shape.mean.ladder.map((value) => round(value, 4)),
-            z: shape.z.ladder.map((value) => round(value, 2))
-        },
-        ladder_width_A: row(obs.ladderWidth, shape.mean.ladderWidth, shape.z.ladderWidth),
-        shape_rms_A: row(obs.shapeRms, shape.mean.shapeRms, shape.z.shapeRms),
-        breathing_sd_A: row(obs.breathingSd, size.mean.breathingSd, size.z.breathingSd),
-        mean_edge_A: row(obs.meanEdge, size.mean.meanEdge, size.z.meanEdge, 4)
-    };
-    if (Number.isFinite(obs.eRms)) {
-        data.local.tetrahedral_modes = {
-            note: 'E: opposite-edge-pair sums (tetragonal-type); T2: opposite-pair differences; t2_trigonality = '
-                + 'mean Σd⁴/(Σd²)², 1/3 when three edges at one vertex differ alike (trigonal, C3v), 1 when one edge differs from its opposite',
-            e_rms_A: row(obs.eRms, shape.mean.eRms, shape.z.eRms),
-            t2_rms_A: row(obs.t2Rms, shape.mean.t2Rms, shape.z.t2Rms),
-            t2_trigonality: row(obs.t2Trigonality, shape.mean.t2Trigonality, shape.z.t2Trigonality)
-        };
-    }
-    const familyRows = (name) => (obs[name] ? Object.fromEntries(Object.keys(obs[name]).map((family) => [
-        `<${family}>`, row(obs[name][family], shape.mean[name][family], shape.z[name][family], 3)
-    ])) : undefined);
-    if (obs.longAxis) data.local.long_axis_within_15deg = familyRows('longAxis');
-    if (obs.shortAxis) data.local.short_axis_within_15deg = familyRows('shortAxis');
+    data.local = clusterStatisticsRows(payload);
     data.outliers = {
         bonds_outside_window: round(payload.outliers.brokenEdgeFraction, 2),
         contacts_between_clusters_per_atom: round(payload.outliers.extraContactsPerAtom, 2)
@@ -1434,7 +1535,7 @@ export const summarizeClusters = (payload) => {
         less: verdict.lessDistorted.answer === true,
         split: verdict.splitMemberSites.answer === true
     };
-    say('window.mixedSizes', verdict.window.mixedSizes, context);
+    if (!shared) say('window.mixedSizes', verdict.window.mixedSizes, context);
     say('staticDistortion', verdict.staticDistortion, context);
     if (kind.edges === 1) checks.push(singleEdgeReading(context));
     else say('distorted', verdict.distorted, context);
@@ -1452,6 +1553,8 @@ export const summarizeClusters = (payload) => {
     say('splitMemberSites', verdict.splitMemberSites, context);
     say('window.bondsOutsideWindow', verdict.window.bondsOutsideWindow, context);
     say('window.contactsBetweenClusters', verdict.window.contactsBetweenClusters, context);
+    // A claim about the element needs a kind representing at least half the finite clusters.
+    if (shared && 2 * kind.clusters < payload.kinds.reduce((sum, k) => sum + k.clusters, 0)) return { data, checks };
     // For the answer checks (review L5): the engine's answers.
     const facts = {
         cluster: {
@@ -2280,7 +2383,8 @@ export const buildCopilotTools = ({ request, structure, elements = [], plotFiles
                 + 'configuration is compared with a shuffle null in which each atom keeps its own site\'s displacements but takes them from '
                 + 'a random other cluster: is there a distortion beyond independent atoms, which edge pattern '
                 + '(tetrahedra: E/T2 modes, trigonal vs one edge), along which lattice axis (<100>/<110>/<111>), and is '
-                + 'the average cluster itself distorted.',
+                + 'the average cluster itself distorted. '
+                + "On a site shared by several elements, each element's own atoms are followed.",
             // Where the window comes from (inside the first sentence), and which
             // questions need the tool: set below, once the list shows whether
             // the run offers polyhedral_distortion (clusterMethod).
