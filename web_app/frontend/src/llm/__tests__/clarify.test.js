@@ -115,10 +115,10 @@ describe('the Workbench\'s questions', () => {
 
     it('asks which tolerance only when several groups hold above the noise floor', () => {
         const ladder = [
-            { spaceGroup: 'P1', spaceGroupNumber: 1, from: 0, to: 0.01 },
-            { spaceGroup: 'R3m', spaceGroupNumber: 160, from: 0.01, to: 0.08 },
-            { spaceGroup: 'F-43m', spaceGroupNumber: 216, from: 0.08, to: 1 },
-            { spaceGroup: '≥ 6/mmm class', spaceGroupNumber: null, from: 1, to: 1.5 }   // a lower bound is no answer
+            { spaceGroup: 'P1', from: 0, to: 0.01 },
+            { spaceGroup: 'R3m', from: 0.01, to: 0.08 },
+            { spaceGroup: 'F-43m', from: 0.08, to: 1.1 },
+            { spaceGroup: 'P6/mmm', from: 1.1, to: 1.5 }   // only with a looser Max. tolerance: not offered
         ];
         const item = buildClarifier({ ...run, symmetry: { ladder } }, { noiseFloor: 0.02 }).beforeTurn('What is the space group?');
         expect(item.request.options.map((option) => option.label)).toEqual(['F-43m', 'R3m']);
