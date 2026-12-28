@@ -406,9 +406,11 @@ describe('compute_bond_angles: one cut rule with the Workbench, the CN margin (a
         const asked = buildClarifier(runs.demo.props).beforeCall(bondAngles('demo'), args);
         const ta = catalogueOf('demo').shell('Se', 'Ta').window;
         expect(asked.choices[0].apply().args).toEqual({ ...args, r23_min: ta[0], r23_max: ta[1] });
-        // A new A–B window leaves B–C where it was; half a B–C window is no window.
-        expect(bondAngles('demo').shellWindows(args)[0].apply([2, 3])).toEqual({ ...written, r12_min: 2, r12_max: 3 });
-        expect(bondAngles('demo').shellWindows({ ...args, r23_max: 2.6 })).toHaveLength(1);
+        // A window picked for A–B is B–C's too while the call gives none; half a B–C window is an error, not a question.
+        const [ab, bc] = bondAngles('demo').shellWindows(bondAngles('demo').shellWindows(args)[0].apply([2, 3]));
+        expect([ab.window, bc.window]).toEqual([[2, 3], [2, 3]]);
+        expect(buildClarifier(runs.demo.props).beforeCall(bondAngles('demo'), { ...args, r23_max: 2.6 })).toBeNull();
+        await expect(bondAngles('demo').run({ ...args, r23_max: 2.6 })).rejects.toThrow(/r23_min and r23_max together/);
     });
 
     it('a window apart from the shell is refused on its counts, as before: the module reads first shells only', async () => {

@@ -875,32 +875,33 @@ export const summarizeBondAngles = (payload, { windowConfirmed = false, shells =
     return { data, checks, facts };
 };
 
+// The B–C window of a call: its own, or the A–B window where it gives none.
+const bcWindow = (args) => (args.r23_min == null && args.r23_max == null
+    ? [args.r12_min, args.r12_max]
+    : [args.r23_min, args.r23_max]);
+
 /**
  * compute_bond_angles' bond windows (its `shellWindows`): the A–B window
  * around the central atom B, and the B–C window when the call gives one or
- * C is another element (written out as the A–B window). The Workbench asks
- * about these before the tool runs (llm clarify.js), and the tool refuses on
- * the same windows by the same rule; `apply` puts a chosen window back into
- * the arguments, confirmed when it is the user's own.
+ * C is another element. The Workbench asks about these before the tool runs
+ * (llm clarify.js), and the tool refuses on the same windows by the same
+ * rule; `apply` puts a chosen window back into the arguments, confirmed when
+ * it is the user's own (a B–C window not given goes on following A–B).
  */
-const bondShellWindows = (given) => {
-    const args = given.end1 !== given.end2 && given.r23_min == null && given.r23_max == null
-        ? { ...given, r23_min: given.r12_min, r23_max: given.r12_max } : given;
-    return [
-        {
-            centre: args.apex,
-            partner: args.end1,
-            window: [args.r12_min, args.r12_max],
-            apply: ([lo, hi], { confirmed = false } = {}) => ({ ...args, r12_min: lo, r12_max: hi, ...(confirmed ? { window_confirmed: true } : {}) })
-        },
-        ...(args.r23_min != null && args.r23_max != null ? [{
-            centre: args.apex,
-            partner: args.end2,
-            window: [args.r23_min, args.r23_max],
-            apply: ([lo, hi], { confirmed = false } = {}) => ({ ...args, r23_min: lo, r23_max: hi, ...(confirmed ? { window_confirmed: true } : {}) })
-        }] : [])
-    ];
-};
+const bondShellWindows = (args) => [
+    {
+        centre: args.apex,
+        partner: args.end1,
+        window: [args.r12_min, args.r12_max],
+        apply: ([lo, hi], { confirmed = false } = {}) => ({ ...args, r12_min: lo, r12_max: hi, ...(confirmed ? { window_confirmed: true } : {}) })
+    },
+    ...((args.end1 !== args.end2 || args.r23_min != null) && bcWindow(args).every((bound) => bound != null) ? [{
+        centre: args.apex,
+        partner: args.end2,
+        window: bcWindow(args),
+        apply: ([lo, hi], { confirmed = false } = {}) => ({ ...args, r23_min: lo, r23_max: hi, ...(confirmed ? { window_confirmed: true } : {}) })
+    }] : [])
+];
 
 // --- polyhedral_distortion -----------------------------------------------------
 
