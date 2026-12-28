@@ -343,6 +343,8 @@ export const buildClarifier = (run = {}, { noiseFloor = null } = {}) => {
             for (const [windowIndex, item] of windows.entries()) {
                 const [lo, hi] = item.window || [];
                 if (!(hi > lo)) continue;
+                // An answer confirms the whole call: with a first window off its shell, the tool judges.
+                if (windowIndex > 0 && windowCut(catalog.window(windows[0].centre, windows[0].partner, windows[0].window)).rule === null) continue;
                 // A window the user wrote into the question is theirs.
                 const named = [lo, hi].every((value) => new RegExp(`(^|[^\\d.])${String(value).replace('.', '\\.')}0*(?![\\d])`).test(questionText));
                 if (named) continue;

@@ -875,18 +875,13 @@ export const summarizeBondAngles = (payload, { windowConfirmed = false, shells =
     return { data, checks, facts };
 };
 
-// The B–C window of a call: its own, or the A–B window where it gives none.
-const bcWindow = (args) => (args.r23_min == null && args.r23_max == null
-    ? [args.r12_min, args.r12_max]
-    : [args.r23_min, args.r23_max]);
-
 /**
  * compute_bond_angles' bond windows (its `shellWindows`): the A–B window
  * around the central atom B, and the B–C window when the call gives one or
  * C is another element. The Workbench asks about these before the tool runs
  * (llm clarify.js), and the tool refuses on the same windows by the same
  * rule; `apply` puts a chosen window back into the arguments, confirmed when
- * it is the user's own (a B–C window not given goes on following A–B).
+ * it is the user's own (a B–C window not given is the A–B window).
  */
 const bondShellWindows = (args) => [
     {
@@ -895,10 +890,10 @@ const bondShellWindows = (args) => [
         window: [args.r12_min, args.r12_max],
         apply: ([lo, hi], { confirmed = false } = {}) => ({ ...args, r12_min: lo, r12_max: hi, ...(confirmed ? { window_confirmed: true } : {}) })
     },
-    ...((args.end1 !== args.end2 || args.r23_min != null) && bcWindow(args).every((bound) => bound != null) ? [{
+    ...((args.r23_min == null) === (args.r23_max == null) && (args.end1 !== args.end2 || args.r23_min != null) ? [{
         centre: args.apex,
         partner: args.end2,
-        window: bcWindow(args),
+        window: [args.r23_min ?? args.r12_min, args.r23_max ?? args.r12_max],
         apply: ([lo, hi], { confirmed = false } = {}) => ({ ...args, r23_min: lo, r23_max: hi, ...(confirmed ? { window_confirmed: true } : {}) })
     }] : [])
 ];
