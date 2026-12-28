@@ -1172,8 +1172,8 @@ const lessReading = ({ width, pattern }) => ({
             ? `, yet ${pattern}: a correlated shape distortion whose amplitude the independent-atom null already holds (split or disordered sites).`
             : ', and there is no correlated shape distortion on top.')
 });
-const nullSpread = ({ width, bar }) => `(${width.null} Å; change ${Math.round((width.change ?? 0) * 100)} %, z = ${width.z}; `
-    + `above chance only beyond ${bar.change * 100} % and z = ${round(bar.z, 3)})`;
+const nullSpread = ({ width, bar }) => `(${width.null} Å; change ${round(width.change * 100, 2)} %, z = ${width.z}; `
+    + `above chance only beyond ${bar.change * 100} % and z = ${round(bar.z, 2)})`;
 const patternReading = (context) => (context.less ? lessReading(context) : {
     level: 'ok',
     text: `The edge spread (${context.width.obs} Å) matches the shuffle null ${SIZE_TEXT} ${nullSpread(context)}, `
@@ -1286,7 +1286,7 @@ export const CLUSTER_SENTENCES = {
         trigonality: patternReading,
         less_distorted: ({ width }) => lessReading({ width, pattern: null }),
         within_null: noDistortion,
-        undefined_statistic: noDistortion,
+        undefined_statistic: () => ({ level: 'note', text: 'Cluster shape: not tested.' }),
         extended_network: null,
         too_few_clusters: null,
         no_clusters: null

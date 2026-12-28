@@ -105,7 +105,8 @@ not apply as an entry marked "awaits the coordination code PR".
    6, the checklist, the report).
 6. *Which statistics convince you of a distortion?* `analyze_clusters`' effect size at z ≥ 3,
    the same sign in ≥ 3 independent runs, and supporting angle spreads; a g(r) peak shift alone
-   never proves one. **Landed:** the skill (step 7, the checklist).
+   never proves one. **Landed:** the skill (step 7, the checklist); since 2026-12-28 the skill
+   leaves the limit on z to the tool.
 7. *Firm rules besides the cut-shell refusal?* (the user's answer 8) Every CN or angle in an
    answer carries its window in Å; an answer that gives one without it is flagged. **Landed:** the
    skill (a firm-rule sentence) and code (its answer check, a later coordination code PR; lint

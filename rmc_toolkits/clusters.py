@@ -770,6 +770,7 @@ def cluster_distortion_from_file(path: str, element: str, rmin: float, rmax: flo
 #: effect size clear these: with thousands of clusters a 1 % effect reaches
 #: z > 3 and still means nothing physically. "distorted" asks more (cluster_verdict).
 CLUSTER_Z = 3
+TIE = 1e-12  # a value on its bar clears it, whichever way its last digits rounded
 #: Relative change (observed / null - 1) of a width or an rms.
 CLUSTER_EFFECT = 0.05
 #: Change (observed - null) of the tetrahedral T2 trigonality (range 1/3 to 1).
@@ -853,11 +854,11 @@ def evidence_clears(record: dict) -> bool:
         if value is None:
             return False
         if side == "above":
-            passed = value > threshold if strict else value >= threshold
+            passed = value > threshold if strict else value >= threshold - TIE
         elif side == "below":
-            passed = value < -threshold if strict else value <= -threshold
+            passed = value < -threshold if strict else value <= TIE - threshold
         else:
-            passed = abs(value) > threshold if strict else abs(value) >= threshold
+            passed = abs(value) > threshold if strict else abs(value) >= threshold - TIE
         if not passed:
             return False
     return True
@@ -1017,8 +1018,8 @@ def cluster_verdict(result: dict, member_rows: list[dict], static: dict | None =
     kind = result["kind"]
 
     tetrahedra = _finite(observed.get("eRms")) is not None
-    # The one-sided questions behind "distorted" share one bar, so that together they
-    # err about as rarely as one two-sided test at 3: a pair's three long-axis families;
+    # The one-sided questions behind "distorted" share one bar: for normal tails they together
+    # err about as rarely as one two-sided test at 3. A pair has three long-axis families;
     # else the edge spread and six families; a tetrahedron's trigonality, up and down.
     pattern_z = math.sqrt(8 + 2 * math.log(3 if kind["members"] == 2 else 9 if tetrahedra else 7))
 

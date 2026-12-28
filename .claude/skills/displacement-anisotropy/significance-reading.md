@@ -24,7 +24,8 @@ the PCA resolves (an eigenvalue gap above 3 standard errors).
 
 **Cluster statistics** (`analyze_clusters`) count as a finding only when both the z and the effect
 size clear their thresholds (z ≥ 3, more for a distortion, and a relative change ≥ 5 %; T2
-trigonality ≥ 0.02; axis enhancement ≥ 1.1×). The shape rows are read against a null that keeps
+trigonality ≥ 0.02; axis enhancement ≥ 1.1×), either way for the trigonality and the breathing.
+The shape rows are read against a null that keeps
 each cluster's own breathing, the breathing and the mean edge against independent atoms (since
 2026-10-17).
 

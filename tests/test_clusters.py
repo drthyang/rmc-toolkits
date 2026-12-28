@@ -326,6 +326,10 @@ class ClusterVerdictTests(unittest.TestCase):
                 if record["changeKind"] == "difference" and record["change"] is not None:
                     self.assertEqual(record["change"], record["observed"] - record["null"])
 
+    def test_a_value_on_its_bar_clears_it_however_it_rounds(self):
+        for mean in (0.64, 0.6400000000000005):
+            self.assertTrue(evidence_clears({"side": "above", "change": 0.704 / mean - 1, "bar": {"change": 1.1 - 1}}))
+
     def check_shape(self, verdict):
         """Rules echoed, every because in its closed set, the clearing evidence first, strict JSON."""
         self.assertEqual(verdict["rules"], CLUSTER_RULES)

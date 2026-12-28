@@ -23,7 +23,14 @@ import { loadRun } from '../../validation/runFolder';
 const read = (name) => readFileSync(new URL(`../../public/demo/${name}`, import.meta.url), 'utf8');
 const RMC6F = read('GTS_250K.rmc6f');
 const structure = structureFromRmc6f({ path: 'Demo/GTS_250K.rmc6f', text: RMC6F });
-const request = inProcessEngine(RMC6F);
+// Each analysis of the Demo runs once: its clusters take some 20 s on a CI runner.
+const engine = inProcessEngine(RMC6F);
+const results = new Map();
+const request = (kind, params, options) => {
+    const key = JSON.stringify([kind, params]);
+    if (!results.has(key)) results.set(key, engine(kind, params, options));
+    return results.get(key);
+};
 // The demo's partials, as the Dashboard reads them: the shell catalogue
 // compute_bond_angles judges a window against (the rule the Workbench asks on).
 const partialsName = 'GTS_250K_PDFpartials.csv';
@@ -276,7 +283,7 @@ describe('coordination-shells: the user\'s interview answers (2026-10-24)', () =
         ], { run: demoRun, offered: shellTools.filter((tool) => tool.name !== 'polyhedral_distortion') });
         expect(done.gates).toEqual([{ round: 0, id: 'polyhedra', missing: ['analyze_clusters'] }]);
         expect(requests[1].at(-1).content).toMatch(/concludes a distortion of the coordination polyhedra, but this question has not run analyze_clusters\./);
-    }, 30_000);
+    }, 60_000);
 });
 
 describe('local-symmetry', () => {
@@ -462,7 +469,7 @@ describe('local-order: the user\'s interview answers (2026-10-24)', () => {
             { run: demoRun, offered: orderTools });
         expect(real.done.gates).toEqual([{ round: 1, id: 'no-order', missing: ['polyhedral_distortion for Ga (centre Ga: its polyhedra form no finite cluster)'] }]);
         expect(rulesOf(real.done)).toEqual([]);
-    }, 30_000);
+    }, 60_000);
 });
 
 describe('the real model\'s correct answers (gemma4:26b, 2026-10-11)', () => {

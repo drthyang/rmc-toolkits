@@ -174,6 +174,9 @@ describe('the verdict (the engine decides; clusters.py is the reference)', () =>
             });
         }));
         expect(records).toBeGreaterThan(100);
+        // On the bar: 0.704 over the shuffles' mean of 0.64, as each engine rounds it.
+        [0.64, 0.6400000000000005].forEach((mean) => (
+            expect(evidenceClears({ side: 'above', change: 0.704 / mean - 1, bar: { change: 1.1 - 1 } })).toBe(true)));
     });
 
     it('the split rule: one definition, the PC1 kurtosis on a resolved axis at or below −0.5 and three sampling errors', () => {
