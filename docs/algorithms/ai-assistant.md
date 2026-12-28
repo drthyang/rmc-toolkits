@@ -579,11 +579,11 @@ with $\mathbf b_\perp$ the part of $\mathbf b$ across $\mathbf a$ and $\mathbf c
 $\mathbf c$ across both, the layers are $|\mathbf c_\perp|$ apart and the rows in a layer
 $|\mathbf b_\perp|$, so each index runs only over the range that can lie within $r$, however oblique the
 cell is. In most cells the shortest is one cell away at most; in a strongly oblique one ($a=2.5$, $b=3$,
-$c=10$ Å, $\beta=155°$) the nearest partner can lie two cells away. One search
-stops after 2,000 steps (`MAX_STEPS`), so that a faulty file (a flat cell, an infinite coordinate) cannot
-keep the page busy for more than a few seconds; the 27 images nearby are visited in any case. A crystal
-asks for some tens of steps. A sound cell reaches the limit only where the nearest partner is hundreds of
-Å away across edges of 1 to 2 Å, and its list of bonds then lacks some of the longer ones.
+$c=10$ Å, $\beta=155°$) the nearest partner can lie two cells away. A crystal
+asks for some tens to a few hundred steps (rows and images) a search. So that a faulty file (a flat cell)
+cannot keep the page busy, all the searches of one structure share an allowance of $10^7$ steps beyond the
+first 100 of each (`FREE_STEPS`, `FURTHER_STEPS`); past it only the 27 images nearby are visited for certain,
+and longer bonds of the shell can be missing.
 `averageStructureBonds` (Step 9) searches the same way, for every bond of the first shell.
 
 **Code:** [`llm/context/pairCorrelations.js`](../../web_app/frontend/src/llm/context/pairCorrelations.js) →
@@ -2749,8 +2749,8 @@ Flask analyses read ([run-dashboard.md](run-dashboard.md), Step 9).
 | `maxPeaks` | 2 | peaks | `pairCorrelations.js` | Peaks kept per pair (first two by $r$) |
 | smoothing width | 5 | grid points | `pairCorrelations.js` | Moving-average window (truncated at **both** edges: divisors 3/4/5/4/3) |
 | peak floor | 0.15 | × window max | `pairCorrelations.js` | Minimum smoothed height for a peak |
-| coincidence cutoff | $10^{-3}$ | Å | `context/cellImages.js` | Distances below this are ignored |
-| images searched | all within reach | – | `context/cellImages.js` | Periodic images searched for nearest neighbours; at most 2,000 steps per search (`MAX_STEPS`), far above what a crystal asks for |
+| coincidence cutoff | $10^{-3}$ | Å | `context/cellImages.js` | Distances up to this are ignored |
+| images searched | all within reach | – | `context/cellImages.js` | Periodic images searched for nearest neighbours; $10^7$ steps for all the searches of a structure beyond the first 100 of each, far above what a crystal asks for |
 | `maxPairs` | 10 | pairs | `pairCorrelations.js` | Cap on `pair_correlations` entries |
 | `HISTORY_MESSAGES` | 8 | messages | `prompts/copilot.js` | Memory messages re-sent (questions + final answers, in-memory only) |
 | `maxRounds` | 6 | rounds | `copilot/agentLoop.js` | Model requests with tool calls per question |

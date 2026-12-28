@@ -93,6 +93,14 @@ describe('bonds of the average structure in an oblique cell', () => {
         }
     });
 
+    it('gives the very digits of a plain sum in a cell with short edges', () => {
+        const plain = structureOf(cellOf(7.3, 5.1, 6.2, 90, 97, 90), [{ el: 'Ti', frac: [0.11, 0.23, 0.37] }, { el: 'O', frac: [0.31, 0.41, 0.53] }]);
+        const cell = plain.latticeVectors;
+        const [f0, f1, f2] = [0.31 + 0 - 0.11, 0.41 + 0 - 0.23, 0.53 + 0 - 0.37];
+        const [x, y, z] = [0, 1, 2].map((i) => f0 * cell[0][i] + f1 * cell[1][i] + f2 * cell[2][i]);
+        expect(nearestNeighborDistances(plain).get('O-Ti')).toBe(Math.sqrt(x * x + y * y + z * z));
+    });
+
     it('keeps a bond right at the reach', () => {
         expect(averageStructureBonds(structureOf([[2, 0, 0], [0, 2.5, 0], [0, 0, 4]], [{ el: 'Ti', frac: [0, 0, 0] }]), 'Ti', 'Ti')).toEqual([2, 2.5]);
     });
@@ -189,15 +197,21 @@ describe('imageDistances', () => {
         }
     });
 
-    it('ends for a flat cell and for a position that is no place in the cell', () => {
-        const cube = [[5, 0, 0], [0, 5, 0], [0, 0, 5]];
+    it('ends for a flat cell, all its searches within one allowance', () => {
         const flat = [0, 1e-9, 1e-3].map((height) => [[10, 0, 0], [0, 10, 0], [10, 10, height]]);
-        for (const cell of [...flat, [[0, 0, 0], [0, 10, 0], [0, 0, 10]], [[500, 0, 0], [0, 0.1, 0], [0, 0, 0.1]], cube.map((edge) => edge.map(() => NaN))]) {
-            expect(search(cell, [0, 0, 0], [0.5, 0.5, 0.5]).visited).toBeLessThan(2100);
+        for (const cell of [...flat, [[0, 0, 0], [0, 10, 0], [0, 0, 10]], [[500, 0, 0], [0, 0.001, 0], [0, 0, 0.001]], [0, 1, 2].map(() => [NaN, NaN, NaN])]) {
+            const images = imageDistances(cell);
+            let visited = 0;
+            for (let n = 0; n < 1000; n += 1) images.within([0, 0, 0], [0.5, n / 1000, 0.5], 250, () => { visited += 1; });
+            expect(visited).toBeLessThan(1e7 + 1000 * 150);
         }
+    });
+
+    it('ends for a position that is no place in the cell', () => {
+        const cube = [[5, 0, 0], [0, 5, 0], [0, 0, 5]];
         for (const place of [Infinity, -Infinity, 2 ** 60, NaN]) {
             for (const site of [[place, 0, 0], [0, place, 0], [0, 0, place]]) {
-                expect(search(cube, [0, 0, 0], site).visited).toBeLessThan(2100);
+                expect(search(cube, [0, 0, 0], site).visited).toBeLessThan(80);
             }
         }
     });
@@ -207,5 +221,9 @@ describe('imageDistances', () => {
         expect(search(cube, [0.2, 0, 0], [0.2, 0, 0]).shortest).toBeCloseTo(5, 10);
         expect(search(cube, [0.2, 0, 0], [0.2001, 0, 0]).shortest).toBeCloseTo(4.9995, 10);
         expect(search(cube, [0.2, 0, 0], [0.20024, 0, 0]).shortest).toBeCloseTo(0.0012, 10);
+        // Exactly 0.001 Å, over a sheared cell whose rounding adds a trace.
+        for (const m of [0, 3, 17, 91]) {
+            expect(search([[4, 0, 0], [4 * m, 4, 0], [0, 0, 4]], [0, 1, 0], [0.00025, 1, 0]).shortest).toBeCloseTo(3.999, 10);
+        }
     });
 });
