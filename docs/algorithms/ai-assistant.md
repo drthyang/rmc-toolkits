@@ -397,7 +397,7 @@ one; then the block names it (`ladder_max_tolerance_A`).
 - `space_group` — `"F-43m (No. 216)"`. The `(No. N)` suffix is appended **only** when
   `symmetry.spaceGroupNumber` is truthy, so a bare symbol such as `"F-43m"` is possible.
 - `point_group`; `n_ops` (order of the space group).
-- `tolerance_A` and `max_residual_A` (2 s.f., Å).
+- `tolerance_A` (2 s.f., Å; 3 when the user set the limit) and `max_residual_A` (2 s.f., Å).
 - `folded_cell` — present only when the card's *Cell repeats* are not 1 × 1 × 1 and the cell was
   folded (run-dashboard.md, Step 6b). The whole block (group, ladder, sites, noise floor) is then about
   the smaller cell, and each site's displacement is read from the folded sites, which the orbits index

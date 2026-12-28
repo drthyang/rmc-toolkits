@@ -41,7 +41,7 @@ it('sets where the ladder ends, moves a looser pick onto it, and refuses a limit
     expect(last().getAttribute('aria-pressed')).toBe('true');
     await set('1');   // the pick (0.2 Å) holds again
     expect(host.querySelector('.sym-brick[aria-pressed="true"]').textContent).toBe('F-43m');
-    await set('0.1');
+    await set('0.104');   // kept to 0.01 Å
     for (const refused of ['0', '1.6', '']) {
         await set(refused);
         expect([input.value, last().title]).toEqual(['0.1', expect.stringContaining('–0.10 Å')]);
@@ -72,10 +72,16 @@ it('a looser limit declines a box, and never lowers the group at the same pick o
     const mixed = cubic(fillingBox(grid, grid.map((_, n) => (n === 1 ? { Cu: 13, Ni: 14 } : { Cu: 14, Ni: 13 })), { n: 3 }), 29.7);
     expect(describeSymmetry(mixed, 0.2, 1).spaceGroup).toBe('Pm-3m');
     expect(describeSymmetry(mixed, 0.2, 1.5).spaceGroup).toBe('not analysed');
-    let seed = 1;
-    const offset = () => 2 * (seed = seed * 16807 % 2147483647) / 2147483647 - 1;
-    const loose = [...Array(125)].map((_, n) => [Math.floor(n / 25), Math.floor(n / 5) % 5, n % 5].map((v) => ((v * 3.5 + offset()) / 17.5 + 1) % 1));
-    const noisy = cubic(fillingBox(loose, Array(125).fill({ Cu: 1 }), { n: 1 }), 17.5);
-    expect(describeSymmetry(noisy, 0.2, 1).spaceGroup).toBe('P1');
-    expect(describeSymmetry(noisy, 0.2, 1.5).reason).toMatch(/Set a smaller Max\. tolerance/);
+    // One element on a grid of side `m`, 3.5 Å apart, each off its place by up to `move` Å along each axis.
+    const noisy = (m, move) => {
+        let seed = 1;
+        const offset = () => move * (2 * (seed = seed * 16807 % 2147483647) / 2147483647 - 1);
+        const sites = [...Array(m ** 3)].map((_, n) => [Math.floor(n / m ** 2), Math.floor(n / m) % m, n % m]
+            .map((v) => ((v * 3.5 + offset()) / (3.5 * m) + 1) % 1));
+        return cubic(fillingBox(sites, Array(m ** 3).fill({ Cu: 1 }), { n: 1 }), 3.5 * m);
+    };
+    expect(describeSymmetry(noisy(5, 1), 0.2, 1).spaceGroup).toBe('P1');
+    for (const [box, limit] of [[noisy(5, 1), 1.5], [noisy(8, 0.25), 0.5]]) {
+        expect(describeSymmetry(box, 0.2, limit).reason).toMatch(/Set a smaller Max\. tolerance/);
+    }
 });

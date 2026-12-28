@@ -48,7 +48,7 @@ const CardNumber = ({ value, onChange, range, whole = false, unit, label, title 
     const [min, max] = range;
     const valid = draft === null || (Number(draft) >= min && Number(draft) <= max && (!whole || Number.isInteger(Number(draft))));
     const commit = () => {
-        if (draft !== null && valid) onChange(Number(draft));
+        if (draft !== null && valid) onChange(Math.round(draft * 100) / 100);
         setDraft(null);
     };
     return (
