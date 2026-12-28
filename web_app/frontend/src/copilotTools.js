@@ -808,7 +808,8 @@ export const summarizeBondAngles = (payload, { windowConfirmed = false, shells =
     const cutTexts = windows.filter(({ verdict }) => verdict.cut).map(({ key, partner, reading, verdict }) => {
         if (verdict.by === 'cn-margin') {
             return `The window cuts the first ${b}–${partner} shell: it holds ${round(reading.cn)} ${partner} per ${b} (${key}.cn_in_window) `
-                + `of the shell's ${round(reading.shell.cn)} (${key}.cn, in ${key}.window_A), fewer by at least max(0.5, 15 % of the shell's CN).`;
+                + `of the shell's ${round(reading.shell.cn)} (${key}.cn, in ${key}.window_A), fewer by at least max(0.5, 15 % of the shell's CN).`
+                + (key === 'shell_bc' ? ' This is the B–C window (r23_min, r23_max).' : '');
         }
         if (verdict.by === 'unbonded') {
             return `${Math.round(summary.unbondedShare * 100)} % of the ${b} atoms have no ${a}–${b} bond in the window: it misses most of the shell.`;
@@ -876,26 +877,30 @@ export const summarizeBondAngles = (payload, { windowConfirmed = false, shells =
 
 /**
  * compute_bond_angles' bond windows (its `shellWindows`): the A–B window
- * around the central atom B, and the B–C window when C is another element or
- * the call gives one (the A–B window where it does not). The Workbench asks
+ * around the central atom B, and the B–C window when the call gives one or
+ * C is another element (written out as the A–B window). The Workbench asks
  * about these before the tool runs (llm clarify.js), and the tool refuses on
  * the same windows by the same rule; `apply` puts a chosen window back into
  * the arguments, confirmed when it is the user's own.
  */
-const bondShellWindows = (args) => [
-    {
-        centre: args.apex,
-        partner: args.end1,
-        window: [args.r12_min, args.r12_max],
-        apply: ([lo, hi], { confirmed = false } = {}) => ({ ...args, r12_min: lo, r12_max: hi, ...(confirmed ? { window_confirmed: true } : {}) })
-    },
-    ...(args.end1 !== args.end2 || args.r23_min != null ? [{
-        centre: args.apex,
-        partner: args.end2,
-        window: [args.r23_min ?? args.r12_min, args.r23_max ?? args.r12_max],
-        apply: ([lo, hi], { confirmed = false } = {}) => ({ ...args, r23_min: lo, r23_max: hi, ...(confirmed ? { window_confirmed: true } : {}) })
-    }] : [])
-];
+const bondShellWindows = (given) => {
+    const args = given.end1 !== given.end2 && given.r23_min == null && given.r23_max == null
+        ? { ...given, r23_min: given.r12_min, r23_max: given.r12_max } : given;
+    return [
+        {
+            centre: args.apex,
+            partner: args.end1,
+            window: [args.r12_min, args.r12_max],
+            apply: ([lo, hi], { confirmed = false } = {}) => ({ ...args, r12_min: lo, r12_max: hi, ...(confirmed ? { window_confirmed: true } : {}) })
+        },
+        ...(args.r23_min != null && args.r23_max != null ? [{
+            centre: args.apex,
+            partner: args.end2,
+            window: [args.r23_min, args.r23_max],
+            apply: ([lo, hi], { confirmed = false } = {}) => ({ ...args, r23_min: lo, r23_max: hi, ...(confirmed ? { window_confirmed: true } : {}) })
+        }] : [])
+    ];
+};
 
 // --- polyhedral_distortion -----------------------------------------------------
 

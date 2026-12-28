@@ -4,4 +4,6 @@
   for both bonds, but only A–B was checked. A window that held the whole A–B shell and cut the B–C
   shell gave angles of a partial shell without a word (the Demo's Ga–Se–Ta in the whole Se–Ga shell).
   Now the Workbench asks about the B–C window and the tool refuses it, as it already did when the same
-  window was given for B–C explicitly. The result also carries the B–C shell reading (`shell_bc`).
+  window was given for B–C explicitly, and names the arguments to change. The result also carries the B–C
+  shell reading (`shell_bc`). As before, B–C is not checked where the run has no first shell to compare
+  (no partial g(r)), or where the window lies apart from it.

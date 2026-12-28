@@ -400,12 +400,15 @@ describe('compute_bond_angles: one cut rule with the Workbench, the CN margin (a
         const written = { ...args, r23_min: window[0], r23_max: window[1] };
         const [cut, explicit] = await Promise.all([args, written].map((each) => bondAngles('demo').run(each)));
         expect(refused(cut)).toBe(true);
-        expect(cut.checks[0].text).toMatch(/^Refused: The window cuts the first Se–Ta shell: .*\(shell_bc\.cn_in_window\)/);
+        expect(cut.checks[0].text).toMatch(/^Refused: The window cuts the first Se–Ta shell: .*\(shell_bc\.cn_in_window\).* This is the B–C window \(r23_min, r23_max\)\./);
         expect(cut).toEqual(explicit);
         // The Workbench asks before the run, and the whole shell goes to the B–C window alone.
         const asked = buildClarifier(runs.demo.props).beforeCall(bondAngles('demo'), args);
         const ta = catalogueOf('demo').shell('Se', 'Ta').window;
         expect(asked.choices[0].apply().args).toEqual({ ...args, r23_min: ta[0], r23_max: ta[1] });
+        // A new A–B window leaves B–C where it was; half a B–C window is no window.
+        expect(bondAngles('demo').shellWindows(args)[0].apply([2, 3])).toEqual({ ...written, r12_min: 2, r12_max: 3 });
+        expect(bondAngles('demo').shellWindows({ ...args, r23_max: 2.6 })).toHaveLength(1);
     });
 
     it('a window apart from the shell is refused on its counts, as before: the module reads first shells only', async () => {
