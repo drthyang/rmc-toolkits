@@ -17,3 +17,5 @@
   that the refused set used to hide can now appear above it (seen only within 0.02 Å of a 1.5 Å limit).
 - The test adds to the search: about 3 ms for the Demo (33 to 37 ms) and about 55 ms for a cell at
   the page's limit of 384 operations. A larger set, which the page does not analyse, is not tested.
+- Not changed: a group that merges atoms lying close together at a loose tolerance is still named, and
+  its CIF still refused with that reason (275 of the 800 cells at 1 Å, before and after).
