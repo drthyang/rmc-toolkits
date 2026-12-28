@@ -36,6 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cluster_configs import (  # noqa: E402
     alloy_config_text,
     chains_config_text,
+    crossed_pairs_config_text,
     cluster_config_text,
     octahedra_config_text,
     origin_dimer_config_text,
@@ -85,6 +86,8 @@ CASES = [
     ("rigid", lambda: cluster_config_text("rigid", supercell=(4, 4, 4)), [("Nb", [2.5, 3.5])]),
     ("split-octahedra", octahedra_config_text, [("F", [2.5, 3.25])]),
     ("rigid-dimer", rigid_dimer_config_text, [("V", [2.0, 2.5])]),
+    # Equal shuffles have no spread in either engine (2026-12-28).
+    ("crossed-pairs", crossed_pairs_config_text, [("V", [1.8, 2.2])]),
     ("shared-pairs", lambda: shared_config_text("pairs"), [("Mo", [2, 2.8]), ("Zr", [2, 2.8])]),
     ("rare-pairs", lambda: shared_config_text("pairs", joint=7), [("Mo", [2, 2.8])]),
     ("empty-bridge", lambda: shared_config_text("chain", bridge="Va"), [("Mo", [2, 2.8])]),

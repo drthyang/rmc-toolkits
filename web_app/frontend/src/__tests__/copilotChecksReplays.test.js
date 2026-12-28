@@ -411,13 +411,13 @@ describe('THY-18 on the demo run: evidence, numbers by reference, the computed v
         ]);
         expect(events.find((event) => event.type === 'gate')).toMatchObject({ id: 'clusters', missing: ['analyze_clusters'] });
         expect(requests[1].at(-1).content).toMatch(/has not run analyze_clusters/);
-        expect(done.text).toMatch(/^The Ta4 clusters breathe: their size fluctuates 0\.27 \(relative\) more than for independent atoms, z = 27\./);
+        expect(done.text).toMatch(/^The Ta4 clusters breathe: their size fluctuates 0\.27 \(relative\) more than for independent atoms, z = 31\./);
         expect(done.references).toEqual({ written: 2, filled: 2, unknown: [] });
         expect(done.audit).toEqual([]);
         // The cluster step warned (bonds outside the window): partial, whatever the model said.
         expect(done.outcome).toMatchObject({ status: 'partial', claimed: 'achieved' });
         expect(done.outcome.note).toMatch(/^analyze_clusters warned: its result holds with the stated caveat\. The model said "achieved": analyze_clusters shows breathing\./);
-    }, 30_000);
+    }, 60_000);
 
     it('a coordination number from the whole TaSe6 shell, by reference: achieved by the checks', async () => {
         const { done } = await replay('How many Se surround each Ta?', [

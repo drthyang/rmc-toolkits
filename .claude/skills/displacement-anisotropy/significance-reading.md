@@ -23,14 +23,16 @@ that misses the rule is "flat-topped, not split". Per-axis kurtosis means someth
 the PCA resolves (an eigenvalue gap above 3 standard errors).
 
 **Cluster statistics** (`analyze_clusters`) count as a finding only when both the z and the effect
-size clear their thresholds (z ≥ 3 and a relative change ≥ 5 %; T2 trigonality ≥ 0.02; axis
-enhancement ≥ 1.1×). The shape rows are read against a null that keeps each cluster's own
-breathing, the breathing and the mean edge against independent atoms (since 2026-10-17).
+size clear their thresholds (z ≥ 3, more for a distortion, and a relative change ≥ 5 %; T2
+trigonality ≥ 0.02; axis enhancement ≥ 1.1×), either way for the trigonality and the breathing.
+The shape rows are read against a null that keeps
+each cluster's own breathing, the breathing and the mean edge against independent atoms (since
+2026-10-17).
 
 ## The Demo (GaTa₄Se₈, 250 K)
 
 - Most anharmonic site: ref 23 (Ta), kurtosis 5.62; largest U_iso 0.0175 Å².
 - Ga, pooled: no preferred direction (peak −0.89σ, map 0.56σ).
-- Ta₄ clusters: 20 % less distorted than independent atoms at their own size (z = −49),
-  breathing +27 % (z = 27); <111> compression preferred (19 % against 14 %, z = 11); no <001>
+- Ta₄ clusters: 20 % less distorted than independent atoms at their own size (z = −50),
+  breathing +27 % (z = 31); <111> compression preferred (19 % against 14 %, z = 9.2); no <001>
   signal.

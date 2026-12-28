@@ -105,7 +105,8 @@ not apply as an entry marked "awaits the coordination code PR".
    6, the checklist, the report).
 6. *Which statistics convince you of a distortion?* `analyze_clusters`' effect size at z ≥ 3,
    the same sign in ≥ 3 independent runs, and supporting angle spreads; a g(r) peak shift alone
-   never proves one. **Landed:** the skill (step 7, the checklist).
+   never proves one. **Landed:** the skill (step 7, the checklist); since 2026-12-28 the skill
+   leaves the limit on z to the tool.
 7. *Firm rules besides the cut-shell refusal?* (the user's answer 8) Every CN or angle in an
    answer carries its window in Å; an answer that gives one without it is flagged. **Landed:** the
    skill (a firm-rule sentence) and code (its answer check, a later coordination code PR; lint
@@ -187,8 +188,8 @@ code does not apply as entries marked "awaits the displacement-anisotropy code P
    answer leaves open.
 5. *Is `analyze_clusters`' axis-family test the one you would use?* Yes: its axis families
    against the shuffle null, at z ≥ 3 with the same sign in at least 3 independent runs (the bar
-   of §2, answer 6). **Landed:** the skill (step 7, the checklist); the lint binds z ≥ 3 to
-   `CLUSTER_Z` and lists the runs as no gate (every tool reads one run).
+   of §2, answer 6). **Landed:** the skill (step 7, the checklist); since 2026-12-28 the
+   skill leaves the limit on z to the tool; the lint lists the runs as no gate (every tool reads one run).
 6. *Per-axis kurtosis; a negative kurtosis?* A site is split only by the app's rule; a
    negative-kurtosis site that misses it is "flat-topped, not split". Quote a per-axis kurtosis
    only on resolved axes. **Landed:** the skill (step 1, the checklist) and its reference

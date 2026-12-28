@@ -23,12 +23,12 @@ run's numbers.
 - **Ordered antiphase** (Ti ±0.10 Å along c, q = (0, 0, ½)): Ti kurtosis −0.27, rms 0.115 / 0.059 /
   0.058 Å, as for disorder; `analyze_modulations`: (0, 0, ½) at 498× the median, > 8σ. Sr's
   strongest mode, a long wave at (0.125, 0, 0), 100× the median, is box-scale, not order.
-- **Breathing Mo₃ triangles** (size sd 4 %): breathing +49 % (z = 22); shape at the clusters' own
-  size as for independent atoms (edge spread −1 %, z = −0.6).
-- **Rigid V₂ dimers**: bond-length spread −87 % (z = −37).
+- **Breathing Mo₃ triangles** (size sd 4 %): breathing +51 % (z = 19); shape at the clusters' own
+  size as for independent atoms (edge spread −1.8 %, z = −0.9).
+- **Rigid V₂ dimers**: bond-length spread −87 % (z = −36).
 - **Jahn–Teller CuF₆** (4 × 1.93 + 2 × 2.25 Å, long axis at random): Cu–F shell CN 6, first peak
   alone 4; F sites prolate (rms 0.16 / 0.05 / 0.05 Å); F₆ clusters: more elongated along <100>
-  than by chance (z = 12), split member sites named.
+  than by chance (z = 13), split member sites named.
 - **Coherent lowering** (every Ta 0.07 Å along [001]): ladder P4mm above the 0.026 Å noise floor,
   the card Pm-3m at 0.2 Å; `measure_symmetry_lowering` Ta 0.065 Å along [0 0 1].
 - **Thermal motion only** (BaTiO₃ composition): every kurtosis within ±0.15; O map 7.2σ with peak

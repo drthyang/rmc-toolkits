@@ -5,7 +5,7 @@
     "r_min": 2.65,
     "r_max": 3.33
   },
-  "content_chars": 3358,
+  "content_chars": 3361,
   "content": {
     "ref": "r1",
     "checks": [
@@ -15,19 +15,19 @@
       },
       {
         "level": "ok",
-        "text": "The clusters are 20 % LESS distorted than independent atoms would make them (at each cluster's own size) (edge spread 0.295 vs 0.37 Å, z = -49): the atoms of a cluster move together, yet more clusters than by chance are elongated along <111> (below): a correlated shape distortion whose amplitude the independent-atom null already holds (split or disordered sites)."
+        "text": "The clusters are 20 % LESS distorted than independent atoms would make them (at each cluster's own size) (edge spread 0.295 vs 0.37 Å, z = -50): the atoms of a cluster move together, yet more clusters than by chance are elongated along <111> (below): a correlated shape distortion whose amplitude the independent-atom null already holds (split or disordered sites)."
       },
       {
         "level": "note",
-        "text": "The clusters breathe: their size (mean edge) fluctuates 27 % more than for independent atoms (breathing sd 0.154 vs 0.122 Å, z = 27) — a collective size fluctuation, not a shape distortion."
+        "text": "The clusters breathe: their size (mean edge) fluctuates 27 % more than for independent atoms (breathing sd 0.154 vs 0.121 Å, z = 31) — a collective size fluctuation, not a shape distortion."
       },
       {
         "level": "note",
-        "text": "More clusters are elongated along <111> than by chance: 16 % vs 14 % in the null (z = 5)."
+        "text": "More clusters are elongated along <111> than by chance: 16 % vs 14 % in the null (z = 4.3)."
       },
       {
         "level": "note",
-        "text": "More clusters are compressed along <111> than by chance: 19 % vs 14 % in the null (z = 11)."
+        "text": "More clusters are compressed along <111> than by chance: 19 % vs 14 % in the null (z = 9.2)."
       },
       {
         "level": "warn",
@@ -55,30 +55,30 @@
         "ladder_A": {
           "obs": [2.904, 2.963, 3.009, 3.074, 3.13, 3.199],
           "null": [2.868, 2.953, 3.015, 3.08, 3.148, 3.239],
-          "z": [54, 14, -7.1, -8.8, -22, -34]
+          "z": [40, 14, -8.6, -8.8, -23, -41]
         },
         "ladder_width_A": {
           "obs": 0.295,
           "null": 0.37,
-          "z": -49,
+          "z": -50,
           "change": -0.2
         },
         "shape_rms_A": {
           "obs": 0.128,
           "null": 0.142,
-          "z": -22,
-          "change": -0.099
+          "z": -24,
+          "change": -0.1
         },
         "breathing_sd_A": {
           "obs": 0.154,
-          "null": 0.122,
-          "z": 27,
+          "null": 0.121,
+          "z": 31,
           "change": 0.27
         },
         "mean_edge_A": {
           "obs": 3.047,
           "null": 3.051,
-          "z": -97,
+          "z": -95,
           "change": -0.0013
         },
         "tetrahedral_modes": {
@@ -86,59 +86,59 @@
           "e_rms_A": {
             "obs": 0.126,
             "null": 0.162,
-            "z": -34,
+            "z": -30,
             "change": -0.22
           },
           "t2_rms_A": {
             "obs": 0.234,
             "null": 0.251,
-            "z": -12,
+            "z": -13,
             "change": -0.068
           },
           "t2_trigonality": {
             "obs": 0.579,
             "null": 0.594,
-            "z": -5.2,
+            "z": -5.1,
             "change": -0.025
           }
         },
         "long_axis_within_15deg": {
           "<100>": {
             "obs": 0.076,
-            "null": 0.0972,
-            "z": -4.2,
-            "change": -0.22
+            "null": 0.0991,
+            "z": -4.9,
+            "change": -0.23
           },
           "<110>": {
             "obs": 0.226,
             "null": 0.211,
-            "z": 1.9,
-            "change": 0.069
+            "z": 2.4,
+            "change": 0.07
           },
           "<111>": {
             "obs": 0.156,
             "null": 0.137,
-            "z": 5,
+            "z": 4.3,
             "change": 0.14
           }
         },
         "short_axis_within_15deg": {
           "<100>": {
             "obs": 0.081,
-            "null": 0.0994,
-            "z": -4.5,
-            "change": -0.18
+            "null": 0.0996,
+            "z": -4.1,
+            "change": -0.19
           },
           "<110>": {
             "obs": 0.186,
             "null": 0.201,
-            "z": -2.1,
+            "z": -2.4,
             "change": -0.075
           },
           "<111>": {
             "obs": 0.19,
             "null": 0.144,
-            "z": 11,
+            "z": 9.2,
             "change": 0.32
           }
         }

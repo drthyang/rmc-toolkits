@@ -57,7 +57,7 @@ analysis.
    `histogram_10deg_sin_corrected` (1 = random directions); give raw counts only when asked.
    Compare cis ≈ 90° and trans ≈ 180° for an octahedron; 109.5° for a tetrahedron; 60° inside an
    M₄ tetrahedron.
-7. **Distortion.** A distortion needs `analyze_clusters`' effect size at z ≥ 3, the same sign in
+7. **Distortion.** A distortion needs `analyze_clusters` to find one, with the same sign in
    at least 3 independent runs, and supporting angle spreads; a g(r) peak shift alone never proves
    one (a peak's position or width cannot tell a distortion from thermal spread). For a cluster
    or polyhedron distortion (Jahn–Teller, dimers, trimers), run `analyze_clusters` (shape against
@@ -81,7 +81,7 @@ analysis.
 - [ ] Angles read and reported from `histogram_10deg_sin_corrected`, raw counts only when asked;
       trans angles not called missing.
 - [ ] Bond lengths and spreads quoted from the tool (`bond_ab.mean_A`, `sd_A`), never invented.
-- [ ] A distortion claim rests on the cluster effect size at z ≥ 3 with the same sign in at least 3
+- [ ] A distortion claim rests on `analyze_clusters` finding one, with the same sign in at least 3
       independent runs and supporting angle spreads (an extended network: angle spreads and a
       distortion index), never on a g(r) peak shift.
 - [ ] Every CN and angle carries its window in Å.
