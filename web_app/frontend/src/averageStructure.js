@@ -40,10 +40,10 @@
 //      the standard cell of the group (setting.Q from spaceGroupSymbol.js), the metric is
 //      averaged over the point group (Rᵀ·G·R), and each orbit is written once, at the image
 //      that fits its tabulated Wyckoff form when there is one.
-//   5. Refusals. A set of operations that is not a closed group is not exported (exactGroup),
-//      nor a file whose atoms per cell differ from the box's, element by element on every
-//      site (atomCountErrors): an average can put two close sites on one position, or
-//      spread one over several. Equal counts do not prove the structure right.
+//   5. Refusals. A set of operations that is not a closed group is not exported (exactGroup:
+//      a guard, the ladder's rungs pass it), nor a file whose atoms per cell differ from the
+//      box's, element by element on every site (atomCountErrors): an average can put two close
+//      sites on one position, or spread one over several. Equal counts do not prove it right.
 //
 // Fractional coordinates are COLUMN vectors, as in symmetry.js: x' = R·x + t; cell rows
 // A = [a, b, c] (Å). Covariances are fractional (cell fractions²) until the CIF's U_ij.

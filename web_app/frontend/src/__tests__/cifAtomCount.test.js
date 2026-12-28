@@ -11,10 +11,10 @@ import { describe, expect, it } from 'vitest';
 
 import { structureFromRmc6f } from '../browserData.js';
 import { brickCif } from '../symmetryCif.js';
-import { toleranceLadder } from '../symmetryModel.js';
+import { describeSymmetry, toleranceLadder } from '../symmetryModel.js';
 import { exactGroup } from '../symmetry.js';
 import { itaOperations } from '../itaOperations.js';
-import { demoStructure } from './fixtures/symmetryStructures.js';
+import { demoStructure, hexagonalCell } from './fixtures/symmetryStructures.js';
 
 const near = (u, v, eps) => u.every((c, i) => Math.abs(c - v[i] - Math.round(c - v[i])) < eps);
 
@@ -109,8 +109,9 @@ function splitPb({ d = 0.3, full = false, oneReference = false, noise = 0, seed 
 }
 
 /**
- * A box of n x n x n orthogonal cells from average sites [element, fraction, copies]; `copies`
- * is a number, or the atoms of each element on a mixed site.
+ * A box of n x n x n cells (three edges of an orthogonal cell, or three lattice rows) from
+ * average sites [element, fraction, copies]; `copies` is a number, or the atoms of each
+ * element on a mixed site.
  */
 function boxOf(cell, sites, n = 2) {
     const basis = sites.map(([el, frac, copies], i) => {
@@ -119,7 +120,7 @@ function boxOf(cell, sites, n = 2) {
     });
     return {
         source: 'box.rmc6f',
-        latticeVectors: cell.map((c, i) => [0, 1, 2].map((j) => (i === j ? n * c : 0))),
+        latticeVectors: cell.map((c, i) => (c.length ? c.map((v) => n * v) : [0, 1, 2].map((j) => (i === j ? n * c : 0)))),
         supercell: [n, n, n],
         totalAtoms: basis.reduce((sum, site) => sum + site.count, 0),
         basis,
@@ -327,12 +328,43 @@ describe('the advice in a refusal', () => {
 });
 
 describe('operations that are not a group', () => {
-    it('refuses them even when the atoms per cell are right', () => {
-        // Two Na and two O per cell, exact atoms. From 0.70 Å the ladder's set is not closed.
-        const structure = boxOf([5.17, 6.59, 6.38], [['Na', [0.5, 0.391, 0.5], 8], ['Na', [0.5, 0.609, 0.5], 8],
-            ['O', [0.5, 0.603, 0.5], 8], ['O', [0.5, 0.397, 0.5], 8]]);
-        expectSameAtoms(structure, exportAt(structure, 0.3).write());
-        expect(exportAt(structure, 0.8).write).toThrow(/do not form a closed group/);
+    // Loose rungs in small cells whose products match within the residuals only. The finder
+    // tests a rung as the CIF does, so the last exact group stays: [cell, sites, max. tolerance,
+    // the ladder, the tolerance its last group holds from, cells along each edge of the box].
+    const C = (...fracs) => fracs.map((frac) => ['C', frac, 8]);
+    it.each([
+        // Two Na and two O per cell. From 0.70 Å the set was "not a group".
+        [[5.17, 6.59, 6.38], [['Na', [0.5, 0.391, 0.5], 8], ['Na', [0.5, 0.609, 0.5], 8], ['O', [0.5, 0.603, 0.5], 8],
+            ['O', [0.5, 0.397, 0.5], 8]], 1, ['Pmmm'], 0],
+        // P4_322 was named from 0.810 Å.
+        [[4, 4, 4], C([0, 0, 0], [0.02, 0.29, 0.75], [0.77, 0.16, 0.30]), 1.25, ['P1', 'P2'], 0.408],
+        // C222 was named from 0.758 Å and P-4m2 from 0.765 Å.
+        [[5, 5, 5], C([0, 0, 0], [0.89, 0.53, 0.92], [0.73, 0.37, 0.44]), 0.8, ['P1', 'C2'], 0.282],
+        // P-6m2 was named from 1.077 Å and P6/mmm from 1.452 Å.
+        [hexagonalCell(3.5, 5.25), C([0, 0, 0], [0.44, 0.77, 0.48], [0.24, 0.27, 0.36]), 1.5, ['P1', 'Cm', 'Amm2'], 0.979],
+        // Kept: from 0.704 Å the positions close only roughly, but the Pmm2 that the fillings leave of them is exact.
+        [[3.67, 4.87, 4.82], [['C', [0, 0, 0], { C: 20, N: 7 }], ['N', [0.5, 0.94, 0.07], { C: 7, N: 20 }],
+            ['N', [0.64, 0.11, 0.51], { C: 13, N: 14 }]], 1, ['P1', 'Pm', 'Pmm2'], 0.704, 3],
+    ])('a rung is a group whose CIF closes: %#', (cell, sites, tolMax, groups, lastFrom, n = 2) => {
+        const structure = boxOf(cell, sites, n);
+        const ladder = toleranceLadder(structure, tolMax);
+        expect(ladder.map((brick) => brick.spaceGroup)).toEqual(groups);
+        expect(ladder.at(-1).from).toBeCloseTo(lastFrom, 3);
+        expect(ladder.at(-1).to).toBe(tolMax);
+        for (const brick of ladder) {
+            // The headline in the middle of the brick is the brick's group, and its file is written.
+            expect(describeSymmetry(structure, (brick.from + brick.to) / 2, tolMax).spaceGroup).toBe(brick.spaceGroup);
+            expectSameAtoms(structure, brickCif(structure, brick, { tolMax, date: null }).text);
+        }
+    });
+
+    it('does not say that positions fit a set that is not a group', () => {
+        // From 0.72 Å the positions closed roughly as "Amm2"; the fillings leave C2 of them.
+        const structure = boxOf(hexagonalCell(3.5, 4.23), [['N', [0, 0, 0], { C: 13, N: 14 }], ['N', [0.07, 0.3, 0.77], 27],
+            ['C', [0.78, 0.03, 0.91], { C: 20, N: 7 }], ['N', [0.04, 0.89, 0.58], { C: 13, N: 14 }]], 3);
+        const found = describeSymmetry(structure, 0.9);
+        expect(found.spaceGroup).toBe('C2');
+        expect(found.positionOnlyGroup).toBeUndefined();
     });
 
     it('exactGroup refuses a set whose products fall on one operation', () => {

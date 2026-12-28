@@ -14,7 +14,7 @@
 import { describe, it, expect } from 'vitest';
 
 import { describeSymmetry, toleranceLadder, MAX_SYMMETRY_OPS } from '../symmetryModel.js';
-import { operationEstimate } from '../symmetry.js';
+import { EXACT_TEST_MAX_OPS, operationEstimate } from '../symmetry.js';
 import { STRUCTURES, redescribe, withNoise } from './fixtures/symmetryStructures.js';
 
 const box = ({ A, basis }) => ({ latticeVectors: A, supercell: [1, 1, 1], basis });
@@ -32,6 +32,8 @@ describe('the operation budget', () => {
 
     it('allows every correctly declared cell (at most 48 rotations × 4 centring translations)', () => {
         expect(MAX_SYMMETRY_OPS).toBeGreaterThanOrEqual(192);
+        // Every group within the budget is put to the exact test before the card names it.
+        expect(EXACT_TEST_MAX_OPS).toBeGreaterThanOrEqual(MAX_SYMMETRY_OPS);
     });
 
     it('declines a crystalline box that is a supercell of its repeat unit, quickly and with a reason', () => {

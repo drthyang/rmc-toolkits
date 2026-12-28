@@ -18,9 +18,9 @@
 //   2. For each R, candidate translations are seeded from atom images, t = x_b − R·x_a0,
 //      refined by least squares over every site, and kept when {R|t} maps every atom
 //      onto a compatible site within `tol` (cartesian Å); the residual is the worst site.
-//   3. Along the tolerance ladder only sets CLOSED within the operations' residuals are
-//      reported (groupsByThreshold). At a loose tolerance in a small cell such a set need
-//      not be a true group (productTable); the CIF export checks that (averageStructure.js).
+//   3. Along the tolerance ladder only exact groups are reported (fillingWalk): sets closed
+//      within the operations' residuals (groupsByThreshold) whose translations can be made
+//      to close exactly (exactGroup, the test of the CIF export, averageStructure.js).
 //   4. A group is named by spaceGroupSymbol.js in a standard setting it searches for
 //      (axis orders, cells built from the symmetry elements, supercell reduction), reading
 //      the screw/glide part of each t, and checked against the 230-group table of
@@ -47,7 +47,6 @@ export function det3(m) {
 const wrap01 = (x) => x - Math.floor(x);
 const nearestInt = (x) => x - Math.round(x);
 const mul3 = (X, Y) => X.map((row) => [0, 1, 2].map((j) => row[0] * Y[0][j] + row[1] * Y[1][j] + row[2] * Y[2][j]));
-const meanEdge = (A) => (Math.hypot(A[0][0], A[0][1], A[0][2]) + Math.hypot(A[1][0], A[1][1], A[1][2]) + Math.hypot(A[2][0], A[2][1], A[2][2])) / 3;
 
 /** Metric tensor G = A·Aᵀ (A rows = lattice vectors, cartesian). */
 export function metricTensor(A) {
@@ -301,11 +300,12 @@ function refineOperation(R, t0, basis, index, A, tol) {
 export function findSpaceGroupOps(A, basis, tol = 0.1, latticeTol = tol) {
   if (!basis || basis.length === 0) return { ...UNDETERMINED, ops: [], order: 0, maxResidual: Number.NaN };
   const { ops, maxResidual } = detectOperations(A, basis, tol, latticeTol);
-  // The raw set need not be closed (Step 11): classify the largest closed group in it.
+  // The raw set need not be closed (Step 11): classify the largest closed set in it. It is
+  // not put to the exact test of the ladder's rungs (fillingWalk).
   const walk = groupsByThreshold(ops, A, Infinity);
   if (!walk.length) return { ...UNDETERMINED, ops, order: ops.length, maxResidual: Number.NaN };
   const group = walk[walk.length - 1].members.map(k => ops[k]);
-  return { ops, order: ops.length, maxResidual, ...classifyOperations(group, tol / meanEdge(A), { closed: true, A }) };
+  return { ops, order: ops.length, maxResidual, ...classifyOperations(group, A) };
 }
 
 /**
@@ -397,10 +397,17 @@ export function operationEstimate(A, basis, tol, limit = Infinity, allow = null,
  * every operation of the true group has its own residual, so a threshold keeps an
  * arbitrary subset of it, and a subset of the right size is not a group. Only a set
  * closed under composition (modulo lattice translations) is ever classified. Products are
- * matched within the residuals (productTable), so "closed" is approximate: in practice a
- * group for a tight set, not guaranteed for a loose one in a small cell. */
+ * matched within the residuals (productTable), which a loose set in a small cell can pass
+ * without being a group, so a closed set becomes a rung only if it is one (exactGroup). */
 
 const rotKey = (R) => R.flat().join(',');
+
+// Indices of the operations by rotation part.
+function byRotation(ops) {
+  const byR = new Map();
+  ops.forEach((o, k) => { const key = rotKey(o.R); if (!byR.has(key)) byR.set(key, []); byR.get(key).push(k); });
+  return byR;
+}
 
 /** {Ra|ta}·{Rb|tb} = {Ra·Rb | Ra·tb + ta}, translation reduced mod 1. */
 function composeOps(a, b) {
@@ -413,6 +420,9 @@ const PRODUCT_SLACK = 1e-5;
 // Above this many candidate operations the elimination pass (quadratic per threshold)
 // is skipped and the groups come from growth alone.
 const ELIMINATION_MAX_OPS = 256;
+// A set of more operations than this is reported without the exact test, which is quadratic
+// in them. The page analyses no cell with more candidates (symmetryModel MAX_SYMMETRY_OPS).
+export const EXACT_TEST_MAX_OPS = 384;
 
 // Canonical sort key of an operation, so ties in residual are broken the same way
 // whatever order the operations were found in.
@@ -429,8 +439,7 @@ const opKey = (o) => `${rotKey(o.R)}|${o.t.map(v => Math.round(wrap01(v) * 1e4) 
  */
 function productTable(ops, A) {
   const n = ops.length;
-  const byR = new Map();
-  ops.forEach((o, k) => { const key = rotKey(o.R); if (!byR.has(key)) byR.set(key, []); byR.get(key).push(k); });
+  const byR = byRotation(ops);
   const memo = new Map();
   const product = (i, j) => {
     const code = i * n + j;
@@ -541,7 +550,8 @@ function closeUnder(product, n, ops, alive, keys) {
 
 /**
  * Walk the distinct residual thresholds ≤ `limit`, tight → loose, and return the closed
- * group holding at each. The group only ever grows: at each threshold the newly admitted
+ * set holding at each: a group as far as the residuals tell, and a rung only if it is one
+ * exactly (fillingWalk). The set only ever grows: at each threshold the newly admitted
  * operations (and any that were waiting on them) are offered, in order of residual, to
  * the current group, and kept when the group they generate with it is entirely admitted.
  * For small candidate sets the largest closed subset found by elimination (closeUnder)
@@ -620,21 +630,22 @@ function groupsByThreshold(ops, A, limit, table = productTable(ops, A)) {
 }
 
 /**
- * Whether an operation set is closed under composition modulo lattice translations,
- * each product matched to a same-rotation member within `ttol` in every fractional
- * component. For callers holding an arbitrary set; the ladder and headline build their
- * sets closed (groupsByThreshold) and skip this.
+ * Whether an operation set is closed under composition modulo lattice translations, each
+ * product matched to a same-rotation member within `ttol` in every fractional component.
  */
 export function isClosedSet(ops, ttol = 1e-3) {
-  const byR = new Map();
-  for (const o of ops) { const key = rotKey(o.R); if (!byR.has(key)) byR.set(key, []); byR.get(key).push(o); }
+  const byR = byRotation(ops);
   const near = (u, v) => Math.abs(nearestInt(u[0] - v[0])) <= ttol && Math.abs(nearestInt(u[1] - v[1])) <= ttol
     && Math.abs(nearestInt(u[2] - v[2])) <= ttol;
-  for (const a of ops) {
-    for (const b of ops) {
-      const p = composeOps(a, b);
-      const same = byR.get(rotKey(p.R));
-      if (!same || !same.some(o => near(o.t, p.t))) return false;
+  // One rotation product for each pair of rotations, not for each pair of operations.
+  for (const left of byR.values()) {
+    for (const right of byR.values()) {
+      const same = byR.get(rotKey(mul3(ops[left[0]].R, ops[right[0]].R)));
+      if (!same) return false;
+      for (const i of left) for (const j of right) {
+        const t = applyR(ops[i].R, ops[j].t).map((v, q) => wrap01(v + ops[i].t[q]));
+        if (!same.some(k => near(ops[k].t, t))) return false;
+      }
     }
   }
   return true;
@@ -645,9 +656,9 @@ const EXACT_EPS = 1e-6;
 
 /**
  * The exact space group nearest a detected one. `ops` is the detected set {R, t} in the
- * fractional basis of A (rows, Å), t the refined translations (any lift). The finder matches
- * products within the operations' residuals (symmetry.js productTable), so at a loose
- * tolerance its set need not be a group: that is checked here, on the exact operations.
+ * fractional basis of A (rows, Å), t the refined translations (any lift). The one test of
+ * "is this set a group": a set is a rung of the ladder only if it passes (fillingWalk), and
+ * the CIF is written from the exact operations (averageStructure.js).
  *
  * @returns {{ ops:{R,t}[], s:number[][], origin:number[], lifts:number[][], defect:number }|null}
  *   ops    — exact operations, same order (t unwrapped: s + (R − I)·origin)
@@ -662,32 +673,27 @@ const EXACT_EPS = 1e-6;
 export function exactGroup(ops, A) {
   const n = ops.length;
   if (!n) return null;
-  const byR = new Map();
-  ops.forEach((o, k) => {
-    const key = rotKey(o.R);
-    if (!byR.has(key)) byR.set(key, []);
-    byR.get(key).push(k);
-  });
+  const byR = byRotation(ops);
   const s = ops.map(() => [0, 0, 0]);
   let defect = 0;
-  for (let i = 0; i < n; i++) {
-    const a = ops[i];
-    for (let j = 0; j < n; j++) {
-      const b = ops[j];
-      const same = byR.get(rotKey(mul3(a.R, b.R)));
+  for (const left of byR.values()) {
+    for (const right of byR.values()) {
+      const same = byR.get(rotKey(mul3(ops[left[0]].R, ops[right[0]].R)));
       if (!same) return null;
-      const c = applyR(a.R, b.t).map((v, q) => v + a.t[q]);
-      let k = same[0];
-      let best = Infinity;
-      for (const m of same) {
-        const d = cartDist(c, ops[m].t, A);
-        if (d < best) { best = d; k = m; }
-      }
-      for (let q = 0; q < 3; q++) {
-        const v = c[q] - ops[k].t[q];
-        const r = Math.round(v);
-        defect = Math.max(defect, Math.abs(v - r));
-        s[i][q] += r;
+      for (const i of left) for (const j of right) {
+        const c = applyR(ops[i].R, ops[j].t).map((v, q) => v + ops[i].t[q]);
+        let k = same[0];
+        let best = Infinity;
+        for (const m of same) {
+          const d = cartDist(c, ops[m].t, A);
+          if (d < best) { best = d; k = m; }
+        }
+        for (let q = 0; q < 3; q++) {
+          const v = c[q] - ops[k].t[q];
+          const r = Math.round(v);
+          defect = Math.max(defect, Math.abs(v - r));
+          s[i][q] += r;
+        }
       }
     }
   }
@@ -714,17 +720,16 @@ const isIdentityR = (R) => R[0][0] === 1 && R[1][1] === 1 && R[2][2] === 1
 
 /**
  * Classify a set of operations {R,t} into point group + centering → H–M symbol.
- * Only a group is named: pass `{ closed: true }` when the set was built closed
- * (groupsByThreshold); otherwise closure is checked here, products matched within
- * 3·tolFrac per fractional component. `A` (the cell's lattice rows, Å) lets the naming
- * search cells other than the given one (spaceGroupSymbol.js → derivedBases).
+ * The set must be a group (fillingWalk's rungs are): closure is not tested here.
+ * `A` (the cell's lattice rows, Å) lets the naming search cells other than the given one
+ * (spaceGroupSymbol.js → derivedBases).
  *
  * `centering` is the centering of the GIVEN cell read from all its pure translations,
  * or null when they are not exactly a Bravais centering (a supercell of the true cell).
  * `setting` is the standard cell the symbol belongs to (null when there is none, or when
  * Wyckoff positions cannot be placed — see spaceGroupHM).
  */
-export function classifyOperations(ops, tolFrac = 0.02, { closed = false, A = null } = {}) {
+export function classifyOperations(ops, A = null) {
   const rotMap = new Map();
   const transSeen = new Set();          // distinct pure (identity-rotation) translations
   for (const { R, t } of ops) {
@@ -736,12 +741,11 @@ export function classifyOperations(ops, tolFrac = 0.02, { closed = false, A = nu
   const centering = centeringOfOps(ops);
   const pointGroup = pointGroupOf([...rotMap.values()]);
   const base = { centering, pointGroup, nSpace: ops.length, nPoint: rotMap.size, nTrans: transSeen.size };
-  const group = isValidGroup(base) && (closed || isClosedSet(ops, Math.max(3 * tolFrac, 1e-6)));
   // Naming reads every operation's screw/glide part, so it is the expensive step and
   // meaningless for a set that is not a group.
   // Lattice symmetries that hold at least as well as the group's own operations.
   const groupResidual = ops.reduce((m, o) => (o.residual > m ? o.residual : m), 0);
-  const sg = group ? spaceGroupHM(centering, pointGroup, ops, A, Math.max(groupResidual, 1e-3)) : { symbol: 'not a group', number: null, setting: null };
+  const sg = isValidGroup(base) ? spaceGroupHM(centering, pointGroup, ops, A, Math.max(groupResidual, 1e-3)) : { symbol: 'not a group', number: null, setting: null };
   return { ...base, spaceGroup: sg.symbol, spaceGroupNumber: sg.number, setting: sg.setting ?? null };
 }
 
@@ -752,19 +756,20 @@ const POINT_GROUP_ORDER = {
   '622': 12, '6mm': 12, '-6m2': 12, '6/mmm': 24,
   '23': 12, 'm-3': 24, '432': 24, '-43m': 24, 'm-3m': 48,
 };
-// Cheap pre-filter for a group (closure itself is checked separately — isClosedSet, or
-// by construction in groupsByThreshold): the op count equals point-group order × the
-// actual number of pure translations, as it must for any closed set (a tiled supercell
-// has extra translations, so they are counted rather than assumed). There is no
-// centering allow-list: a subgroup keeps its parent cell's centering (R3m or I2/a in an
-// F-cubic cell), which is only a matter of which cell names it (spaceGroupHM).
+// Cheap pre-filter for a group (closure itself is tested in fillingWalk): the op
+// count equals point-group order × the actual number of pure translations, as it must for
+// any closed set (a tiled supercell has extra translations, so they are counted rather
+// than assumed). There is no centering allow-list: a subgroup keeps its parent cell's
+// centering (R3m or I2/a in an F-cubic cell), which is only a matter of which cell names
+// it (spaceGroupHM).
 function isValidGroup(cls) {
   const pg = POINT_GROUP_ORDER[cls.pointGroup] || 0;
   return pg !== 0 && cls.nSpace === pg * (cls.nTrans || 1);
 }
 
-// One search with one pairing rule: its operations, its walk up to `limit`, and per group the
-// orbits and the subgroup that passes the filling rule. Every rung shares one product table.
+// One search with one pairing rule: its operations, its walk up to `limit`, and per set the
+// orbits, the subgroup that passes the filling rule and whether it is exactly a group (one of
+// more than EXACT_TEST_MAX_OPS operations counts as one). Every rung shares one product table.
 function search(A, basis, limit, pass, latticeTol, N, allow) {
   const { ops } = detectOperations(A, basis, pass, latticeTol, undefined, undefined, allow);
   const table = productTable(ops, A);
@@ -773,16 +778,15 @@ function search(A, basis, limit, pass, latticeTol, N, allow) {
   // Every operation already has a partner for each site. Include the
   // residual boundary even when the orbit radius is normally strict.
   const find = imageFinder(A, basis, Math.max(...ops.map(o => o.residual)) + 1e-8, allow);
-  const cache = [], judged = new Map();
+  const cache = [];
+  const once = (f, seen = new Map()) => members => { if (!seen.has(members)) seen.set(members, f(members)); return seen.get(members); };
   const images = k => cache[k] ??= find(ops[k]);
   const options = { basis, N, product: table.product, keys: ops.map(opKey), identity: walk[0].members[0], images };
   return {
     ops, walk, allow,
     orbits: members => orbitIndices(basis.length, members, images),
-    judge: members => {
-      if (!judged.has(members)) judged.set(members, fillingSubgroup(members, options));
-      return judged.get(members);
-    },
+    judge: once(members => fillingSubgroup(members, options)),
+    exact: once(members => members.length > EXACT_TEST_MAX_OPS || !!exactGroup(members.map(k => ops[k]), A)),
   };
 }
 
@@ -791,16 +795,18 @@ function search(A, basis, limit, pass, latticeTol, N, allow) {
  * indices into from.ops. The first search pairs by `allow` (null: positions alone). From the
  * first rung whose group fails the filling rule on, a second search leaves out the pairs with
  * clearly different fillings, so the walk cannot turn into a branch that only positions
- * allow, and the larger of the two groups holds. A rung depends on nothing looser than
- * itself, so a headline limited to its tolerance finds the ladder's group. `positions` is
- * the failed position group and its search; it is unknown when the first search already had a rule.
+ * allow, and the larger of the two groups holds. A set that is not exactly a group
+ * (exactGroup, the CIF export's test) is no rung: the one before it stays. A rung depends on
+ * nothing looser than itself, so a headline limited to its tolerance finds the ladder's group.
+ * `positions` is the failed position set and its search; it is unknown when the first search
+ * already had a rule.
  */
 function fillingWalk(A, basis, limit, pass, latticeTol, N, allow = null) {
   const first = search(A, basis, limit, pass, latticeTol, N, allow);
   if (!first) return [];
   const rules = pairRules(basis, N);
-  if (rules.length === 1) return first.walk.map(rung => ({ ...rung, from: first }));
   const rungs = first.walk.map(({ r, members }) => {
+    if (rules.length === 1) return { r, members, from: first };
     const { members: kept, rejected } = first.judge(members);
     return { r, members: kept, from: first, rejected, ...(rejected && !allow && { positions: { members, from: first } }) };
   });
@@ -821,9 +827,10 @@ function fillingWalk(A, basis, limit, pass, latticeTol, N, allow = null) {
       out.push(better > 0 ? { ...mine, r, members, from: second } : { ...mine, r });
     }
   }
-  // Looser never means fewer operations.
+  // Looser never means fewer operations, and only an exact group is a rung: else the rung
+  // before stays. The first rung's operations fit exactly (residual 0): a group as it is.
   for (let i = 1; i < out.length; i++) {
-    if (out[i].members.length < out[i - 1].members.length) {
+    if (out[i].members.length < out[i - 1].members.length || !out[i].from.exact(out[i].members)) {
       out[i] = { ...out[i], members: out[i - 1].members, from: out[i - 1].from };
     }
   }
@@ -833,8 +840,8 @@ function fillingWalk(A, basis, limit, pass, latticeTol, N, allow = null) {
 /**
  * Symmetry-vs-tolerance ladder in ONE detection pass. Detect at the loosest
  * tolerance (all candidate ops with their residuals), then threshold: an op is a
- * candidate at tolerance t iff its residual ≤ t, and the rung is the largest CLOSED
- * group among the candidates (groupsByThreshold). Distinct thresholds → the rungs,
+ * candidate at tolerance t iff its residual ≤ t, and the rung is the largest exact
+ * group found among the candidates (fillingWalk). Distinct thresholds → the rungs,
  * each a group over a tolerance range (merged when the symbol repeats). Monotonic:
  * looser tol ⇒ equal or more operations. The first threshold is 0 (the identity).
  *
@@ -843,7 +850,6 @@ function fillingWalk(A, basis, limit, pass, latticeTol, N, allow = null) {
  */
 export function symmetryLadder(A, basis, tolMax = 1.5, latticeTol = tolMax, N = 1, allow = null) {
   if (!basis || !basis.length) return [];
-  const tolFrac = tolMax / meanEdge(A);
   const walk = fillingWalk(A, basis, tolMax, tolMax, latticeTol, N, allow);
   const bricks = [];
   let lastMembers = null, cls = null;
@@ -851,7 +857,7 @@ export function symmetryLadder(A, basis, tolMax = 1.5, latticeTol = tolMax, N = 
     const { r, members, from } = walk[i];
     const to = i + 1 < walk.length ? walk[i + 1].r : tolMax;  // the last group holds for all looser tol
     if (members !== lastMembers) {
-      cls = classifyOperations(members.map(k => from.ops[k]), tolFrac, { closed: true, A });
+      cls = classifyOperations(members.map(k => from.ops[k]), A);
       lastMembers = members;
     }
     const last = bricks[bricks.length - 1];
@@ -863,8 +869,8 @@ export function symmetryLadder(A, basis, tolMax = 1.5, latticeTol = tolMax, N = 
 
 /**
  * The space group holding at cartesian tolerance `tol` (Å), with its operations: the
- * largest closed group among the operations of one detection pass at `passTol` ≥ `tol`
- * whose residual is ≤ `tol` (groupsByThreshold). `maxResidual` is the worst residual of
+ * largest exact group found among the operations of one detection pass at `passTol` ≥ `tol`
+ * whose residual is ≤ `tol` (fillingWalk). `maxResidual` is the worst residual of
  * the operations returned.
  *
  * A pass pairs each seed within 2·passTol while refining it and merges translations of one
@@ -885,15 +891,14 @@ export function spaceGroupAtTolerance(A, basis, tol = 0.2, passTol = tol, N = 1,
   if (!walk.length) return empty;
   const { members, from, positions } = walk.at(-1);
   const ops = members.map(k => from.ops[k]);
-  const tolFrac = Math.max(tol, 1e-6) / meanEdge(A);
   const maxResidual = ops.reduce((m, o) => Math.max(m, o.residual), 0);
-  const result = { ...classifyOperations(ops, tolFrac, { closed: true, A }), maxResidual, ops };
+  const result = { ...classifyOperations(ops, A), maxResidual, ops };
   if (from.allow) result.allow = from.allow;
   if (positions) {
     const { from: first, members: joined } = positions;
     const difference = namedDifference(first.orbits(joined), from.orbits(members), basis, N);
-    const group = difference && classifyOperations(joined.map(k => first.ops[k]), tolFrac, { closed: true, A });
-    // A lower bound or a bare crystal class is no group that positions "fit".
+    const group = difference && first.exact(joined) && classifyOperations(joined.map(k => first.ops[k]), A);
+    // A set that is not a group, a lower bound or a bare crystal class is no group that positions "fit".
     if (group?.spaceGroupNumber) {
       result.positionOnlyGroup = group.spaceGroup;
       if (difference.element) result.fillingDifference = difference;
