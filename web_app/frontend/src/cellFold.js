@@ -39,12 +39,11 @@ const wrap = (x) => x - Math.floor(x);
  * nearest place of its element that has room for it (one atom per small cell), however far;
  * places within SAME_PLACE_A that share no element, if there is room. Then each atom goes
  * to the nearest place where its element occurs, however far, the places are averaged again
- * (PASSES times), and a place no atom came to is dropped. Returns the model's source,
- * totalAtoms and latticeVectors with the small cell's supercell, basis (rows as
- * structureFromRmc6f's, `referenceNumber` the lowest site number of the place) and fold:
- * { cells, farShare }, the share of atoms farther from their place than halfway to the next
- * place that shares an element. 1 × 1 × 1 gives `structure` itself; a model that cannot be
- * folded comes back with fold: { cells, refused }, the reason in a few words.
+ * (PASSES times), and a place no atom came to is dropped. Returns the small cell's supercell
+ * and basis (rows as structureFromRmc6f's, `referenceNumber` the lowest site number of the
+ * place) with fold: { cells, farShare }, the share of atoms farther from their place than
+ * halfway to the next place that shares an element. 1 × 1 × 1 gives `structure` itself; a
+ * model that cannot be folded comes back with fold: { cells, refused }, the reason in words.
  */
 export function foldStructure(structure, cells = NO_FOLD, everyAtom = null) {
   if (cells.every((n) => n === 1) || !structure) return structure;

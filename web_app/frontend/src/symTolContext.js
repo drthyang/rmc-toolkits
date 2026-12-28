@@ -36,10 +36,9 @@ export const useRunTolerance = (runKey, initial) => {
 };
 
 /**
- * The open model read once more with every atom in its `points`, while `wanted` (the cell
- * repeats are not 1 × 1 × 1: cellFold.js folds atom by atom), from the run's own file or from
- * Flask, and again whenever `modelKey` changes (another run, a saved configuration, a Load).
- * Null until a read has come; cellFold.js takes it only for the model it belongs to.
+ * The open model read once more with every atom in its `points`, while `wanted` (a cell repeat
+ * is set: cellFold.js folds atom by atom), from the run's own file or from Flask, and again
+ * whenever `modelKey` changes. Null until a read has come; cellFold.js checks whose it is.
  */
 export const useEveryAtom = ({ directory, localRun, modelKey, wanted }) => {
     const [read, setRead] = useState(null);
