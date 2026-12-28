@@ -78,7 +78,7 @@ back empty. What was not run is "not tested", never "absent".
   composition is known for off-centred B cations, thermal motion only in the configuration. The
   answer is "no order"; its O ellipsoids are anisotropic (map 7.2σ, peak 2.3σ), which is not order.
 - **"No order" from the pages alone** (validation arm A, the breathing dev case): no page shows a
-  cluster's breathing; `analyze_clusters` finds it at z = 22.
+  cluster's breathing; `analyze_clusters` finds it at z = 19.
 - **Order called disorder** (validation arm A, the zone-boundary dev case): ordered antiphase Ti
   displacements give the same split cloud as random off-centring; only `analyze_modulations` tells
   them apart.

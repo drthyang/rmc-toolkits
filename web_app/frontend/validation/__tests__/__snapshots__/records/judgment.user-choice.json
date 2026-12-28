@@ -127,7 +127,7 @@
   {
    "round": 1,
    "why": "tools",
-   "sent": "24759 characters, sha256 4bba54d775db6484",
+   "sent": "24755 characters, sha256 d649000fa839297e",
    "num_ctx": null
   }
  ],
@@ -193,15 +193,15 @@
     },
     {
      "level": "ok",
-     "text": "The clusters are 22 % LESS distorted than independent atoms would make them (at each cluster's own size) (edge spread 0.544 vs 0.697 Å, z = -19): the atoms of a cluster move together, yet more clusters than by chance are elongated along <100> (below): a correlated shape distortion whose amplitude the independent-atom null already holds (split or disordered sites)."
+     "text": "The clusters are 22 % LESS distorted than independent atoms would make them (at each cluster's own size) (edge spread 0.544 vs 0.697 Å, z = -22): the atoms of a cluster move together, yet more clusters than by chance are elongated along <100> (below): a correlated shape distortion whose amplitude the independent-atom null already holds (split or disordered sites)."
     },
     {
      "level": "note",
-     "text": "The cluster size (mean edge) fluctuates 79 % less than for independent atoms (breathing sd 0.0304 vs 0.144 Å, z = -27): the split sites' positions combine in a pattern that keeps the size (as a Jahn–Teller distortion does), not stiff bonds."
+     "text": "The cluster size (mean edge) fluctuates 79 % less than for independent atoms (breathing sd 0.0304 vs 0.142 Å, z = -28): the split sites' positions combine in a pattern that keeps the size (as a Jahn–Teller distortion does), not stiff bonds."
     },
     {
      "level": "note",
-     "text": "More clusters are elongated along <100> than by chance: 100 % vs 63 % in the null (z = 15)."
+     "text": "More clusters are elongated along <100> than by chance: 100 % vs 63 % in the null (z = 18)."
     },
     {
      "level": "note",
@@ -263,37 +263,37 @@
       ],
       "null": [
        2.569,
-       2.636,
-       2.701,
+       2.635,
+       2.7,
        2.752,
        2.799,
-       2.883,
-       2.912,
-       2.952,
-       3.044,
+       2.884,
+       2.913,
+       2.953,
+       3.043,
        3.094,
        3.156,
        3.266
       ],
       "z": [
-       2.2,
-       -2.5,
-       -9.8,
-       -9.8,
-       37,
-       20,
-       18,
+       2.5,
+       -2.6,
+       -8.5,
+       -8.3,
+       34,
+       26,
        24,
-       -1.9,
-       -8.6,
-       -19,
-       -26
+       20,
+       -2,
+       -10,
+       -21,
+       -27
       ]
      },
      "ladder_width_A": {
       "obs": 0.544,
       "null": 0.697,
-      "z": -19,
+      "z": -22,
       "change": -0.22
      },
      "shape_rms_A": {
@@ -304,53 +304,53 @@
      },
      "breathing_sd_A": {
       "obs": 0.0304,
-      "null": 0.144,
-      "z": -27,
+      "null": 0.142,
+      "z": -28,
       "change": -0.79
      },
      "mean_edge_A": {
       "obs": 2.9,
       "null": 2.895,
-      "z": 33,
+      "z": 35,
       "change": 0.0016
      },
      "long_axis_within_15deg": {
       "<100>": {
        "obs": 1,
-       "null": 0.626,
-       "z": 15,
-       "change": 0.6
+       "null": 0.628,
+       "z": 18,
+       "change": 0.59
       },
       "<110>": {
        "obs": 0,
-       "null": 0.138,
-       "z": -11,
+       "null": 0.134,
+       "z": -8.8,
        "change": -1
       },
       "<111>": {
        "obs": 0,
-       "null": 0.0229,
-       "z": -4.1,
+       "null": 0.024,
+       "z": -3.3,
        "change": -1
       }
      },
      "short_axis_within_15deg": {
       "<100>": {
        "obs": 0.299,
-       "null": 0.568,
-       "z": -12,
+       "null": 0.567,
+       "z": -13,
        "change": -0.47
       },
       "<110>": {
        "obs": 0.348,
-       "null": 0.159,
+       "null": 0.158,
        "z": 11,
        "change": 1.2
       },
       "<111>": {
        "obs": 0,
-       "null": 0.0257,
-       "z": -3.2,
+       "null": 0.0239,
+       "z": -3.7,
        "change": -1
       }
      }
