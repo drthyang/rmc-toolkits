@@ -88,6 +88,8 @@
 // Pure functions of plain data (no React), inside the llm module (its import
 // boundary: README.md), so the context, the copilot and the host all reach it.
 
+import { imageDistances, SAME_DISTANCE_A } from './cellImages';
+
 // --- constants ---------------------------------------------------------------------
 
 // Peaks are sought below this r (Å).
@@ -638,8 +640,8 @@ const buildShell = (centre, partner, label, geometry, { partnerDensity, centreDe
 // width".
 //
 //   bonds     the average structure's first shell for the pair: every distance
-//             between the pair's site means (the basis `frac`, over the 26
-//             neighbouring cells, through the full cell metric) from the
+//             between the pair's site means (the basis `frac`, over every
+//             periodic image, through the full cell metric) from the
 //             shortest to AVERAGE_SHELL_REACH_A beyond it — the join's reach
 //             (SPLIT_SHELL_REACH_A: a distorted polyhedron's bond lengths lie
 //             within it). Not each site's nearest partner: a site with no bond
@@ -656,8 +658,6 @@ const buildShell = (centre, partner, label, geometry, { partnerDensity, centreDe
 //             fifth bond of a 4 + 1 polyhedron whose shell closes before it.
 //             The FWHM's overestimate on overlapping peaks errs towards silence.
 export const AVERAGE_SHELL_REACH_A = SPLIT_SHELL_REACH_A;
-// Coincident site means (a duplicated basis entry) are no bond.
-const COINCIDENT_A = 1e-3;
 
 /**
  * The average structure's bond lengths for the pair a–b (Å, sorted, distinct
@@ -672,32 +672,20 @@ export const averageStructureBonds = (structure, a, b) => {
     const cell = L.map((row, i) => row.map((value) => value / Math.max(supercell[i] || 1, 1)));
     const from = basis.filter((site) => site.el === a && Array.isArray(site.frac));
     const to = basis.filter((site) => site.el === b && Array.isArray(site.frac));
-    // Every pair's distances over the neighbouring cells, each to `visit`.
-    const each = (visit) => {
-        for (const s of from) {
-            for (const t of to) {
-                for (let i = -1; i <= 1; i += 1) {
-                    for (let j = -1; j <= 1; j += 1) {
-                        for (let k = -1; k <= 1; k += 1) {
-                            const f0 = t.frac[0] + i - s.frac[0];
-                            const f1 = t.frac[1] + j - s.frac[1];
-                            const f2 = t.frac[2] + k - s.frac[2];
-                            const x = f0 * cell[0][0] + f1 * cell[1][0] + f2 * cell[2][0];
-                            const y = f0 * cell[0][1] + f1 * cell[1][1] + f2 * cell[2][1];
-                            const z = f0 * cell[0][2] + f1 * cell[1][2] + f2 * cell[2][2];
-                            const r = Math.sqrt(x * x + y * y + z * z);
-                            if (r > COINCIDENT_A) visit(r);
-                        }
-                    }
-                }
-            }
-        }
-    };
+    const images = imageDistances(cell);
+    const each = (search) => from.forEach((s) => to.forEach((t) => search(s.frac, t.frac)));
     let shortest = Infinity;
-    each((r) => { if (r < shortest) shortest = r; });
+    each((s, t) => images.near(s, t, (r) => { if (r < shortest) shortest = r; }));
     if (!Number.isFinite(shortest)) return [];
+    each((s, t) => { shortest = images.shorter(s, t, shortest); });
+    const reach = shortest + AVERAGE_SHELL_REACH_A + 1e-9;
+    const rounded = (r) => Math.round(r * 1e4) / 1e4;
     const kept = new Set();
-    each((r) => { if (r <= shortest + AVERAGE_SHELL_REACH_A + 1e-9) kept.add(Math.round(r * 1e4) / 1e4); });
+    each((s, t) => images.near(s, t, (r) => { if (r <= reach) kept.add(rounded(r)); }));
+    // The images farther out add only new lengths: one listed already can come
+    // back a trace longer or shorter, and must not round to a second one.
+    const listed = (r) => kept.has(rounded(r - SAME_DISTANCE_A)) || kept.has(rounded(r + SAME_DISTANCE_A));
+    each((s, t) => images.within(s, t, reach, (r) => { if (r <= reach && !listed(r)) kept.add(rounded(r)); }));
     return [...kept].sort((x, y) => x - y);
 };
 

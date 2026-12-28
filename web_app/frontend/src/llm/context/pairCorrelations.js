@@ -10,6 +10,7 @@
 // signal the average structure cannot express. Pure functions of plain data,
 // like runContext.
 
+import { imageDistances } from './cellImages';
 import { shellCatalogue } from './shells';
 
 // 3-sig-digit rounding, duplicated from runContext to avoid a circular import.
@@ -24,48 +25,34 @@ const conventionalCell = (structure) => structure.latticeVectors.map(
     (row, i) => row.map((v) => v / Math.max(structure.supercell[i], 1))
 );
 
-const cartDistance = (df, A) => {
-    let sum = 0;
-    for (let k = 0; k < 3; k++) {
-        const c = df[0] * A[0][k] + df[1] * A[1][k] + df[2] * A[2][k];
-        sum += c * c;
-    }
-    return Math.sqrt(sum);
-};
-
 const pairKey = (a, b) => [a, b].sort().join('-');
 
 /**
  * Nearest-neighbour distance (Å) for every element pair of the average
- * structure: minimum over basis-site pairs and ±1 periodic images. Returns a
- * Map "El1-El2" (elements alphabetical) → distance, or null without a basis.
+ * structure: minimum over basis-site pairs and periodic images. Returns a Map
+ * "El1-El2" (elements alphabetical) → distance, or null without a basis.
  */
 export const nearestNeighborDistances = (structure) => {
     if (!structure?.basis?.length || !structure?.latticeVectors || !structure?.supercell) return null;
-    const A = conventionalCell(structure);
     const sites = structure.basis;
+    const images = imageDistances(conventionalCell(structure));
     const best = new Map();
-    for (let i = 0; i < sites.length; i++) {
-        for (let j = i; j < sites.length; j++) {
-            const key = pairKey(sites[i].el, sites[j].el);
-            let min = best.get(key) ?? Infinity;
-            for (let ix = -1; ix <= 1; ix++) {
-                for (let iy = -1; iy <= 1; iy++) {
-                    for (let iz = -1; iz <= 1; iz++) {
-                        if (i === j && ix === 0 && iy === 0 && iz === 0) continue;
-                        const d = cartDistance([
-                            sites[j].frac[0] + ix - sites[i].frac[0],
-                            sites[j].frac[1] + iy - sites[i].frac[1],
-                            sites[j].frac[2] + iz - sites[i].frac[2]
-                        ], A);
-                        // Ignore numerically-coincident sites (duplicated basis entries).
-                        if (d > 1e-3 && d < min) min = d;
-                    }
-                }
+    // Every pair of sites, with the shortest distance so far of their elements.
+    const each = (search) => {
+        for (let i = 0; i < sites.length; i++) {
+            for (let j = i; j < sites.length; j++) {
+                const key = pairKey(sites[i].el, sites[j].el);
+                const min = search(sites[i].frac, sites[j].frac, best.get(key) ?? Infinity);
+                if (Number.isFinite(min)) best.set(key, min);
             }
-            if (Number.isFinite(min)) best.set(key, min);
         }
-    }
+    };
+    each((s, t, limit) => {
+        let min = limit;
+        images.near(s, t, (d) => { if (d < min) min = d; });
+        return min;
+    });
+    each(images.shorter);
     return best;
 };
 
