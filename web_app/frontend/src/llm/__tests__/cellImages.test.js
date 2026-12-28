@@ -93,6 +93,22 @@ describe('bonds of the average structure in an oblique cell', () => {
         }
     });
 
+    it('keeps a bond right at the reach', () => {
+        expect(averageStructureBonds(structureOf([[2, 0, 0], [0, 2.5, 0], [0, 0, 4]], [{ el: 'Ti', frac: [0, 0, 0] }]), 'Ti', 'Ti')).toEqual([2, 2.5]);
+    });
+
+    it('lists the whole shell of a cell far longer than any crystal\'s', () => {
+        const long = structureOf(cellOf(2.5, 2.5, 1500, 90, 90, 120), [{ el: 'Ti', frac: [0, 0, 0] }, { el: 'O', frac: [0.3, 0, 0.45] }]);
+        const all = everyDistance(long, 'Ti', 'O', 16);
+        const shell = [...new Set(all.filter((r) => r <= all[0] + AVERAGE_SHELL_REACH_A + 1e-9).map((r) => Math.round(r * 1e4) / 1e4))];
+        expect(averageStructureBonds(long, 'Ti', 'O')).toEqual(shell);
+    });
+
+    it('still gives a flat cell the bonds nearby', () => {
+        const flat = structureOf([[10, 0, 0], [0, 10, 0], [10, 10, 0]], [{ el: 'Ti', frac: [0, 0, 0] }, { el: 'O', frac: [0.5, 0, 0] }]);
+        expect(averageStructureBonds(flat, 'Ti', 'O')).toEqual([5]);
+    });
+
     // An orthorhombic lattice, its c axis chosen `m` cells of a further along.
     const shearedBy = (m) => {
         const place = (x, z) => [((x - m * 4 * (z / 6)) / 4) % 1, 0, z / 6];
@@ -120,7 +136,7 @@ describe('bonds of the average structure in an oblique cell', () => {
         expect(checks.filter(({ text }) => /average structure/.test(text))).toEqual([]);
     });
 
-    it('leaves out a site without a position, and keeps the others', () => {
+    it('leaves out a site whose position is no number, and keeps the others', () => {
         for (const lost of [NaN, Infinity]) {
             const structure = shearedBy(6);
             structure.basis.unshift({ el: 'O', frac: [lost, 0, 0] });
@@ -190,6 +206,6 @@ describe('imageDistances', () => {
         const cube = [[5, 0, 0], [0, 5, 0], [0, 0, 5]];
         expect(search(cube, [0.2, 0, 0], [0.2, 0, 0]).shortest).toBeCloseTo(5, 10);
         expect(search(cube, [0.2, 0, 0], [0.2001, 0, 0]).shortest).toBeCloseTo(4.9995, 10);
-        expect(search(cube, [0.2, 0, 0], [0.2004, 0, 0]).shortest).toBeCloseTo(0.002, 10);
+        expect(search(cube, [0.2, 0, 0], [0.20024, 0, 0]).shortest).toBeCloseTo(0.0012, 10);
     });
 });

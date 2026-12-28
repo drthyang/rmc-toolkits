@@ -580,8 +580,10 @@ $\mathbf c$ across both, the layers are $|\mathbf c_\perp|$ apart and the rows i
 $|\mathbf b_\perp|$, so each index runs only over the range that can lie within $r$, however oblique the
 cell is. In most cells the shortest is one cell away at most; in a strongly oblique one ($a=2.5$, $b=3$,
 $c=10$ Å, $\beta=155°$) the nearest partner can lie two cells away. One search
-stops after 2,000 steps (`MAX_STEPS`; a sound structure asks for a few hundred), so that a faulty file (a
-flat cell, an infinite coordinate) cannot stop the page; the 27 images nearby are visited in any case.
+stops after 2,000 steps (`MAX_STEPS`), so that a faulty file (a flat cell, an infinite coordinate) cannot
+keep the page busy for more than a few seconds; the 27 images nearby are visited in any case. A crystal
+asks for some tens of steps. A sound cell reaches the limit only where the nearest partner is hundreds of
+Å away across edges of 1 to 2 Å, and its list of bonds then lacks some of the longer ones.
 `averageStructureBonds` (Step 9) searches the same way, for every bond of the first shell.
 
 **Code:** [`llm/context/pairCorrelations.js`](../../web_app/frontend/src/llm/context/pairCorrelations.js) →
@@ -2748,7 +2750,7 @@ Flask analyses read ([run-dashboard.md](run-dashboard.md), Step 9).
 | smoothing width | 5 | grid points | `pairCorrelations.js` | Moving-average window (truncated at **both** edges: divisors 3/4/5/4/3) |
 | peak floor | 0.15 | × window max | `pairCorrelations.js` | Minimum smoothed height for a peak |
 | coincidence cutoff | $10^{-3}$ | Å | `context/cellImages.js` | Distances below this are ignored |
-| images searched | all within reach | – | `context/cellImages.js` | Periodic images searched for nearest neighbours; at most 2,000 steps per search (`MAX_STEPS`), a limit only a faulty file reaches |
+| images searched | all within reach | – | `context/cellImages.js` | Periodic images searched for nearest neighbours; at most 2,000 steps per search (`MAX_STEPS`), far above what a crystal asks for |
 | `maxPairs` | 10 | pairs | `pairCorrelations.js` | Cap on `pair_correlations` entries |
 | `HISTORY_MESSAGES` | 8 | messages | `prompts/copilot.js` | Memory messages re-sent (questions + final answers, in-memory only) |
 | `maxRounds` | 6 | rounds | `copilot/agentLoop.js` | Model requests with tool calls per question |

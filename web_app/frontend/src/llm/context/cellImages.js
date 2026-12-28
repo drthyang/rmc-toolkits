@@ -10,9 +10,10 @@
 
 // Coincident sites (a duplicated basis entry) and a site itself are no pair (Å).
 const COINCIDENT_A = 1e-3;
-// Rows and images one search visits at most. A sound structure asks for a few
-// hundred; a faulty one (a flat cell, a position that is no place in it) would
-// ask for them without end. Past the limit the images nearby are the answer.
+// Rows and images one search visits at most. A crystal asks for some tens; a
+// faulty file (a flat cell, a position that is no place in it) would ask for
+// them without end. Past the limit the farther images are left out and those
+// nearby kept: so also in a cell thousands of Å long with edges of 2 Å.
 const MAX_STEPS = 2000;
 // Slack of an image range (cells) against rounding at its ends.
 const RANGE_SLACK = 1e-9;
