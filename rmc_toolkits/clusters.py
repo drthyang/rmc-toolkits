@@ -89,8 +89,8 @@ import numpy as np
 from rmc_toolkits.pca_kde import SiteDisplacements, load_site_displacements, site_ellipsoids
 from rmc_toolkits.triplets import WINDOW_TOL, _neighbor_bonds, _perpendicular_widths
 
-#: Shuffles of the null by default: enough for a null sd within ~15 %.
-DEFAULT_SHUFFLES = 24
+#: Shuffles of the null by default: enough for a null sd within ~5 %.
+DEFAULT_SHUFFLES = 200
 MIN_JOINT_CELLS = 8
 MIN_AVERAGE_GROUP = 8
 MIN_KIND_COUNT = 20
@@ -467,7 +467,8 @@ def _null_summary(observed: dict, nulls: list[dict]) -> tuple[dict, dict, dict]:
         if obs is None or array.size < 2:
             return None, None, None
         mean = float(array.mean())
-        sd = float(array.std(ddof=1))
+        # Equal shuffles have no spread: rounding in their mean must not make one.
+        sd = float(array.std(ddof=1)) if np.ptp(array) else 0.0
         z = (float(obs) - mean) / sd if sd > 0 else None
         return mean, sd, z
 

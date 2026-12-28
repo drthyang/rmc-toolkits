@@ -21,7 +21,7 @@
 import { eigenDecomposition, siteEllipsoids, siteSpecies } from './pcaKde.js';
 import { WINDOW_TOL, countPatterns, perpendicularWidths } from './triplets.js';
 
-export const DEFAULT_SHUFFLES = 24;
+export const DEFAULT_SHUFFLES = 200;
 export const MIN_JOINT_CELLS = 8;
 const MIN_AVERAGE_GROUP = 8;
 const STRAY_DISTANCE = 1; // Å
@@ -432,7 +432,9 @@ const nullSummary = (observed, nulls) => {
         const kept = values.filter((value) => value != null);
         if (obs == null || kept.length < 2) return [null, null, null];
         const m = mean(kept);
-        const sd = Math.sqrt(kept.reduce((sum, value) => sum + (value - m) ** 2, 0) / (kept.length - 1));
+        // Equal shuffles have no spread: rounding in their mean must not make one.
+        const sd = kept.every((value) => value === kept[0]) ? 0
+            : Math.sqrt(kept.reduce((sum, value) => sum + (value - m) ** 2, 0) / (kept.length - 1));
         return [m, sd, sd > 0 ? (obs - m) / sd : null];
     };
     const means = {};

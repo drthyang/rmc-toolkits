@@ -2094,14 +2094,14 @@ Only when kinds are omitted, `more_kinds` gives their number (`kinds`) and total
 | `t2Trigonality` | $\langle \sum d_k^4 / (\sum d_k^2)^2\rangle$ over clusters with $\sum d_k^2 > 0$: $1/3$ when the three opposite pairs differ alike (three bonds at one vertex long or short — trigonal, C₃ᵥ), 1 when one pair alone does (one bond against its opposite); a uniformly random direction averages 3/5 |
 | `longAxis`, `shortAxis` | fraction of clusters whose gyration-tensor axis of largest / smallest eigenvalue (`eigh`; the port's Jacobi `eigenDecomposition`) is within 15° (`AXIS_CONE_DEG`) of a lattice direction of the family <100> (a, b, c), <110> (a ± b, …) or <111> (a ± b ± c, 4); for a dimer the bond itself is the long axis |
 
-**The shuffle null.** For shuffle $k = 0 … 23$ (`DEFAULT_SHUFFLES`), each member $m$ of template $t$
+**The shuffle null.** For shuffle $k = 0 … 199$ (`DEFAULT_SHUFFLES`), each member $m$ of template $t$
 takes its displacement from the cluster $\pi_{k,t,m}(c)$ instead of $c$, with $\pi$ the stable argsort
 of the keys $\mathrm{mix32}(h_{k,t,m} \oplus c)$, $h$ chained lowbias32 hashes of the seed (`0x5EED`),
 $k+1$, $t+1$, $m+1$ — the same integers in both engines. This keeps every site's displacement
 distribution (spread, anisotropy, non-Gaussianity, bimodality) and destroys only the correlation between
 the atoms of one cluster. RMC moves atoms one at a time, so without data a configuration *is* this null;
 a departure is a correlation the data put in. Each statistic is reported as observed, null mean, null sd
-($n-1$) and $z = (\text{obs} - \text{mean})/\text{sd}$ (`null` when sd = 0), elementwise for the
+($n-1$) and $z = (\text{obs} - \text{mean})/\text{sd}$ (`null` when sd = 0, which equal shuffles give exactly), elementwise for the
 ladder and the axis families. With thousands of clusters a 1 % effect reaches $z > 3$, so the Copilot's
 checks also require an effect size (Step 17).
 
@@ -2185,10 +2185,10 @@ everywhere — average cluster spread ≈ 45 SE, local statistics at the null; e
 `shapeNull`.
 
 **The demo (GaTa₄Se₈, 250 K, Ta 2.65–3.33 Å, 4000 clusters).** Ladder width 0.295 Å against 0.370 Å
-in the shape null (−20 %, z = −49; 0.386 Å, −23 %, against independent atoms): the RMC clusters are
-*more rigid* than independent atoms at their own size; breathing +27 % (z = 27); short axes along
-<111> in 19 % of clusters against 14 % (z = 11), long axes along <111> 16 % against 14 % (z = 5) and
-along <110> 23 % against 21 % (z = 1.9) — <111> the axis of the distortion small-box PDF fits report for this compound
+in the shape null (−20 %, z = −50; 0.386 Å, −23 %, against independent atoms): the RMC clusters are
+*more rigid* than independent atoms at their own size; breathing +27 % (z = 31); short axes along
+<111> in 19 % of clusters against 14 % (z = 9.2), long axes along <111> 16 % against 14 % (z = 4.3) and
+along <110> 23 % against 21 % (z = 2.4) — <111> the axis of the distortion small-box PDF fits report for this compound
 ([Yang et al., Phys. Rev. Research 4, 033123 (2022)](https://doi.org/10.1103/PhysRevResearch.4.033123));
 average cluster 3.031–3.054 Å, 5.5 SE.
 
@@ -2251,7 +2251,7 @@ gave.
 all cells per candidate bond and sorts the atoms before traversal. For each site pair, each
 distinct offset involving a stray needs a joint count over the occupied cells of the first site.
 This cost depends on the occupations and number of strays. Each shuffle is linear in the
-atoms of the element. The demo: 1.5 s in Python (load included), 0.7 s in the port after a 0.2 s parse.
+atoms of the element. The demo, with 200 shuffles: 2.8 s in Python (load included), 4.1 s in the port after the parse.
 
 ---
 
@@ -3090,7 +3090,7 @@ Flask analyses read ([run-dashboard.md](run-dashboard.md), Step 9).
 | `WINDOW_MATCH_A` | 0.05 | Å | `verification/facts.js` | A window an answer states is the whole shell's when its top agrees within this and it starts no later than the shell's onset: the coordination check then reads the claim as the shell's |
 | `MISFIT_CONCENTRATION`, `RELATIVE_MISFIT_FACTOR` | 0.4, 3 | share; × the dataset's R | `runTools.js` | `compare_fit`'s concentration and weak-signal notes |
 | `ABOVE_NOISE_SIGMA` | 3 | σ(r) | `runTools.js` | `compare_fit`: an X-ray G(r)'s residual feature at least this many σ(r) at its position is above noise (2026-10-24; only against σ(r), never the data's rms) |
-| `DEFAULT_SHUFFLES`, `SHUFFLE_SEED`, `AXIS_CONE_DEG` | 24, `0x5EED`, 15° | — | `clusters.py`, `clusters.js` | The cluster null and the axis families |
+| `DEFAULT_SHUFFLES`, `SHUFFLE_SEED`, `AXIS_CONE_DEG` | 200, `0x5EED`, 15° | — | `clusters.py`, `clusters.js` | The cluster null and the axis families |
 | `MAX_CLUSTER_WINDOW` | 8 | Å | `app.py`, `pcaKdeWorker.js` | Largest `rMax` of a cluster request |
 | `CLUSTER_Z`, `CLUSTER_EFFECT`, `TRIGONALITY_EFFECT`, `AXIS_ENHANCEMENT` | 3, 5 %, 0.02, 1.1 | — | `clusters.py`, `workers/clusters.js` (`CLUSTER_RULES`, echoed in the verdict) | A cluster statistic is a finding only when both its z and its size clear these (Step 18, the verdict) |
 | `SPLIT_SITE_KURTOSIS`, `SPLIT_SITE_SE` | −0.5, 3 | PC1 excess kurtosis; its sampling errors $\sqrt{24/n}$ | `clusters.py`, `workers/clusters.js` | A site with a resolved PC1 is split when $\kappa_1$ is at or below both (`is_split_site` / `isSplitSite`: `list_sites`' `delta_A`, the cluster verdict's split member sites; Step 20) |
