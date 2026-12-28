@@ -3473,28 +3473,31 @@ A run can be set up with a supercell as its "unit cell": a 2 × 2 × 2 block of 
 a site number for each of its eight parts. The finder then analyses that block (and often declines it:
 too many translations, Step 12). The card's three **Cell repeats** say how often the true cell repeats
 along a, b and c in the `.rmc6f` unit cell, whole numbers from 1 to 8 (`FOLD_RANGE`). With
-**1 × 1 × 1**, the default, `foldStructure` returns the structure itself and nothing below applies.
+**1 × 1 × 1**, the default, nothing below applies.
 
 With other numbers $n_1 n_2 n_3$ the cell is $A_{ij} = L_{ij} / (N_i n_i)$, the supercell
 $N_i n_i$, and the basis is made again from the atoms, **atom by atom**:
 
 1. **The first places.** Every average site of the file (Step 5) is laid into the small cell,
-   $w_i = (n_i\,	exttt{frac}_i) \bmod 1$, with its atom count and its elements. `frac`, the circular
-   mean, is used and not `mean`: where site numbers are wrong, the mean of a site lies between two
-   places. The sites are then joined, the closest pairs first, by three rules in turn. A place holds at
-   most one atom per small cell ("room"); distances are of the rounded nearest image.
+   $w_i = (n_i\,\texttt{frac}_i) \bmod 1$, with its elements. `frac`, the circular mean, is used and
+   not `mean`: where site numbers are wrong, the mean of a site lies between two places. The sites are
+   then joined, the closest pairs first, by three rules in turn. A place takes at most $n_1 n_2 n_3$
+   sites, one from each part, whatever the rule; it is counted in **sites of the file**, not in atoms,
+   so a site that every part has is a full place however few atoms it holds. Distances are of the
+   rounded nearest image.
    1. Sites within 1 Å (`SAME_PLACE_A`) that share an element are one place.
-   2. A place less than half full joins the nearest place of its own element that has room for it,
-      however far. A site that sits 2 Å off in one of eight parts is therefore the same place as in the
-      other seven, and its offset becomes displacement.
-   3. Places within 1 Å that share no element are joined if there is room: another element on a site
-      in some parts gives one mixed place.
+   2. A place with fewer than half its sites joins the nearest place of its own element that still has
+      room, however far. A site that sits 2 Å off in one of eight parts is therefore the same place as
+      in the other seven, and its offset becomes displacement.
+   3. Places within 1 Å that share no element are joined: another element on a site in some parts
+      gives one mixed place.
 2. **The atoms.** Each atom goes to the nearest place where its element occurs, however far. The
    places are then averaged from their atoms (`averageSites`, the function of Step 5, with the place as
    the centre), and a place no atom came to is dropped. This is done five times (`PASSES`); the last
-   pass's rows are the basis. A row's `referenceNumber` is the lowest site number among the sites that
-   made the place, `frac` the mean of the pass before, `mean`, `covFrac`, `dispA`, `count` and
-   `elementCounts` are those of its atoms.
+   pass's rows are the basis. A row's `frac` is the mean of the pass before; `mean`, `covFrac`, `dispA`,
+   `count`, `elementCounts` and `el` are those of its atoms; its `referenceNumber` is the lowest site
+   number among the place's sites of that main element (so a place with another element on it in some
+   parts is never numbered by that element's site).
 3. **Atoms beyond halfway.** In the last pass the fold counts the atoms that lie farther from their
    place than half the distance from that place to the nearest other place that shares an element
    (`fold.farShare`). With ordinary motion there are none. From 1 % on (`FAR_SHARE`) the card says so,
@@ -3509,6 +3512,7 @@ What this means for a structure that does differ between the parts:
 | a site missing in some parts | the place stays, partly empty (0.875, 0.375 …) |
 | an atom between full places in one part | its own place, 0.125 |
 | two places of one element, each in half of the parts, more than 1 Å apart | two half-full places |
+| a partly filled site that every part has (4 in 10 atoms, say), or two sites 0.8 Å apart in every part | as in the file: each its own place |
 | another element on a site in some parts | one mixed place |
 | vacancies written with the site number of another part | the atoms decide: the places, counts and $U$ of the true cell |
 
@@ -3517,19 +3521,37 @@ or partly empty site. That is the purpose of the fold, and its limit.
 
 **Where the atoms come from.** The Dashboard's structure holds 100 sampled points. While a repeat is
 set, `useEveryAtom` (`symTolContext.js`) reads the open model once more with every atom in `points`:
-the run's own file for a browser-loaded run, `/api/structure` without `maxPoints` for a server folder.
-It reads again when the open model changes (another run, a saved configuration, a Load: App's
-`modelKey`), and not when one repeat is changed to another. Nothing is read at 1 × 1 × 1. Until the atoms are there, or for a model without its
-average sites (a coords-only file, a server folder above the site cap) or with more atoms than the
-page reads (1 000 000), the structure comes back with `fold.refused`: the card and the Copilot then
-show **"not analysed · cell not divided"** with the reason, never a group of the file's cell under the
-new repeats.
+through the structure worker for a browser-loaded run, from `/api/structure` without `maxPoints` for a
+server folder. The read belongs to the configuration it was made for (App's `modelKey`: the run, the
+saved configuration, the Load); for any other one, and until it has come, there is none. So after a
+Live Data save the card waits for the new configuration's atoms instead of showing the old one's
+group. Nothing is read at 1 × 1 × 1, and nothing again when one repeat is changed to another.
+
+**One fold.** `App.jsx` folds that model once (`foldStructure`) and hands the result to every Detected
+SG card (through `SymTolContext`) and to the Copilot's run (`useCopilotRun`, `LoadedRun.folded`); a
+card outside App has no repeats to set. What is handed on is one of three things:
+
+- the folded structure;
+- `{ fold: { cells, refused } }`, where the cell could not be divided: `reading every atom…` while the
+  read is under way, the reason of a read that failed or caught the file half written, or
+  `only N of its M atoms were read` (a server folder of more than 1 000 000 atoms). The finder reads
+  it as **"not analysed · cell not divided"** with that reason, so no group of the file's cell stands
+  under the new repeats; every reason but the first is also listed among the page's problems;
+- the model itself, where it has more average sites than the finder reads (2000,
+  `MAX_SYMMETRY_SITES`) or none: the card then shows the finder's own "not analysed" sentence.
+
+**Time.** The fold runs on the main thread, once for each change of a repeat (three fields set one
+after another fold three times). It grows with atoms × places: 100 000 atoms on 5 places take 0.1 s,
+39 000 atoms on 182 places 0.7 s, 54 000 atoms on 250 places (2000 sites, the cap) 1.3 s; 2000 sites
+that do not repeat at all, the worst case allowed, take 2.7 s.
 
 **Who reads the folded structure.** Only the Detected SG card (its group, ladder and CIF, whose header
 names the division) and the Copilot's `symmetry` block (ai-assistant.md). Model information, every
 other page, every engine tool and the rest of the Copilot's context keep the file's cell; the
 Copilot's own `detect_symmetry` and `measure_symmetry_lowering` do too. The orbits' `members` of a
-folded group index the folded basis, which travels with it (`symmetry.fold.basis`).
+folded group index the folded basis, which travels with it (`symmetry.fold.basis`). A run opened
+outside the app (`openRunFolder`, the validation harness) is not folded: the repeats are not part of
+its view.
 
 **Known answers** (`cellFold.test.jsx`). The same invented box is written twice: as set up, with a
 site number for each part, and with the true cell. The fold of the first must give the sites of the
@@ -3538,11 +3560,12 @@ second: means to 10⁻⁹, covariances to 12 decimals, counts, elements, the lad
 its header, since `frac` is not a circular mean). This holds for rock salt set up as 2 × 2 × 2 (not
 analysed as set up, Fm-3m folded), for a box with another element on one site and a site missing in one
 part, for an oblique cell set up as 2 × 1 × 3, and for a hexagonal cell set up as 2 × 2 × 1 whose
-vacancies carry the site number of another part (all of them, or 3 in 10). With motion of 0.5 Å in
-each direction the counts stay within 2 % and the share of atoms beyond halfway is 2 to 4 %.
+vacancies carry the site number of another part (all of them, or 3 in 10). The rows of the table above
+are tested one by one. With motion of 0.5 Å in each direction the counts stay within 2 % and the share
+of atoms beyond halfway is 2 to 4 %.
 
-**Code**: `cellFold.js` → `foldStructure(structure, cells, everyAtom)`, `farNote`;
-`browserData.js` → `averageSites`; `symTolContext.js` → `useEveryAtom`.
+**Code**: `cellFold.js` → `foldStructure(model, cells)`, `farNote`; `browserData.js` →
+`averageSites`; `symTolContext.js` → `useEveryAtom`; `App.jsx` (the one fold).
 
 #### Step 7. Lattice point operations: integer automorphisms of the metric
 
@@ -4291,8 +4314,8 @@ its primitive cell (`4a`/`4b`). Pinned by `llm/__tests__/runContextWyckoff.test.
 - **Cell repeats**: three whole-number fields a, b, c (1 to 8, default 1 × 1 × 1), taken on Enter or
   on leaving the field like *Max. tolerance*; a value that is not a whole number in range is not taken.
   They are kept across pages and Live Data saves and return to 1 × 1 × 1 when another run opens
-  (`useRunTolerance`). When they are set the cell under them reads `cell a × b × c Å` (the folded
-  cell), or the reason why the cell is not divided; the card's group, ladder, notes and CIF are then
+  (`useRunTolerance`). When they are set the line under them reads `cell a × b × c Å` (the folded
+  cell), or why the cell is not divided (`reading every atom…` at first); the card's group, ladder, notes and CIF are then
   those of the folded structure (Step 6b), and from 1 % of atoms beyond halfway to the next place a
   note under the ladder says so.
 - A **`⤓ CIF · <group>` button** under the card's title downloads the **symmetry-averaged CIF**
@@ -4316,7 +4339,7 @@ local `useState(0.2)` if no provider is present.
 
 #### Where and how often this runs
 
-`ModelSummary.jsx` folds the structure first (`foldStructure`, Step 6b; the structure itself at 1 × 1 × 1) and computes `describeSymmetry(structure, symTol, tolMax)` and `toleranceLadder(structure, tolMax)`
+`ModelSummary.jsx` takes App's fold of the model where the cell repeats are set (Step 6b; else the structure itself) and computes `describeSymmetry(structure, symTol, tolMax)` and `toleranceLadder(structure, tolMax)`
 in two `useMemo`s — that is **two full detection passes** per structure (the ladder one re-runs only
 when the structure or the limit changes; the headline one re-runs on every tolerance change). A **third** pass
 plus ladder runs in [`Dashboard.jsx`](../../web_app/frontend/src/components/Dashboard.jsx) to feed the
@@ -4619,7 +4642,7 @@ Problems row, including the refusal of a file that would lose atoms.
 | `tolMax` | `LADDER_TOL_MAX`; the card's *Max. tolerance* sets 0.05–1.5 | `1.0` | Å | loosest tolerance the ladder explores; also the pass radius of the headline and the CIF, and where the operation budget is judged, so another limit can change a rung below it |
 | `tolMax` | `symmetryLadder()` signature | `1.5` | Å | never used (callers pass `1.0`) |
 | cell repeats | `cellFold.js` `NO_FOLD`, `FOLD_RANGE`; `App.jsx` `useRunTolerance` (reset per run) | `1 × 1 × 1`, each 1–8 | — | how often the true cell repeats along a, b, c in the `.rmc6f` unit cell (Step 6b) |
-| `SAME_PLACE_A` | `cellFold.js` | `1` | Å | sites within it are one place when they share an element, or when they share none and there is room |
+| `SAME_PLACE_A` | `cellFold.js` | `1` | Å | sites within it are one place (at most one from each part), first those that share an element, last those that share none |
 | `PASSES` | `cellFold.js` | `5` | — | times every atom is laid on its nearest place and the places are averaged again |
 | `FAR_SHARE` | `cellFold.js` | `0.01` | share of atoms | from here on the card names the atoms beyond halfway to the next place of their element |
 | `latticeTol` ($\tau_L$) | `findSpaceGroupOps`, `symmetryLadder`, `spaceGroupAtTolerance` | $\tau$ (the pass tolerance) | Å | largest Cartesian lattice strain $\varrho_L(R)$ of an admitted point operation (Step 7); the strain is also a floor on that operation's residual. Not forwarded by `symmetryModel.js`, so it follows $\tau$ |
