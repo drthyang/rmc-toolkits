@@ -422,20 +422,6 @@ export const BINDINGS = [
         constants: [FINDING_ENHANCEMENT]
     },
     {
-        file: ANISOTROPY,
-        gate: 'a cluster distortion\'s z (step 7)',
-        find: 'gyration-axis families against the shuffle null, with effect size and z, at',
-        number: /, at z ≥ (?<n>\d+(?:\.\d+)?) with the same sign/,
-        constants: [CLUSTER_SIGMA]
-    },
-    {
-        file: ANISOTROPY,
-        gate: 'a cluster distortion\'s z (checklist)',
-        find: 'Cluster-level claims rest on `analyze_clusters` (effect size and',
-        number: /effect size and z ≥ (?<n>\d+(?:\.\d+)?),/,
-        constants: [CLUSTER_SIGMA]
-    },
-    {
         file: SIGNIFICANCE,
         gate: 'the significance threshold',
         find: 'counts as significant',
@@ -478,7 +464,7 @@ export const BINDINGS = [
         file: SIGNIFICANCE,
         gate: 'a cluster statistic\'s z',
         find: 'clear their thresholds (z',
-        number: /\(z ≥ (?<n>\d+(?:\.\d+)?) and/,
+        number: /\(z ≥ (?<n>\d+(?:\.\d+)?), more/,
         constants: [constant('CLUSTER_Z', CLUSTER_Z, 'workers/clusters.js')]
     },
     {
@@ -567,20 +553,6 @@ export const BINDINGS = [
             // With no shell given, "most" is more than half: 51 of 100 central atoms with no bond → refused.
             assert.ok(refused(summarizeBondAngles(bondAnglePayload([51, 0, 49]))), 'a window that misses 51 % was not refused');
         }
-    },
-    {
-        file: SHELLS,
-        gate: 'a distortion\'s z (step 7)',
-        find: 'A distortion needs `analyze_clusters`\' effect size at',
-        number: /effect size at z ≥ (?<n>\d+(?:\.\d+)?)/,
-        constants: [CLUSTER_SIGMA]
-    },
-    {
-        file: SHELLS,
-        gate: 'a distortion\'s z (checklist)',
-        find: 'A distortion claim rests on the cluster effect size at',
-        number: /effect size at z ≥ (?<n>\d+(?:\.\d+)?)/,
-        constants: [CLUSTER_SIGMA]
     },
     {
         file: SHELLS,

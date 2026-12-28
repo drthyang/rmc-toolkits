@@ -949,26 +949,28 @@ const averageTest = (result) => {
 export const clusterVerdict = (result, memberRows, staticDistortion = averageTest(result).staticDistortion) => {
     const { observed, kind } = result;
     const nulls = { shapeNull: result.shapeNull, independentNull: { mean: result.nullMean, z: result.z } };
-    const nullTest = (path, against, effect, side, changeKind = 'ratio') => {
+    const tetrahedra = finiteOrNull(observed.eRms) != null;
+    // The one bar the questions behind "distorted" share, by their number (cluster_verdict).
+    const patternZ = Math.sqrt(8 + 2 * Math.log(kind.members === 2 ? 3 : tetrahedra ? 9 : 7));
+    const nullTest = (path, against, effect, side, changeKind = 'ratio', z = CLUSTER_Z) => {
         let values = [observed, nulls[against].mean, nulls[against].z];
         path.forEach((part) => {
             values = values.map((value) => (value && typeof value === 'object' ? value[part] : null));
         });
-        return evidence(path.join('.'), against, ...values, changeKind, { z: CLUSTER_Z, change: effect }, side);
+        return evidence(path.join('.'), against, ...values, changeKind, { z, change: effect }, side);
     };
-    const widthUp = nullTest(['ladderWidth'], 'shapeNull', CLUSTER_EFFECT, 'above');
+    const widthUp = nullTest(['ladderWidth'], 'shapeNull', CLUSTER_EFFECT, 'above', 'ratio', patternZ);
     const widthDown = nullTest(['ladderWidth'], 'shapeNull', CLUSTER_EFFECT, 'below');
     const breathUp = nullTest(['breathingSd'], 'independentNull', CLUSTER_EFFECT, 'above');
     const breathDown = nullTest(['breathingSd'], 'independentNull', CLUSTER_EFFECT, 'below');
-    const tetrahedra = finiteOrNull(observed.eRms) != null;
-    const trig = tetrahedra ? nullTest(['t2Trigonality'], 'shapeNull', TRIGONALITY_EFFECT, null, 'difference') : null;
+    const trig = tetrahedra ? nullTest(['t2Trigonality'], 'shapeNull', TRIGONALITY_EFFECT, null, 'difference', patternZ) : null;
     // obs / null ≥ AXIS_ENHANCEMENT exactly when obs / null − 1 ≥ AXIS_ENHANCEMENT − 1
     // (the subtraction is exact for ratios in [0.5, 2]).
     const familyTests = [];
     [['longAxis', 'long'], ['shortAxis', 'short']].forEach(([axisKey, axis]) => {
         if (!observed[axisKey] || typeof observed[axisKey] !== 'object') return;
         Object.keys(observed[axisKey]).forEach((family) => {
-            familyTests.push({ axis, family, record: nullTest([axisKey, family], 'shapeNull', AXIS_ENHANCEMENT - 1, 'above') });
+            familyTests.push({ axis, family, record: nullTest([axisKey, family], 'shapeNull', AXIS_ENHANCEMENT - 1, 'above', 'ratio', patternZ) });
         });
     });
     const familyRecords = familyTests.map(({ record }) => record);

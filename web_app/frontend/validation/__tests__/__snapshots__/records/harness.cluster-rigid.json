@@ -126,7 +126,7 @@
   {
    "round": 1,
    "why": "tools",
-   "sent": "23280 characters, sha256 1ed6fec5a5c2daa5",
+   "sent": "23307 characters, sha256 d28c8041e6f35056",
    "num_ctx": null
   }
  ],
@@ -154,11 +154,11 @@
     },
     {
      "level": "ok",
-     "text": "No cluster shape distortion beyond independent atoms (at each cluster's own size): the edge spread (0.104 Å) matches the shuffle null (0.105 Å; change -1 %, z = -0.61)."
+     "text": "No cluster shape distortion beyond independent atoms (at each cluster's own size): the edge spread (0.104 Å) matches the shuffle null (0.106 Å; change -2 %, z = -0.93; a distortion needs z ≥ 3.45)."
     },
     {
      "level": "note",
-     "text": "The clusters breathe: their size (mean edge) fluctuates 49 % more than for independent atoms (breathing sd 0.127 vs 0.0849 Å, z = 22) — a collective size fluctuation, not a shape distortion."
+     "text": "The clusters breathe: their size (mean edge) fluctuates 51 % more than for independent atoms (breathing sd 0.127 vs 0.0842 Å, z = 19) — a collective size fluctuation, not a shape distortion."
     }
    ],
    "data": {
@@ -198,33 +198,33 @@
        2.856
       ],
       "z": [
-       0.77,
-       -0.61,
-       -0.34
+       1.1,
+       -0.62,
+       -0.64
       ]
      },
      "ladder_width_A": {
       "obs": 0.104,
-      "null": 0.105,
-      "z": -0.61,
-      "change": -0.012
+      "null": 0.106,
+      "z": -0.93,
+      "change": -0.018
      },
      "shape_rms_A": {
       "obs": 0.0505,
-      "null": 0.0507,
-      "z": -0.16,
-      "change": -0.0029
+      "null": 0.051,
+      "z": -0.48,
+      "change": -0.0085
      },
      "breathing_sd_A": {
       "obs": 0.127,
-      "null": 0.0849,
-      "z": 22,
-      "change": 0.49
+      "null": 0.0842,
+      "z": 19,
+      "change": 0.51
      },
      "mean_edge_A": {
       "obs": 2.804,
       "null": 2.804,
-      "z": -8.1,
+      "z": -10,
       "change": -0.00016
      },
      "long_axis_within_15deg": {
@@ -235,14 +235,14 @@
       },
       "<110>": {
        "obs": 0.504,
-       "null": 0.491,
-       "z": 0.48,
-       "change": 0.026
+       "null": 0.495,
+       "z": 0.37,
+       "change": 0.017
       },
       "<111>": {
        "obs": 0,
-       "null": 0.000163,
-       "z": -0.3,
+       "null": 0.000117,
+       "z": -0.23,
        "change": -1
       }
      },

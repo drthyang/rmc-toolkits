@@ -768,7 +768,7 @@ def cluster_distortion_from_file(path: str, element: str, rmin: float, rmax: flo
 
 #: A cluster statistic departs from its null only when both its z and its
 #: effect size clear these: with thousands of clusters a 1 % effect reaches
-#: z > 3 and still means nothing physically.
+#: z > 3 and still means nothing physically. "distorted" asks more (cluster_verdict).
 CLUSTER_Z = 3
 #: Relative change (observed / null - 1) of a width or an rms.
 CLUSTER_EFFECT = 0.05
@@ -1016,19 +1016,24 @@ def cluster_verdict(result: dict, member_rows: list[dict], static: dict | None =
     nulls = {"shapeNull": result["shapeNull"], "independentNull": {"mean": result["nullMean"], "z": result["z"]}}
     kind = result["kind"]
 
-    def null_test(path, against, effect, side, change_kind="ratio"):
+    tetrahedra = _finite(observed.get("eRms")) is not None
+    # The one-sided questions behind "distorted" share one bar, so that together they
+    # err about as rarely as one two-sided test at 3: a pair's three long-axis families;
+    # else the edge spread and six families; a tetrahedron's trigonality, up and down.
+    pattern_z = math.sqrt(8 + 2 * math.log(3 if kind["members"] == 2 else 9 if tetrahedra else 7))
+
+    def null_test(path, against, effect, side, change_kind="ratio", z=CLUSTER_Z):
         """A statistic (a key of ``observed``, or a key path) against one of the nulls."""
         values = [observed, nulls[against]["mean"], nulls[against]["z"]]
         for part in path:
             values = [value.get(part) if isinstance(value, dict) else None for value in values]
-        return _evidence(".".join(path), against, *values, change_kind, {"z": CLUSTER_Z, "change": effect}, side)
+        return _evidence(".".join(path), against, *values, change_kind, {"z": z, "change": effect}, side)
 
-    width_up = null_test(("ladderWidth",), "shapeNull", CLUSTER_EFFECT, "above")
+    width_up = null_test(("ladderWidth",), "shapeNull", CLUSTER_EFFECT, "above", z=pattern_z)
     width_down = null_test(("ladderWidth",), "shapeNull", CLUSTER_EFFECT, "below")
     breath_up = null_test(("breathingSd",), "independentNull", CLUSTER_EFFECT, "above")
     breath_down = null_test(("breathingSd",), "independentNull", CLUSTER_EFFECT, "below")
-    tetrahedra = _finite(observed.get("eRms")) is not None
-    trig = null_test(("t2Trigonality",), "shapeNull", TRIGONALITY_EFFECT, None, "difference") if tetrahedra else None
+    trig = null_test(("t2Trigonality",), "shapeNull", TRIGONALITY_EFFECT, None, "difference", pattern_z) if tetrahedra else None
     # obs / null >= AXIS_ENHANCEMENT exactly when obs / null - 1 >= AXIS_ENHANCEMENT - 1:
     # the subtraction is exact for ratios in [0.5, 2] (Sterbenz), and outside it both fail or both pass.
     family_tests = []
@@ -1036,7 +1041,7 @@ def cluster_verdict(result: dict, member_rows: list[dict], static: dict | None =
         if not isinstance(observed.get(axis_key), dict):
             continue
         for family in observed[axis_key]:
-            record = null_test((axis_key, family), "shapeNull", AXIS_ENHANCEMENT - 1.0, "above")
+            record = null_test((axis_key, family), "shapeNull", AXIS_ENHANCEMENT - 1.0, "above", z=pattern_z)
             family_tests.append((axis, family, record))
     family_records = [record for _, _, record in family_tests]
     favoured = [record for record in family_records if record["clears"]]

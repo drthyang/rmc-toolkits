@@ -1178,10 +1178,10 @@ const patternReading = (context) => (context.less ? lessReading(context) : {
         + `${Math.round((context.width.change ?? 0) * 100)} %, z = ${context.width.z}), but the pattern does not: ${context.pattern}. A correlated shape `
         + 'distortion whose amplitude the sites\' own displacements already hold.'
 });
-const noDistortion = ({ width }) => ({
+const noDistortion = ({ width, limit }) => ({
     level: 'ok',
     text: `No cluster shape distortion beyond independent atoms ${SIZE_TEXT}: the edge spread (${width.obs} Å) matches the shuffle null `
-        + `(${width.null} Å; change ${Math.round((width.change ?? 0) * 100)} %, z = ${width.z}).`
+        + `(${width.null} Å; change ${Math.round((width.change ?? 0) * 100)} %, z = ${width.z}; a distortion needs z ≥ ${limit}).`
 });
 // A cluster with one edge (a dimer) has no edge spread: its shape reading, whatever `distorted` says.
 const singleEdgeReading = ({ kind, pattern }) => ({
@@ -1535,6 +1535,7 @@ export const summarizeClusters = (payload) => {
     const context = {
         element, lo, hi, payload, data, verdict, kind, pattern,
         width: data.local.ladder_width_A,
+        limit: round(verdict.distorted.evidence[0]?.bar.z, 3),
         breathing: data.local.breathing_sd_A,
         trig: data.local.tetrahedral_modes?.t2_trigonality,
         ideal: data.average_structure,

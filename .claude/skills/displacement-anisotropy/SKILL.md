@@ -71,8 +71,8 @@ and is invisible here.
 7. **Size, not only significance.** With thousands of atoms a tiny effect reaches 3σ: quote the
    enhancement (× isotropic) or the anisotropy with its σ. A cluster-level distortion (trigonal
    versus tetragonal distortion of an M₄ cluster) is read from `analyze_clusters`: its <100>,
-   <110>, <111> gyration-axis families against the shuffle null, with effect size and z, at
-   z ≥ 3 with the same sign in at least 3 independent runs (the coordination-shells skill's
+   <110>, <111> gyration-axis families against the shuffle null, with effect size and z. It
+   counts when the tool finds it, with the same sign in at least 3 independent runs (the coordination-shells skill's
    bar). The shape is read at each cluster's own size, and a collective size fluctuation
    (breathing) is reported on its own: it is not a shape distortion. Where the member sites are
    split, the null already holds the distortion's amplitude, and only the pattern (axis families,
@@ -93,7 +93,7 @@ and is invisible here.
 - [ ] `[u v w]` given as a direction with its ± R°, the low-index family named only within 15°.
 - [ ] A split or flat-topped site is called disorder only after `analyze_modulations` found no
       order of its element.
-- [ ] Cluster-level claims rest on `analyze_clusters` (effect size and z ≥ 3, the same sign in
+- [ ] Cluster-level claims rest on `analyze_clusters` (the tool finds it, with the same sign in
       at least 3 independent runs).
 - [ ] No invented uncertainty: every number from a tool.
 
@@ -101,7 +101,7 @@ and is invisible here.
 
 - **The pooled map read as "no distortion"** (review: 16 Ta sites pooled → isotropic). The
   tool now notes the cancellation; per site and with `analyze_clusters` the Ta₄ clusters prefer
-  <111> compression (19 % vs 14 %, z = 11), with no <001> signal.
+  <111> compression (19 % vs 14 %, z = 9.2), with no <001> signal.
 - **Anisotropic thermal motion read as a preferred direction** (tool review, 2026-10-14, L3): the
   direction check counted the map test, which any thermal ellipsoid passes. *Firm rule in the
   app:* only the peak test makes a direction significant; the map test is reported as
