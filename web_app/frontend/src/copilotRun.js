@@ -29,21 +29,22 @@
 //     ripples:       (paths, args, { signal }) => Promise<result>, the run's
 //                    termination-ripple source (ripplesRun.js over the run's
 //                    files, or Flask's /api/ripples), or null/absent
-//   View       { toleranceA, hiddenPlots, pcaSites, liveData, ladder }
+//   View       { toleranceA, toleranceMaxA, hiddenPlots, pcaSites, liveData, ladder }
 //   CopilotRun { props, tools, elements, engine, view }
 
 import { chartedRValueFile, dashboardPlotFiles, modelPartials } from './browserData';
 import { buildCopilotTools } from './copilotTools';
-import { describeSymmetry, toleranceLadder } from './symmetryModel';
+import { describeSymmetry, LADDER_TOL_MAX, toleranceLadder } from './symmetryModel';
 
 /**
  * The view the Copilot is handed when nothing on screen says otherwise: the
- * Detected SG card's starting tolerance (Å), no plot hidden, no PCA table (the
+ * Detected SG card's starting tolerance and its ladder's limit (Å), no plot hidden, no PCA table (the
  * PCA Ellipsoid page not visited), Live Data off, the tolerance ladder on.
  * Frozen: the one place the card's default lives for the app and the harness.
  */
 export const DEFAULT_VIEW = Object.freeze({
     toleranceA: 0.2,
+    toleranceMaxA: LADDER_TOL_MAX,
     hiddenPlots: Object.freeze([]),
     pcaSites: null,
     liveData: false,
@@ -54,9 +55,6 @@ export const DEFAULT_VIEW = Object.freeze({
 export const COPILOT_RUN_PROPS = Object.freeze([
     'runName', 'plotFiles', 'rValueFile', 'structure', 'symmetry', 'runSettings', 'pcaSites', 'liveData'
 ]);
-
-// The ladder spans tight → this loose (Å), as the Detected SG card's.
-const LADDER_MAX_A = 1.0;
 
 // A hidden-plot list already in normal form (frozen, strings, strictly sorted)
 // is kept as it is, so normalising a normalised view keeps its identity.
@@ -71,13 +69,16 @@ const isNormalHiddenList = (list) => Array.isArray(list) && Object.isFrozen(list
  */
 export const normalizeView = (view = DEFAULT_VIEW) => {
     const merged = { ...DEFAULT_VIEW, ...(view || {}) };
-    const toleranceA = merged.toleranceA;
-    if (typeof toleranceA !== 'number' || !Number.isFinite(toleranceA) || toleranceA <= 0) {
-        throw new RangeError(`the Detected SG tolerance must be a positive number of Å, got ${toleranceA}`);
+    const { toleranceA, toleranceMaxA } = merged;
+    for (const value of [toleranceA, toleranceMaxA]) {
+        if (!(Number.isFinite(value) && value > 0)) {
+            throw new RangeError(`the Detected SG tolerance must be a positive number of Å, got ${value}`);
+        }
     }
     const hidden = merged.hiddenPlots || [];
     return Object.freeze({
         toleranceA,
+        toleranceMaxA,
         hiddenPlots: isNormalHiddenList(hidden) ? hidden : Object.freeze([...new Set([...hidden].map(String))].sort()),
         pcaSites: merged.pcaSites ?? null,
         liveData: Boolean(merged.liveData),
@@ -105,8 +106,8 @@ export const runRValueFile = (plotFiles, hiddenPlots, structurePath) => (
 );
 
 /** The Detected SG tolerance ladder, or [] with the ladder off or no basis to read. */
-export const runLadder = (structure, ladder) => (
-    ladder && structure?.basis?.length ? toleranceLadder(structure, LADDER_MAX_A) : []
+export const runLadder = (structure, ladder, toleranceMaxA) => (
+    ladder && structure?.basis?.length ? toleranceLadder(structure, toleranceMaxA) : []
 );
 
 /**
@@ -116,9 +117,9 @@ export const runLadder = (structure, ladder) => (
  * above the finder's site cap sends only the count (`basisOmitted`): its card
  * is the 'not analysed' one the browser shows for the same files.
  */
-export const runSymmetry = (structure, toleranceA, ladder) => {
+export const runSymmetry = (structure, toleranceA, ladder, toleranceMaxA) => {
     if (!structure?.basis?.length && !structure?.basisOmitted) return null;
-    const detected = describeSymmetry(structure, toleranceA);
+    const detected = describeSymmetry(structure, toleranceA, toleranceMaxA);
     return detected ? { ...detected, toleranceA, ladder } : null;
 };
 
@@ -171,7 +172,9 @@ export const copilotRun = (loaded, view = DEFAULT_VIEW) => {
         plotFiles,
         rValueFile: runRValueFile(plotFiles, normalized.hiddenPlots, loaded?.structurePath),
         structure,
-        symmetry: runSymmetry(structure, normalized.toleranceA, runLadder(structure, normalized.ladder)),
+        symmetry: runSymmetry(
+            structure, normalized.toleranceA, runLadder(structure, normalized.ladder, normalized.toleranceMaxA), normalized.toleranceMaxA
+        ),
         settings: loaded?.settings ?? null,
         tools: runEngineTools({
             engine, structure, elements, plotFiles, settings: loaded?.settings ?? null, ripples: loaded?.ripples ?? null

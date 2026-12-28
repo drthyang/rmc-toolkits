@@ -952,8 +952,8 @@ are not repeated here.
 conventional cell lengths $|\text{lattice row}_i| / \max(\mathrm{supercell}_i, 1)$, the three cell
 angles from `acos` of the normalized dot products (with a `1e-12` denominator floor and a $[-1,1]$
 clamp), the display rounding (3 fractional digits for lengths, 1 for angles, locale-formatted), and
-the client-side symmetry finder at a **default tolerance of 0.2 Å** with a tolerance ladder capped
-at **1.0 Å** — is documented in the **Model summary and the Detected SG symmetry finder** section.
+the client-side symmetry finder at a **default tolerance of 0.2 Å** with a tolerance ladder up
+to **1.0 Å**, a limit the user can set — is documented in the **Model summary and the Detected SG symmetry finder** section.
 It is listed here because the card is part of this page and its numbers come from the data path
 above.
 
@@ -1168,7 +1168,7 @@ caches (KDE slice, PCA, triplets, scaling) are keyed on a full file signature (`
 | circular-resultant floor | `1e-6` | `browserData.js` → `structureFromRmc6f` | guards $\sqrt{-2\ln R}$ |
 | `.rmc6f` header window | `4000` characters | `browserData.js` → `readMovesMetadata` | fallback when `Atoms:` is not found early |
 | symmetry tolerance (default) | `0.2` Å | `ModelSummary.jsx` | model-summary space-group search |
-| symmetry ladder cap | `1.0` Å | `ModelSummary.jsx` → `toleranceLadder` | upper bound of the tolerance sweep |
+| symmetry ladder limit | `1.0` Å, the user's 0.05–3 Å | `symmetryModel.js` `LADDER_TOL_MAX`, `LADDER_TOL_RANGE` | upper bound of the tolerance sweep |
 | χ² clamp | `1e-12` | `browserData.js`, `app.py` | floor before `ln`; ⇒ y ≥ −27.63. **Absent** in `plots.py` |
 | R-value log-header skip | first **2** lines | `read_chi_log()` / `readChi()` | fixed, not sniffed (line 2 holds the discarded `WEIGHT PARAMETERS`) |
 | R-value row token count | = number of names on line 1 (first data row's count when line 1 names < 2) | `read_chi_log()` / `readChi()` | other counts are skipped; an unterminated final line is always dropped |
@@ -4039,7 +4039,7 @@ well-known structures in eight cells found none. The card shows it as such, with
 
 1. Run one detection pass (Steps 7–9) at $\tau' = \max(\text{passTol}, \tau, 10^{-3})$ Å — its
    lattice strain bound, pairing radius $2\tau'$ and near-duplicate radius $\tau'$.
-   `describeSymmetry` passes `passTol = max(τ, 1 Å)`, the ladder's own pass (Step 13); the default
+   `describeSymmetry` passes `passTol = max(τ, tolMax)`, the ladder's own pass (Step 13), `tolMax` its limit (1 Å unless the user sets another); the default
    `passTol = τ` is a cheaper pass at τ alone.
 2. Walk its residual thresholds $\le\tau$ and apply the orbit filling test (Step 11).
    Take the group holding at the last one. When fillings lowered the group, also return
@@ -4231,9 +4231,9 @@ local `useState(0.2)` if no provider is present.
 
 #### Where and how often this runs
 
-`ModelSummary.jsx` computes `describeSymmetry(structure, symTol)` and `toleranceLadder(structure, 1.0)`
+`ModelSummary.jsx` computes `describeSymmetry(structure, symTol, tolMax)` and `toleranceLadder(structure, tolMax)`
 in two `useMemo`s — that is **two full detection passes** per structure (the ladder one re-runs only
-when the structure changes; the headline one re-runs on every tolerance change). A **third** pass
+when the structure or the limit changes; the headline one re-runs on every tolerance change). A **third** pass
 plus ladder runs in [`Dashboard.jsx`](../../web_app/frontend/src/components/Dashboard.jsx) to feed the
 AI assistant, gated on `wantAssistantData` so it stays idle until the assistant page is opened.
 
@@ -4529,7 +4529,7 @@ Problems row, including the refusal of a file that would lose atoms.
 | `symTol` ($\tau$) | `App.jsx` `useRunTolerance` (reset per run), `ModelSummary.jsx` fallback, `Dashboard.jsx` fallback | `0.2` | Å (Cartesian) | atomic-position tolerance for accepting an operation |
 | `tol` | `spaceGroupAtTolerance()` | `0.2` | Å | same, function-level default |
 | `tol` | `findSpaceGroupOps()` | `0.1` | Å | never used from the app (callers always pass) |
-| `tolMax` | `toleranceLadder()` (called with `1.0`) | `1.0` | Å | loosest tolerance the ladder explores |
+| `tolMax` | `LADDER_TOL_MAX`; the card's *Max. tolerance* sets 0.05–3 | `1.0` | Å | loosest tolerance the ladder explores; also the pass radius of the headline and the CIF, and where the operation budget is judged, so another limit can change a rung below it |
 | `tolMax` | `symmetryLadder()` signature | `1.5` | Å | never used (callers pass `1.0`) |
 | `latticeTol` ($\tau_L$) | `findSpaceGroupOps`, `symmetryLadder`, `spaceGroupAtTolerance` | $\tau$ (the pass tolerance) | Å | largest Cartesian lattice strain $\varrho_L(R)$ of an admitted point operation (Step 7); the strain is also a floor on that operation's residual. Not forwarded by `symmetryModel.js`, so it follows $\tau$ |
 | `tol` | `latticePointOps()` signature | `0.01` | Å | exported wrapper only; the finder calls `latticeCandidates()` with $\tau_L$ |

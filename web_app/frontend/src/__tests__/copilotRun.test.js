@@ -196,7 +196,7 @@ describe('copilotRun (the pure core)', () => {
 
     it('the view comes back whole, normalised and JSON-safe', () => {
         const view = normalizeView({ toleranceA: 0.1, hiddenPlots: ['b', 'a', 'b'], liveData: 1, pcaSites: { sites: [] } });
-        expect(view).toEqual({ toleranceA: 0.1, hiddenPlots: ['a', 'b'], pcaSites: { sites: [] }, liveData: true, ladder: true });
+        expect(view).toEqual({ toleranceA: 0.1, toleranceMaxA: 1, hiddenPlots: ['a', 'b'], pcaSites: { sites: [] }, liveData: true, ladder: true });
         expect(JSON.parse(JSON.stringify(view))).toEqual(view);
         expect(JSON.parse(JSON.stringify(copilotRun(loaded).view))).toEqual(DEFAULT_VIEW);
         expect(Object.isFrozen(view)).toBe(true);

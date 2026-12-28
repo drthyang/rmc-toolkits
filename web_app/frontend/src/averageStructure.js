@@ -438,11 +438,11 @@ const TIGHTEST_TOL = 1e-6;
 
 // What to do about a refusal at `tol`. "Tighter" is advice only when the tightest rung can be
 // written; two reference numbers at one position, for one, are merged at every tolerance.
-function refusalAdvice(structure, tol) {
+function refusalAdvice(structure, tol, tolMax) {
   const cause = 'Sites of one element at the same position with different reference numbers can cause this.';
   if (tol <= TIGHTEST_TOL) return `This is already the tightest group on the ladder. ${cause}`;
   try {
-    symmetryAveragedStructure(structure, TIGHTEST_TOL);
+    symmetryAveragedStructure(structure, TIGHTEST_TOL, tolMax);
   } catch {
     return `The tightest group on the ladder cannot be written either. ${cause}`;
   }
@@ -452,7 +452,7 @@ function refusalAdvice(structure, tol) {
 /**
  * The symmetry-averaged structure of `structure` (browserData.structureFromRmc6f) in the
  * space group the finder reports at `tol` (Å) — what the Detected SG card shows when that
- * tolerance is picked. Throws an Error with a user-facing message when there is nothing to
+ * tolerance is picked on a ladder up to `tolMax`. Throws an Error with a user-facing message when there is nothing to
  * export (no basis, a structure the finder skips, no operation, a set that is not a group)
  * or when the file would not hold the box's atoms per cell (atomCountErrors).
  *
@@ -468,8 +468,8 @@ function refusalAdvice(structure, tol) {
  * }}
  *   U is in Å² on the CIF's convention (U_ij = ⟨Δx_i Δx_j⟩ / (a*_i a*_j)), Ueq = tr(U·G)/3.
  */
-export function symmetryAveragedStructure(structure, tol) {
-  const analysis = analyseSymmetry(structure, tol);
+export function symmetryAveragedStructure(structure, tol, tolMax) {
+  const analysis = analyseSymmetry(structure, tol, tolMax);
   if (!analysis) throw new Error('This structure has no average-structure basis to export.');
   if (analysis.skipped) throw new Error(analysis.reason);
   const { A, sg, basis, N: nCells, found, positions } = analysis;
@@ -482,7 +482,7 @@ export function symmetryAveragedStructure(structure, tol) {
   const exact = exactGroup(sg.ops, A);
   if (!exact) {
     throw new Error('The CIF was not written: the symmetry operations found at this tolerance do not form '
-      + `a closed group. ${refusalAdvice(structure, tol)}`);
+      + `a closed group. ${refusalAdvice(structure, tol, tolMax)}`);
   }
 
   // The output cell: the standard cell the group was named in, else the .rmc6f unit cell.
@@ -582,7 +582,7 @@ export function symmetryAveragedStructure(structure, tol) {
   if (errors.length) {
     throw new Error(`The CIF of ${sg.spaceGroup} was not written: its atoms per cell would differ from the box's `
       + `(${errors.join(', ')}). At this tolerance the group merges or multiplies sites that lie close together. `
-      + refusalAdvice(structure, tol));
+      + refusalAdvice(structure, tol, tolMax));
   }
 
   // Write order: by element, then special positions first, then coordinates.

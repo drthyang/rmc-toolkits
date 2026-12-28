@@ -5,12 +5,13 @@ import { createContext, useCallback, useMemo, useState } from 'react';
 
 // Shared symmetry-detection tolerance so the "Detected SG" ladder selection is
 // kept when switching between the Dashboard and KDE/3D pages (both keep their
-// ModelSummary mounted). Value is a [symTol, setSymTol] pair (useState shape);
+// ModelSummary mounted). Value is
+// [symTol, setSymTol, tolMax, setTolMax], tolMax the loosest tolerance of the ladder;
 // null when no provider is present, so ModelSummary can fall back to local state.
 export const SymTolContext = createContext(null);
 
 /**
- * The shared tolerance of the open run, as a [value, setValue] pair (useState
+ * A shared tolerance of the open run, as a [value, setValue] pair (useState
  * shape; setValue also takes an updater). It starts at `initial` and returns
  * to it whenever `runKey` changes — another run opened, so a pick made for one
  * run never sets the next run's card or the AI Copilot's context — even when

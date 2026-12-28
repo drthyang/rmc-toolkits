@@ -2,13 +2,13 @@
 // Copyright (C) 2026 Tsung-Han Yang
 
 import React, { useContext, useMemo, useState } from 'react';
-import { describeSymmetry, toleranceLadder } from '../symmetryModel';
+import { describeSymmetry, LADDER_TOL_MAX, LADDER_TOL_RANGE, toleranceLadder } from '../symmetryModel';
 import { fillingNotes, fillingHelp } from '../siteFillingText';
 import { brickCif } from '../symmetryCif';
 import { downloadBlob } from '../figureExport';
 import { moveRatios } from '../moveStats';
 import { SymTolContext } from '../symTolContext';
-import { CardNote, Chip, Stat, StatRail, useIssue, useReportIssue, useResolveIssue } from '../ui';
+import { CardNote, Chip, Stat, StatRail, UnitField, useIssue, useReportIssue, useResolveIssue } from '../ui';
 import InfoBadge from '../ui/InfoBadge';
 import useLabelIssues from '../useLabelIssues';
 import './ModelSummary.css';
@@ -40,6 +40,31 @@ const brickStyle = (nSpace, maxOps) => {
     };
 };
 
+// The ladder's limit: taken on Enter or on leaving the field; what is out of range is not taken.
+const ToleranceLimit = ({ value, onChange }) => {
+    const [draft, setDraft] = useState(null);
+    const [min, max] = LADDER_TOL_RANGE;
+    const valid = draft === null || (Number(draft) >= min && Number(draft) <= max);
+    const commit = () => {
+        if (draft !== null && valid) onChange(Number(draft));
+        setDraft(null);
+    };
+    return (
+        <UnitField
+            unit="Å"
+            invalid={!valid}
+            title={`Loosest atomic-position tolerance of the ladder, ${min}–${max} Å`}
+            inputProps={{
+                type: 'number', min, max, step: 0.1, 'aria-label': 'Maximum tolerance', 'aria-invalid': !valid,
+                value: draft ?? value,
+                onChange: (event) => setDraft(event.target.value),
+                onBlur: commit,
+                onKeyDown: (event) => { if (event.key === 'Enter') commit(); }
+            }}
+        />
+    );
+};
+
 // What the atom-line parser could not use (both runtimes report the same
 // counts: browserData.structureFromRmc6f / Flask /api/structure `parseReport`),
 // condensed for the card; the full sentence goes in its ? help (and the
@@ -67,19 +92,25 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
     useIssue('structure-atoms-skipped', structure?.parseWarning, { severity: 'warning', source: 'Atoms skipped' });
     const sharedSymTol = useContext(SymTolContext);
     const localSymTol = useState(0.2);
-    const [symTol, setSymTol] = sharedSymTol ?? localSymTol;
+    const localTolMax = useState(LADDER_TOL_MAX);
+    const [symTol, setSymTol, tolMax, setTolMax] = sharedSymTol ?? [...localSymTol, ...localTolMax];
+    // A pick above a new limit moves onto the ladder's last brick.
+    const limitTolerance = (limit) => {
+        setTolMax(limit);
+        setSymTol((tol) => Math.min(tol, 0.999 * limit));
+    };
 
     // Symmetry finder (FINDSYM-like): space group + Wyckoff orbits at `symTol`,
     // plus the full symmetry-vs-tolerance ladder. Runs client-side, no backend.
     const symmetry = useMemo(
-        () => (showSymmetry ? describeSymmetry(structure, symTol) : null),
-        [structure, symTol, showSymmetry]
+        () => (showSymmetry ? describeSymmetry(structure, symTol, tolMax) : null),
+        [structure, symTol, tolMax, showSymmetry]
     );
     // Only where the card shows a group: its average sites come from the labels.
     useLabelIssues('structure-labels', symmetry && !symmetry.skipped ? structure : null);
     const ladder = useMemo(
-        () => (showSymmetry ? toleranceLadder(structure, 1.0) : []),
-        [structure, showSymmetry]
+        () => (showSymmetry ? toleranceLadder(structure, tolMax) : []),
+        [structure, tolMax, showSymmetry]
     );
     const maxOps = ladder.length ? Math.max(...ladder.map((b) => b.nSpace)) : 1;
 
@@ -98,7 +129,7 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
     const resolveIssue = useResolveIssue();
     const downloadCif = (brick) => {
         try {
-            const { filename, text } = brickCif(structure, brick);
+            const { filename, text } = brickCif(structure, brick, { tolMax });
             downloadBlob(new Blob([text], { type: 'chemical/x-cif' }), filename);
             if (resolveIssue) resolveIssue('symmetry-cif');
         } catch (err) {
@@ -282,7 +313,9 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
                                 <p>
                                     It runs entirely in your browser — no fitting or external service.
                                     Loosening the tolerance admits more operations, so higher symmetry
-                                    appears; the ladder shows which space group holds over each tolerance range.
+                                    appears; the ladder shows which space group holds over each tolerance range, up to the
+                                    maximum tolerance you set. Towards the distance between neighbouring
+                                    atoms, different sites can be taken for one another.
                                 </p>
                                 <p>
                                     The unit cell is the <code>.rmc6f</code> supercell divided by its supercell
@@ -344,6 +377,10 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
                     <Stat label="Operations">
                         {symmetry.nSpace}
                         <span className="ui-stat__sub">symmetry ops</span>
+                    </Stat>
+                    {/* Also without a ladder: a tighter limit can bring a cell within the operation budget. */}
+                    <Stat label="Max. tolerance">
+                        <ToleranceLimit value={tolMax} onChange={limitTolerance} />
                     </Stat>
                     {ladder.length > 0 && (
                         <Stat

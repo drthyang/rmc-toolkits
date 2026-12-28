@@ -41,11 +41,12 @@ const tooLarge = (structure) => siteCount(structure) > MAX_SYMMETRY_SITES;
 export const MAX_SYMMETRY_OPS = 384;
 
 /**
- * The loosest tolerance the card's ladder explores (ModelSummary calls toleranceLadder
- * with it). The operation budget is judged there for the headline too, so the card
- * either analyses a structure at every tolerance or explains why it does not.
+ * The loosest tolerance (Å) the card's ladder explores, unless the user sets another one
+ * within LADDER_TOL_RANGE. The operation budget is judged there for the headline too, so the
+ * card either analyses a structure at every tolerance or explains why it does not.
  */
-const LADDER_TOL_MAX = 1.0;
+export const LADDER_TOL_MAX = 1.0;
+export const LADDER_TOL_RANGE = Object.freeze([0.05, 3]);
 
 /** A 'not analysed' description, rendered as-is by the card (headline + subtitle). */
 const notAnalysed = (subtitle, reason) => ({
@@ -62,15 +63,14 @@ const notAnalysed = (subtitle, reason) => ({
 });
 
 /**
- * How the finder pairs sites, by the operation budget at the ladder's loosest tolerance (or
- * `tol`, if looser): the first of pairRules within it. A few swapped atoms let every site
+ * How the finder pairs sites, by the operation budget at the loosest tolerance `tol`: the first of pairRules within it. A few swapped atoms let every site
  * share an element, which can multiply the candidates; the next rule leaves out pairs with
  * clearly different fillings, and the last pairs sites of one name only.
  */
 function chooseRule(A, basis, tol, N) {
   let budget;
   for (const allow of pairRules(basis, N)) {
-    budget = operationEstimate(A, basis, Math.max(tol, LADDER_TOL_MAX, 1e-3), MAX_SYMMETRY_OPS, allow);
+    budget = operationEstimate(A, basis, Math.max(tol, 1e-3), MAX_SYMMETRY_OPS, allow);
     if (!budget.exceeds) return { allow };
   }
   return { budget };
@@ -124,7 +124,7 @@ function lettersInSetting(sg, found, basis, A, tol) {
 }
 
 /**
- * The finder's full result at a cartesian tolerance `tol` (Å), for callers that need more
+ * The finder's full result at a cartesian tolerance `tol` (Å) on a ladder up to `tolMax`, for callers that need more
  * than the card's summary (the symmetry-averaged CIF export, averageStructure.js):
  *   { A, sg, basis, N, found, positions, fillings }
  * N = unit cells in the box, basis includes full counts for legacy rows.
@@ -138,7 +138,8 @@ function lettersInSetting(sg, found, basis, A, tol) {
  * when the structure is too large (its basis, or a server folder's `basisOmitted` count,
  * holds more than MAX_SYMMETRY_SITES sites) or over the operation budget.
  */
-export function analyseSymmetry(structure, tol = 0.2) {
+export function analyseSymmetry(structure, tol = 0.2, tolMax = LADDER_TOL_MAX) {
+  const loosest = Math.max(tol, tolMax);
   if (!siteCount(structure) || !structure?.latticeVectors) return null;
   if (tooLarge(structure)) {
     const n = siteCount(structure);
@@ -151,18 +152,18 @@ export function analyseSymmetry(structure, tol = 0.2) {
   const A = conventionalCell(structure);
   const N = cellCount(structure);
   const basis = structure.basis.map(s => withSiteCounts(s, N));
-  const { allow, budget } = chooseRule(A, basis, tol, N);
+  const { allow, budget } = chooseRule(A, basis, loosest, N);
   if (budget) {
     const t = budget.translations;
     return notAnalysed(`≥ ${t} translations per cell`,
       `At least ${t} pure translations map the average structure onto itself within `
-      + `${Math.max(tol, LADDER_TOL_MAX)} Å, so the cell is a supercell of the structure's repeat unit `
+      + `${loosest} Å, so the cell is a supercell of the structure's repeat unit `
       + '(check the .rmc6f "Supercell dimensions"). With its lattice rotations that is more than '
       + `${MAX_SYMMETRY_OPS} candidate operations, too many to analyse on the page.`);
   }
-  // Detected in the ladder's own pass (pairing and near-duplicate radii of LADDER_TOL_MAX),
+  // Detected in the ladder's own pass (pairing and near-duplicate radii of `tolMax`),
   // then walked to tol: the headline is then exactly the ladder's group at tol.
-  const sg = spaceGroupAtTolerance(A, basis, tol, Math.max(tol, LADDER_TOL_MAX), N, allow);   // closed within its residuals, or 'undetermined'
+  const sg = spaceGroupAtTolerance(A, basis, tol, loosest, N, allow);   // closed within its residuals, or 'undetermined'
   // No operation at all (a broken lattice): no orbits either — not one orbit per site.
   const found = sg.ops.length ? siteOrbits(A, basis, sg.ops, tol, sg.allow) : [];
   const positions = lettersInSetting(sg, found, basis, A, tol);
@@ -194,8 +195,8 @@ export function analyseSymmetry(structure, tol = 0.2) {
  * standard cell the group is named in and `wyckoffMultiplicity` the multiplicity there
  * (they can differ from `size`: label a position with the pair, as orbitLabel does).
  */
-export function describeSymmetry(structure, tol = 0.2) {
-  const analysis = analyseSymmetry(structure, tol);
+export function describeSymmetry(structure, tol = 0.2, tolMax = LADDER_TOL_MAX) {
+  const analysis = analyseSymmetry(structure, tol, tolMax);
   if (!analysis || analysis.skipped) return analysis;
   const { sg, found, positions } = analysis;
   const orbits = found.map((o, i) => ({
@@ -227,7 +228,7 @@ export function describeSymmetry(structure, tol = 0.2) {
 }
 
 /** Symmetry-vs-tolerance ladder (bricks tight→loose) for the structure. */
-export function toleranceLadder(structure, tolMax = 1.0) {
+export function toleranceLadder(structure, tolMax = LADDER_TOL_MAX) {
   if (!structure?.basis?.length || !structure?.latticeVectors || tooLarge(structure)) return [];
   const A = conventionalCell(structure);
   const N = cellCount(structure);
