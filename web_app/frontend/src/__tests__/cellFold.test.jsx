@@ -252,7 +252,7 @@ it('1 × 1 × 1 is the model itself; what cannot be folded says why, or is left 
     expect(foldStructure(scattered, [2, 2, 2]).fold.refused).toBe('too many of its atoms lie far from the places of that cell to lay them all in a few seconds');
     const noSites = { ...file, basis: [] };
     expect(foldStructure(noSites, [2, 2, 2])).toBe(noSites);
-});
+}, 30000);   // the declined fold runs up to its work limit: about 2 s on a laptop, more on a busy CI machine
 
 describe('the card and the Copilot read the folded cell; everything else keeps the file\'s', () => {
     const { file } = boxes(SALT, cubic(5.6), [2, 2, 2]);
