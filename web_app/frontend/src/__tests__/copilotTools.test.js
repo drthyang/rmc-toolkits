@@ -788,6 +788,15 @@ describe('Copilot summarizers', () => {
             'The average cluster is itself distorted: its edges span 2.397–2.496 Å, 15× their sampling error (0.0065 Å) — a static distortion of the average structure.');
     });
 
+    it('says a shape that could not be tested, instead of no distortion', () => {
+        const parsed = siteDisplacementsFromRmc6f(clustersFixture.cases.find((box) => box.name === 'shared-vertex').text);
+        parsed.sites.forEach((site) => site.displacements.forEach((d) => d.fill(0)));
+        const { checks, facts } = summarizeClusters(clusterDistortion(parsed, 'Mo', [2, 2.8]));
+        expect(checks.map((c) => c.text)).toContain('Cluster shape: not tested.');
+        expect(checks.some((c) => /No cluster shape distortion/.test(c.text))).toBe(false);
+        expect(facts.cluster.distorted).toBeNull();
+    });
+
     // Each group lacks a different corner of a tetrahedron. The full cell
     // at the end is a different kind. Push one Mo of each selected face.
     const faces = (counts, pushed) => {
@@ -1126,7 +1135,7 @@ Atoms:
             .find((tool) => tool.name === 'analyze_clusters');
         const { data, checks, facts } = await triangles.run({ element: 'Mo', r_min: 2.4, r_max: 3.21 });
         expect(Math.abs(data.local.ladder_width_A.z)).toBeLessThan(3);
-        expect(checks.find((check) => check.level === 'ok').text).toMatch(/^No cluster shape distortion beyond independent atoms \(at each cluster's own size\)/);
+        expect(checks.find((check) => check.level === 'ok').text).toMatch(/^No cluster shape distortion beyond independent atoms \(at each cluster's own size\).*; change -1\.76 %, z = -0\.93; above chance only beyond 5 % and z = 3\.4\)\.$/);
         expect(checks.some((check) => /^The clusters breathe: their size \(mean edge\) fluctuates \d+ % more/.test(check.text))).toBe(true);
         expect(checks.some((check) => /LESS distorted|More clusters are/.test(check.text))).toBe(false);
         expect(facts.cluster).toMatchObject({ element: 'Mo', distorted: false, breathing: true, rigid: false, split: false });

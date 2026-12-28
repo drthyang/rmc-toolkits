@@ -355,6 +355,19 @@ def rigid_dimer_config_text(*, supercell=(4, 4, 4), sigma=0.08, own=0.01, seed=2
     return _rmc6f(lines, supercell, DIMER_CELL_A)
 
 
+def crossed_pairs_config_text() -> str:
+    """V2 pairs along x, y and [2 1 0] with little noise: each shuffle finds the
+    same 2/3 of them along <100>, a share whose mean does not round to itself."""
+    rng = np.random.default_rng(31)
+    bonds = [(0.2, 0.0, 0.0), (0.0, 0.2, 0.0), (0.18, 0.09, 0.0)]
+    sites = [np.array([0.2, 0.2, 0.15 + 0.35 * k]) + end for k, bond in enumerate(bonds) for end in (np.zeros(3), bond)]
+    lines = []
+    for cell in np.ndindex(3, 3, 3):
+        for ref, frac in enumerate(sites, start=1):
+            lines.append(_atom_line(len(lines) + 1, "V", (frac + cell + rng.normal(0.0, 0.002, 3)) / 3, ref, cell))
+    return _rmc6f(lines, (3, 3, 3), 10.0)
+
+
 #: A monoclinic cell (beta = 105 degrees between a and c, Angstrom rows a, b, c):
 #: a direct-lattice direction [u v w] here is not the Cartesian vector with
 #: those components ([1 0 1] is 14 degrees from (1, 0, 1)), so a polarisation's

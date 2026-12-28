@@ -326,6 +326,10 @@ class ClusterVerdictTests(unittest.TestCase):
                 if record["changeKind"] == "difference" and record["change"] is not None:
                     self.assertEqual(record["change"], record["observed"] - record["null"])
 
+    def test_a_value_on_its_bar_clears_it_however_it_rounds(self):
+        for mean in (0.64, 0.6400000000000005):
+            self.assertTrue(evidence_clears({"side": "above", "change": 0.704 / mean - 1, "bar": {"change": 1.1 - 1}}))
+
     def check_shape(self, verdict):
         """Rules echoed, every because in its closed set, the clearing evidence first, strict JSON."""
         self.assertEqual(verdict["rules"], CLUSTER_RULES)
@@ -405,8 +409,24 @@ class ClusterVerdictTests(unittest.TestCase):
         self.assertEqual(answers["trigonalLean"], (True, "leans_one_edge"))
         width = verdict["distorted"]["evidence"][0]
         self.assertEqual(width["statistic"], "ladderWidth")
-        self.assertGreaterEqual(width["z"], CLUSTER_Z)
         self.assertGreaterEqual(width["change"], CLUSTER_EFFECT)
+
+    def test_the_questions_behind_distorted_share_one_bar(self):
+        # Three questions for a pair, seven for a triangle, nine for a tetrahedron.
+        def bars(records):
+            return {round(record["bar"]["z"], 2) for record in records}
+
+        self.assertEqual(bars(self.verdict("independent", "Ga", (2.0, 3.0))["distorted"]["evidence"]), {3.19})
+        triangles = cluster_distortion(_load_text(triangle_config_text(1)), "Mo", (2, 2.8))
+        self.assertEqual(bars(triangles["verdict"]["distorted"]["evidence"]), {3.45})
+        result = cluster_distortion(_Configs.sites("independent"), "Nb", (2.5, 3.5))
+        verdict = result["verdict"]
+        self.assertEqual(bars(verdict["distorted"]["evidence"] + verdict["trigonalLean"]["evidence"]), {3.52})
+        self.assertEqual(bars(verdict["lessDistorted"]["evidence"] + verdict["breathing"]["evidence"]), {CLUSTER_Z})
+        result["observed"]["longAxis"]["111"] = 2 * result["shapeNull"]["mean"]["longAxis"]["111"]
+        for z, expected in ((3.51, (False, "within_null")), (3.53, (True, "axis_family"))):
+            result["shapeNull"]["z"]["longAxis"]["111"] = z
+            self.assertEqual(_answers(clusters.cluster_verdict(result, []))["distorted"], expected, z)
 
     def test_rigid_clusters_are_less_distorted(self):
         verdict = self.verdict("rigid")
