@@ -36,7 +36,7 @@ const minus = (u, v, factor) => u.map((value, x) => value - factor * v[x]);
 // a shorter edge are taken off a longer one while that shortens it, then the
 // two shorter ones together off the longest. `place` writes a fractional
 // position in them. Both keep the order of a, b, c; `order` lists the edges by
-// length, and `sheared` says whether they differ from the given ones.
+// length.
 const shortEdges = (cell) => {
     const edges = cell.map((edge) => [...edge]);
     const steps = [];
@@ -74,7 +74,7 @@ const shortEdges = (cell) => {
         steps.forEach(([long, short, factor]) => { f[short] += factor * f[long]; });
         return f;
     };
-    return { edges, place, order: byLength(), sheared: steps.length > 0 };
+    return { edges, place, order: byLength() };
 };
 
 // visit(i, j, k) of the distance (Å) from s to t's image i, j, k cells away.
@@ -104,7 +104,7 @@ export const imageDistances = (cell) => {
         const at = distanceTo(cell, s, t, visit);
         for (let i = -1; i <= 1; i += 1) for (let j = -1; j <= 1; j += 1) for (let k = -1; k <= 1; k += 1) at(i, j, k);
     };
-    const { edges, place, order, sheared } = shortEdges(cell);
+    const { edges, place, order } = shortEdges(cell);
     const [short, middle, long] = order;
     const [a, b, c] = order.map((x) => edges[x]);
     // The part of b across a, and of c across both: their lengths are the
@@ -129,6 +129,8 @@ export const imageDistances = (cell) => {
     const range = (centre, spacing, reach) => [
         Math.ceil(-centre - reach / spacing - RANGE_SLACK), Math.floor(-centre + reach / spacing + RANGE_SLACK)
     ];
+    // About how many images a search of this reach visits.
+    const visits = (reach) => (2 * reach / row + 1) * (2 * reach / rows + 1) * (2 * reach / layers + 1);
     let further = FURTHER_STEPS;
     // Layer by layer and row by row, only as far as each can come within reach.
     const search = (s, t, reachA, visit) => {
@@ -168,10 +170,11 @@ export const imageDistances = (cell) => {
         const [s, t] = [placed(from), placed(to)];
         let shortest = limit;
         const measure = (r) => { if (r < shortest - SAME_DISTANCE_A) shortest = r; };
-        const [i, j, k] = [0, 1, 2].map((x) => Math.round(s[x] - t[x]));
         // In a sheared cell, or for a position cells away, the images `near`
-        // visits can all be far: those around t's nearest bring the reach down.
-        if (sheared || Math.max(Math.abs(i), Math.abs(j), Math.abs(k)) > 1) {
+        // visits can all be far: where a search that far would visit more than
+        // the 27 images around t's nearest, those come first and bring it down.
+        if (visits(limit) > 27) {
+            const [i, j, k] = [0, 1, 2].map((x) => Math.round(s[x] - t[x]));
             const at = along(s, t, measure);
             for (let di = -1; di <= 1; di += 1) for (let dj = -1; dj <= 1; dj += 1) for (let dk = -1; dk <= 1; dk += 1) at(i + di, j + dj, k + dk);
         }

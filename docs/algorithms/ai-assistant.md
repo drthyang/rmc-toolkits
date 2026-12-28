@@ -579,7 +579,8 @@ longest, which changes none of its images. Every image within the shortest dista
 then visited, layer by layer and row by row: with $\mathbf b_\perp$ the part of $\mathbf b$ across
 $\mathbf a$ and $\mathbf c_\perp$ the part of $\mathbf c$ across both, the layers are $|\mathbf c_\perp|$
 apart and the rows in a layer $|\mathbf b_\perp|$, so each index runs only over the range that can lie
-within $r$, however oblique the cell is. A distance found this way counts only where it is shorter by more
+within $r$, however oblique the cell is. Where a search as far as $r$ would visit more than 27 images, the 27
+around the nearest one along the short edges come first and bring $r$ down. A distance found this way counts only where it is shorter by more
 than $10^{-10}$ Å (`SAME_DISTANCE_A`), and is given to $10^{-11}$ Å, without the trace its sum leaves.
 
 Two limits keep a faulty file from holding up the page. A lattice whose shortest edge is below 1 Å

@@ -230,6 +230,34 @@ describe('imageDistances', () => {
         }
     });
 
+    it('still finds the nearest image after many searches in a long, thin, slanted cell', () => {
+        // The 27 images can all be a hundred Å too far here: a search that far
+        // would visit ten thousands of images and spend the allowance at once.
+        const cell = [[1.01, 0, 0], [-0.65, 1.18, 0], [-570, -292, 441]];
+        const plain = (s, t) => {
+            let best = Infinity;
+            for (let k = -2; k <= 2; k += 1) {
+                const z = t[2] - s[2] + k;
+                const j0 = Math.round(-(z * cell[2][1]) / cell[1][1]);
+                for (let j = j0 - 3; j <= j0 + 3; j += 1) {
+                    const y = t[1] - s[1] + j;
+                    const i0 = Math.round(-(z * cell[2][0] + y * cell[1][0]) / cell[0][0]);
+                    for (let i = i0 - 3; i <= i0 + 3; i += 1) {
+                        const x = t[0] - s[0] + i;
+                        best = Math.min(best, Math.hypot(...[0, 1, 2].map((c) => x * cell[0][c] + y * cell[1][c] + z * cell[2][c])));
+                    }
+                }
+            }
+            return best;
+        };
+        const images = imageDistances(cell);
+        for (let n = 0; n < 600; n += 1) {
+            const [s, t] = [[0.787, 0.839, 0.035], [(n * 0.618) % 1, (n * 0.414) % 1, (n * 0.732) % 1]];
+            let near = Infinity;
+            images.near(s, t, (r) => { near = Math.min(near, r); });
+            expect(images.shorter(s, t, near)).toBeCloseTo(plain(s, t), 8);
+        }
+    });
     it('adds nothing for a flat cell or one with an edge below 1 Å', () => {
         const flat = [0, 1e-9, 1e-3].map((height) => [[10, 0, 0], [0, 10, 0], [10, 10, height]]);
         for (const cell of [...flat, [[0, 0, 0], [0, 10, 0], [0, 0, 10]], [[500, 0, 0], [0, 0.9, 0], [0, 0, 5]], [0, 1, 2].map(() => [NaN, NaN, NaN])]) {
