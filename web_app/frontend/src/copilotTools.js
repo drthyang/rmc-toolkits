@@ -1898,9 +1898,7 @@ const addSharedSites = (rows, data, checks, facts, requested) => {
     if (rows.some((row) => row.pAnyWave)) note('Neighbouring atoms that move together can look the same. A few atoms that jump, or move far more than the rest, can give a wrong wavevector or a wave that is not there.');
     if (data.elements.length) note('Shared sites and sites with one element are tested separately, by different tests. No wave found on one does not contradict a wave on another.');
     note('Order between neighbouring cells is not tested on shared sites.');
-    facts.shared = rows.map(({ element, site, outcome, waves, untested, wavevectorNotTold, strongerNotJudged }) =>
-        ({ element, site, outcome, lists: waves.map((wave) => wave.wavevectors),
-            untested: untested.concat(strongerNotJudged?.names ?? []), untold: wavevectorNotTold }));
+    facts.shared = rows.map(({ element, site, outcome }) => ({ element, site, outcome }));
     for (const { outcome, element } of rows) {
         if (['found','long_wave','not_named','not_found'].includes(outcome) && !facts.elements.includes(element)) facts.elements.push(element);
     }

@@ -2357,19 +2357,15 @@ open, even when the long name is beyond the three shown in prose.
 `not_found` means points were judged without a detection. `not_testable` and `below_limit`
 mean no test. An unfinished question gives `too_long` (see Cost below). For disorder the
 check matches the element and site and counts `found`, `long_wave`, `not_named` and
-`not_found` as tested. A pattern with only short names contradicts a denial of correlation
-between displacements. Shared sites give no evidence about neighbouring cells. Odd box
-lengths rule out doubling along those axes independently of any wave test.
+`not_found` as tested. Shared sites give no evidence about neighbouring cells.
 The summary rounds amplitudes to six decimal places, displays three in prose, and shortens
 long name lists for the character budget, recording `wavevectors_omitted` or `names_omitted`
-beside a shortened list. The answer checks use the full lists, matching a
-specific $q$ up to sign and reciprocal lattice translations. Each named point is checked
-separately. A short candidate can support cell enlargement. Different zone-boundary points
-can support doubling along different axes in the same sentence. A denial at a specific $q$ conflicts only with a wave assigned unambiguously there. Untold patterns and
-untested points cannot settle a claim. A positive claim is contradicted only if every shared-site question it can mean has an
-answer: on a site where one element was not tested, a sentence that names no element stays open.
-Reported waves may be named beside a doubling. Statements that something was not tested, and
-points a sentence excludes (“not at $q$ = …”), are no claims.
+beside a shortened list.
+
+For a structure with a shared site, the answer's own words on waves and order are not compared
+with this result, at its unshared sites either: free wording about several elements and sites
+was misread too often. The outcome line under the answer says so (`uncheckedNote` in
+`verification/facts.js`). The disorder check above and all checks on other analyses still run.
 
 **Limits and calibration.** Atoms moving together without a wave, including ordinary thermal
 motion, can look like a long wave. A few atoms that jump or move much more than others can give
@@ -3130,7 +3126,8 @@ Flask analyses read ([run-dashboard.md](run-dashboard.md), Step 9).
   differ from what accompanied an earlier answer. Analysis results stay inspectable on their step cards.
 - **The Outcome chip is computed from checks, which see only what they test.** *Achieved* means
   every analysis the answer rests on ran and passed its checks and no answer check contradicts it
-  (THY-18); it cannot know a claim the checks do not cover is wrong. The validation reports how
+  (THY-18); it cannot know a claim the checks do not cover is wrong, and says so where the answer's
+  words on waves were not compared (a structure with a shared site, Step 19). The validation reports how
   often an *achieved* answer still scored below 1 against the planted truth ("over").
 - **The peak finder is a cue extractor, not a PDF refinement.** No baseline model, no profile function,
   no interpolation, no uncertainty. The reported `r` is the grid abscissa of the *smoothed* local

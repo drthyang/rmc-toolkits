@@ -66,6 +66,7 @@ const listNames = (steps) => [...new Set(steps.map((step) => step.name))].join('
  * `findings` the answer's findings (answer checks, unfilled references,
  * missing evidence), `stoppedBy` the turn's ending (a key of STOPPED_BY),
  * `incomplete` why else the reply may be incomplete (text, or null),
+ * `unchecked` what no check compared (a sentence, or null; said, never graded),
  * `modelOutcome` parseOutcome's reading of the model's line (its status is
  * only kept as `claimed`).
  * Returns `{ status, note, body, claimed, computed: true, reasons }`.
@@ -73,7 +74,7 @@ const listNames = (steps) => [...new Set(steps.map((step) => step.name))].join('
 // The model may lower the computed verdict to these, in this order.
 const LOWER = ['achieved', 'partial', 'not achieved'];
 
-export const computeOutcome = ({ text = '', steps = [], findings = [], stoppedBy = 'answer', cut = false, incomplete = null, modelOutcome = null } = {}) => {
+export const computeOutcome = ({ text = '', steps = [], findings = [], stoppedBy = 'answer', cut = false, incomplete = null, unchecked = null, modelOutcome = null } = {}) => {
     const reasons = [];
     let status = null;
     // Said with whatever else holds: an incomplete answer is never only that.
@@ -118,7 +119,7 @@ export const computeOutcome = ({ text = '', steps = [], findings = [], stoppedBy
         : (sentence ? ` ${sentence}` : '');
     return {
         status,
-        note: `${reasons.join('; ')}.${explanation}`,
+        note: `${reasons.join('; ')}.${unchecked ? ` ${unchecked}.` : ''}${explanation}`,
         body: modelOutcome?.body ?? String(text || '').trim(),
         claimed,
         computed: true,

@@ -1635,7 +1635,6 @@ describe('waves on shared sites', () => {
         const { waves: [item], stronger_not_judged: stronger } = output.data.shared_sites[0];
         expect(item.wavevectors.length + item.wavevectors_omitted).toBe(500);
         expect(stronger.names.length + stronger.names_omitted).toBe(500);
-        expect(output.facts.modulation.shared[0].lists[0]).toHaveLength(500);
     });
     it('shortens long name lists only in the model data', () => {
         const output = summary({ waves: [wave(ab,...Array(500).fill(a),long)] });
@@ -1648,236 +1647,70 @@ describe('waves on shared sites', () => {
 
 describe('answer checks for shared sites', () => {
     const base = modulationsFixture.cases.find((item) => item.name === 'minority').expected[0];
-    const rulesFor = (patch, sentence) => {
-        const verification = createVerification({ context: null, offered: [] });
-        const summary = summarizeModulations({ ...base, sharedSites: [{ ...base.sharedSites[0], ...patch }] });
-        for (const [name, facts] of [['analyze_modulations', summary.facts],
-            ['list_sites', { sites: [{ ref: 1, element: 'Cu', elements: ['Cu'], split: true, flat: false }] }]]) {
-            verification.record({ name, ...toolResult({ facts }) }, () => ({ data: null }));
-        }
-        return verification.judge(sentence).done.audit.map((finding) => finding.rule);
-    };
-    const miss = { outcome: 'not_found', waves: [] };
-    const names = (...wavevectors) => ({ waves: [{ wavevectors, firstJudged: true, amplitudeA: null }] });
-    const boundary = [0,0,.5], general = [1/3,0,0], long = [0,1/6,0];
-    it.each(['not_named', 'below_limit', 'not_testable', 'not_found', 'found', 'long_wave'])('counts tested elements for %s', (outcome) => {
-        const result = rulesFor({ ...miss, outcome }, 'Site 1 is disordered.');
-        expect(result).toEqual(['below_limit','not_testable'].includes(outcome) ? ['disorder'] : []);
-    });
-    const audit = (payloads, sentence, supercell = [6,6,6]) => {
+    const oneElement = modulationsFixture.cases.find((item) => item.name === 'first_site').expected[0];
+    const skipped = (outcome) => ({ ...base.sharedSites[0], outcome, waves: [], pAnyWave: null });
+    const judge = (payloads, sentence, supercell = [6, 6, 6]) => {
         const context = { structure: { supercell, elements: { Cu: 1, Ni: 1, O: 1 } } };
         const check = createVerification({ context, offered: [] });
         const record = (name, facts) => check.record({ name, ...toolResult({ facts }) }, () => ({ data: null }));
-        record('list_sites', { sites: [{ ref: 1, element: 'Cu', elements: ['Cu','Ni'], split: true, flat: false }] });
+        record('list_sites', { sites: [{ ref: 1, element: 'Cu', elements: ['Cu', 'Ni'], split: true, flat: false }] });
         for (const payload of payloads) record('analyze_modulations', summarizeModulations(payload).facts);
-        return check.judge(sentence).done.audit;
+        return check.judge(sentence).done;
     };
-    const verify = (...args) => audit(...args).map((finding) => finding.rule);
-    const skipped = (outcome) => ({ ...base.sharedSites[0], outcome, waves: [], pAnyWave: null });
-    it.each(['not_testable','not_named','too_long'])('keeps the box check with %s', (outcome) => {
-        const payload = { ...base, sharedSites: [skipped(outcome)] };
-        const claim = 'Cu shows cell doubling along a.';
-        expect(verify([payload], claim, [5,5,5])).toContain('cell-doubling');
-        expect(verify([payload], claim)).toEqual([]);
+    const rules = (...args) => judge(...args).audit.map((finding) => finding.rule);
+    const unread = /what the answer says about waves and order was not compared with the result of analyze_modulations/;
+    // A structure without a shared site, as the engine returns it.
+    const { sharedSites: _, ...plain } = oneElement;
+
+    it.each([
+        'Cu on site 1 shows no correlation of displacements along a.', 'Cu on site 1 shows cell doubling at q = (0, 0, 1/2).',
+        'There is no order.', 'Cu shows cell doubling along a.', 'Cu has a superstructure.', 'Ni has order at q = (0, 1/6, 0).',
+        'Neighbouring cells are ordered.', 'The Cu displacements are uncorrelated.'
+    ])('does not judge the words on waves and order, and says so: %s', (sentence) => {
+        for (const payload of [base, { ...base, sharedSites: [skipped('not_found')] }, { ...base, sharedSites: [skipped('too_long')] }]) {
+            const { audit, outcome } = judge([payload], sentence, [5, 5, 5]);
+            expect(audit).toEqual([]);
+            expect(outcome.note).toMatch(unread);
+        }
     });
-    it.each(['Cu displacements are uncorrelated.', 'There is no correlation between the Cu displacements.'])('checks %s', (sentence) => {
-        expect(rulesFor({}, sentence)).toContain('no-correlation');
-        expect(rulesFor(names(boundary, long), sentence)).toEqual([]);
-        expect(rulesFor({}, 'There is no correlation between neighbouring cells.')).toEqual([]);
+    it('covers the unshared sites of that structure, and a later call on another element', () => {
+        expect(oneElement.sharedSites).toBeTruthy();
+        expect(judge([oneElement], 'O shows cell doubling.').outcome.note).toMatch(unread);
+        expect(judge([plain, base], 'O shows cell doubling.').audit).toEqual([]);
+        // An element that sits on no shared site: the rows are empty, the structure still has one.
+        expect(judge([{ ...oneElement, sharedSites: [] }], 'O shows cell doubling.').outcome.note).toMatch(unread);
     });
-    const ordinary = (element) => {
-        const payload = modulationsFixture.cases.find((item) => item.name === 'first_site').expected[0];
-        return { ...payload, elements: [{ ...payload.elements[0], element }], sharedSites: [] };
-    };
-    const firstSite = modulationsFixture.cases.find((item) => item.name === 'first_site').expected[0];
-    it.each(['is not tested', 'was not assessed', 'has not been tested', 'cannot be tested', 'could not be determined', 'is unknown', 'is not known'])(
-        'does not infer order from a neighbour test that %s', (phrase) => {
-            expect(verify([firstSite], `Order between neighbouring cells ${phrase} on shared sites.`)).toEqual([]);
-        });
-    it.each(['Order between neighbouring cells is found; site 2 was not tested.', 'Neighbouring cells are ordered.'])(
-        'checks an assertion of neighbour order: %s', (claim) => {
-            expect(verify([firstSite], claim)).toContain('correlated-motion');
-        });
-    const alongA = names([.5,0,0]), alongB = names([0,.5,0]);
-    const both = { waves: [...alongA.waves, ...alongB.waves] };
-    it.each(['Cu on site 1 shows cell doubling at q = (1/2, 0, 0) and q = (0, 1/2, 0).',
-        'Cu on site 1 shows doubling along a and along b.', 'The cell doubles along a and b.'])(
-        'accepts separate waves supporting each doubling: %s', (claim) => {
-            expect(rulesFor(both, claim)).toEqual([]);
-            expect(rulesFor(alongA, claim)).toContain('superstructure');
-        });
-    it('keeps the stated axes and the box constraint when there are several directions', () => {
-        expect(rulesFor(both, 'Cu shows cell doubling along b at q = (1/2, 0, 0).')).toContain('superstructure');
-        expect(verify([base], 'Cu shows doubling along a and along b.', [6,5,6])).toContain('cell-doubling');
+    it('goes on judging a structure without a shared site, with no such line', () => {
+        const { audit, outcome } = judge([plain], 'Neighbouring cells are ordered at q = (1/2, 0, 0): a superstructure.');
+        expect(audit.length).toBeGreaterThan(0);
+        expect(outcome.note).not.toMatch(unread);
+        expect(judge([], 'Cu is a metal.').outcome.note).not.toMatch(unread);
     });
-    it('leaves just the untested point unchecked in a list', () => {
-        const patch = { ...alongA, untested: [long], notJudged: 1 };
-        expect(rulesFor(patch, 'Cu has order at q = (1/2, 0, 0) and q = (0, 1/6, 0).')).toEqual([]);
-        expect(rulesFor(patch, 'Cu has order at q = (1/3, 0, 0) and q = (0, 1/6, 0).')).toEqual(['superstructure']);
+    it('keeps the grade, and stands before the model\'s own sentence', () => {
+        const { outcome } = judge([base], 'Cu follows a wave.\n\nOutcome: achieved - the wave was named');
+        expect(outcome.status).toBe('achieved');
+        expect(outcome.note).toMatch(/no check contradicts the answer\. In this structure .*: read it beside that result\. the wave was named/);
     });
-    it.each(['1/3', '1/2'])('checks both names when the first component is %s', (first) => {
-        const payload = { ...base, sharedSites: [{ ...base.sharedSites[0], ...alongA }] };
-        const claim = `Cu on site 1 has order at q = (${first}, 0, 0) and q = (0, 1/3, 0).`;
-        const [finding] = audit([payload], claim);
-        expect(finding?.rule).toBe('superstructure');
-        expect(finding.text).toContain('(0, 0.333, 0)');
-        if (first === '1/3') expect(finding.text).toContain('(0.333, 0, 0)');
-        else expect(finding.text).not.toContain('(½, 0, 0)');
+    it('says it beside a finding of another check', () => {
+        const { audit, outcome } = judge([{ ...base, sharedSites: [skipped('too_long')] }], 'Site 1 is disordered.');
+        expect(audit.map((finding) => finding.rule)).toEqual(['disorder']);
+        expect(outcome.status).toBe('not verified');
+        expect(outcome.note).toMatch(unread);
+    });
+    it.each(['not_named', 'below_limit', 'not_testable', 'not_found', 'found', 'long_wave'])('counts tested elements for %s', (outcome) => {
+        const payload = { ...base, sharedSites: [{ ...base.sharedSites[0], outcome, waves: [] }] };
+        expect(rules([payload], 'Site 1 is disordered.')).toEqual(['below_limit', 'not_testable'].includes(outcome) ? ['disorder'] : []);
     });
     it.each(['too_long', 'not_testable'])('reports a completed call that returned %s', (outcome) => {
-        const [finding] = audit([{ ...base, sharedSites: [skipped(outcome)] }], 'Site 1 is disordered.');
+        const [finding] = judge([{ ...base, sharedSites: [skipped(outcome)] }], 'Site 1 is disordered.').audit;
         expect(finding.text).toContain('analyze_modulations ran but could not test Cu on site 1');
     });
-    // Facts of a shared site: [element, site, outcome, the names of each wave].
-    const claims = (rows, sentence, single = []) => {
-        const check = createVerification({ context: null, offered: [] });
-        const shared = rows.map(([element, site, outcome, ...lists]) => ({ element, site, outcome, lists, untested: [], untold: outcome === 'not_named' }));
-        const facts = { modulation: { elements: single.map((row) => row.element), single, ordered: [], general: [], diffuse: [],
-            long_wave_q: .25, long_waves: [], shared } };
-        check.record({ name: 'analyze_modulations', ...toolResult({ facts }) }, () => ({ data: null }));
-        return check.judge(sentence).done.audit.map((finding) => finding.rule);
-    };
-    const found = (...points) => [['Cu', 1, 'found', ...points.map((q) => [q])]];
-    const [x, y, z, third, slow] = [[.5,0,0], [0,.5,0], [0,0,.5], [0,0,1/3], [0,1/6,0]];
-    it.each([
-        [found(z, [0,1/3,0]), 'Cu on site 1 shows cell doubling at q = (0, 0, ½) and a wave at q = (0, ⅓, 0).'],
-        [found(z, [0,1/3,0]), 'Cu on site 1 shows cell doubling at q = (0, 0, ½) and order at q = (0, ⅓, 0).'],
-        [found(x, slow), 'Cu on site 1 follows 2 wave patterns: q = (1/2, 0, 0), which doubles the cell along a, and the long wave q = (0, 1/6, 0).'],
-        [found(x, y, third), 'Cu shows doubling along a and b and a wave at q = (0, 0, 1/3).'],
-        [found(x, slow), 'Cu shows doubling along a and a long wave at q = (0, 1/6, 0).'],
-        [found(y, [.5,1/3,0]), 'Cu shows doubling along b and a wave at q = (1/2, 1/3, 0).'],
-        [found(x), 'Cu on site 1 has order at q = (½, 0, 0), not at q = (0, ½, 0).'],
-        [found(x, y), 'Cu shows a cell doubling along a and a wave at q = (0, 1/2, 0).'],
-        [found(x, y, third), 'Cu shows doubling along a and waves at q = (0, 1/2, 0) and q = (0, 0, 1/3).'],
-        [found(x, y, third), 'Cu shows a cell doubling along a and b, and order that triples the cell along c at q = (0, 0, 1/3).'],
-        [found(x, y), 'Cu shows cell doubling along a and b, for instance at q = (1/2, 0, 0).'],
-        [found(z, [0,1/3,0]), 'Cu shows cell doubling with q = (0, 1/3, 0) and q = (0, 0, 1/2).'],
-        [found([0,1/3,0], slow), 'Cu shows a superstructure and a long wave.'],
-        [found(x, y, z), 'Cu shows doubling along a, b, and c.']
-    ])('accepts reported waves named together: %#', (rows, sentence) => expect(claims(rows, sentence)).toEqual([]));
-    it.each([
-        'A cell doubling was not found for Ni on site 1.', 'Order at q = (1/2, 0, 0) was not observed for Cu.',
-        'Order at q = (1/2, 0, 0) remains untested for Cu.', 'Order at q = (1/2, 0, 0) is never tested on site 1.',
-        'Order at q = (1/2, 0, 0) could not be judged for Ni.', 'Cu has order at q = (0, 0, 1/2) rather than q = (0, 1/2, 0).',
-        'Cu has order at q = (0, 0, 1/2) instead of q = (0, 1/2, 0).', 'Cu has order at q = (0, 0, 1/2), and no order at q = (0, 1/2, 0).',
-        'Cu shows cell doubling at q = (0, 0, 1/2), and no additional order.', 'Cu shows no order along a.', 'Cu shows no wave with a period of three cells.',
-        'Cu on site 1 shows cell doubling, while on site 2 it shows no order.', 'On site 2 there is one element, but Cu shows no order.',
-        'Ni on site 1 was tested; there is cell doubling along a.', 'There is cell doubling at q = (0, 0, 1/2) and no diffuse order.',
-        'No wave was found for Ni on site 1.', 'Does Ni on site 1 follow a wave pattern?', 'Ni on site 1 follows 0 wave patterns.',
-        'Cu shows order at q = (0, 0, 1/2) or q = (0, 1/2, 0).', 'Ni on site 1 shows no wave like Cu.', 'Ni on site 1 shows no wave in the cell of Cu.', 'No clear wave was found for Cu.', 'No second wave was found for Cu.',
-        'The data rule out cell doubling for Ni on site 1.', 'Cell doubling is undetected for Ni on site 1.', 'Cu shows no order on the zone boundary.',
-        'Cu shows cell doubling along c at q = (0, 0, 1/2).', 'Cu shows cell doubling at q = (0, 0, 1/2), as opposed to q = (0, 1/2, 0).',
-        'Cu on site 1 doubles along c at q = (0, 0, 1/2), and Ni on site 2 doubles along a at q = (1/2, 0, 0).'
-    ])('judges plain statements only: %s', (sentence) => {
-        const rows = [...found(z), ['Ni', 1, 'not_found'], ['Cu', 2, 'not_found'], ['Ni', 2, 'found', [x]]];
-        expect(claims(rows, sentence, [{ element: 'Fe', sites: [3] }])).toEqual([]);
-    });
-    it('does not take a long wave for order when no wave is denied', () => {
-        for (const said of ['No order was found for Cu.', 'Cu shows no superstructure.', 'Cu shows no cell doubling.']) expect(claims(found(slow), said)).toEqual([]);
-        expect(claims(found(third), 'Cu shows no cell doubling.')).toEqual([]);
-        expect(claims([['Cu', 1, 'found', [x, third]]], 'Cu shows no cell doubling.')).toEqual([]);
-    });
-    it('checks only neighbour order against one-element sites when a sentence names no element', () => {
-        const rows = [['Cu', 1, 'found', [x]]];
-        expect(claims(rows, 'There is short-range order.', [{ element: 'Fe', sites: [2] }])).toEqual(['correlated-motion']);
-    });
-    it.each(['not_named', 'too_long', 'not_testable', 'below_limit'])('leaves a claim open that may mean an element with %s', (outcome) => {
-        const rows = [['Cu', 1, outcome], ['Ni', 1, 'not_found']];
-        expect(claims(rows, 'There is order that enlarges the cell on site 1.')).toEqual([]);
-        expect(claims(rows, 'There is order between cells on site 1, though its wavevector could not be told.')).toEqual([]);
-        expect(claims(rows, 'Ni on site 1 has order at q = (0, 0, 1/2).')).toEqual(['superstructure']);
-        expect(claims([['Cu', 1, outcome]], 'There is a superstructure.', [{ element: 'Fe', sites: [2] }])).toEqual([]);
-    });
-    it.each(['Short-range order between neighbouring cells is not tested on shared sites.', 'Order between cells is not tested on shared sites.',
-        'Order between neighbouring cells isn\'t tested on shared sites.', 'Order at q = (0, 0, ½) was not tested on site 2.',
-        'Cell doubling was not tested on site 2.'])('reads no claim in: %s', (sentence) => {
-        expect(claims([['Cu', 2, 'not_found']], sentence, [{ element: 'Fe', sites: [1] }])).toEqual([]);
-    });
-    it.each([
-        [found(x, y), 'Cu is ordered at q = (1/2, 0, 0) and (0, 0, 1/2).', 'superstructure'],
-        [found(x, y), 'Cu follows waves at q = (1/3, 0, 0).', 'superstructure'],
-        [found(x, y), 'Cu shows doubling along a and c.', 'superstructure'],
-        [found(x), 'Cu shows cell doubling at q = (1/2, 0, 0) and order at q = (0, 1/3, 0).', 'superstructure'],
-        [found(z, [0,1/3,0]), 'Cu on site 1 shows cell doubling at q = (0, ⅓, 0).', 'superstructure'],
-        [found(slow), 'Cu shows cell doubling at q = (0, 1/6, 0).', 'superstructure'],
-        [found(slow), 'Cu shows order at q = (0, 1/6, 0).', 'long-wave'],
-        [[['Cu', 1, 'not_found']], 'Site 2 was not tested, but Cu on site 1 shows cell doubling.', 'superstructure'],
-        [found(x), 'Cu on site 1 shows no order.', 'no-order'],
-        [found(x), 'No wave was found for Cu on site 1.', 'no-order'],
-        [found(x), 'Cu shows no order that enlarges the cell.', 'no-order'],
-        [[['Ni', 1, 'not_found']], 'The displacements of Ni on site 1 follow a wave pattern.', 'superstructure'],
-        [found(z), 'Cu is ordered at q = (0, 0, 1/2), (1/2, 0, 0) and (0, 1/2, 0).', 'superstructure'],
-        [found(x, y), 'Cu shows doubling along a, b, and c.', 'superstructure'],
-        [found(x, slow), 'Cu shows a cell doubling along a and a long wave at q = (1/6, 0, 0).', 'superstructure'],
-        [found(z), 'Cu has order at q = (0, 0, 1/2) and order at q = (0, 1/6, 0).', 'superstructure'],
-        [found(y, [.5,1/3,0]), 'Cu shows doubling along a and a wave at q = (1/2, 1/3, 0).', 'superstructure'],
-        [found([0,1/3,0]), 'Cu has a doubled cell at q = (0, 1/3, 0).', 'superstructure'],
-        [found(x, y), 'Cu shows cell doubling along b at q = (1/2, 0, 0).', 'superstructure'],
-        [found(x, y), 'Cu shows cell doubling along a and b at q = (1/2, 0, 0).', 'superstructure'],
-        [found(z, [0,1/3,0]), 'Cu shows cell doubling at q = (0, 1/3, 0) and a wave at q = (0, 0, 1/2).', 'superstructure'],
-        [found(x), 'Cu shows cell doubling at (0, 1/2, 0).', 'superstructure'],
-        [found(x), 'Cu has order at q = (1/2, 0, 0) and at (0, 1/2, 0).', 'superstructure'],
-        [found(x), 'Cu shows doubling along a and doubling along b.', 'superstructure'],
-        [found(z), 'Cu shows cell doubling along a on site 1.', 'superstructure'],
-        [found(slow), 'No wave was found for Cu on site 1.', 'no-order'],
-        [found(slow), 'Cu follows no wave.', 'no-order'],
-        [found(x), 'Cu shows no cell doubling.', 'no-order'],
-        [found(x), 'No superstructure was found for Cu.', 'no-order'],
-        [found(x), 'Cu shows no order between cells.', 'no-order'],
-        [[['Ni', 1, 'not_found']], 'A wave was found for Ni on site 1.', 'superstructure'],
-        [[['Ni', 1, 'not_found']], 'The displacements of Ni on site 1 follow a wave pattern (p ≤ 0.0001 for a pattern of any wavevector), most like q = (0, 0, ½): 0.199 ± 0.004 Å.', 'superstructure'],
-        [[['Ni', 1, 'not_found']], 'Ni on site 1 shows cell doubling between neighbouring cells.', 'superstructure'],
-        [[['Ni', 1, 'not_found']], 'Ni on site 1 shows cell doubling and short-range order.', 'superstructure'],
-        [[['Ni', 1, 'too_long'], ['Ni', 1, 'not_found']], 'Ni on site 1 shows cell doubling.', 'superstructure']
-    ])('still catches a false claim: %#', (rows, sentence, rule) => expect(claims(rows, sentence)).toEqual([rule]));
-    it('keeps single-site references across calls', () => {
-        expect(verify([ordinary('O'), base], 'O on site 2 shows cell doubling.')).toContain('superstructure');
-        expect(verify([ordinary('O'), base], 'Cu on site 1 shows cell doubling.')).toEqual([]);
-    });
-    it.each([false,true])('checks the element and reference number for disorder, partner tested %s', (partner) => {
+    it.each([false, true])('checks the element and reference number for disorder, partner tested %s', (partner) => {
         const rows = [skipped('not_testable')];
         if (partner) rows.push({ ...base.sharedSites[0], element: 'Ni' });
-        const payload = { ...ordinary('Cu'), sharedSites: rows };
-        expect(verify([payload], 'Site 1 is disordered.')).toContain('disorder');
-        expect(verify([payload, base], 'Site 1 is disordered.')).toEqual([]);
-    });
-    it('leaves a timed-out site untested', () => {
-        expect(rulesFor(skipped('too_long'), 'Site 1 is disordered.')).toEqual(['disorder']);
-    });
-    it('distinguishes a superstructure from a doubling', () => {
-        expect(rulesFor(names(general), 'Cu has a superstructure.')).toEqual([]);
-        expect(rulesFor(names(general), 'Cu shows cell doubling.')).toContain('superstructure');
-        expect(rulesFor(names(general,boundary), 'Cu shows cell doubling.')).toEqual([]);
-        expect(rulesFor(names(long), 'Cu has a superstructure.')).toContain('superstructure');
-        expect(rulesFor(names(long,general), 'Cu has a superstructure.')).toEqual([]);
-        expect(rulesFor(miss, 'Cu has a superstructure.')).toContain('superstructure');
-        expect(rulesFor(miss, 'There is no order.')).toEqual([]);
-        expect(rulesFor(names(boundary), 'There is no order.')).toContain('no-order');
-    });
-    it('checks a particular q against all alternatives', () => {
-        const result = names(general,boundary);
-        expect(rulesFor(names(long), 'Cu follows a wave at q = (0, ⅙, 0).')).toEqual([]);
-        expect(rulesFor(names(long), 'Cu follows a wave at q = (½, 0, 0).')).toContain('superstructure');
-        expect(rulesFor(names(long), 'Cu is ordered at q = (0, ⅙, 0).')).toContain('long-wave');
-        expect(rulesFor(result, 'Cu is ordered at q = (0, 0, ½).')).toEqual([]);
-        expect(rulesFor(names(boundary), 'There is no order at q = (0, 0, ½).')).toContain('no-order');
-        expect(rulesFor(names(boundary), 'There is no order at q = (½, 0, 0).')).toEqual([]);
-        expect(rulesFor(result, 'There is no order at q = (0, 0, ½).')).toEqual([]);
-        expect(rulesFor(result, 'Cu is ordered at q = (−⅓, 0, 0).')).toEqual([]);
-        expect(rulesFor(result, 'Cu is ordered at q = (½, 0, 0).')).toContain('superstructure');
-        expect(rulesFor({ ...miss, untested: [boundary], notJudged: 1 }, 'Cu is ordered at q = (0, 0, ½).')).toEqual([]);
-        expect(rulesFor({ ...miss, untested: [boundary], notJudged: 1 }, 'Cu is ordered at q = (0, ½, 0).')).toContain('superstructure');
-    });
-    it.each(['not_named', 'not_testable', 'below_limit'])('draws no conclusion from %s', (outcome) => {
-        for (const sentence of ['Cu shows cell doubling.', 'There is no order.', 'Cu is ordered at q = (0, ⅙, 0).']) {
-            expect(rulesFor({ ...miss, outcome }, sentence)).toEqual([]);
-        }
-    });
-    it('makes no neighbour claim either way', () => {
-        for (const patch of [miss, names(boundary)]) {
-            expect(rulesFor(patch, 'There is order between neighbouring cells.')).toEqual([]);
-            expect(rulesFor(patch, 'There is no correlation between neighbouring cells.')).toEqual([]);
-        }
+        const payload = { ...oneElement, elements: [{ ...oneElement.elements[0], element: 'Cu' }], sharedSites: rows };
+        expect(rules([payload], 'Site 1 is disordered.')).toContain('disorder');
+        expect(rules([payload, base], 'Site 1 is disordered.')).toEqual([]);
     });
 });
 
