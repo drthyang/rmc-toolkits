@@ -101,6 +101,7 @@
  ],
  "view": {
   "toleranceA": 0.2,
+  "toleranceMaxA": 1,
   "hiddenPlots": [],
   "pcaSites": null,
   "liveData": false,
