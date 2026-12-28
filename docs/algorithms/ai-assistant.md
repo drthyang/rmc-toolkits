@@ -399,16 +399,18 @@ one; then the block names it (`ladder_max_tolerance_A`).
 - `point_group`; `n_ops` (order of the space group).
 - `tolerance_A` (2 s.f., Å; 3 when the user set the limit) and `max_residual_A` (2 s.f., Å).
 - `folded_cell` — present only when the card's *Cell repeats* are not 1 × 1 × 1 and the cell was
-  folded (run-dashboard.md, Step 6b; App makes the fold once and hands it to the run as `folded`). The whole block (group, ladder, sites, noise floor) is then about
+  folded (run-dashboard.md, Step 6b; the run folds the structure the Dashboard publishes by the card's repeats, `foldCells`, the fold the card shows). The whole block (group, ladder, sites, noise floor) is then about
   the smaller cell, and each site's displacement is read from the folded sites, which the orbits index
   (`symmetry.fold.basis`; `symmetrySites` in `runContext.js`, which the sites question of
   `clarify.js` reads too). It holds `file_cell_divided_by` (the three repeats),
   `atoms_past_halfway_share` (the share of atoms farther from their place than halfway to the next
   place of their element, 2 s.f.) and a `note` saying that every atom was laid on the nearest place of
   its element, that a pattern between the parts counts as displacement or as a mixed or partly empty
-  site, and that the other blocks and every tool, `detect_symmetry` and `measure_symmetry_lowering`
-  included, use the file's cell. While the atoms are still being read, or where the cell cannot be
-  folded, the block is the "not analysed" one, and its `note` says that the cell is not divided and why.
+  site, that from a share of 0.01 on some places hold atoms of their neighbours, so that their counts
+  and U are not reliable, and that the other blocks and every tool, `detect_symmetry` and
+  `measure_symmetry_lowering` included, use the file's cell. While the page still holds a sample of
+  the atoms, or where the cell cannot be folded, the block is the "not analysed" one, and its `note`
+  says that the cell is not divided and why.
   A place's site number (the sites question's `site_ref`) is that of a file site of the place's own
   main element.
 - `note` — present only for a structure the finder did **not analyse** (over the 2000-site cap or

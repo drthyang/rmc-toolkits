@@ -183,8 +183,8 @@ const symmetryContext = (structure, symmetry) => {
             atoms_past_halfway_share: roundSig(symmetry.fold.farShare, 2),
             note: 'this block is about the file\'s cell divided by these numbers along a, b, c: every atom was laid on the nearest '
                 + 'place of its element, however far, so a pattern between the parts counts as displacement or as a mixed or partly '
-                + 'empty site. From a share of 0.01 on, counts and U are uncertain by about that much. The other blocks and every '
-                + 'tool, detect_symmetry and measure_symmetry_lowering too, use the file\'s cell.'
+                + 'empty site. From a share of 0.01 on, some places hold atoms of their neighbours: their counts and U are not '
+                + 'reliable. The other blocks and every tool, detect_symmetry and measure_symmetry_lowering too, use the file\'s cell.'
         };
     }
     if (symmetry.positionOnlyGroup) block.position_only_group = symmetry.positionOnlyGroup;
