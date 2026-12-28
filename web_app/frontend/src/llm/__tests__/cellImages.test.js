@@ -2,9 +2,10 @@
 // Copyright (C) 2026 Tsung-Han Yang
 
 import { describe, expect, it } from 'vitest';
-import { imageSpan } from '../context/cellImages';
+import { imageDistances } from '../context/cellImages';
 import { nearestNeighborDistances, pairCorrelationsContext } from '../context/pairCorrelations';
 import { AVERAGE_SHELL_REACH_A, averageStructureBonds } from '../context/shells';
+import { buildRunTools } from '../copilot/runTools';
 
 // Cell rows (Å) from a, b, c and the angles (degrees), a along x and b in xy.
 const cellOf = (a, b, c, alpha, beta, gamma) => {
@@ -79,17 +80,81 @@ describe('bonds of the average structure in an oblique cell', () => {
         }
         expect(wider).toBeGreaterThan(5);
     });
-});
 
-describe('imageSpan', () => {
-    it('stays at one cell either way in a compact cell and goes further in a thin one', () => {
-        expect(imageSpan([[10, 0, 0], [0, 10, 0], [0, 0, 10]], 3, [0.5, 0.5, 0.5])).toEqual([1, 1, 1]);
-        expect(imageSpan([[10, 0, 0], [0, 2, 0], [0, 0, 10]], 3, [0, 0.5, 0])).toEqual([1, 2, 1]);
+    // An orthorhombic lattice, its c axis chosen `m` cells of a further along.
+    const shearedBy = (m) => {
+        const place = (x, z) => [((x - m * 4 * (z / 6)) / 4) % 1, 0, z / 6];
+        return structureOf([[4, 0, 0], [0, 5, 0], [4 * m, 0, 6]], [
+            { el: 'Ti', frac: [0, 0, 0] }, { el: 'O', frac: place(0, 2) }, { el: 'O', frac: place(0, 4) }
+        ]);
+    };
+
+    it('gives the same bonds however far the same lattice is sheared', () => {
+        for (const m of [0, 1, 6, 45, 300]) {
+            expect(averageStructureBonds(shearedBy(m), 'Ti', 'O')).toEqual([2]);
+            expect(nearestNeighborDistances(shearedBy(m)).get('O-Ti')).toBeCloseTo(2, 8);
+        }
     });
 
-    it('stays at one cell for a flat cell, and is limited for a nearly flat one', () => {
-        expect(imageSpan([[1, 0, 0], [2, 0, 0], [0, 0, 1]], 3)).toEqual([1, 1, 1]);
-        expect(imageSpan([[1, 0, 0], [1, 1e-9, 0], [0, 0, 5]], 3)).toEqual([20, 20, 1]);
-        expect(imageSpan([[10, 0, 0], [0, 10, 0], [0, 0, 10]], Infinity)).toEqual([1, 1, 1]);
+    it('raises no false disagreement in find_gr_peaks', async () => {
+        const x = Array.from({ length: 800 }, (_, i) => i * 0.005);
+        const density = 2 / 120;
+        const y = x.map((r) => (r > 0
+            ? (2 * Math.exp(-((r - 2) ** 2) / (2 * 0.05 ** 2))) / (0.05 * Math.sqrt(2 * Math.PI) * 4 * Math.PI * density * r * r) : 0));
+        const structure = { ...shearedBy(6), elementCounts: { Ti: 1, O: 2 } };
+        const run = { structure, plotFiles: [{ plotKind: 'pdf_partials', plotData: { series: [{ label: 'Ti-O', x, y }] } }] };
+        const { data, checks } = await buildRunTools(run).find(({ name }) => name === 'find_gr_peaks').run({ pair: 'Ti-O' });
+        expect(data.first_shell.average_structure_d_A).toEqual([2, 2]);
+        expect(checks.filter(({ text }) => /average structure/.test(text))).toEqual([]);
+    });
+
+    it('leaves out a site without a position, and keeps the others', () => {
+        const structure = shearedBy(6);
+        structure.basis.unshift({ el: 'O', frac: [NaN, 0, 0] });
+        expect(averageStructureBonds(structure, 'Ti', 'O')).toEqual([2]);
+        expect(nearestNeighborDistances(structure).get('O-Ti')).toBeCloseTo(2, 8);
+    });
+});
+
+describe('imageDistances', () => {
+    const count = (cell, sites, reachA) => {
+        let visited = 0;
+        imageDistances(cell, sites).within([0, 0, 0], [0.5, 0.5, 0.5], reachA, () => { visited += 1; });
+        return visited;
+    };
+
+    it('visits only the images near the reach', () => {
+        // About 4/3 π r³ / V of them: 4 for r = 1 cell, 34 for 2.
+        expect(count([[5, 0, 0], [0, 5, 0], [0, 0, 5]], 2, 5)).toBe(8);
+        expect(count([[5, 0, 0], [0, 5, 0], [500, 0, 5]], 2, 5)).toBe(8);
+    });
+
+    it('stays quick with many sites, however the edges are chosen', () => {
+        // Every edge sheared far along the others, 200 sites: a search from the
+        // file's own edges would visit thousands of millions of images.
+        const [a, b, c] = [[10, 0, 0], [0, 11, 0], [0, 0, 12]];
+        const add = (p, q, n) => p.map((value, x) => value + n * q[x]);
+        const b2 = add(b, a, 90);
+        const c2 = add(c, b2, 70);
+        const cell = [add(a, c2, 50), b2, c2];
+        let visited = 0;
+        const images = imageDistances(cell, 200);
+        for (let n = 0; n < 200; n += 1) {
+            let shortest = Infinity;
+            const measure = (r) => { visited += 1; if (r < shortest) shortest = r; };
+            const site = [(n * 0.618) % 1, (n * 0.414) % 1, (n * 0.732) % 1];
+            images.near([0, 0, 0], site, measure);
+            images.within([0, 0, 0], site, shortest, measure);
+            expect(shortest).toBeLessThan(10 + 1e-6);
+        }
+        expect(visited).toBeLessThan(200 * 60);
+    });
+
+    it('searches a flat or nearly flat cell over the images nearby only', () => {
+        for (const cell of [0, 1e-9, 1e-3].map((height) => [[10, 0, 0], [0, 10, 0], [10, 10, height]]).concat([[[0, 0, 0], [0, 10, 0], [0, 0, 10]]])) {
+            const visited = count(cell, 200, 7);
+            expect(visited).toBeGreaterThan(0);
+            expect(visited).toBeLessThanOrEqual(27);
+        }
     });
 });

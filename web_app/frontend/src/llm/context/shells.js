@@ -88,7 +88,7 @@
 // Pure functions of plain data (no React), inside the llm module (its import
 // boundary: README.md), so the context, the copilot and the host all reach it.
 
-import { imageSpan, isWide } from './cellImages';
+import { imageDistances } from './cellImages';
 
 // --- constants ---------------------------------------------------------------------
 
@@ -641,7 +641,7 @@ const buildShell = (centre, partner, label, geometry, { partnerDensity, centreDe
 //
 //   bonds     the average structure's first shell for the pair: every distance
 //             between the pair's site means (the basis `frac`, over every
-//             cell that can hold one, through the full cell metric) from the
+//             periodic image, through the full cell metric) from the
 //             shortest to AVERAGE_SHELL_REACH_A beyond it — the join's reach
 //             (SPLIT_SHELL_REACH_A: a distorted polyhedron's bond lengths lie
 //             within it). Not each site's nearest partner: a site with no bond
@@ -658,8 +658,6 @@ const buildShell = (centre, partner, label, geometry, { partnerDensity, centreDe
 //             fifth bond of a 4 + 1 polyhedron whose shell closes before it.
 //             The FWHM's overestimate on overlapping peaks errs towards silence.
 export const AVERAGE_SHELL_REACH_A = SPLIT_SHELL_REACH_A;
-// Coincident site means (a duplicated basis entry) are no bond.
-const COINCIDENT_A = 1e-3;
 
 /**
  * The average structure's bond lengths for the pair a–b (Å, sorted, distinct
@@ -674,42 +672,18 @@ export const averageStructureBonds = (structure, a, b) => {
     const cell = L.map((row, i) => row.map((value) => value / Math.max(supercell[i] || 1, 1)));
     const from = basis.filter((site) => site.el === a && Array.isArray(site.frac));
     const to = basis.filter((site) => site.el === b && Array.isArray(site.frac));
-    // Every pair's distances over `span` cells either way, each to `visit`.
-    const each = (span, visit) => {
-        for (const s of from) {
-            for (const t of to) {
-                for (let i = -span[0]; i <= span[0]; i += 1) {
-                    for (let j = -span[1]; j <= span[1]; j += 1) {
-                        for (let k = -span[2]; k <= span[2]; k += 1) {
-                            const f0 = t.frac[0] + i - s.frac[0];
-                            const f1 = t.frac[1] + j - s.frac[1];
-                            const f2 = t.frac[2] + k - s.frac[2];
-                            const x = f0 * cell[0][0] + f1 * cell[1][0] + f2 * cell[2][0];
-                            const y = f0 * cell[0][1] + f1 * cell[1][1] + f2 * cell[2][1];
-                            const z = f0 * cell[0][2] + f1 * cell[1][2] + f2 * cell[2][2];
-                            const r = Math.sqrt(x * x + y * y + z * z);
-                            if (r > COINCIDENT_A) visit(r);
-                        }
-                    }
-                }
-            }
-        }
-    };
-    // One cell either way gives a distance the shortest cannot exceed; the
-    // cells within its reach then hold the whole shell.
+    const images = imageDistances(cell, basis.length);
+    const each = (search) => from.forEach((s) => to.forEach((t) => search(s.frac, t.frac)));
+    // The images nearby give a distance the shortest cannot exceed; the shell
+    // is then sought within its own reach.
     let shortest = Infinity;
     const measure = (r) => { if (r < shortest) shortest = r; };
-    each([1, 1, 1], measure);
+    each((s, t) => images.near(s, t, measure));
     if (!Number.isFinite(shortest)) return [];
-    const range = (sites, axis) => sites.reduce(([lo, hi], { frac }) => [Math.min(lo, frac[axis]), Math.max(hi, frac[axis])], [Infinity, -Infinity]);
-    const offset = [0, 1, 2].map((axis) => {
-        const [[lo, hi], [otherLo, otherHi]] = [range(from, axis), range(to, axis)];
-        return Math.max(hi - otherLo, otherHi - lo);
-    });
-    const span = imageSpan(cell, shortest + AVERAGE_SHELL_REACH_A, offset);
-    if (isWide(span)) each(span, measure);
+    each((s, t) => images.within(s, t, shortest, measure));
     const kept = new Set();
-    each(span, (r) => { if (r <= shortest + AVERAGE_SHELL_REACH_A + 1e-9) kept.add(Math.round(r * 1e4) / 1e4); });
+    const reach = shortest + AVERAGE_SHELL_REACH_A + 1e-9;
+    each((s, t) => images.within(s, t, reach, (r) => { if (r <= reach) kept.add(Math.round(r * 1e4) / 1e4); }));
     return [...kept].sort((x, y) => x - y);
 };
 

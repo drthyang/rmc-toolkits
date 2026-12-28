@@ -570,17 +570,21 @@ distance at all. For a low-symmetry or supercell-derived conventional cell this 
 a bond length, yet it is handed to the model beside a real $g(r)$ peak and the system prompt invites a
 comparison. **Nothing in the context marks such entries.**
 
-**How far the images go** (`context/cellImages.js`, `imageSpan`). The $\pm1$ images give a distance $r$
-that the shortest cannot exceed. An image $n_i$ cells away along axis $i$ is at least
-$(|n_i|-|\Delta f_i|)\,w_i$ off, $w_i$ the cell's perpendicular width, so the search goes to
-$n_i=\lfloor r/w_i+|\Delta f_i|\rfloor$, at least 1. In most cells that is the $\pm1$ already done; in a
-strongly oblique one ($a=2.5$, $b=3$, $c=10$ Å, $\beta=155°$) the nearest partner can lie two cells away.
-The limit is 20 cells, so that a faulty cell cannot stop the page. `averageStructureBonds` (Step 9)
-searches the same way, for every bond of the first shell.
+**How far the images go** (`context/cellImages.js`, `imageDistances`). The lattice is first given its
+short edges: whole multiples of a shorter edge are taken off a longer one while that shortens it, which
+changes none of its images. The 27 images nearby give a distance $r$ that the shortest cannot exceed, and
+every image within $r$ is then visited, layer by layer and row by row:
+with $\mathbf b_\perp$ the part of $\mathbf b$ across $\mathbf a$ and $\mathbf c_\perp$ the part of
+$\mathbf c$ across both, the layers are $|\mathbf c_\perp|$ apart and the rows in a layer
+$|\mathbf b_\perp|$, so each index runs only over the range that can lie within $r$, however oblique the
+cell is. In most cells the shortest is one cell away at most; in a strongly oblique one ($a=2.5$, $b=3$,
+$c=10$ Å, $\beta=155°$) the nearest partner can lie two cells away. A cell with less than 1 Å³ per site is
+a faulty file and is searched over the 27 images nearby only, so that it cannot stop the page.
+`averageStructureBonds` (Step 9) searches the same way, for every bond of the first shell.
 
 **Code:** [`llm/context/pairCorrelations.js`](../../web_app/frontend/src/llm/context/pairCorrelations.js) →
-`nearestNeighborDistances()`, `conventionalCell()`, `cartDistance()`, `pairKey()`;
-[`llm/context/cellImages.js`](../../web_app/frontend/src/llm/context/cellImages.js) → `imageSpan()`.
+`nearestNeighborDistances()`, `conventionalCell()`, `pairKey()`;
+[`llm/context/cellImages.js`](../../web_app/frontend/src/llm/context/cellImages.js) → `imageDistances()`.
 
 ---
 
@@ -2741,8 +2745,8 @@ Flask analyses read ([run-dashboard.md](run-dashboard.md), Step 9).
 | `maxPeaks` | 2 | peaks | `pairCorrelations.js` | Peaks kept per pair (first two by $r$) |
 | smoothing width | 5 | grid points | `pairCorrelations.js` | Moving-average window (truncated at **both** edges: divisors 3/4/5/4/3) |
 | peak floor | 0.15 | × window max | `pairCorrelations.js` | Minimum smoothed height for a peak |
-| coincidence cutoff | $10^{-3}$ | Å | `pairCorrelations.js` | Distances below this are ignored |
-| image shell | at least $\pm1$, at most $\pm20$ | cells | `context/cellImages.js` | Periodic images searched for nearest neighbours: as many as the cell's perpendicular widths ask for |
+| coincidence cutoff | $10^{-3}$ | Å | `context/cellImages.js` | Distances below this are ignored |
+| images searched | all within reach | – | `context/cellImages.js` | Periodic images searched for nearest neighbours; only the 27 nearby where the cell holds less than 1 Å³ per site |
 | `maxPairs` | 10 | pairs | `pairCorrelations.js` | Cap on `pair_correlations` entries |
 | `HISTORY_MESSAGES` | 8 | messages | `prompts/copilot.js` | Memory messages re-sent (questions + final answers, in-memory only) |
 | `maxRounds` | 6 | rounds | `copilot/agentLoop.js` | Model requests with tool calls per question |
@@ -2852,7 +2856,7 @@ Flask analyses read ([run-dashboard.md](run-dashboard.md), Step 9).
   smoothing averages. It looks only below 6 Å and keeps only the first two peaks by distance. Never quote
   these positions as refined peak centres or these widths as measured correlation widths.
 - **Nearest-neighbour distances are average-structure distances**, computed from the circular-mean basis
-  sites of the folded configuration over a $\pm1$ image shell, not from a coordination-shell analysis of
+  sites of the folded configuration over the periodic images, not from a coordination-shell analysis of
   the instantaneous configuration. For an element with a single basis site, the A–A entry degenerates to
   the shortest conventional-cell lattice translation — a lattice repeat, not a bond — and nothing in the
   context flags it.
