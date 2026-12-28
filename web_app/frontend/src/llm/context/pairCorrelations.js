@@ -35,7 +35,7 @@ const pairKey = (a, b) => [a, b].sort().join('-');
 export const nearestNeighborDistances = (structure) => {
     if (!structure?.basis?.length || !structure?.latticeVectors || !structure?.supercell) return null;
     const sites = structure.basis;
-    const images = imageDistances(conventionalCell(structure), sites.length);
+    const images = imageDistances(conventionalCell(structure));
     const best = new Map();
     for (let i = 0; i < sites.length; i++) {
         for (let j = i; j < sites.length; j++) {

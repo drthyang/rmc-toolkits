@@ -672,7 +672,7 @@ export const averageStructureBonds = (structure, a, b) => {
     const cell = L.map((row, i) => row.map((value) => value / Math.max(supercell[i] || 1, 1)));
     const from = basis.filter((site) => site.el === a && Array.isArray(site.frac));
     const to = basis.filter((site) => site.el === b && Array.isArray(site.frac));
-    const images = imageDistances(cell, basis.length);
+    const images = imageDistances(cell);
     const each = (search) => from.forEach((s) => to.forEach((t) => search(s.frac, t.frac)));
     // The images nearby give a distance the shortest cannot exceed; the shell
     // is then sought within its own reach.

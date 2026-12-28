@@ -8,4 +8,6 @@
   not.
 - Both now look as far as the cell's shape asks for. Nothing changes in a cell where one cell either
   way was enough, which holds for the Demo.
+- The list of the first shell's bonds can also gain a longer bond in a cell with one short edge, where
+  the partner lies two short edges away.
 - The bonds drawn in the 3D views still go one cell either way.

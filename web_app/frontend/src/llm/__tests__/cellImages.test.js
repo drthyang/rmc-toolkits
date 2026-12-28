@@ -81,6 +81,18 @@ describe('bonds of the average structure in an oblique cell', () => {
         expect(wider).toBeGreaterThan(5);
     });
 
+    it('finds every bond of the shell in a tilted cell with two short edges, left-handed too', () => {
+        for (const [alpha, beta, gamma] of [[70, 110, 75], [100, 65, 105], [80, 80, 65], [110, 95, 115]]) {
+            for (const [y, z] of [[0.05, 0.3], [0.3, 0.4], [0.55, 0.45], [0.8, 0.5]]) for (const hand of [1, -1]) {
+                const cell = cellOf(2.2, 2.4, 40, alpha, beta, gamma).map((edge) => [edge[0], edge[1], hand * edge[2]]);
+                const structure = structureOf(cell, [{ el: 'Ti', frac: [0, 0, 0] }, { el: 'O', frac: [0.9, y, z] }]);
+                const all = everyDistance(structure, 'Ti', 'O', 16);
+                const shell = [...new Set(all.filter((r) => r <= all[0] + AVERAGE_SHELL_REACH_A + 1e-9).map((r) => Math.round(r * 1e4) / 1e4))];
+                expect(averageStructureBonds(structure, 'Ti', 'O')).toEqual(shell);
+            }
+        }
+    });
+
     // An orthorhombic lattice, its c axis chosen `m` cells of a further along.
     const shearedBy = (m) => {
         const place = (x, z) => [((x - m * 4 * (z / 6)) / 4) % 1, 0, z / 6];
@@ -109,52 +121,75 @@ describe('bonds of the average structure in an oblique cell', () => {
     });
 
     it('leaves out a site without a position, and keeps the others', () => {
-        const structure = shearedBy(6);
-        structure.basis.unshift({ el: 'O', frac: [NaN, 0, 0] });
-        expect(averageStructureBonds(structure, 'Ti', 'O')).toEqual([2]);
-        expect(nearestNeighborDistances(structure).get('O-Ti')).toBeCloseTo(2, 8);
+        for (const lost of [NaN, Infinity]) {
+            const structure = shearedBy(6);
+            structure.basis.unshift({ el: 'O', frac: [lost, 0, 0] });
+            expect(averageStructureBonds(structure, 'Ti', 'O')).toEqual([2]);
+            expect(nearestNeighborDistances(structure).get('O-Ti')).toBeCloseTo(2, 8);
+        }
     });
 });
 
 describe('imageDistances', () => {
-    const count = (cell, sites, reachA) => {
+    // The shortest distance between two places, and how many images were visited for it.
+    const search = (cell, s, t) => {
+        const images = imageDistances(cell);
+        let shortest = Infinity;
         let visited = 0;
-        imageDistances(cell, sites).within([0, 0, 0], [0.5, 0.5, 0.5], reachA, () => { visited += 1; });
-        return visited;
+        const measure = (r) => { visited += 1; if (r < shortest) shortest = r; };
+        images.near(s, t, measure);
+        images.within(s, t, shortest, measure);
+        return { shortest, visited };
     };
+    const add = (p, q, n) => p.map((value, x) => value + n * q[x]);
 
-    it('visits only the images near the reach', () => {
-        // About 4/3 π r³ / V of them: 4 for r = 1 cell, 34 for 2.
-        expect(count([[5, 0, 0], [0, 5, 0], [0, 0, 5]], 2, 5)).toBe(8);
-        expect(count([[5, 0, 0], [0, 5, 0], [500, 0, 5]], 2, 5)).toBe(8);
-    });
-
-    it('stays quick with many sites, however the edges are chosen', () => {
-        // Every edge sheared far along the others, 200 sites: a search from the
-        // file's own edges would visit thousands of millions of images.
+    it('visits few images, however the edges are chosen', () => {
+        // Every edge sheared far along the others; a left-handed cell; long edges that nearly cancel.
         const [a, b, c] = [[10, 0, 0], [0, 11, 0], [0, 0, 12]];
-        const add = (p, q, n) => p.map((value, x) => value + n * q[x]);
         const b2 = add(b, a, 90);
         const c2 = add(c, b2, 70);
-        const cell = [add(a, c2, 50), b2, c2];
-        let visited = 0;
-        const images = imageDistances(cell, 200);
-        for (let n = 0; n < 200; n += 1) {
-            let shortest = Infinity;
-            const measure = (r) => { visited += 1; if (r < shortest) shortest = r; };
-            const site = [(n * 0.618) % 1, (n * 0.414) % 1, (n * 0.732) % 1];
-            images.near([0, 0, 0], site, measure);
-            images.within([0, 0, 0], site, shortest, measure);
-            expect(shortest).toBeLessThan(10 + 1e-6);
+        const cancelling = [add(b, a, 5), add(add(c, a, -3), b, -7), null];
+        cancelling[2] = a.map((value, x) => value - cancelling[0][x] - cancelling[1][x]);
+        for (const cell of [[a, b, c], [add(a, c2, 50), b2, c2], [b, a, c], cancelling]) {
+            for (let n = 0; n < 50; n += 1) {
+                const { shortest, visited } = search(cell, [0, 0, 0], [(n * 0.618) % 1, (n * 0.414) % 1, (n * 0.732) % 1]);
+                expect(shortest).toBeLessThan(10 + 1e-6);
+                expect(visited).toBeLessThan(80);
+            }
         }
-        expect(visited).toBeLessThan(200 * 60);
     });
 
-    it('searches a flat or nearly flat cell over the images nearby only', () => {
-        for (const cell of [0, 1e-9, 1e-3].map((height) => [[10, 0, 0], [0, 10, 0], [10, 10, height]]).concat([[[0, 0, 0], [0, 10, 0], [0, 0, 10]]])) {
-            const visited = count(cell, 200, 7);
-            expect(visited).toBeGreaterThan(0);
-            expect(visited).toBeLessThanOrEqual(27);
+    it('looks along the short edges of a long, thin cell, whichever edge is the long one', () => {
+        for (const [x, y, z] of [[0, 1, 2], [1, 2, 0], [2, 0, 1]]) {
+            const cell = [0, 0, 0].map(() => [0, 0, 0]);
+            cell[x][x] = 200;
+            cell[y][y] = 2;
+            cell[z][z] = 2;
+            const site = [0, 0, 0];
+            site[x] = 0.3;
+            const { shortest, visited } = search(cell, [0, 0, 0], site);
+            expect(shortest).toBeCloseTo(60, 10);
+            expect(visited).toBeLessThan(80);
         }
+    });
+
+    it('ends for a flat cell and for a position that is no place in the cell', () => {
+        const cube = [[5, 0, 0], [0, 5, 0], [0, 0, 5]];
+        const flat = [0, 1e-9, 1e-3].map((height) => [[10, 0, 0], [0, 10, 0], [10, 10, height]]);
+        for (const cell of [...flat, [[0, 0, 0], [0, 10, 0], [0, 0, 10]], [[500, 0, 0], [0, 0.1, 0], [0, 0, 0.1]], cube.map((edge) => edge.map(() => NaN))]) {
+            expect(search(cell, [0, 0, 0], [0.5, 0.5, 0.5]).visited).toBeLessThan(2100);
+        }
+        for (const place of [Infinity, -Infinity, 2 ** 60, NaN]) {
+            for (const site of [[place, 0, 0], [0, place, 0], [0, 0, place]]) {
+                expect(search(cube, [0, 0, 0], site).visited).toBeLessThan(2100);
+            }
+        }
+    });
+
+    it('counts no distance of a site to itself or to a copy of it', () => {
+        const cube = [[5, 0, 0], [0, 5, 0], [0, 0, 5]];
+        expect(search(cube, [0.2, 0, 0], [0.2, 0, 0]).shortest).toBeCloseTo(5, 10);
+        expect(search(cube, [0.2, 0, 0], [0.2001, 0, 0]).shortest).toBeCloseTo(4.9995, 10);
+        expect(search(cube, [0.2, 0, 0], [0.2004, 0, 0]).shortest).toBeCloseTo(0.002, 10);
     });
 });
