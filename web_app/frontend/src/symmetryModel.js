@@ -63,14 +63,14 @@ const notAnalysed = (subtitle, reason) => ({
   orbits: [],
 });
 
-/** Most site pairs one search above LADDER_TOL_MAX may compare (about 2 s). */
-const MAX_SYMMETRY_WORK = 3e7;
+/** Most site pairs one search at a limit other than LADDER_TOL_MAX may compare (mostly a few seconds). */
+const MAX_SYMMETRY_WORK = 1e7;
 
 /**
  * How the finder pairs sites, by the operation budget at the loosest tolerance `tol`: the first of pairRules within it. A few swapped atoms let every site
  * share an element, which can multiply the candidates; the next rule leaves out pairs with
  * clearly different fillings, and the last pairs sites of one name only. Above LADDER_TOL_MAX
- * the rule stays the one of LADDER_TOL_MAX, so a looser limit declines a box, never lowers its group.
+ * the rule stays the one of LADDER_TOL_MAX, so a box is declined rather than searched by a looser rule.
  */
 function chooseRule(A, basis, tol, N) {
   const estimate = (at, allow, maxWork) => operationEstimate(A, basis, Math.max(at, 1e-3), MAX_SYMMETRY_OPS, allow, maxWork);
@@ -78,7 +78,7 @@ function chooseRule(A, basis, tol, N) {
   for (const allow of pairRules(basis, N)) {
     budget = estimate(Math.min(tol, LADDER_TOL_MAX), allow);
     if (budget.exceeds) continue;
-    if (tol > LADDER_TOL_MAX) budget = estimate(tol, allow, MAX_SYMMETRY_WORK);
+    if (tol !== LADDER_TOL_MAX) budget = estimate(tol, allow, MAX_SYMMETRY_WORK);
     return budget.exceeds ? { budget } : { allow };
   }
   return { budget };

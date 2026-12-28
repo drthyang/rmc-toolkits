@@ -4549,7 +4549,8 @@ Problems row, including the refusal of a file that would lose atoms.
 | widest-brick width | `ModelSummary.jsx` `brickWidth()` | `34 %` | — | remaining `66 %` split evenly |
 | search space | `latticePointOps()` | $3^9=19\,683$ | — | 6960 have $\lvert\det R\rvert=1$ |
 | `MAX_SYMMETRY_SITES` | `symmetryModel.js` | `2000` | sites | larger bases are not analysed (`skipped: true`), and the ladder is empty |
-| `MAX_SYMMETRY_OPS` | `symmetryModel.js` | `384` | operations | lattice rotations × pure translations (`operationEstimate`, at $\max(\tau, \texttt{tolMax})$) above which a structure is not analysed (`skipped: true`) and the ladder is empty; with mixed sites, only if all three pairing rules of Step 11 are above it |
+| `MAX_SYMMETRY_OPS` | `symmetryModel.js` | `384` | operations | lattice rotations × pure translations (`operationEstimate`, at $\max(\tau, \texttt{tolMax})$) above which a structure is not analysed (`skipped: true`) and the ladder is empty; with mixed sites, only if all three pairing rules of Step 11 are above it at $\min(\max(\tau,\texttt{tolMax}), 1.0)$ |
+| `MAX_SYMMETRY_WORK` | `symmetryModel.js` | `1e7` | site pairs | at a `tolMax` other than 1.0, the site pairs a search may compare (lattice rotations × those of the pure translations); above it the structure is not analysed and the reason asks for a smaller *Max. tolerance* |
 | `ALPHA` | `siteFillings.js` | `0.0026997960632602` | probability | divided among multi-site orbits with two or more kinds; in the second search, among all pairs of sites |
 | `EXACT_ATOMS` | `siteFillingChance.js` | `100` | atoms | a kind with at most this many atoms can be summed exactly (Step 11) |
 | `SPARSE_ATOMS` | `siteFillingChance.js` | `300` | atoms | the same on many sites, at least 0.6 per atom (Step 11) |

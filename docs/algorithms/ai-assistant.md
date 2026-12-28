@@ -397,7 +397,7 @@ one; then the block names it (`ladder_max_tolerance_A`).
 - `space_group` — `"F-43m (No. 216)"`. The `(No. N)` suffix is appended **only** when
   `symmetry.spaceGroupNumber` is truthy, so a bare symbol such as `"F-43m"` is possible.
 - `point_group`; `n_ops` (order of the space group).
-- `tolerance_A` and `max_residual_A` (2 s.f., Å).
+- `tolerance_A` (2 s.f., Å; 3 when the user set the limit) and `max_residual_A` (2 s.f., Å).
 - `note` — present only for a structure the finder did **not analyse** (over the 2000-site cap or
   the 384-operation budget): the finder's `reason`, so the model reads why instead of a bare
   "not analysed". Since 0.6.0 `space_group` carries no `(No. N)` when the card shows a crystal class
