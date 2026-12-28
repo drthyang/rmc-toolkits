@@ -42,7 +42,7 @@ describe('bonds of the average structure in an oblique cell', () => {
         expect(shortest).toBeLessThan(everyDistance(oblique, 'Ti', 'O', 1)[0] - 0.1);
         expect(averageStructureBonds(oblique, 'Ti', 'O')[0]).toBeCloseTo(shortest, 4);
         expect(averageStructureBonds(oblique, 'O', 'Ti')).toEqual(averageStructureBonds(oblique, 'Ti', 'O'));
-        expect(nearestNeighborDistances(oblique).get('O-Ti')).toBeCloseTo(shortest, 10);
+        expect(nearestNeighborDistances(oblique).get('O-Ti')).toBeCloseTo(shortest, 8);
     });
 
     it('gives the Copilot that bond', () => {
@@ -74,7 +74,7 @@ describe('bonds of the average structure in an oblique cell', () => {
                 const all = everyDistance(structure, from, to, 6);
                 const shell = [...new Set(all.filter((r) => r <= all[0] + AVERAGE_SHELL_REACH_A + 1e-9).map((r) => Math.round(r * 1e4) / 1e4))];
                 expect(averageStructureBonds(structure, from, to)).toEqual(shell);
-                expect(nearestNeighborDistances(structure).get([from, to].sort().join('-'))).toBeCloseTo(all[0], 10);
+                expect(nearestNeighborDistances(structure).get([from, to].sort().join('-'))).toBeCloseTo(all[0], 8);
                 if (everyDistance(structure, from, to, 1)[0] > all[0] + 1e-6) wider += 1;
             }
         }
@@ -93,12 +93,16 @@ describe('bonds of the average structure in an oblique cell', () => {
         }
     });
 
-    it('gives the very digits of a plain sum in a cell with short edges', () => {
-        const plain = structureOf(cellOf(7.3, 5.1, 6.2, 90, 97, 90), [{ el: 'Ti', frac: [0.11, 0.23, 0.37] }, { el: 'O', frac: [0.31, 0.41, 0.53] }]);
-        const cell = plain.latticeVectors;
-        const [f0, f1, f2] = [0.31 + 0 - 0.11, 0.41 + 0 - 0.23, 0.53 + 0 - 0.37];
-        const [x, y, z] = [0, 1, 2].map((i) => f0 * cell[0][i] + f1 * cell[1][i] + f2 * cell[2][i]);
-        expect(nearestNeighborDistances(plain).get('O-Ti')).toBe(Math.sqrt(x * x + y * y + z * z));
+    it('rounds a length halfway between two the same way, however the lattice is written', () => {
+        for (const [m, at] of [[0, 1.05], [1, 0.8], [7, -0.7]]) {
+            // The O lies (1.875, 1, 0) Å from the Ti: 2.125 Å, to three digits 2.13.
+            const half = structureOf([[7.5, 0, 0], [7.5 * m, 4, 0], [0, 0, 6]], [{ el: 'Ti', frac: [0.8, 0, 0] }, { el: 'O', frac: [at, 0.25, 0] }]);
+            expect(Number(nearestNeighborDistances(half).get('O-Ti').toPrecision(3))).toBe(2.13);
+            // Two equal bonds of 2.12495 Å are one.
+            const pair = structureOf([[6.79984, 0, 0], [6.79984 * m, 5.09988, 0], [0, 0, 6]], [{ el: 'Ti', frac: [0.6, 0, 0] },
+                ...[0.25, 0.75].map((y) => ({ el: 'O', frac: [0.6 + 0.25 - m * y, y, 0] }))]);
+            expect(averageStructureBonds(pair, 'Ti', 'O')).toHaveLength(1);
+        }
     });
 
     it('keeps a bond right at the reach', () => {

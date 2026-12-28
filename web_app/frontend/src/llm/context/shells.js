@@ -683,7 +683,12 @@ export const averageStructureBonds = (structure, a, b) => {
     each((s, t) => images.within(s, t, shortest, measure));
     const kept = new Set();
     const reach = shortest + AVERAGE_SHELL_REACH_A + 1e-9;
-    each((s, t) => images.within(s, t, reach, (r) => { if (r <= reach) kept.add(Math.round(r * 1e4) / 1e4); }));
+    // A length halfway between two rounded ones goes up, whatever trace its sum left.
+    const keep = (r) => { if (r <= reach) kept.add(Math.round(r * 1e4 + 1e-6) / 1e4); };
+    each((s, t) => {
+        images.near(s, t, keep);
+        images.within(s, t, reach, keep);
+    });
     return [...kept].sort((x, y) => x - y);
 };
 

@@ -44,7 +44,8 @@ export const nearestNeighborDistances = (structure) => {
             const measure = (d) => { if (d < min) min = d; };
             images.near(sites[i].frac, sites[j].frac, measure);
             if (Number.isFinite(min)) images.within(sites[i].frac, sites[j].frac, min, measure);
-            if (Number.isFinite(min)) best.set(key, min);
+            // Without the trace of its sum, which would tip a later rounding.
+            if (Number.isFinite(min)) best.set(key, Math.round(min * 1e9) / 1e9);
         }
     }
     return best;

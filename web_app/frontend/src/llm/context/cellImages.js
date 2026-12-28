@@ -12,10 +12,10 @@
 // up to 0.001 Å, with a hair for rounding.
 const COINCIDENT_A = 1e-3 + 1e-9;
 // Rows and images a search visits freely, and how many beyond that all the
-// searches of one structure may visit together. A crystal asks for some tens a
-// search; a faulty file (a flat cell) would ask for them without end. Past the
-// allowance the farther images are left out and those nearby kept.
-const FREE_STEPS = 100;
+// searches of one structure may visit together. A crystal asks for a few to
+// some tens a search; a faulty file (a flat cell) would ask for them without
+// end. Past the allowance the farther images are left out.
+const FREE_STEPS = 20;
 const FURTHER_STEPS = 1e7;
 // A position farther out than this (cells) is no place in the cell.
 const MAX_POSITION = 1e9;
@@ -62,6 +62,7 @@ const shortEdges = (cell) => {
     // Some ten passes do; the limit is for edges beyond a number's precision.
     for (let pass = 0; pass < 200 && shorten();) pass += 1;
     const place = (frac) => {
+        if (!steps.length) return frac;
         const f = [...frac];
         steps.forEach(([long, short, factor]) => { f[short] += factor * f[long]; });
         return f;
@@ -73,9 +74,9 @@ const shortEdges = (cell) => {
  * The image distances in `cell` (rows a, b, c in Å):
  *   near(s, t, visit)           27 images of t about s, a first bound for the
  *                               shortest distance
- *   within(s, t, reachA, visit) those, and every image of t up to reachA from s
- *                               (a distance may come twice, and one beyond the
- *                               reach may be among them)
+ *   within(s, t, reachA, visit) every image of t up to reachA from s, one just
+ *                               beyond perhaps among them; past the allowance
+ *                               only the first few, so take `near` as well
  * s and t are fractional positions; visit(r) gets each distance in Å.
  */
 export const imageDistances = (cell) => {
@@ -99,15 +100,12 @@ export const imageDistances = (cell) => {
             if (r > COINCIDENT_A) visit(r);
         };
     };
-    const nearby = (s, t, at) => {
+    const near = (from, to, visit) => {
+        const [s, t] = [place(from), place(to)];
+        const at = distanceTo(s, t, visit);
         const [i, j, k] = [short, middle, long].map((x) => Math.round(s[x] - t[x]));
         for (let di = -1; di <= 1; di += 1) for (let dj = -1; dj <= 1; dj += 1) for (let dk = -1; dk <= 1; dk += 1) at(i + di, j + dj, k + dk);
     };
-    const near = (from, to, visit) => {
-        const [s, t] = [place(from), place(to)];
-        nearby(s, t, distanceTo(s, t, visit));
-    };
-
     const [a, b, c] = [edges[short], edges[middle], edges[long]];
     // The part of b across a, and of c across both: their lengths are the
     // spacings of the rows and of the layers of the lattice.
@@ -127,7 +125,6 @@ export const imageDistances = (cell) => {
     const within = (from, to, reachA, visit) => {
         const [s, t] = [place(from), place(to)];
         const at = distanceTo(s, t, visit);
-        nearby(s, t, at);
         const [d0, d1, d2] = [short, middle, long].map((x) => t[x] - s[x]);
         if (!(Math.max(Math.abs(d0), Math.abs(d1), Math.abs(d2)) < MAX_POSITION)) return;
         // The slack also on the reach: an image right at it lies in a row it just touches.
@@ -136,7 +133,8 @@ export const imageDistances = (cell) => {
         // Counts a step; true when it is one too many.
         const spent = () => {
             steps += 1;
-            if (steps > FREE_STEPS) further -= 1;
+            if (steps <= FREE_STEPS) return false;
+            further -= 1;
             return further < 0;
         };
         const [k0, k1] = range(d2, layers, reach);
