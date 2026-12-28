@@ -691,7 +691,7 @@ const SHELL_READING = { note: 'string', window_A: ['number', 'number'], cn: 'num
 // and drops the angles (mean_deg … histogram_10deg_sin_corrected), with
 // `refused` saying why; the B–C window and bond read 'same as A–B' for one
 // shared window; `shell_ab` only where the run reads a first shell for the
-// A–B pair, `shell_bc` only for a B–C window of its own; `polyhedron` only for
+// A–B pair, `shell_bc` only where B–C is not the same bonds as A–B; `polyhedron` only for
 // a whole shell of about six (octahedron) or four (tetrahedron).
 const BOND_ANGLES_SHAPE = {
     triplet: 'string',
@@ -736,7 +736,7 @@ const shellReadingOf = (reading, centre, partner) => ({
  * show the cut are returned instead. The rule is the one the Workbench asks
  * on (llm/context/shells.js windowCut; approved by the user, 2026-10-19):
  * each bond window the tool reads (`shells`, the catalogue's window() for
- * each of its shellWindows: A–B, and B–C when it has a window of its own; null
+ * each of its shellWindows: A–B, and B–C (see bondShellWindows); null
  * where the run reads no shell) cuts its shell when it meets it and holds
  * fewer partner atoms than the whole shell by max(0.5, 15 % of the shell's
  * CN). Only where there is no shell to compare the A–B window with does the
@@ -782,8 +782,8 @@ export const summarizeBondAngles = (payload, { windowConfirmed = false, shells =
             unbonded_share: round(summary.unbondedShare, 2)
         }
     };
-    // Each bond window the tool reads (its shellWindows: A–B, and B–C when it
-    // has a window of its own) by the one cut rule (shells.js windowCut, the
+    // Each bond window the tool reads (its shellWindows: A–B, and B–C unless
+    // both ends share one element and window) by the one cut rule (shells.js windowCut, the
     // Workbench's): against the run's first shell of its pair, the A–B window
     // with the engine's counts as the fallback where there is none.
     const windows = [
@@ -876,10 +876,11 @@ export const summarizeBondAngles = (payload, { windowConfirmed = false, shells =
 
 /**
  * compute_bond_angles' bond windows (its `shellWindows`): the A–B window
- * around the central atom B, and the B–C window when the call gives one. The
- * Workbench asks about these before the tool runs (llm clarify.js), and the
- * tool refuses on the same windows by the same rule; `apply` puts a chosen
- * window back into the arguments, confirmed when it is the user's own.
+ * around the central atom B, and the B–C window when C is another element or
+ * the call gives one (the A–B window where it does not). The Workbench asks
+ * about these before the tool runs (llm clarify.js), and the tool refuses on
+ * the same windows by the same rule; `apply` puts a chosen window back into
+ * the arguments, confirmed when it is the user's own.
  */
 const bondShellWindows = (args) => [
     {
@@ -888,10 +889,10 @@ const bondShellWindows = (args) => [
         window: [args.r12_min, args.r12_max],
         apply: ([lo, hi], { confirmed = false } = {}) => ({ ...args, r12_min: lo, r12_max: hi, ...(confirmed ? { window_confirmed: true } : {}) })
     },
-    ...(args.r23_min != null && args.r23_max != null ? [{
+    ...(args.end1 !== args.end2 || args.r23_min != null ? [{
         centre: args.apex,
         partner: args.end2,
-        window: [args.r23_min, args.r23_max],
+        window: [args.r23_min ?? args.r12_min, args.r23_max ?? args.r12_max],
         apply: ([lo, hi], { confirmed = false } = {}) => ({ ...args, r23_min: lo, r23_max: hi, ...(confirmed ? { window_confirmed: true } : {}) })
     }] : [])
 ];

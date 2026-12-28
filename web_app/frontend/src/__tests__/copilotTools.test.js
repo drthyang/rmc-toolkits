@@ -394,6 +394,20 @@ describe('compute_bond_angles: one cut rule with the Workbench, the CN margin (a
         }
     });
 
+    it('two different ends and one window: the window is checked for both bonds, Ga–Se–Ta in the whole Ga–Se shell', async () => {
+        const window = catalogueOf('demo').shell('Se', 'Ga').window;
+        const args = { end1: 'Ga', apex: 'Se', end2: 'Ta', r12_min: window[0], r12_max: window[1] };
+        const written = { ...args, r23_min: window[0], r23_max: window[1] };
+        const [cut, explicit] = await Promise.all([args, written].map((each) => bondAngles('demo').run(each)));
+        expect(refused(cut)).toBe(true);
+        expect(cut.checks[0].text).toMatch(/^Refused: The window cuts the first Se–Ta shell: .*\(shell_bc\.cn_in_window\)/);
+        expect(cut).toEqual(explicit);
+        // The Workbench asks before the run, and the whole shell goes to the B–C window alone.
+        const asked = buildClarifier(runs.demo.props).beforeCall(bondAngles('demo'), args);
+        const ta = catalogueOf('demo').shell('Se', 'Ta').window;
+        expect(asked.choices[0].apply().args).toEqual({ ...args, r23_min: ta[0], r23_max: ta[1] });
+    });
+
     it('a window apart from the shell is refused on its counts, as before: the module reads first shells only', async () => {
         // A later Ta–Se shell: its counts spread (43 % with the modal 4).
         const later = await angles('demo', 'Ta', 'Se', [3.5, 4.5]);
