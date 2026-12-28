@@ -4,6 +4,7 @@
 import { answerResult, replyChoice } from './askUser';
 import { isChangeTool } from './effects';
 import { keyNumbers } from './robustness';
+import { labelWarningsOf } from '../../siteLabels';
 import { parseToolArguments, validateToolArguments } from './toolCalls';
 
 // The Copilot's tool contract: what a tool is, how one call is executed, and
@@ -50,7 +51,9 @@ import { parseToolArguments, validateToolArguments } from './toolCalls';
 // `data` is the compact JSON the model reads (never a raw engine payload);
 // `checks` are deterministic verdicts on the full result, each
 // `{ level: 'ok' | 'note' | 'warn' | 'fail', text }`: a `fail` check is the
-// tool's own refusal ("this does not answer as asked"). `facts` (optional, not
+// tool's own refusal ("this does not answer as asked"); `unbudgeted: true`
+// (optional, never sent) leaves the check's length out of the result's budget,
+// so that it takes no room from the data. `facts` (optional, not
 // sent to the model) are machine-readable findings the final answer must not
 // contradict: one key per row of the verification's facts catalogue
 // (verification/facts.js FACTS: each key, the tools that return it, its shape
@@ -152,7 +155,21 @@ export const toRequestTools = (tools) => tools.map((tool) => ({
 
 const normalizeChecks = (checks) => (Array.isArray(checks) ? checks : [])
     .filter((check) => check && typeof check.text === 'string' && check.text)
-    .map((check) => ({ level: CHECK_LEVELS.includes(check.level) ? check.level : 'note', text: check.text }));
+    .map((check) => ({
+        level: CHECK_LEVELS.includes(check.level) ? check.level : 'note',
+        text: check.text,
+        ...(check.unbudgeted === true ? { unbudgeted: true } : {})
+    }));
+
+/**
+ * The checks of a result whose numbers rest on the atom labels of these payloads, when
+ * the labels do not fit the positions (siteLabels.js): the page's own words, each once,
+ * on top of the result's budget (toolMessage), so that no data row is dropped for them.
+ * The result is otherwise the one without them: no other check may depend on one.
+ */
+export const labelWarningChecks = (...payloads) => (
+    labelWarningsOf(...payloads).map((text) => ({ level: 'warn', text, unbudgeted: true }))
+);
 
 const isFail = (check) => check?.level === 'fail';
 
@@ -337,9 +354,11 @@ export const budgetJson = (value, budget) => JSON.stringify(fitToBudget(value, b
  * The tool message the model reads for a result: its ref (with no error),
  * the error, the note, the checks and the data fitted to `budget` characters
  * less the rest, in that key order. Checks are never trimmed: they are the
- * verdict. Returns the message text and the data as fitted (null with an
+ * verdict; an `unbudgeted` one comes on top of the budget (the mark itself is
+ * never sent). Returns the message text and the data as fitted (null with an
  * error), which the step shows as the result sent to the model and the ref
- * resolves to. The status and the choice are never sent.
+ * resolves to; and, with such a check, `unbudgeted`: the characters it adds to
+ * the message, and to its shortened form (compactToolMessage keeps the checks). The status and the choice are never sent.
  */
 export const toolMessage = ({ data, checks, error, note }, { budget, ref = null } = {}) => {
     if (!(Number.isFinite(budget) && budget > 0)) invalid('toolMessage', `budget must be a positive number of characters, got ${JSON.stringify(budget)}`);
@@ -347,10 +366,14 @@ export const toolMessage = ({ data, checks, error, note }, { budget, ref = null 
     if (ref && !error) message.ref = ref;
     if (error) message.error = error;
     if (note) message.note = note;
-    if (checks?.length) message.checks = checks;
-    const head = JSON.stringify(message).length;
+    const asSent = (list) => (list?.length ? { checks: list.map(({ level, text }) => ({ level, text })) } : {});
+    const budgeted = asSent(checks?.filter((check) => !check.unbudgeted));
+    const head = JSON.stringify({ ...message, ...budgeted }).length;
+    Object.assign(message, asSent(checks));
     if (!error) message.data = fitToBudget(data, Math.max(400, budget - head));
-    return { content: JSON.stringify(message), data: error ? null : message.data };
+    const content = JSON.stringify(message);
+    const unbudgeted = content.length - JSON.stringify({ ...message, checks: budgeted.checks }).length;
+    return { content, data: error ? null : message.data, ...(unbudgeted ? { unbudgeted } : {}) };
 };
 
 /**

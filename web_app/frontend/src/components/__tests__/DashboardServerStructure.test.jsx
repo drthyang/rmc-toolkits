@@ -163,6 +163,21 @@ describe('Dashboard: a server folder\'s structure', () => {
         expect(text).toMatch(/_space_group_IT_number\s+216/);
     });
 
+    it('lists the structure\'s label warnings, and hands them to the Copilot', async () => {
+        const said = 'The labels do not fit.';
+        const { IssueScope, IssueStoreProvider } = await import('../../ui');
+        const problems = () => container.querySelector('.ui-issues')?.textContent ?? '';
+        state.structure = { ...serverStructure, labelWarnings: [said] };
+        act(() => root.render(
+            <IssueStoreProvider><IssueScope page="dashboard">
+                <Dashboard directory="/runs/a" localRun={null} wantAssistantData onRunChange={(run) => { published = run; }} />
+            </IssueScope></IssueStoreProvider>,
+        ));
+        await flush();
+        expect(problems().split(said)).toHaveLength(2);
+        expect(published.structure.labelWarnings).toEqual([said]);
+    });
+
     it('publishes the basis for the Copilot: its symmetry and both symmetry tools', async () => {
         await render();
         expect(published.structure.basis).toBe(serverStructure.basis);

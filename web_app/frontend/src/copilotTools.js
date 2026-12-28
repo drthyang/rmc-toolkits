@@ -26,6 +26,7 @@ import { symmetryShifts } from './symmetryShift';
 import { nearestLowIndex } from './viewer3d';
 import { CLUSTER_BECAUSE, MIN_KIND_COUNT, SPLIT_SITE_KURTOSIS, SPLIT_SITE_SE, isSplitSite } from './workers/clusters';
 import { oneOf } from './llm/copilot/dataShape';
+import { labelWarningChecks } from './llm/copilot/tools';
 import { buildRippleTool } from './copilotRipples';
 
 // Each tool's `dataShape` (llm/copilot/dataShape.js) is the shape of the data
@@ -202,7 +203,7 @@ export const summarizeSites = (payload, { element = null, unitCell = undefined }
         most_anisotropic_refs: ranked('anisotropy'),
         sites
     };
-    const checks = [...parseWarningCheck(payload)];
+    const checks = [...parseWarningCheck(payload), ...labelWarningChecks(payload)];
     if (!sites.length) {
         checks.push({
             level: 'fail',
@@ -225,7 +226,7 @@ export const summarizeSites = (payload, { element = null, unitCell = undefined }
                 + `${SPLIT_SITE_SE} sampling errors below 0); delta_A is the static displacement, along pc1_uvw.`
         });
     }
-    if (sites.length && !checks.some((check) => check.level === 'warn' || check.level === 'fail')) {
+    if (sites.length && !checks.some((check) => !check.unbudgeted && (check.level === 'warn' || check.level === 'fail'))) {
         checks.push({ level: 'ok', text: `${sites.length} sites, ${payload?.totalAtoms ?? '?'} atoms.` });
     }
     // For the disorder check (the displacement-anisotropy interview,
@@ -464,7 +465,7 @@ export const summarizeOrientation = (payload, unitCell, { pooledSites = 0, neigh
         orientation_tensor: tensor,
         recommended_frequency: payload.recommendedFrequency
     };
-    const checks = [...parseWarningCheck(payload)];
+    const checks = [...parseWarningCheck(payload), ...labelWarningChecks(payload, neighbour)];
     if (payload.usedPoints < MIN_ORIENTATION_POINTS) {
         checks.push({ level: 'warn', text: `Only ${payload.usedPoints} displacement vectors: the map is noisy.` });
     }
@@ -1030,6 +1031,8 @@ export const summarizePolyhedra = (payload, { windowConfirmed = false, shell = n
             ' If the user wants this window, ask them (ask_user) and call again with window_confirmed: true.'));
         return { data, checks };
     }
+    // The polyhedra, unlike the counts of a refused window, rest on the average sites, so on the atom labels.
+    checks.push(...labelWarningChecks(payload));
     if (cutText) checks.push({ level: 'warn', text: `${cutText} Kept: the user chose this window; say that its polyhedra are of a partial shell.` });
 
     const { coordination: n, shape } = payload.polyhedron;
@@ -1472,7 +1475,7 @@ export const summarizeClusters = (payload) => {
         sites: payload.sites?.length ?? 0
     };
     if (payload.isolatedSites) data.sites_without_bond = payload.isolatedSites;
-    const checks = [...parseWarningCheck(payload)];
+    const checks = [...parseWarningCheck(payload), ...labelWarningChecks(payload)];
     const say = sayInto(checks, CLUSTER_SENTENCES, 'analyze_clusters');
     const shared = payload.singleAtoms != null;
     say('window.extendedNetwork', verdict.window.extendedNetwork, { element, lo, hi, shared });
@@ -1802,7 +1805,7 @@ export const MODULATION_SENTENCES = {
  * direction.
  */
 export const summarizeModulations = (payload, { unitCell = null } = {}) => {
-    const checks = [...parseWarningCheck(payload)];
+    const checks = [...parseWarningCheck(payload), ...labelWarningChecks(payload)];
     const tested = (payload.elements || []).filter((entry) => entry.sites);
     const { family, rules } = payload;
     const familyElements = family.elements ?? tested.map((entry) => entry.element);
@@ -1954,7 +1957,7 @@ const SYMMETRY_SHAPE = {
     'orbits?': [{ 'filling?': { '*': 'number' }, element: 'string', wyckoff: 'string', site_symmetry: 'string', frac: oneOf(XYZ, 'null') }]
 };
 
-export const summarizeSymmetry = (described, tolerance) => {
+export const summarizeSymmetry = (described, tolerance, structure = null) => {
     if (!described) {
         return {
             data: { tolerance_A: tolerance },
@@ -1979,7 +1982,7 @@ export const summarizeSymmetry = (described, tolerance) => {
             frac: Array.isArray(orbit.rep) ? orbit.rep.map((value) => roundFixed(value, 4)) : null
         }))
     };
-    const checks = [];
+    const checks = described.skipped ? [] : labelWarningChecks(structure);
     if (described.skipped) {
         checks.push({ level: 'warn', text: `Not analysed: ${described.reason}` });
     } else if (described.spaceGroup === 'undetermined') {
@@ -2050,7 +2053,7 @@ const LOWERING_SHAPE = oneOf({}, {
  * (the review's L4, approved 2026-10-14). `lower` is describeSymmetry at
  * `tolerance`; `noiseFloor` the run context's (3√2 × rms/√copies).
  */
-export const summarizeSymmetryLowering = (shifts, lower, { tolerance, noiseFloor = null, unitCell = null } = {}) => {
+export const summarizeSymmetryLowering = (shifts, lower, { tolerance, noiseFloor = null, unitCell = null, structure = null } = {}) => {
     if (!shifts) {
         return { data: {}, checks: [{ level: 'fail', text: 'The structure has no average sites to analyse.' }] };
     }
@@ -2077,7 +2080,7 @@ export const summarizeSymmetryLowering = (shifts, lower, { tolerance, noiseFloor
         }))
     };
     if (lowerFacts) data.lower.point_group_facts = describePointGroup(lower.pointGroup);
-    const checks = [];
+    const checks = labelWarningChecks(structure);
     const limited = loweringNote(shifts.parent);
     if (limited) checks.push({ level: 'note', text: limited });
     if (!shifts.sites.length) {
@@ -2469,7 +2472,7 @@ export const buildCopilotTools = ({ request, structure, elements = [], plotFiles
             label: ({ tolerance_A: tol }) => `Symmetry at ${tol} Å`,
             page: 'dashboard',
             cards: () => ['detected-sg'],
-            run: async ({ tolerance_A: tol }) => summarizeSymmetry(describeSymmetry(structure, tol), tol)
+            run: async ({ tolerance_A: tol }) => summarizeSymmetry(describeSymmetry(structure, tol), tol, structure)
         });
 
         // Without rows (`basisOmitted`) the noise floor is unknown: null, and
@@ -2506,7 +2509,7 @@ export const buildCopilotTools = ({ request, structure, elements = [], plotFiles
             run: async ({ parent_tolerance_A: parentTol = 0.2, tolerance_A: tol = lowerDefault }) => summarizeSymmetryLowering(
                 symmetryShifts(structure, parentTol),
                 describeSymmetry(structure, tol),
-                { tolerance: tol, noiseFloor: floor, unitCell: unitCellVectors(structure.latticeVectors, structure.supercell) }
+                { tolerance: tol, noiseFloor: floor, unitCell: unitCellVectors(structure.latticeVectors, structure.supercell), structure }
             )
         });
     }

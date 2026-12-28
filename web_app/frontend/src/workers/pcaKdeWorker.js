@@ -85,7 +85,9 @@ const summarizeSites = (parsed, probability) => {
         // Atom lines the shared .rmc6f grammar skipped (non-finite coordinates,
         // unparsed lines, a header count mismatch), or null -- the same text as
         // /api/pca/sites' parseWarning.
-        parseWarning: parsed.parseWarning ?? null
+        parseWarning: parsed.parseWarning ?? null,
+        // Site and cell labels that do not fit the positions (siteLabels.js): [] or sentences.
+        labelWarnings: parsed.labelWarnings
     };
 };
 
@@ -148,20 +150,23 @@ export const handlePcaMessage = async (data, getText) => {
         if (missing.length) throw new Error(`${missing.join(', ')} required`);
         const rMax = requestNumber(data.rMax, 'rMax', { gt: 0, le: MAX_DISTORTION_WINDOW });
         const rMin = requestNumber(data.rMin, 'rMin', { ge: 0 });
-        cache.basis ??= structureFromRmc6f({ text, path: name }, 1).basis;
+        cache.structure ??= structureFromRmc6f({ text, path: name }, 1);
         const config = {
             fractional: parsed.atomList.fractional,
             elements: parsed.atomList.elements,
             latticeVectors: parsed.latticeVectors,
             supercell: parsed.supercell,
-            basis: cache.basis
+            basis: cache.structure.basis
         };
         const result = polyhedralDistortion(config, {
             centre: String(data.centre), ligand: String(data.ligand), rMin, rMax, maxBonds: APP_MAX_BONDS
         });
-        // As /api/distortion: the parse warning rides along, and a result
-        // holding NaN/Infinity is an error (_strict_result_response).
-        return assertFiniteResult({ ...result, parseWarning: parsed.parseWarning ?? null });
+        // As /api/distortion: the warnings ride along (the labels' from the
+        // average structure, which reads them however few there are), and a
+        // result holding NaN/Infinity is an error (_strict_result_response).
+        return assertFiniteResult({
+            ...result, parseWarning: parsed.parseWarning ?? null, labelWarnings: cache.structure.labelWarnings
+        });
     }
 
     if (kind === 'orientation') {
@@ -188,7 +193,9 @@ export const handlePcaMessage = async (data, getText) => {
         });
         // As /api/pca/orientation: the parse warning rides along, and a
         // result holding NaN/Infinity is an error (_strict_result_response).
-        return assertFiniteResult({ ...histogram, parseWarning: parsed.parseWarning ?? null });
+        return assertFiniteResult({
+            ...histogram, parseWarning: parsed.parseWarning ?? null, labelWarnings: parsed.labelWarnings
+        });
     }
 
     // ''/'all' mean "every site pooled" -> null, as /api/pca/kde normalises
@@ -196,7 +203,7 @@ export const handlePcaMessage = async (data, getText) => {
     const element = data.element === '' || data.element === 'all' ? null : data.element ?? null;
     // Extreme but finite bw / extent underflow or overflow the kernels: an
     // error with the Flask message, never a posted NaN volume.
-    return assertFiniteResult(sitePcaKde(parsed, {
+    const kde = sitePcaKde(parsed, {
         referenceNumber: data.referenceNumber ?? null,
         element,
         bw: bwArgument(data.bw),
@@ -206,7 +213,8 @@ export const handlePcaMessage = async (data, getText) => {
         cubicBox: data.cubicBox ?? false,
         probability,
         projections: data.projections ?? true
-    }));
+    });
+    return assertFiniteResult({ ...kde, labelWarnings: parsed.labelWarnings });
 };
 
 const abortError = () => new DOMException('Aborted', 'AbortError');

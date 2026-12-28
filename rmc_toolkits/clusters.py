@@ -541,6 +541,7 @@ def cluster_distortion(
         "templates": [],
         "kinds": [],
         "parseWarning": sites.parse_warning,
+        "labelWarnings": list(sites.label_warnings),
     }
     if shared:
         templates = _occupied_templates(sites, members, element, (lo, hi), row_of, cell_grid, result)

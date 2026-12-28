@@ -10,6 +10,7 @@ import { moveRatios } from '../moveStats';
 import { SymTolContext } from '../symTolContext';
 import { CardNote, Chip, Stat, StatRail, useIssue, useReportIssue, useResolveIssue } from '../ui';
 import InfoBadge from '../ui/InfoBadge';
+import useLabelIssues from '../useLabelIssues';
 import './ModelSummary.css';
 
 const vectorLength = (vector) => Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0));
@@ -74,6 +75,8 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
         () => (showSymmetry ? describeSymmetry(structure, symTol) : null),
         [structure, symTol, showSymmetry]
     );
+    // Only where the card shows a group: its average sites come from the labels.
+    useLabelIssues('structure-labels', symmetry && !symmetry.skipped ? structure : null);
     const ladder = useMemo(
         () => (showSymmetry ? toleranceLadder(structure, 1.0) : []),
         [structure, showSymmetry]

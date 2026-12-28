@@ -1212,7 +1212,7 @@ questionResult(request, reply, { args, ms, confirmed })   // a Workbench questio
 toolResult(fields)                               // the checked constructor the others call
 severityOf(result) → 'ok' | 'warn' | 'failed'    // the step's status (the dock, the Outcome)
 ran(result)                                      // not unknown_tool, not skipped
-toolMessage(result, { budget, ref }) → { content, data } · compactToolMessage(content)
+toolMessage(result, { budget, ref }) → { content, data, unbudgeted? } · compactToolMessage(content)
 ```
 
 | `resultStatus` | When | The model reads |
@@ -1235,7 +1235,8 @@ toolMessage(result, { budget, ref }) → { content, data } · compactToolMessage
   any other question.
 - **The message.** `toolMessage(result)` is the only writer of the bytes the model reads: the
   ref (with no error), the error, the note, the checks, then the data fitted to the budget less
-  the rest, in that key order. The status and the choice are never sent.
+  the rest, in that key order. The status and the choice are never sent. A check marked `unbudgeted`
+  comes on top of the result's budget and of `turnCharBudget`; the mark is not sent.
   `compactToolMessage` shortens an earlier one to its ref, checks and headline numbers by reading
   its own JSON back. `src/__tests__/modelVisible/toolMessages.test.js` pins every message no other
   snapshot covers (a call that did not run, the questions, unreadable arguments, a throw, the time

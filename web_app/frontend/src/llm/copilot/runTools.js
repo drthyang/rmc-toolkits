@@ -8,6 +8,7 @@ import {
 import { MIN_TOTAL_DROP, TREND_MIN_ROWS, TREND_NOISE_FACTOR, chiSeries, judgeConvergence } from '../watchdog/heuristics';
 import { oneOf } from './dataShape';
 import { methodCheck } from './method';
+import { labelWarningChecks } from './tools';
 
 // Copilot tools over the run data this module already receives as props
 // (plotFiles, rValueFile, structure, symmetry, runSettings, pcaSites) — so
@@ -451,7 +452,10 @@ const grPeaksTool = (run, cardIds) => {
                 // means (shells.js averageStructureBonds; the user's rule,
                 // 2026-10-24): the window is cross-checked against it.
                 const average = averageShellCheck(shell, averageStructureBonds(run?.structure, a, b));
-                if (average) block.average_structure_d_A = average.bonds.map((r) => roundSig(r, 3));
+                if (average) {
+                    block.average_structure_d_A = average.bonds.map((r) => roundSig(r, 3));
+                    checks.push(...labelWarningChecks(run.structure));
+                }
                 data.first_shell = block;
                 if (average?.disagrees) {
                     // What to do about it is method (method.js): arm C's method 'off' reads the reading alone.
@@ -530,7 +534,7 @@ const grPeaksTool = (run, cardIds) => {
                         '.'));
                 }
             }
-            if (!checks.some((check) => check.level === 'warn')) {
+            if (!checks.some((check) => !check.unbudgeted && check.level === 'warn')) {
                 checks.push({
                     level: 'ok',
                     text: `First peak at ${roundSig(firstR, 4)} Å`

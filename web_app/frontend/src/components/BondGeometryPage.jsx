@@ -45,6 +45,7 @@ import { foldedCellNetwork } from '../bondNetwork';
 import useAngleHighlight from '../useAngleHighlight';
 import { rangeText } from '../angleHighlight';
 import useSiteCloud from '../useSiteCloud';
+import useLabelIssues from '../useLabelIssues';
 import { tripletInputsFromRequest, tripletRequestFromInputs } from '../workers/triplets';
 import { registerBondGeometry } from '../bondGeometryControl';
 import { markUnread } from '../modelFile';
@@ -916,6 +917,7 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
     useIssue('partials', sitesError || structureError ? null : partialsError, { source: 'Partial g(r)' });
     useIssue('triplets', resultError, { source: 'Compute' });
     useIssue('sites-atoms-skipped', sitesError ? null : sites?.parseWarning, { severity: 'warning', source: 'Atoms skipped' });
+    useLabelIssues('sites-labels', sitesError ? null : sites);
     useIssue('result-atoms-skipped', result?.parseWarning, { severity: 'warning', source: 'Atoms skipped' });
 
     return (

@@ -473,12 +473,16 @@ describe('buildRunTools', () => {
         const at = (el, p) => ({ el, frac: p.map((value) => value / 10) });
         const structureWith = (apex) => ({
             latticeVectors: [[L, 0, 0], [0, L, 0], [0, 0, L]], supercell: [2, 2, 2], elementCounts: { Cu: 200, F: 1000 },
+            labelWarnings: ['The labels do not fit.'],
             basis: [at('Cu', [5, 5, 5]), at('F', [6.93, 5, 5]), at('F', [3.07, 5, 5]), at('F', [5, 6.93, 5]), at('F', [5, 3.07, 5]), at('F', [5, 5, 5 + apex])]
         });
         const { find_gr_peaks: tool } = toolMap({ plotFiles: partials(2.4), structure: structureWith(2.4) });
         const { data, checks } = await tool.run({ pair: 'Cu-F' });
         expect(data.first_shell.window_A[1]).toBeLessThan(2.25);
         expect(data.first_shell.average_structure_d_A).toEqual([1.93, 2.4]);
+        // Its bond lengths are between the average sites, which come from the atom labels.
+        const saidOfLabels = (result) => result.checks.filter((check) => check.text === 'The labels do not fit.');
+        expect(saidOfLabels({ checks })).toEqual([{ level: 'warn', text: 'The labels do not fit.', unbudgeted: true }]);
         const warning = checks.find((check) => /average structure/.test(check.text));
         expect(warning.level).toBe('warn');
         expect(warning.text).toMatch(/^The average structure's Cu–F bonds \(1\.93–2\.4 Å between the site means, first_shell\.average_structure_d_A\) lie up to 0\.\d+ Å outside first_shell\.window_A \(1\.\d+–2\.\d+ Å\), more than the shell's width \(its first peak's FWHM, 0\.1\d* Å\): the configuration's first shell and the average structure's disagree; check the window before using it\.$/);
@@ -492,6 +496,7 @@ describe('buildRunTools', () => {
         // Without a basis, no cross-check.
         const bare = await toolMap({ plotFiles: partials(2.4), structure: { ...structureWith(2.4), basis: undefined } }).find_gr_peaks.run({ pair: 'Cu-F' });
         expect(bare.data.first_shell).not.toHaveProperty('average_structure_d_A');
+        expect(saidOfLabels(bare)).toEqual([]);
     });
 
     it('reads the run\'s first shell whatever r_max is, and fails only when the run has none', async () => {
