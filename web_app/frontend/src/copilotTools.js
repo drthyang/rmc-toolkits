@@ -1172,16 +1172,17 @@ const lessReading = ({ width, pattern }) => ({
             ? `, yet ${pattern}: a correlated shape distortion whose amplitude the independent-atom null already holds (split or disordered sites).`
             : ', and there is no correlated shape distortion on top.')
 });
+const nullSpread = ({ width, bar }) => `(${width.null} Å; change ${Math.round((width.change ?? 0) * 100)} %, z = ${width.z}; `
+    + `above chance only beyond ${bar.change * 100} % and z = ${round(bar.z, 3)})`;
 const patternReading = (context) => (context.less ? lessReading(context) : {
     level: 'ok',
-    text: `The edge spread (${context.width.obs} Å) matches the shuffle null ${SIZE_TEXT} (${context.width.null} Å; change `
-        + `${Math.round((context.width.change ?? 0) * 100)} %, z = ${context.width.z}), but the pattern does not: ${context.pattern}. A correlated shape `
-        + 'distortion whose amplitude the sites\' own displacements already hold.'
+    text: `The edge spread (${context.width.obs} Å) matches the shuffle null ${SIZE_TEXT} ${nullSpread(context)}, `
+        + `but the pattern does not: ${context.pattern}. A correlated shape distortion whose amplitude the sites' own displacements already hold.`
 });
-const noDistortion = ({ width, limit }) => ({
+const noDistortion = (context) => ({
     level: 'ok',
-    text: `No cluster shape distortion beyond independent atoms ${SIZE_TEXT}: the edge spread (${width.obs} Å) matches the shuffle null `
-        + `(${width.null} Å; change ${Math.round((width.change ?? 0) * 100)} %, z = ${width.z}; a distortion needs z ≥ ${limit}).`
+    text: `No cluster shape distortion beyond independent atoms ${SIZE_TEXT}: the edge spread (${context.width.obs} Å) matches the shuffle null `
+        + `${nullSpread(context)}.`
 });
 // A cluster with one edge (a dimer) has no edge spread: its shape reading, whatever `distorted` says.
 const singleEdgeReading = ({ kind, pattern }) => ({
@@ -1535,7 +1536,7 @@ export const summarizeClusters = (payload) => {
     const context = {
         element, lo, hi, payload, data, verdict, kind, pattern,
         width: data.local.ladder_width_A,
-        limit: round(verdict.distorted.evidence[0]?.bar.z, 3),
+        bar: verdict.distorted.evidence.find(({ statistic }) => statistic === 'ladderWidth').bar,
         breathing: data.local.breathing_sd_A,
         trig: data.local.tetrahedral_modes?.t2_trigonality,
         ideal: data.average_structure,

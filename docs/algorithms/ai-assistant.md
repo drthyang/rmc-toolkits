@@ -2228,11 +2228,11 @@ new renderer gave the same data and checks for every one.
 
 **The shared bar.** "Distorted" is true when any of $q$ one-sided questions says so: the ladder width
 (more than one edge), the trigonality up and down (tetrahedra), and each axis family. That is
-$q = 3$ for a pair, 7 for a triangle and 9 for a tetrahedron. Each is asked at
-$z_q = \sqrt{8 + 2\ln q}$ (3.19, 3.45, 3.52), where $q$ normal tails together stay near the 0.27 %
+$q = 3$ for a pair, 9 for a tetrahedron and 7 for any other cluster. Each is asked at
+$z_q = \sqrt{8 + 2\ln q}$ (3.19, 3.52, 3.45), where $q$ normal tails together stay near the 0.27 %
 of one two-sided test at 3. The other findings keep $z = 3$. In made-up boxes of independent atoms with
 27 to 1,000 clusters, the rule before (24 shuffles, $z = 3$) called 27 of 6,000 with pairs, 144 of
-6,000 with triangles and 246 of 6,300 with four-atom clusters distorted; this one 16, 56 and 28.
+6,000 with triangles and 246 of 6,300 with tetrahedra distorted; this one 16, 56 and 28.
 A limit: where the null has only about one cluster or fewer along a family, a few clusters there can
 reach the bar. Of 1,560 boxes whose tetrahedra all share one fixed distortion or none (64 to 512
 clusters), 9 were called distorted against the null (79 before), 8 of them for this reason.

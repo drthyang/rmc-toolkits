@@ -1126,7 +1126,7 @@ Atoms:
             .find((tool) => tool.name === 'analyze_clusters');
         const { data, checks, facts } = await triangles.run({ element: 'Mo', r_min: 2.4, r_max: 3.21 });
         expect(Math.abs(data.local.ladder_width_A.z)).toBeLessThan(3);
-        expect(checks.find((check) => check.level === 'ok').text).toMatch(/^No cluster shape distortion beyond independent atoms \(at each cluster's own size\).*; a distortion needs z ≥ 3\.45\)\.$/);
+        expect(checks.find((check) => check.level === 'ok').text).toMatch(/^No cluster shape distortion beyond independent atoms \(at each cluster's own size\).*; above chance only beyond 5 % and z = 3\.45\)\.$/);
         expect(checks.some((check) => /^The clusters breathe: their size \(mean edge\) fluctuates \d+ % more/.test(check.text))).toBe(true);
         expect(checks.some((check) => /LESS distorted|More clusters are/.test(check.text))).toBe(false);
         expect(facts.cluster).toMatchObject({ element: 'Mo', distorted: false, breathing: true, rigid: false, split: false });

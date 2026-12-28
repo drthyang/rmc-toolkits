@@ -126,7 +126,7 @@
   {
    "round": 1,
    "why": "tools",
-   "sent": "23307 characters, sha256 d28c8041e6f35056",
+   "sent": "23321 characters, sha256 fecf3b3dc3bd5f8b",
    "num_ctx": null
   }
  ],
@@ -154,7 +154,7 @@
     },
     {
      "level": "ok",
-     "text": "No cluster shape distortion beyond independent atoms (at each cluster's own size): the edge spread (0.104 Å) matches the shuffle null (0.106 Å; change -2 %, z = -0.93; a distortion needs z ≥ 3.45)."
+     "text": "No cluster shape distortion beyond independent atoms (at each cluster's own size): the edge spread (0.104 Å) matches the shuffle null (0.106 Å; change -2 %, z = -0.93; above chance only beyond 5 % and z = 3.45)."
     },
     {
      "level": "note",

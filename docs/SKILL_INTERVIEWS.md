@@ -187,8 +187,8 @@ code does not apply as entries marked "awaits the displacement-anisotropy code P
    answer leaves open.
 5. *Is `analyze_clusters`' axis-family test the one you would use?* Yes: its axis families
    against the shuffle null, at z ≥ 3 with the same sign in at least 3 independent runs (the bar
-   of §2, answer 6). **Landed:** the skill (step 7, the checklist); the lint binds z ≥ 3 to
-   `CLUSTER_Z` and lists the runs as no gate (every tool reads one run).
+   of §2, answer 6). **Landed:** the skill (step 7, the checklist); since 2026-12-28 the
+   skill leaves the limit on z to the tool; the lint lists the runs as no gate (every tool reads one run).
 6. *Per-axis kurtosis; a negative kurtosis?* A site is split only by the app's rule; a
    negative-kurtosis site that misses it is "flat-topped, not split". Quote a per-axis kurtosis
    only on resolved axes. **Landed:** the skill (step 1, the checklist) and its reference
