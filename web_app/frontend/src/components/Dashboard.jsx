@@ -153,8 +153,8 @@ const Dashboard = ({
     // than a running job takes to write its next log line.
     const modelReadRef = useRef(null);
     const [structureError, setStructureError] = useState(null);
-    // A previously read model is incomplete, unreadable or gone. A failed
-    // server re-read clears the summary but still leaves the model choice stale.
+    // A previously read model is incomplete, unreadable or gone. A failed server
+    // read of a new save clears the summary but still leaves the model choice stale.
     const [structureStale, setStructureStale] = useState(false);
     const structureRef = useRef(null);
     const [error, setError] = useState(null);

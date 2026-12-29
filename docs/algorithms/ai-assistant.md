@@ -406,13 +406,14 @@ one; then the block names it (`ladder_max_tolerance_A`).
   `atoms_past_halfway_share` (the share of atoms farther from their place than halfway to the next
   place of their element, 2 s.f.) and a `note` saying that every atom was laid on the nearest place of
   its element, that a pattern between the parts counts as displacement or as a mixed or partly empty
-  site, that from a share of 0.01 on some places hold atoms of their neighbours, so that their counts
-  and U are not reliable, and that the other blocks and every tool, `detect_symmetry` and
-  `measure_symmetry_lowering` included, use the file's cell. While the page still holds a sample of
+  site, that from a share of 0.01 on such atoms may be counted at a neighbouring place, so that counts
+  and U of close places are less certain, and that the other blocks and every tool, `detect_symmetry`
+  and `measure_symmetry_lowering` included, use the file's cell. While the page still holds a sample of
   the atoms, or where the cell cannot be folded, the block is the "not analysed" one, and its `note`
   says that the cell is not divided and why.
-  A place's site number (the sites question's `site_ref`) is that of a file site of the place's own
-  main element.
+  A place's site number (the sites question's `site_ref`) is the file's site that most of the place's
+  atoms of its main element come from: a site that holds the element, also where every site of the
+  place holds mostly another one.
 - `note` — present only for a structure the finder did **not analyse** (over the 2000-site cap or
   the 384-operation budget): the finder's `reason`, so the model reads why instead of a bare
   "not analysed". Since 0.6.0 `space_group` carries no `(No. N)` when the card shows a crystal class
