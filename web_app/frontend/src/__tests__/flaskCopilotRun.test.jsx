@@ -166,7 +166,7 @@ const logPayload = () => {
 const header = (key) => textOf(RMC6F).split('\n').find((line) => line.startsWith(key)).split(':')[1].trim().split(/\s+/);
 const ATOM_TYPES = header('Atom types present');
 const serverStructure = (dir = SERVER_DIR) => {
-    const { basis: _browserRows, elementCounts, atomIndices, ...model } = structureFromRmc6f({ path: serverPath(RMC6F, dir), text: textOf(RMC6F) });
+    const { basis: _browserRows, elementCounts, atomIndices, ...model } = structureFromRmc6f({ path: serverPath(RMC6F, dir), text: textOf(RMC6F) }, 1_000_000);
     return throughJson({
         ...model,
         elementCounts: Object.fromEntries(ATOM_TYPES.map((element) => [element, elementCounts[element]])),
@@ -353,7 +353,10 @@ describe('Flask mode: the Copilot gets the run a picked folder gives it', () => 
         expect(terms.segments).toEqual([1320, 510, 432]);
     }, 30_000);
 
+    const modelCalls = () => axios.get.mock.calls.filter(([url]) => url.endsWith('/api/structure'));
+
     it('one request per file and version, shared with the charts; none before the Copilot opens', async () => {
+        const before = modelCalls().length;
         await render({ wantAssistantData: false });
         await until(() => plotFileNames.every((name) => callsFor(name) === 1), 'the charts\' requests');
         // Only the charts on screen asked: the χ² panel starts collapsed.
@@ -374,14 +377,8 @@ describe('Flask mode: the Copilot gets the run a picked folder gives it', () => 
         expect(container.querySelector('[data-copilot-card="chi2-history"] .interactive-plot svg')).not.toBeNull();
         expect(LOGS.map(callsFor)).toEqual([1, 0, 0]);
 
-        // A cell repeat set on the Detected SG card (`everyAtom`): the model alone is asked for again, with every
-        // atom (no maxPoints); back at 1 × 1 × 1, with the sample.
-        const modelCalls = () => axios.get.mock.calls.filter(([url]) => url.endsWith('/api/structure')).map(([, { params }]) => params.maxPoints);
-        const before = modelCalls().length;
-        expect(modelCalls().at(-1)).toBe(100);
-        await render({ everyAtom: true });
-        await render({ everyAtom: false });
-        expect(modelCalls().slice(before)).toEqual([undefined, 100]);
+        expect(modelCalls().slice(before).map(([, { params }]) => params)).toEqual([{ dir: SERVER_DIR }]);
+        expect(published.structure.points).toHaveLength(published.structure.totalAtoms);
         expect([...plotFileNames.map(callsFor), ...LOGS.map(callsFor)]).toEqual([...plotFileNames.map(() => 1), 1, 0, 0]);
     });
 
@@ -392,28 +389,46 @@ describe('Flask mode: the Copilot gets the run a picked folder gives it', () => 
         ['fails, and a log has grown by the next Load', fail, 'log'],
         ['comes back short', short, null],
         ['comes back short, and the next Load\'s read fails', short, 'fail']
-    ])('a cell repeat set, and the read of every atom %s: the model stays with its cards, marked, and a Load asks again', async (name, spoil, then) => {
+    ])('a re-read of the displayed save %s: the model stays with its cards, marked, and a Load asks again', async (name, spoil, then) => {
         await render();
         await until(() => published?.structure, 'the model');
-        const sample = published.structure;
-        const asked = () => axios.get.mock.calls.filter(([url]) => url.endsWith('/api/structure')).length;
+        const previous = published.structure;
+        // App asks for the configuration again while the listing still names the same save.
+        const refresh = (loadRequest = 0) => render({ dataEpoch: 1, loadRequest });
         spoil();
-        await render({ everyAtom: true });
+        await refresh();
         const marked = () => [container.querySelector('[data-copilot-card="detected-sg"]') !== null, container.textContent.includes('previous read')];
-        expect([published.structure === sample, marked()]).toEqual([true, [true, true]]);
+        expect([published.structure === previous, marked()]).toEqual([true, [true, true]]);
         let load = 1;
         if (then === 'fail') {
             fail();
-            await render({ everyAtom: true, loadRequest: load++ });
-            expect([published.structure === sample, marked()]).toEqual([true, [true, true]]);
+            await refresh(load++);
+            expect([published.structure === previous, marked()]).toEqual([true, [true, true]]);
         }
         // A Load of the same folder, no new save in it: the model is asked for again, and now it comes whole.
         serveFolder();
         if (then === 'log') state.listings[SERVER_DIR] = listing(SERVER_DIR, { [LOGS[2]]: TIME / 1000 + 60 });
-        const before = asked();
-        await render({ everyAtom: true, loadRequest: load });
-        expect(asked() - before).toBe(1);
-        expect([published.structure === sample, marked()]).toEqual([false, [true, false]]);
+        const before = modelCalls().length;
+        await refresh(load);
+        expect(modelCalls()).toHaveLength(before + 1);
+        expect([published.structure === previous, marked()]).toEqual([false, [true, false]]);
+    });
+
+    it('a retry after a failed read gets another file from the same listing: keep the model and warn', async () => {
+        const other = serverPath('other.rmc6f');
+        state.listings[SERVER_DIR].push({ type: 'file', name: 'other.rmc6f', path: other, size: 123, modelSave: 'other' });
+        const onMismatch = vi.fn();
+        await render({ onMismatch });
+        await until(() => published?.structure, 'the model');
+        const previous = published.structure;
+        fail();
+        await render({ dataEpoch: 1, onMismatch });
+        expect(container.textContent).toContain('previous read');
+        state.structures[SERVER_DIR] = { ...previous, source: other, modelSave: 'other' };
+        await render({ dataEpoch: 1, loadRequest: 1, onMismatch });
+        expect(onMismatch).toHaveBeenCalledTimes(1);
+        expect(published.structure).toBe(previous);
+        expect(container.textContent).toContain('previous read');
     });
 
     it('Live Data: only the files whose version moved are asked again', async () => {

@@ -37,11 +37,11 @@
 - A cell with more than 2000 average sites is not folded. No division is declined for the time it
   takes: repeats that do not fit a large box can hold the page for some seconds (up to 7 s for
   266 000 atoms on 200 sites).
-- The Dashboard reads every atom of its model only while a repeat is set. Until they are there the
-  card says how many atoms are read and shows no group; it always folds the file the page shows. If
-  that read fails or comes back short the model on the page stays, marked as a previous read; a
-  server folder is asked again by the next Load, a picked folder by the next save of the model. The repeats are kept across pages and Live Data saves and return to
-  1 × 1 × 1 when another run opens.
+- Setting a repeat reads nothing again: the Dashboard always holds every atom of its model, up to
+  1 000 000. With a repeat set on a larger model the card says how many atoms are read and shows no
+  group.
+  The repeats are kept across pages and Live Data saves and return to 1 × 1 × 1 when another run
+  opens.
 - The AI Copilot's symmetry context follows the card and names the division. Model information,
   every other page, the rest of the context and every Copilot tool, `detect_symmetry` and
   `measure_symmetry_lowering` included, keep the file's cell.

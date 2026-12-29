@@ -7,7 +7,6 @@ import API_BASE_URL from '../api';
 import {
     chartedRValueFile,
     configurationSignature,
-    DASHBOARD_MAX_POINTS,
     dashboardPlotFiles,
     fileSignature,
     hasModelFile,
@@ -123,22 +122,17 @@ const ServerWatchdog = ({ file, version, attempt }) => {
 // page asks for its own where App has none, and for its polls.
 // `onServerRead(directory, files, path)` tells App which model the server read
 // for a listing. No path means a refusal and null files mean a failed listing
-// on Load. Setting a cell repeat on the Detected SG card (`everyAtom`) reads
-// every atom. Clearing it reads the sample again.
+// on Load.
 const Dashboard = ({
     directory, localRun, watchFiles = false, wantAssistantData = false, onRunChange, cardMarks = NO_MARKS, dataEpoch = 0,
-    loadRequest = 0, listing = null, onServerRead, everyAtom = false, acceptsSave, onMismatch
+    loadRequest = 0, listing = null, onServerRead, acceptsSave, onMismatch
 }) => {
-    const maxPoints = everyAtom ? undefined : DASHBOARD_MAX_POINTS;
-    // A picked folder's read follows it by the effect of localRun, a server folder's by the effect of dataEpoch.
-    const localMaxPoints = localRun ? maxPoints : null;
-    const maxPointsRef = useRef(maxPoints);
+    const [readStructure, setStructure] = useState(null);
     const [files, setFiles] = useState(NO_LISTING);
     // On a folder change the previous listing can render once before it clears.
     const [listedDirectory, setListedDirectory] = useState(null);
     const [listedRunId, setListedRunId] = useState(null);
     const [metadata, setMetadata] = useState({});
-    const [readStructure, setStructure] = useState(null);
     // A picked folder's model can become another run's under Live Data. The
     // one read before is then not the open model's: no page part and no
     // Copilot prop pairs it with the new run's files, while the new one is read
@@ -146,9 +140,9 @@ const Dashboard = ({
     // keeps the last one read, under its own path.)
     const openModelPath = localRun?.structureFile?.path ?? null;
     const structure = openModelPath && readStructure && readStructure.source !== openModelPath ? null : readStructure;
-    // The read of a .rmc6f entry (path, modified, size) last made to the end: { file, maxPoints }.
+    // The last .rmc6f entry (path, modified, size) read to the end.
     const readModelRef = useRef(null);
-    // The browser read of a .rmc6f under way: { worker, file, maxPoints }. It runs on while
+    // The browser read of a .rmc6f under way: { worker, file }. It runs on while
     // the folder changes beside that file: a large model takes longer to read
     // than a running job takes to write its next log line.
     const modelReadRef = useRef(null);
@@ -233,27 +227,27 @@ const Dashboard = ({
     // the Copilot's structure, symmetry and symmetry tools. A silent (Live
     // Data) re-read that lands mid-write keeps the previous complete model
     // instead of flashing a short count; a failed re-read of the save on screen
-    // (a cell repeat, a retry) keeps it too. Both are marked and asked for again.
+    // keeps it too. Both are marked and asked for again.
     const loadServerStructure = useCallback(async ({ silent = false } = {}) => {
-        structureRequestRef.current += 1;
-        const request = structureRequestRef.current;
+        const request = ++structureRequestRef.current;
         const listed = filesRef.current;
         const version = modelVersion(listed);
         const isReread = silent && modelVersionRef.current === version;
         if (!isReread) modelVersionRef.current = null;
         try {
             const structureResponse = await axios.get(`${API_BASE_URL}/api/structure`, {
-                params: { dir: directory || '.', maxPoints: maxPointsRef.current }
+                params: { dir: directory || '.' }
             });
             if (request !== structureRequestRef.current) return undefined;
             // A cut-off body arrives as a raw string.
             if (!structureResponse.data?.source) throw new Error('not a structure');
-            // The server can choose another candidate in this listing, but a later save waits for Load.
+            const sameSource = structureRef.current?.source === structureResponse.data.source;
             const file = listed.find((entry) => entry.path === structureResponse.data.source);
             const changed = file ? !matchesSave(file.modelSave, structureResponse.data)
                 : listed.some((entry) => entry.modelSave) || loadRef.current.acceptsSave?.(structureResponse.data) === false;
-            if (changed) return loadRef.current.onMismatch?.();
-            const isKept = silent && structureRef.current?.source === structureResponse.data.source && isIncompleteStructure(structureResponse.data);
+            // A retry can return a different model whose own save also matches this listing.
+            if (changed || (isReread && structureRef.current && !sameSource)) return loadRef.current.onMismatch?.();
+            const isKept = silent && sameSource && isIncompleteStructure(structureResponse.data);
             failedRef.current = { ...failedRef.current, structure: isKept };
             if (!isKept) setStructure(structureResponse.data);
             setStructureStale(isKept);
@@ -347,15 +341,14 @@ const Dashboard = ({
     // analysis pages and the Copilot's Flask analyses read. The plots follow the
     // same Loads and polls (checkFolder below).
     useEffect(() => {
-        if (epochRef.current === dataEpoch && maxPointsRef.current === maxPoints) return;
+        if (epochRef.current === dataEpoch) return;
         epochRef.current = dataEpoch;
-        maxPointsRef.current = maxPoints;
         if (localRun || isStaticMode()) return;
         // Read for App's listing, which this page may not have yet.
         if (!loadRef.current.listing && signatureRef.current === null) return;
         filesRef.current = loadRef.current.listing ?? filesRef.current;
         loadServerStructure({ silent: true });
-    }, [dataEpoch, maxPoints, localRun, loadServerStructure]);
+    }, [dataEpoch, localRun, loadServerStructure]);
 
     const stopModelRead = useCallback(() => {
         modelReadRef.current?.worker.terminate();
@@ -429,24 +422,23 @@ const Dashboard = ({
             // read (another run's, a new save, or a failed read), and keep the current summary
             // of the same model visible until the new one is ready (no flash to empty).
             const openModel = localRun.structureFile;
-            const isRead = (read) => isSameSave(read?.file, openModel) && read.maxPoints === localMaxPoints;
-            if (!sameRun || !isRead(modelReadRef.current)) stopModelRead();
+            if (!sameRun || !isSameSave(modelReadRef.current?.file, openModel)) stopModelRead();
             if (!openModel) {
                 // Gone, or being replaced: the last one read stays, marked as such.
                 setStructureStale(true);
                 setStructureError(localRun.structureError || 'No model structure detected');
-            } else if (isRead(readModelRef.current)) {
+            } else if (isSameSave(readModelRef.current, openModel)) {
                 setStructureStale(false);
                 setStructureError(null);
             } else if (!modelReadRef.current) {
-                if (sameRun && readModelRef.current?.file.path !== openModel.path) {
+                if (sameRun && readModelRef.current?.path !== openModel.path) {
                     setStructureStale(false);
                     setStructureError(STRUCTURE_LOADING);
                 }
                 const worker = new Worker(new URL('../workers/localStructureWorker.js', import.meta.url), {
                     type: 'module'
                 });
-                const read = { worker, file: openModel, maxPoints: localMaxPoints };
+                const read = { worker, file: openModel };
                 modelReadRef.current = read;
                 // One answer per read, unless a newer one took its place. A model of
                 // this run already on screen stays when the new read is no better,
@@ -460,12 +452,12 @@ const Dashboard = ({
                     setStructureStale(isKept);
                     setStructureError(failure || null);
                     if (isKept) return;
-                    readModelRef.current = read;
+                    readModelRef.current = openModel;
                     setStructure(result);
                 };
                 worker.onmessage = (event) => settle(event.data.result, event.data.error);
                 worker.onerror = () => settle(null, 'Structure parser failed');
-                worker.postMessage({ id: 1, file: openModel, maxPoints: localMaxPoints });
+                worker.postMessage({ id: 1, file: openModel });
             }
 
             return () => { cancelled = true; };
@@ -491,7 +483,7 @@ const Dashboard = ({
         setLoading(false);
         setHiddenPlotPaths(new Set());
         return undefined;
-    }, [directory, loadServerDashboard, localRun, localMaxPoints, stopModelRead]);
+    }, [directory, loadServerDashboard, localRun, stopModelRead]);
 
     useEffect(() => {
         // Reset view state only when the folder changes, not on each Live Data refresh

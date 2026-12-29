@@ -8,6 +8,34 @@
 import { averageSites } from './browserData.js';
 import { MAX_SYMMETRY_SITES, conventionalCell } from './symmetryModel.js';
 
+const sharedSite = site => Object.keys(site.elementCounts ?? {}).length > 1;
+export function sharedKinds(model) {
+  const kinds = model.basis.filter(sharedSite).flatMap(site => Object.keys(site.elementCounts));
+  return [...new Set(kinds)].sort((a, b) => (a === 'Va') - (b === 'Va'));
+}
+
+function siteAtoms(points, places) {
+  const own = new Map(places.flatMap(place => place.sites.map(site => [site.referenceNumber, place])));
+  return points.map(p => ({
+    element: p.element, coords: [p.boxX, p.boxY, p.boxZ], site: p.referenceNumber, place: own.get(p.referenceNumber)
+  }));
+}
+
+// Keep the fold's final place and image. Two places can have the same file number.
+export function onlyKind(model, kind) {
+  const { basis, supercell, latticeVectors } = model;
+  const selectedAtoms = (model.atoms ?? model.points).filter(atom => atom.element === kind);
+  const atoms = model.atoms ? selectedAtoms : siteAtoms(selectedAtoms, basis.map((site, index) => ({ sites: [site], index })));
+  const rows = averageSites(basis, atoms, supercell, latticeVectors, atom => atom.place?.index);
+  const selected = rows.map((row, i) => {
+    if (!row.count || !sharedSite(basis[i])) return basis[i];
+    // Count explicit vacancies as a species so their shares can differ.
+    const el = kind === 'Va' ? 'explicit Va' : kind;
+    return { ...row, frac: row.mean.map(wrap), el, elementCounts: { [el]: row.count } };
+  });
+  return { ...model, basis: selected };
+}
+
 /** The cell as the file gives it, the range of a repeat along one axis, and whether any is set. */
 export const NO_FOLD = Object.freeze([1, 1, 1]);
 export const FOLD_RANGE = Object.freeze([1, 8]);
@@ -95,8 +123,7 @@ export function foldStructure(model, cells = NO_FOLD) {
   }
 
   // Each atom starts at the place of its own site.
-  const own = new Map(places.flatMap((place) => place.sites.map((site) => [site.referenceNumber, place])));
-  const atoms = model.points.map((p) => ({ element: p.element, coords: [p.boxX, p.boxY, p.boxZ], site: p.referenceNumber, place: own.get(p.referenceNumber) }));
+  const atoms = siteAtoms(model.points, places);
   let basis;
   for (let pass = 0; pass < PASSES; pass++) {
     // Half the way from each place to the next place that shares an element with it.
@@ -119,11 +146,11 @@ export function foldStructure(model, cells = NO_FOLD) {
     });
     basis = rows.filter((row) => row.count);
     places = places.filter((place) => rows[place.index].count);
-    places.forEach((place, k) => Object.assign(place, { frac: basis[k].mean.map(wrap), row: basis[k], from: new Map() }));
+    places.forEach((place, k) => Object.assign(place, { index: k, frac: basis[k].mean.map(wrap), row: basis[k], from: new Map() }));
   }
   // A place is numbered by the site of the file that most atoms of its main element come `from` (the lowest number among equals).
   for (const { place, element, site } of atoms) if (place?.row.el === element) place.from.set(site, (place.from.get(site) ?? 0) + 1);
   basis.forEach((row, k) => { row.referenceNumber = [...places[k].from].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0][0]; });
   const far = atoms.filter((atom) => atom.length > atom.place?.halfway);
-  return { source, totalAtoms, latticeVectors, supercell, basis, fold: { cells, farShare: far.length / atoms.length, joinedA: Math.max(...places.map((place) => place.joined)) } };
+  return { source, totalAtoms, latticeVectors, supercell, basis, atoms, fold: { cells, farShare: far.length / atoms.length, joinedA: Math.max(...places.map((place) => place.joined)) } };
 }
