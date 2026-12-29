@@ -4351,8 +4351,8 @@ nearest translation through $A$), the products define an integer 2-cocycle and i
 $$n(g,h) = \operatorname{round}\!\big(\mathbf t_g + R_g\mathbf t_h - \mathbf t_{gh}\big),\qquad
 \mathbf s_g = \frac1{|G|}\sum_h n(g,h).$$
 
-$\mathbf s$ satisfies $\mathbf s_g + R_g\mathbf s_h - \mathbf s_{gh} = n(g,h)$ **exactly** when the products $gh$ are those of a group (which is
-tested below): it is an exact
+$\mathbf s$ satisfies $\mathbf s_g + R_g\mathbf s_h - \mathbf s_{gh} = n(g,h)$ **exactly** when the products $gh$ are those of a group (the closure is
+tested on the averaged operations, below): it is an exact
 group modulo the lattice, with denominators that divide $|G|$. The detected translations differ from it by
 a coboundary plus noise, $\mathbf t_g - \mathbf s_g \approx (R_g - I)\,\mathbf o$, and summing over the
 group gives $\mathbf o = -\frac1{|G|}\sum_g(\mathbf t_g - \mathbf s_g)$ (the fixed-subspace part of the

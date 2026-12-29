@@ -371,7 +371,7 @@ const translationKey = (t) => t.map(v => Math.round(wrap01(v) * 1e6) % 1e6).join
  * How many operations a pass at `tol` would have to examine, estimated cheaply before
  * it runs: the lattice rotations admitted at `tol` (Step 7) times the pure translations
  * {I|t} of the structure at `tol` (Steps 8–9 for the identity alone). Every rotation that
- * holds does so with each pure translation, so this bounds the candidate set, and the
+ * holds does so with each pure translation, so this estimates the candidate set, and the
  * closure walk and naming scale with it. A correctly declared cell has at most 48 × 4 =
  * 192 (F centring); far more means the cell is a supercell of the structure's repeat
  * unit. Counting stops once rotations × translations exceeds `limit` (then `exceeds` is
@@ -816,7 +816,7 @@ function fillingWalk(A, basis, limit, pass, latticeTol, N, allow = null) {
     }
   }
   // Looser never means fewer operations, and only an exact group is a rung: else the rung
-  // before stays. The first rung's operations fit exactly (residual 0): a group as it is.
+  // before stays. The first rung's operations fit to round-off: a group as it is, not tested.
   for (let i = 1; i < out.length; i++) {
     if (out[i].members.length < out[i - 1].members.length || !out[i].from.exact(out[i].members)) {
       out[i] = { ...out[i], members: out[i - 1].members, from: out[i - 1].from };

@@ -3,7 +3,7 @@
 - At a loose tolerance in a small cell the card, its ladder and the AI Copilot's tolerance question
   could name a space group whose operations fit together only roughly. Its CIF was then refused
   ("do not form a closed group"): a cubic cell of 4 Å with three atoms read `P4_322` from 0.81 Å
-  with a Max. tolerance of 1.25 Å. Every rung is now put to the test the CIF export uses. A set that
+  with a Max. tolerance of 1.25 Å. Every rung after the first, whose operations fit to round-off, is now put to the test the CIF export uses. A set that
   fails is not shown, and the group before it stays up to the next one or the limit.
 - In 800 random cells of one element (2 to 5 atoms, edges of 3.5 to 5.5 Å), 48 gave such a set a full space group name
   with the default limit of 1 Å (9 at 0.8 Å, 96 at 1.25 Å, 158 at 1.5 Å). None does now, and no rung
