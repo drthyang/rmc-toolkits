@@ -725,20 +725,20 @@ describe('Copilot summarizers', () => {
     });
 
     it('compute_bond_angles reads angles and spreads from the values, whatever bin width the page is given', async () => {
-        // Invented octahedra, 4 × 4 × 4 cells of 4 Å (bonds of 2 Å): perfect, and every atom moved by about `amplitude` Å.
+        // Invented octahedra, 3 × 3 × 3 cells of 3.905 Å: perfect, and every atom moved by about `amplitude` Å.
         const octahedra = async (amplitude, options) => {
             const fractional = [];
             const labels = [];
-            for (let n = 0; n < 256; n += 1) {
-                const cell = [n >> 2 & 3, n >> 4 & 3, n >> 6];
+            for (let n = 0; n < 108; n += 1) {
+                const cell = [Math.floor(n / 4) % 3, Math.floor(n / 12) % 3, Math.floor(n / 36)];
                 fractional.push(cell.map((value, axis) => (
-                    (value + (n % 4 === axis + 1 ? 0.5 : 0)) / 4 + amplitude / 16 * Math.sin(12.9898 * (3 * n + axis + 1)))));
+                    (value + (n % 4 === axis + 1 ? 0.5 : 0)) / 3 + amplitude / 11.715 * Math.sin(12.9898 * (3 * n + axis + 1)))));
                 labels.push(n % 4 ? 'O' : 'Nb');
             }
             const built = buildCopilotTools({
                 structure, elements: ['Nb', 'O'],
                 request: (_, { end1, apex, end2, r12Min, r12Max, binWidth }) => bondAngleSummary(fractional, labels,
-                    [[16, 0, 0], [0, 16, 0], [0, 0, 16]], { triplet: [end1, apex, end2], bond12: [r12Min, r12Max], binWidth })
+                    [[11.715, 0, 0], [0, 11.715, 0], [0, 0, 11.715]], { triplet: [end1, apex, end2], bond12: [r12Min, r12Max], binWidth })
             });
             return (await built.find((tool) => tool.name === 'compute_bond_angles')
                 .run({ end1: 'O', apex: 'Nb', end2: 'O', r12_min: 1.3, r12_max: 2.7, ...options })).data;
@@ -746,7 +746,7 @@ describe('Copilot summarizers', () => {
         const perfect = await octahedra(0);
         // Every angle is 90 or 180°; read from 1° bins, so within half a degree. Equal bonds have no spread.
         expect(perfect.modes.map((mode) => [mode.angle_deg, mode.share])).toEqual([[90.5, 0.8], [179.5, 0.2]]);
-        expect(perfect.bond_ab).toEqual({ mean_A: 2, unique_bonds: 384, sd_A: 0 });
+        expect(perfect.bond_ab).toEqual({ mean_A: 1.952, unique_bonds: 162, sd_A: 0 });
         const moved = await octahedra(0.05);
         expect(moved.modes[0].share).toBeCloseTo(0.8, 1);
         expect(Math.abs(moved.modes[0].angle_deg - 90)).toBeLessThan(1);

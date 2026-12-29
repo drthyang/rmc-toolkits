@@ -582,20 +582,19 @@ const angleModes = (centers, counts, total, maxModes = 3) => {
         return sum / n;
     });
     const peaks = [];
+    let start = 0;
     for (let i = 0; i < smooth.length; i += 1) {
         const left = i > 0 ? smooth[i - 1] : -Infinity;
         const right = i < smooth.length - 1 ? smooth[i + 1] : -Infinity;
-        if (smooth[i] > 0 && smooth[i] >= left && smooth[i] > right) peaks.push(i);
+        if (smooth[i] !== left) start = i;
+        // The middle of a flat top: perfect angles fill one bin, five bins of the running mean.
+        if (smooth[i] > 0 && smooth[i] >= left && smooth[i] > right) peaks.push(Math.ceil((start + i) / 2));
     }
     return peaks
         .sort((a, b) => smooth[b] - smooth[a])
         .slice(0, maxModes)
         .map((index) => {
-            // The mean of the smoothed bins: perfect angles fill one bin, a plateau of five here.
-            let sum = 0;
-            let n = 0;
-            for (let j = Math.max(0, index - 2); j <= Math.min(counts.length - 1, index + 2); j += 1) { sum += counts[j] * centers[j]; n += counts[j]; }
-            const angle = sum / n;
+            const angle = centers[index];
             let inside = 0;
             centers.forEach((center, j) => { if (Math.abs(center - angle) <= 7.5) inside += counts[j]; });
             return { angle_deg: roundFixed(angle, 1), share: round(inside / total, 2) };
@@ -659,7 +658,7 @@ const polyhedronReference = (centers, counts, total, meanCoordination) => {
 const lengthSummary = (lengths) => lengths && {
     mean_A: round(lengths.meanLength, 4),
     unique_bonds: lengths.uniqueBonds,
-    ...(lengths.count > 1 ? { sd_A: round(lengths.stdLength, 2) } : {})
+    ...(lengths.count > 1 ? { sd_A: round(roundFixed(lengths.stdLength, 6), 2) } : {})
 };
 
 const BOND_LENGTHS = oneOf({ mean_A: 'number|null', unique_bonds: 'number', 'sd_A?': 'number|null' }, 'null');
