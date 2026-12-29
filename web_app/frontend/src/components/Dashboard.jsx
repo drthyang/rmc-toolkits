@@ -228,11 +228,13 @@ const Dashboard = ({
     // browser's structureFromRmc6f gives a picked folder) and, published below,
     // the Copilot's structure, symmetry and symmetry tools. A silent (Live
     // Data) re-read that lands mid-write keeps the previous complete model
-    // instead of flashing a short count.
+    // instead of flashing a short count; a failed re-read of the save on screen
+    // (a cell repeat, a retry) keeps it too. Both are marked and asked for again.
     const loadServerStructure = useCallback(async ({ silent = false } = {}) => {
         structureRequestRef.current += 1;
         const request = structureRequestRef.current;
         const version = modelVersion(filesRef.current);
+        const isReread = silent && modelVersionRef.current === version;
         modelVersionRef.current = null;
         try {
             const structureResponse = await axios.get(`${API_BASE_URL}/api/structure`, {
@@ -241,14 +243,10 @@ const Dashboard = ({
             if (request !== structureRequestRef.current) return undefined;
             // A cut-off body arrives as a raw string.
             if (!structureResponse.data?.source) throw new Error('not a structure');
-            failedRef.current = { ...failedRef.current, structure: false };
-            if (silent && structureRef.current?.source === structureResponse.data.source
-                && isIncompleteStructure(structureResponse.data)) {
-                setStructureStale(true);
-            } else {
-                setStructure(structureResponse.data);
-                setStructureStale(false);
-            }
+            const isKept = silent && structureRef.current?.source === structureResponse.data.source && isIncompleteStructure(structureResponse.data);
+            failedRef.current = { ...failedRef.current, structure: isKept };
+            if (!isKept) setStructure(structureResponse.data);
+            setStructureStale(isKept);
             setStructureError(null);
             // Which files the server read is known only if none of another version was listed meanwhile.
             if (version !== modelVersion(filesRef.current)) return undefined;
@@ -256,7 +254,8 @@ const Dashboard = ({
             return tellApp(structureResponse.data.source);
         } catch (structureErr) {
             if (request !== structureRequestRef.current) return undefined;
-            setStructure(null);
+            if (isReread) modelVersionRef.current = version;
+            else setStructure(null);
             const hadModel = Boolean(structureRef.current);
             setStructureStale((stale) => silent && hasModelFile(filesRef.current) && (stale || hadModel));
             failedRef.current = { ...failedRef.current, structure: mayRecover(structureErr) && hasModelFile(filesRef.current) };
@@ -343,11 +342,12 @@ const Dashboard = ({
         if (epochRef.current === dataEpoch && maxPointsRef.current === maxPoints) return;
         epochRef.current = dataEpoch;
         maxPointsRef.current = maxPoints;
-        if (localRun || isStaticMode()) return;
+        // Not for a folder that opens now: its load reads the model.
+        if (localRun || isStaticMode() || loadedRef.current.directory !== directory) return;
         // Read for App's listing, which this page may not have yet.
         filesRef.current = listingRef.current ?? filesRef.current;
         loadServerStructure({ silent: true });
-    }, [dataEpoch, maxPoints, localRun, loadServerStructure]);
+    }, [dataEpoch, maxPoints, localRun, directory, loadServerStructure]);
 
     const stopModelRead = useCallback(() => {
         modelReadRef.current?.worker.terminate();

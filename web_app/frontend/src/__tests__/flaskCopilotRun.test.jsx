@@ -385,6 +385,27 @@ describe('Flask mode: the Copilot gets the run a picked folder gives it', () => 
         expect([...plotFileNames.map(callsFor), ...LOGS.map(callsFor)]).toEqual([...plotFileNames.map(() => 1), 1, 0, 0]);
     });
 
+    it.each([
+        ['fails', () => { state.structures[SERVER_DIR] = null; }],
+        ['comes back short', () => { state.structures[SERVER_DIR] = { ...serverStructure(SERVER_DIR), parseReport: { declaredAtoms: 1e6, parsedAtoms: 9 } }; }]
+    ])('a cell repeat set, and the read of every atom %s: the model stays with its cards, marked, and a Load asks again', async (name, spoil) => {
+        await render();
+        await until(() => published?.structure, 'the model');
+        const sample = published.structure;
+        const asked = () => axios.get.mock.calls.filter(([url]) => url.endsWith('/api/structure')).length;
+        spoil();
+        await render({ everyAtom: true });
+        expect(published.structure).toBe(sample);
+        const marked = () => [container.querySelector('[data-copilot-card="detected-sg"]') !== null, container.textContent.includes('previous read')];
+        expect(marked()).toEqual([true, true]);
+        // A Load of the same folder, nothing new in it: the model is asked for again, and now it comes whole.
+        serveFolder();
+        const before = asked();
+        await render({ everyAtom: true, loadRequest: 1 });
+        expect(asked() - before).toBe(1);
+        expect([published.structure === sample, marked()]).toEqual([false, [true, false]]);
+    });
+
     it('Live Data: only the files whose version moved are asked again', async () => {
         vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
         await render({ watchFiles: true });
@@ -430,6 +451,14 @@ describe('Flask mode: the Copilot gets the run a picked folder gives it', () => 
         await act(async () => { state.held.splice(0).forEach((answer) => answer()); });
         await until(() => allFetched(published), 'the other folder\'s plot data');
         expect(published.files.every((file) => file.path.startsWith(OTHER))).toBe(true);
+
+        // A folder that opens as the cell repeats return to 1 × 1 × 1 (another run): its model is asked for once.
+        const models = () => axios.get.mock.calls.filter(([url, { params }]) => url.endsWith('/api/structure') && params.dir === SERVER_DIR).length;
+        await render({ directory: OTHER, everyAtom: true });
+        const before = models();
+        await render({ directory: SERVER_DIR, everyAtom: false });
+        await until(() => published?.structure?.source?.startsWith(SERVER_DIR), 'the first folder\'s model');
+        expect(models() - before).toBe(1);
     });
 
     it('a request that fails is in the Problems section and in the run as a parseError', async () => {
