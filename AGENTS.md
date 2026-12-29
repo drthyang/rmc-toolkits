@@ -82,7 +82,7 @@ web_app/frontend/src/
   grRibbon.js                    which σ an xPDF plot draws (the file's own `sigma`, else the propagated one, the other a toggle), its caption, ? help lines and Problems rows; components/GrRibbon.jsx draws the caption (CardNote + InfoBadge) and the σ toggle
   plotDomain.js                  one-pass axis domains, null-tolerant hover search (nearestFiniteIndex), plot payload checks
   plotDataCache.js               Flask mode's /api/plot/data, one request per file and version (refreshKey), shared by InteractivePlot and the run the Dashboard publishes for the Copilot; masked points (JSON null) back to NaN; a failure is not kept
-  symmetry.js                    browser-only space-group finder: strain-tested lattice rotations, least-squares-refined operations, closure walk, tolerance ladder, orbits
+  symmetry.js                    browser-only space-group finder: strain-tested lattice rotations, least-squares-refined operations, closure walk whose rungs are exact groups (exactGroup, the CIF export's test too), tolerance ladder, orbits
   spaceGroupSymbol.js / spaceGroupTable.js   H-M symbol, standard-setting search, centring from the full translation lattice, 230-group table
   wyckoff.js / wyckoffTable.js   Wyckoff letters (1731 ITA positions) read in the naming cell
   siteFillings.js                real-element partners (Va-only sites pair together), orbitIndices, fillingsEqual (homogeneity test combining Va and missing copies, 3σ shared across testable orbits), pairRules (which sites a search may pair), forbidsPairs (whether a rule leaves out any pair), namedDifference (whether the note is shown, and the kind and two shares it names), fillingSubgroup (closed extensions on the position walk's product table). symmetry.js fillingWalk applies it once per distinct group for both ladder and headline, with a second search without clearly unequal pairs from the first failing group on
@@ -91,7 +91,7 @@ web_app/frontend/src/
   siteFillingText.js             all filling notes and templates for the card, help, CIF and Copilot, including the detect_symmetry description and method anchor
   symmetryModel.js               structure → finder glue, unit-cell count, pooled orbit fillings and optional position-only group, 2000-site cap (`MAX_SYMMETRY_SITES`; a server folder's `basisOmitted` count gives the same 'not analysed' description) and 384-operation budget, orbitLabel(); analyseSymmetry() exposes the operations, orbits and naming cell
   siteLabels.js / useLabelIssues.js   the browser's copy of site_labels.py (`labelWarnings`), and the hook that lists them in a page's Problems section ("Atom labels")
-  averageStructure.js            symmetry-averaged structure of a picked group (no Python counterpart): exactGroup (2-cocycle average → exact operations), chooseOrigin (smallest shift putting the operations on the 1/48 grid), averageOrbit (orbit-averaged mean + pooled covariance, stabilizer-projected), symmetryAveragedStructure (standard cell, point-group-averaged metric, U_ij, occupancies); refuses a set that is not an exact closed group (exactGroup) and a file whose atoms per cell differ from the box's on any orbit or element (atomCountErrors)
+  averageStructure.js            symmetry-averaged structure of a picked group (no Python counterpart): the exact operations of symmetry.js exactGroup (2-cocycle average), chooseOrigin (smallest shift putting the operations on the 1/48 grid), averageOrbit (orbit-averaged mean + pooled covariance, stabilizer-projected), symmetryAveragedStructure (standard cell, point-group-averaged metric, U_ij, occupancies); refuses a set that is not an exact closed group (exactGroup) and a file whose atoms per cell differ from the box's on any orbit or element (atomCountErrors)
   cifWriter.js                   CIF 1.1 text of that structure (ASCII; H–M spelling, symop triplets, atom_site + aniso loops, provenance header: an "average-structure model of an RMC configuration", never refined — the local-symmetry interview, 2026-10-24)
   itaOperations.js               the 230 groups' operations in their ITA standard settings (Wyckoff table's: origin choice 2, hexagonal R, monoclinic b / cell choice 1) as compact generators + itaOperations() closure; pinned to spglib (itaOperations.test.js ← tests/generate_ita_operations_fixture.py); the symmetry tests' fixture reads it too
   itaOrigin.js                   itaOriginShift: the shift onto ITA's origin by exact congruence solving (unimodular diagonalForm), the equivalent origin nearest the .rmc6f one, none along a polar axis
@@ -697,7 +697,8 @@ web_app/frontend/src/
   `averageStructure.test.js` pins exactness and faithfulness for every case; keep it passing when
   touching the finder's operations, orbits or `setting`.
   Two things refuse the export with a message in the page's Problems section: operations that are
-  not an exact closed group, and atoms per cell that differ from the box's on any orbit or element
+  not an exact closed group (a guard: the finder puts every rung to the same test, `exactGroup`, and
+  reports no other), and atoms per cell that differ from the box's on any orbit or element
   (a split site merged or multiplied at a loose tolerance). `cifAtomCount.test.js` reads the files
   back with its own expander. The count uses the occupancies as printed (`cifWriter.js`
   `occupancyTexts`: four decimals; a site with an element below 0.01 prints more, and never a total

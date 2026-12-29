@@ -15,8 +15,8 @@ import { describe, expect, it } from 'vitest';
 
 import { structureFromRmc6f } from '../browserData.js';
 import { describeSymmetry, toleranceLadder } from '../symmetryModel.js';
-import { cellRows, exactGroup, niceDenominator, symmetryAveragedStructure, wrapTidy } from '../averageStructure.js';
-import { inv3 } from '../symmetry.js';
+import { cellRows, niceDenominator, symmetryAveragedStructure, wrapTidy } from '../averageStructure.js';
+import { exactGroup, inv3 } from '../symmetry.js';
 import { wyckoffPositions, fitsForm } from '../wyckoff.js';
 import { itaOperations } from '../itaOperations.js';
 import { SPACE_GROUP_FIXTURES, structureFor } from './fixtures/spaceGroups.js';
