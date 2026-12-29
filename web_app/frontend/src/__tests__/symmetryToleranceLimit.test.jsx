@@ -24,6 +24,15 @@ it('sets where the ladder ends, moves a looser pick onto it, and refuses a limit
     const host = document.createElement('div');
     const root = createRoot(host);
     await act(async () => root.render(<ModelSummary structure={structure} />));
+    const toggle = host.querySelector('.sym-toggle');
+    const arrow = toggle.querySelector('[aria-hidden="true"]');
+    expect(toggle.textContent).toBe('Options ▾');
+    expect(arrow.textContent.trim()).toBe('▾');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(host.querySelector('[aria-label="Maximum tolerance"]')).toBeNull();
+    await act(async () => toggle.click());
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(arrow.textContent.trim()).toBe('▴');
     const input = host.querySelector('[aria-label="Maximum tolerance"]');
     const set = async (value) => {
         await act(async () => {
@@ -46,6 +55,9 @@ it('sets where the ladder ends, moves a looser pick onto it, and refuses a limit
         await set(refused);
         expect([input.value, last().title]).toEqual(['0.1', expect.stringContaining('–0.10 Å')]);
     }
+    await act(async () => toggle.click());
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.textContent).toBe('Options · max. 0.1 Å ▾');
     await act(async () => root.unmount());
 });
 

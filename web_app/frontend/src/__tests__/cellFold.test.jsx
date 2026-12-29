@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { structureFromRmc6f } from '../browserData';
-import { foldStructure, isFolded, NO_FOLD } from '../cellFold';
+import { foldStructure, isFolded, NO_FOLD, onlyKind } from '../cellFold';
 import Dashboard from '../components/Dashboard';
 import ModelSummary from '../components/ModelSummary';
 import { copilotRun } from '../copilotRun';
@@ -34,7 +34,7 @@ const PEROVSKITE = [['Sr', [0, 0, 0]], ['Ti', [0.5, 0.5, 0.5]], ['O', [0, 0.5, 0
  * `cell`, Å), which repeats `n` times along a, b, c in the cell the run was set up with, and
  * that `M` times in the box; every atom is moved by `sd` Å (rms, each axis). For motif entry m
  * in part `part` of the set-up cell: `element(el, m, part, random)` names the atom or leaves
- * it out, `shift(m, part)` moves it (Å along a, b, c), `site(m, part, name, random)` gives the
+ * it out, `shift(m, part, name)` moves it (Å along a, b, c), `site(m, part, name, random)` gives the
  * part whose site number the file writes for it.
  * @returns {{ file: object, answer: object, text: string }} the box as set up (a site number for each
  *   part), the same atoms with the true cell and the motif's own site numbers, and the first one's .rmc6f
@@ -52,10 +52,11 @@ function boxes(motif, cell, n, { M = 3, sd = 0.08, element = (el) => el, shift =
         let part = 0;
         each(n, (sub) => {
             motif.forEach(([el, x], m) => {
-                const moved = shift(m, part);
-                const at = x.map((v, i) => ((v + sub[i] + n[i] * box[i] + (sd * normal() + moved[i]) / Math.hypot(...cell[i])) / repeats[i] + 1) % 1);
+                const noise = x.map(() => sd * normal());
                 const name = element(el, m, part, random);
                 if (!name) return;
+                const moved = shift(m, part, name);
+                const at = x.map((v, i) => ((v + sub[i] + n[i] * box[i] + (noise[i] + moved[i]) / Math.hypot(...cell[i])) / repeats[i] + 1) % 1);
                 const line = `${name} [1] ${at.map((v) => v.toFixed(6)).join(' ')}`;
                 rows.file.push(`${line} ${site(m, part, name, random) * motif.length + m + 1} ${box.join(' ')}`);
                 rows.answer.push(`${line} ${m + 1} ${box.map((v, i) => v * n[i] + sub[i]).join(' ')}`);
@@ -70,6 +71,10 @@ function boxes(motif, cell, n, { M = 3, sd = 0.08, element = (el) => el, shift =
     const read = (lines, supercell) => structureFromRmc6f({ path: 'box.rmc6f', text: text(lines, supercell) }, Infinity);
     return { file: read(rows.file, [M, M, M]), answer: read(rows.answer, repeats), text: text(rows.file, [M, M, M]) };
 }
+
+const hexagonal = [[4.2, 0, 0], [-2.1, 2.1 * Math.sqrt(3), 0], [0, 0, 5.3]];
+const hexSites = [['Fe', [0, 0, 0]], ['Fe', [0, 0, 0.5]], ['Y', [1 / 3, 2 / 3, 0.25]], ['Y', [2 / 3, 1 / 3, 0.75]],
+    ['Mn', [1 / 3, 2 / 3, 0.75]], ['Mn', [2 / 3, 1 / 3, 0.25]]];
 
 const cyclic = (x) => x - Math.round(x);
 const DATE = { date: '2026-01-01' };
@@ -150,16 +155,27 @@ describe('a set-up cell folded into the true cell gives the sites of the same bo
     // A hexagonal cell set up as 2 × 2 × 1; 45 % of two of its sites are vacancies, written with the site
     // number of the same site in the next part along a (all of them, or 3 in 10).
     it.each([1, 0.3])('vacancies with the site number of another part (share %s): the atoms decide', (wrong) => {
-        const cell = [[4.2, 0, 0], [-2.1, 2.1 * Math.sqrt(3), 0], [0, 0, 5.3]];
-        const motif = [['Fe', [0, 0, 0]], ['Fe', [0, 0, 0.5]], ['Y', [1 / 3, 2 / 3, 0.25]], ['Y', [2 / 3, 1 / 3, 0.75]],
-            ['Mn', [1 / 3, 2 / 3, 0.75]], ['Mn', [2 / 3, 1 / 3, 0.25]]];
-        const { file, answer } = boxes(motif, cell, [2, 2, 1], {
+        const { file, answer } = boxes(hexSites, hexagonal, [2, 2, 1], {
             M: 4,
             sd: 0.05,
             element: (el, m, part, random) => (el === 'Mn' && random() < 0.45 ? 'Va' : el),
             site: (m, part, name, random) => (name === 'Va' && random() < wrong ? part ^ 2 : part)
         });
-        expectKnownAnswer(foldStructure(file, [2, 2, 1]), answer);
+        const folded = foldStructure(file, [2, 2, 1]);
+        expectKnownAnswer(folded, answer);
+        // The display numbers are allowed to coincide. Neither the fold's places nor their atoms change.
+        const mixed = folded.basis.filter(site => site.elementCounts.Va);
+        mixed[1].referenceNumber = mixed[0].referenceNumber;
+        for (const kind of ['Mn', 'Va']) {
+            const known = onlyKind(answer, kind);
+            const selected = onlyKind(folded, kind);
+            for (const site of mixed) {
+                const row = selected.basis[folded.basis.indexOf(site)];
+                const match = known.basis.find(s => s.mean.every((v, i) => Math.abs(cyclic(v - row.mean[i])) < 1e-9));
+                expect(row.count).toBe(site.elementCounts[kind]);
+                expect(match?.count).toBe(row.count);
+            }
+        }
     });
 });
 
@@ -281,8 +297,8 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
     const perovskite = boxes(PEROVSKITE, cubic(3.9), [2, 2, 2]).file;
     const loaded = { name: 'box', files: [], structure: perovskite, structurePath: null, settings: null, engine: null };
     // The shared state as App holds it, around a page; `stray` is a member more than App gives it.
-    const Shared = ({ stray, children }) => {
-        const [tolerance, limit, cells] = [useState(0.2), useState(1), useState(NO_FOLD)];
+    const Shared = ({ stray, children, pick = 0.2 }) => {
+        const [tolerance, limit, cells] = [useState(pick), useState(1), useState(NO_FOLD)];
         return (
             <IssueStoreProvider>
                 <IssueScope page="page">
@@ -291,7 +307,7 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
             </IssueStoreProvider>
         );
     };
-    const Card = ({ structure, stray }) => <Shared stray={stray}>{() => <ModelSummary structure={structure} />}</Shared>;
+    const Card = ({ structure, stray, pick }) => <Shared stray={stray} pick={pick}>{() => <ModelSummary structure={structure} />}</Shared>;
     const mount = async (node) => {
         const host = document.createElement('div');
         const root = createRoot(host);
@@ -308,21 +324,66 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
     const fieldsOf = (host) => ['a', 'b', 'c'].map((axis) => host.querySelector(`[aria-label="Cell repeats along ${axis}"]`));
     const cardOf = (host) => host.querySelector('[data-copilot-card="detected-sg"]');
 
+    const toggle = host => act(async () => cardOf(host).querySelector('.sym-toggle').click());
+    const shown = host => [cardOf(host).querySelector('dd').textContent, cardOf(host).querySelector('.sym-ladder-cell .ui-card__note')?.textContent];
+
+    it.each([
+        ['shifted Fe', [0.55, 0.55], 0.08, 0.2],
+        ['shifted Fe at a tighter tolerance', [0.55, 0.55], 0.08, 0.09],
+        ['unequal fillings', [0.7, 0.4], 0, 0.09]
+    ])('shared sites in P6_3/mmc with %s', async (_, shares, shift, pick) => {
+        const { file } = boxes(hexSites, hexagonal, [1, 1, 1], {
+            M: 8,
+            element: (el, m, part, random) => m < 4 ? (el === 'Fe' ? 'Mn' : el) : random() < shares[m - 4] ? 'Fe' : 'Va',
+            shift: (m, part, name) => [0, 0, name === 'Fe' ? shift : 0]
+        });
+        const { host, root } = await mount(<Card structure={file} pick={pick} />);
+        const notes = () => [...cardOf(host).querySelectorAll('.sym-ladder-cell .ui-card__note')].map(note => note.textContent);
+        const before = notes();
+        expect(before.join(' ')).toContain('Mixed or partly empty sites');
+        expect(cardOf(host).textContent).not.toContain('All together');
+        await toggle(host);
+        expect(host.querySelector('.sym-options .sym-ladder-cell dt').textContent).toBe('Shared sites, one kind at a time');
+        const lines = [...host.querySelectorAll('.sym-options .ui-stat__sub')].map(line => line.textContent);
+        if (shift) {
+            expect(lines).toEqual([
+                'All together · P6_3/mmc · from 0.06 Å',
+                pick === 0.09 ? 'Only Fe · P6_3mc · from 0.01 Å' : 'Only Fe · P6_3/mmc · from 0.11 Å',
+                'Only vacancies · P6_3/mmc · from 0.02 Å'
+            ]);
+            expect(host.querySelector('.sym-cif-label').textContent).toBe('CIF · P6_3/mmc');
+        } else {
+            expect(lines).toEqual(['All together', 'Only Fe', 'Only vacancies'].map((label, i) =>
+                `${label} · P-6m2 · from ${i ? '0.02' : '0.01'} Å Positions alone fit P6_3/mmc.`));
+            expect(before.join(' ')).toContain('Positions alone fit P6_3/mmc.');
+        }
+        await toggle(host);
+        expect(notes()).toEqual(before);
+        await act(async () => root.unmount());
+    });
+
     it('the card: three whole numbers from 1 to 8, taken on Enter', async () => {
         const { host, root } = await mount(<Card structure={file} />);
+        expect(fieldsOf(host)).toEqual([null, null, null]);
+        await toggle(host);
         const fields = fieldsOf(host);
         const repeats = () => fields[0].closest('dd').textContent;
         expect(fields.map((input) => input.value)).toEqual(['1', '1', '1']);
         expect([cardOf(host).textContent.includes('not analysed'), repeats()]).toEqual([true, 'abc']);
         for (const input of fields) await set(input, '2');
         expect(host.querySelector('.sym-cif-label').textContent).toBe('CIF · Fm-3m');
-        expect(repeats()).toBe('abccell 5.6 × 5.6 × 5.6 Å');
+        expect(repeats()).toBe('abc');
         for (const refused of ['0', '9', '1.5', '']) {
             await set(fields[0], refused);
             expect(fields[0].value).toBe('2');
         }
+        expect(cardOf(host).textContent).not.toContain('All together');
+        await toggle(host);
+        expect(host.querySelector('.sym-toggle').textContent).toBe('Options · cell 2 × 2 × 2 ▾');
+        expect(shown(host)[1]).toBe('cell 5.6 × 5.6 × 5.6 Å');
         // A card outside App has no fold, and no repeats to set.
         const alone = await mount(<ModelSummary structure={file} />);
+        await toggle(alone.host);
         expect(fieldsOf(alone.host)).toEqual([null, null, null]);
         for (const mounted of [alone.root, root]) await act(async () => mounted.unmount());
     });
@@ -330,15 +391,16 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
     it('the card folds the structure it shows: never another file\'s group, and none while it holds a sample of the atoms', async () => {
         const sample = { ...perovskite, points: perovskite.points.slice(0, 100) };
         const { host, root } = await mount(<Card structure={file} stray={foldStructure(file, [2, 2, 2])} />);
-        const shown = () => [cardOf(host).querySelector('dd').textContent, fieldsOf(host)[0].closest('dd').textContent];
+        await toggle(host);
         for (const input of fieldsOf(host)) await set(input, '2');
-        expect(shown()).toEqual(['Fm-3mNo. 225 · m-3m', 'abccell 5.6 × 5.6 × 5.6 Å']);
+        await toggle(host);
+        expect(shown(host)).toEqual(['Fm-3mNo. 225 · m-3m', 'cell 5.6 × 5.6 × 5.6 Å']);
         // Another file opens with the repeats still set: first a sample of its atoms, then all of them.
         await act(async () => root.render(<Card structure={sample} stray={foldStructure(file, [2, 2, 2])} />));
-        expect(shown()).toEqual(['not analysedcell not divided', 'abconly 100 of its 1080 atoms are read']);
+        expect(shown(host)).toEqual(['not analysedcell not divided', 'only 100 of its 1080 atoms are read']);
         expect(host.querySelector('.sym-brick, .sym-cif-label')).toBeNull();
         await act(async () => root.render(<Card structure={perovskite} stray={foldStructure(file, [2, 2, 2])} />));
-        expect(shown()).toEqual(['Pm-3mNo. 221 · m-3m', 'abccell 3.9 × 3.9 × 3.9 Å']);
+        expect(shown(host)).toEqual(['Pm-3mNo. 221 · m-3m', 'cell 3.9 × 3.9 × 3.9 Å']);
         await act(async () => root.unmount());
     });
 
@@ -350,7 +412,9 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         ['ordinary motion and nothing laid together from afar', {}, [false, false]]
     ])('the card with %s gets its sentence, and not the other', async (name, options, shown) => {
         const { host, root } = await mount(<Card structure={boxes(PEROVSKITE, cubic(3.9), [2, 2, 2], options).file} />);
+        await toggle(host);
         for (const input of fieldsOf(host)) await set(input, '2');
+        await toggle(host);
         expect([HALFWAY, /halfway/, JOINED, /laid together/].map((sentence) => sentence.test(cardOf(host).textContent))).toEqual([shown[0], shown[0], shown[1], shown[1]]);
         await act(async () => root.unmount());
     });
@@ -398,8 +462,10 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         expect(buildRunContext(plain.props).symmetry).not.toHaveProperty('folded_cell');
     });
 
-    it('the Dashboard reads every atom of the model only while a repeat is set, and its card folds that read', async () => {
-        const { text } = boxes(SALT, cubic(5.6), [2, 2, 2]);
+    it.each([false, true])('the Dashboard reads every atom for repeats or a shared site comparison (shared %s)', async (shared) => {
+        const { text } = shared ? boxes(hexSites, hexagonal, NO_FOLD, {
+            element: (el, m, part, random) => el === 'Mn' && random() < 0.4 ? 'Va' : el
+        }) : boxes(SALT, cubic(5.6), [2, 2, 2]);
         const structureFile = { name: 'box.rmc6f', path: 'run/box.rmc6f', modified: 1, size: text.length, sourceFile: { text: async () => text } };
         // The structure worker, in this thread: what it is asked for, and its answers held back until `answer`.
         const asked = [];
@@ -415,17 +481,26 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         const answer = () => act(async () => { await held.pop()(); });
         const localRun = { name: 'run', runId: 1, files: [], structureFile };
         const { host, root } = await mount(<Shared>{(everyAtom) => <Dashboard localRun={localRun} everyAtom={everyAtom} />}</Shared>);
-        const shown = () => [cardOf(host).querySelector('dd').textContent, fieldsOf(host)[0].closest('dd').textContent];
         await answer();
-        expect([asked, shown()]).toEqual([[100], ['not analysed≥ 9 translations per cell', 'abc']]);
-        // A repeat is set: the sample on the page is not folded, and the page reads the model again, whole.
-        await set(fieldsOf(host)[0], '2');
-        expect([asked, shown()]).toEqual([[100, undefined], ['not analysedcell not divided', 'abconly 96 of its 1728 atoms are read']]);
-        await answer();
-        for (const input of fieldsOf(host).slice(1)) await set(input, '2');
-        expect([asked, shown()]).toEqual([[100, undefined], ['Fm-3mNo. 225 · m-3m', 'abccell 5.6 × 5.6 × 5.6 Å']]);
-        // Back at 1 × 1 × 1 the sample is read again, as before any repeat was set.
-        for (const input of fieldsOf(host)) await set(input, '1');
+        await toggle(host);
+        if (shared) {
+            expect(asked).toEqual([100, undefined]);
+            expect(cardOf(host).textContent).toContain('only a sample is loaded');
+            expect(cardOf(host).textContent).not.toContain('All together');
+            await answer();
+            expect(cardOf(host).textContent).toContain('Only vacancies');
+            await toggle(host);
+        } else {
+            expect([asked, shown(host)]).toEqual([[100], ['not analysed≥ 9 translations per cell', undefined]]);
+            // A repeat is set: the sample on the page is not folded, and the page reads the model again, whole.
+            await set(fieldsOf(host)[0], '2');
+            expect([asked, shown(host)]).toEqual([[100, undefined], ['not analysedcell not divided', 'only 96 of its 1728 atoms are read']]);
+            await answer();
+            for (const input of fieldsOf(host).slice(1)) await set(input, '2');
+            expect([asked, shown(host)]).toEqual([[100, undefined], ['Fm-3mNo. 225 · m-3m', 'cell 5.6 × 5.6 × 5.6 Å']]);
+            // Back at 1 × 1 × 1 the sample is read again, as before any repeat was set.
+            for (const input of fieldsOf(host)) await set(input, '1');
+        }
         expect(asked).toEqual([100, undefined, 100]);
         await act(async () => root.unmount());
         vi.unstubAllGlobals();

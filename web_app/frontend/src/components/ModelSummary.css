@@ -7,25 +7,24 @@
    ui-stat); this file loads after ui.css, so `.sym-ladder-cell dd` still wins
    its tie with `.ui-stat dd`. */
 
-/* Placement when the stats form a grid (the kit's phone grid, or its
-   is-wrapped grid on a wider screen): the cell lengths take a full row on a
-   phone, and the tolerance ladder a full row in either. */
-@media (min-width: 761px) {
-    .is-wrapped .sym-ladder-cell {
-        grid-column: 1 / -1;
-    }
+.sym-card {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
 }
 
-@media (max-width: 760px) {
-    .model-stat-wide,
-    .sym-ladder-cell {
-        grid-column: 1 / -1;
-    }
+.sym-toggle {
+    align-self: center;
+    margin-right: 1rem;
 }
 
-/* The tolerance color bar fills the rest of the row. */
+.sym-options {
+    display: flex;
+    border-top: 1px solid var(--border);
+    grid-column: 1 / -1;
+}
+
 .sym-ladder-cell {
-    flex: 1 1 auto;
+    flex: 1 1 19rem;
     min-width: 0;
 }
 
@@ -46,15 +45,6 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-}
-
-/* On a phone the touch-height pill sits in the title bar's padding, so the
-   bar stays as tall as Model information's. */
-@media (max-width: 760px) {
-    .sym-cif-action {
-        flex-basis: auto;
-        margin: -0.4rem 0 -0.4rem auto;
-    }
 }
 
 /* The three cell repeats: one digit each, side by side (the kit's ui-pair). */
@@ -111,11 +101,43 @@
     transition: filter var(--dur) ease;
 }
 
-/* Phones: the bar may be too narrow for every label on one row, so it can
-   wrap. Sized by weight from a zero basis, the bricks wrap only when their
-   labels cannot all fit (a line breaks on the labels' own widths), and
-   otherwise share the row by --brick-w. */
 @media (max-width: 760px) {
+    .sym-card {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .sym-card::before {
+        content: "";
+        grid-area: 1 / 1 / 2 / -1;
+        background: var(--panel-raised);
+        border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+        border-bottom: 1px solid var(--border);
+    }
+
+    .sym-card h2 {
+        grid-area: 1 / 1;
+    }
+
+    .sym-toggle {
+        grid-area: 1 / 2;
+        max-width: 10rem;
+        white-space: normal;
+    }
+
+    .sym-card dl,
+    .model-stat-wide,
+    .sym-ladder-cell {
+        grid-column: 1 / -1;
+    }
+
+    .sym-cif-action {
+        flex-basis: auto;
+        margin: -0.4rem 0 -0.4rem auto;
+    }
+    /* Phones: the bar may be too narrow for every label on one row, so it can
+       wrap. Sized by weight from a zero basis, the bricks wrap only when their
+       labels cannot all fit (a line breaks on the labels' own widths), and
+       otherwise share the row by --brick-w. */
     .sym-ladder {
         flex-wrap: wrap;
         height: auto;

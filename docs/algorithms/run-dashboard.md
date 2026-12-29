@@ -891,10 +891,13 @@ user sees or reads off a chart are:
 **concurrently** with Steps 4–6.
 
 **Static mode.** `Dashboard.jsx` spawns `workers/localStructureWorker.js`, which reads the file text
-and calls `browserData.js` → `structureFromRmc6f(file, maxPoints)` with **`maxPoints = 100`**.
+and calls `browserData.js` → `structureFromRmc6f(file, maxPoints)` with **`maxPoints = 100`** by default.
 
-**Flask mode.** `loadServerDashboard()` requests `GET /api/structure?dir=…&maxPoints=100`. The query
+**Flask mode.** By default the Dashboard requests `GET /api/structure?dir=…&maxPoints=100`. The query
 argument is clamped to $[100,\ \texttt{MAX\_STRUCTURE\_POINTS} = 1{,}000{,}000]$.
+
+For cell repeats or an open comparison on shared sites, both paths can request the full box
+(up to 1 000 000 atoms, Part B Step 6b).
 
 The two produce **different subsamples and different fields**:
 
@@ -957,7 +960,7 @@ to **1.0 Å**, a limit the user can set — is documented in the **Model summary
 It is listed here because the card is part of this page and its numbers come from the data path
 above.
 
-**Code:** `Dashboard.jsx` → the `localRun` effect (worker spawn, `maxPoints: 100`) and
+**Code:** `Dashboard.jsx` → the `localRun` effect (worker spawn, default `maxPoints: 100`) and
 `loadServerDashboard()`; `workers/localStructureWorker.js`; `browserData.js` →
 `structureFromRmc6f()`, `readMovesMetadata()`; `rmc6f.js` → `readRmc6fCellVectors()`, `parseAtomLine()`;
 `app.py` → `structure()`, `_sample_atoms_by_site()`; `parsers.py` → `iter_rmc6f_atoms()`,
@@ -1162,7 +1165,7 @@ caches (KDE slice, PCA, triplets, scaling) are keyed on a full file signature (`
 | `SUPPORTED_PATTERNS` | `*.csv, *.log, *.rmc6f, Frac*.txt, scale_ft.*, stog_input.dat, *.inp, *.sq, *.dat` | `app.py` | Flask file-listing globs (non-recursive) |
 | `SUPPORTED_NAMES` | `scale_ft.gr, scale_ft.sq, scale_ft_rmc.fq, stog_input.dat` | `browserData.js` | extra exact names the browser accepts |
 | demo file list | 10 files under `<base>/demo/` | `browserData.js` → `DEMO_FILES` | bundled GaTa₄Se₈ 250 K run; `lastModified = Date.now()` |
-| `maxPoints` (dashboard) | `100` | `Dashboard.jsx` | atoms sampled for the model summary |
+| `maxPoints` (dashboard) | `100` | `Dashboard.jsx` | default point sample, raised for cell repeats and shared sites (Part B Step 6b) |
 | `MAX_STRUCTURE_POINTS` | `1_000_000` | `app.py` | clamp on `/api/structure?maxPoints` (min 100) |
 | structure sampling | site quota $\lfloor 100/n_\mathrm{sites}\rfloor$ (Flask) vs stride $\lceil N/100 \rceil$ (browser) | `app.py`, `browserData.js` | atoms; counts still use all atoms |
 | circular-resultant floor | `1e-6` | `browserData.js` → `structureFromRmc6f` | guards $\sqrt{-2\ln R}$ |
@@ -3021,7 +3024,7 @@ The Run Dashboard renders two cards side by side, both produced by
   **average (reference-site) structure** of the RMC configuration, plus an interactive
   *symmetry-vs-tolerance ladder*.
 
-**The Detected SG card is computed entirely in the browser**, in JavaScript, with no backend call,
+**The space-group finder runs entirely in the browser**, in JavaScript, with
 no `spglib`, and no WASM. It consults **no external space-group database**; classification uses
 in-repo tables — the 230 space groups with their standard short symbols and crystal classes
 (`spaceGroupTable.js`), the Bravais centering vectors and the per-system symmetry directions
@@ -3215,15 +3218,14 @@ symmetry finder** — those use all atoms / all reference sites.
 
 `maxPoints` is **not** a single app-wide constant:
 
-- **Run Dashboard** — `100`, both for the Flask query (`Dashboard.jsx`, `params: { dir, maxPoints: 100 }`)
-  and for the local worker (`Dashboard.jsx` posts `maxPoints: 100` to
-  `workers/localStructureWorker.js`).
+- **Run Dashboard** — `100` by default in both modes. Cell repeats and shared-site comparisons
+  need every atom (Step 6b).
 - **KDE/3D page** — `STRUCTURE_MAX_POINTS = 1000000` (`StructurePage.jsx`), used for both the worker
   post and the Flask query, so `points` there is effectively unsampled (stride 1 for any realistic
   configuration).
 
-`ModelSummary` behaves identically on both pages because the summary and symmetry paths ignore
-`points` entirely — only `sampleStride` / `sampledAtoms` / `points` differ. The Flask endpoint
+Both pages use the full basis for the file cell. Neither folds the cell nor compares kinds
+using a sample. The Flask endpoint
 additionally clamps the request to $[100, 10^6]$ (`app.py`, `MAX_STRUCTURE_POINTS = 1_000_000`) and
 samples *per reference site* (`_sample_atoms_by_site()`) rather than by a flat stride.
 
@@ -3611,14 +3613,14 @@ What the fold does not repair, or cannot tell apart:
   atom, can take an atom of that place, which is then split in two. In 100 invented boxes this
   happened in 3 at 0.08 Å motion, without a note, and in 92 at 0.15 Å, with the card's note.
 
-**Where the atoms come from.** The fold needs every atom in the structure's `points`. The Atomic
-Density page reads them anyway. The Dashboard reads a sample of 100 (`DASHBOARD_MAX_POINTS`), and
-every atom only while a repeat is set (App's `everyAtom`): its own read of the model, through the
-structure worker for a browser-loaded run and from `/api/structure` without `maxPoints` for a server
-folder, is then made again, and once more with the sample when the repeats are back at 1 × 1 × 1. It
-is the read that fills Model information, with that read's rules for a new save, a half-written file
-and a failure. So the card can only fold the file the page shows, and at 1 × 1 × 1 nothing more is
-read than before. Either read gives at most 1 000 000 points. If the read of every atom fails or
+**Where the atoms come from.** Folding and comparing kinds on shared sites both need every atom
+in `points`. Atomic Density already requests the full box. The Dashboard normally requests up to
+100 atoms (`DASHBOARD_MAX_POINTS`). It requests the full box while a repeat is set (App's
+`everyAtom`) or while *Options* is open on a box with more than 100 atoms and a shared site.
+When neither applies it returns to the sample. A change of limit reads the model again through
+the same structure worker or Flask endpoint, with the same checks for incomplete saves.
+Omitting `maxPoints` requests the maximum of 1 000 000 points in either mode.
+If the read of every atom fails or
 comes back short, the model on the page stays, marked *previous read*, with the card and its repeat
 fields (which can be set back to 1). A server folder is asked for it again by the next Load or Live
 Data poll, also while only a log grows; this holds for a re-read of the save on screen, and a
@@ -3651,7 +3653,7 @@ atoms far from every place and take longer: up to 0.6 s for 110 000 atoms on 40 
 for 266 000 atoms on 200 sites, during which the page stands still; a box of 2000 sites that does
 not repeat at all took 5 to 13 s, and minutes with very strong motion besides.
 
-**Who reads the folded structure.** Only the Detected SG card (its group, ladder and CIF, whose header
+**Who reads the folded structure.** Only the Detected SG card (its group, ladder, shared-site comparisons and CIF, whose header
 names the division) and the Copilot's `symmetry` block (ai-assistant.md). Model information, every
 other page, every engine tool and the rest of the Copilot's context keep the file's cell; the
 Copilot's own `detect_symmetry` and `measure_symmetry_lowering` do too. The orbits' `members` of a
@@ -4452,10 +4454,13 @@ its primitive cell (`4a`/`4b`). Pinned by `llm/__tests__/runContextWyckoff.test.
   every reachable $\tau$: `bricks[0].from` is 0 (the identity's residual) and the last brick's `to` is `tolMax`, the
   bricks are contiguous, and the highlighted one is the last that starts at or below $\tau$. A pick
   above the limit reads as $\tau = \texttt{tolMax}$, the last brick, and holds again when the limit is raised.
+- **Options** opens a second row with *Max. tolerance*, *Cell repeats* and the shared-site
+  results below. It starts closed and names any changed settings when closed. On a phone
+  the button sits beside the CIF button. The notes stay with the ladder.
 - **Cell repeats**: three whole-number fields a, b, c (1 to 8, default 1 × 1 × 1), taken on Enter or
   on leaving the field like *Max. tolerance*; a value that is not a whole number in range is not taken.
   They are kept across pages and Live Data saves and return to 1 × 1 × 1 when another run opens
-  (`useRunTolerance`). When they are set the line under them reads `cell a × b × c Å` (the folded
+  (`useRunTolerance`). When they are set the note under the ladder reads `cell a × b × c Å` (the folded
   cell), or why the cell is not divided (`only 100 of its N atoms are read` at first, until the page has read every atom); the card's group, ladder, notes and CIF are then
   those of the folded structure (Step 6b), and a note under the ladder says so from 1 % of atoms
   beyond halfway to the next place on, and another where sites more than 1 Å apart were laid together.
@@ -4464,8 +4469,7 @@ its primitive cell (`4a`/`4b`). Pinned by `llm/__tests__/runContextWyckoff.test.
   follows the selection, and its tooltip and accessible name read "Download CIF for <group>". It
   uses the kit's save-pill look (`ui-save__trigger`) and is placed like Model information's file
   name: on its own line under the title, which leaves the card's height unchanged. At ≤ 760 px it
-  sits at the right end of the title bar; its negative block margins keep the bar no taller with
-  the touch-height pill. A long symbol is cut with an ellipsis. An export that throws is listed in
+  sits in the title line beside *Options*. A long symbol is cut with an ellipsis. An export that throws is listed in
   the page's Problems section (`useReportIssue`, source `CIF · <group>`) until an export succeeds.
 
 The tolerance itself is held in `SymTolContext`
@@ -4478,13 +4482,39 @@ local `useState(0.2)` if no provider is present.
 **Code**: `ModelSummary.jsx` → `brickStyle()`, `brickWidth()`, `downloadCif()`, the JSX for
 `.sym-ladder` and `.sym-cif-action`.
 
+#### Shared sites, one kind at a time
+
+A site is shared when its `elementCounts` lists at least two names, including explicit `Va`
+rows. Missing copies alone do not supply vacancy positions. With *Options* open and a ladder,
+`sharedKinds` in `cellFold.js` collects those names once each, vacancies last. With no such site
+there are no comparison lines. With only a sample, the card explains why it cannot compare.
+
+The comparison lines use the same group symbols as the headline, ladder and CIF button
+(for example, `P6_3/mmc`), including in the positions-only note.
+
+*All together* reuses the headline and its selected brick. For each kind $K$, `onlyKind` starts
+from that same basis. Only a shared site containing $K$ changes. Its count becomes the number
+of $K$ atoms, so the filling is that number divided by the number of cells. Its position is
+their arithmetic mean, unwrapped about the site's centre by `averageSites` (Step 5) and wrapped
+back into the cell. In the file cell the reference number identifies the site. In the smaller
+cell each atom keeps its final place index and image from Step 6b, even if two places have the
+same displayed reference number. The vacancy comparison gives the selected `Va` atoms a
+distinct internal species name. This lets the filling test distinguish 30 % from 60 % explicit
+vacancies instead of counting both the selected rows and all missing copies as empty.
+
+For each changed basis, `ModelSummary` runs `describeSymmetry` and `toleranceLadder` at the
+same pick and limit as the headline, including the same filling test. *From* is the lower edge
+of the last brick starting at or below the pick, rounded to 0.01 Å. The positions-only group
+comes from the picked tolerance (Step 12). Few atoms can give an uncertain mean. Closing
+*Options* stops these calculations. The headline, CIF and Copilot always use all kinds together.
+
 #### Where and how often this runs
 
 `ModelSummary.jsx` folds its structure where the cell repeats are set (`foldStructure`, Step 6b; else the structure itself) and computes `describeSymmetry(structure, symTol, tolMax)` and `toleranceLadder(structure, tolMax)`
 in two `useMemo`s — that is **two full detection passes** per structure (the ladder one re-runs only
-when the structure or the limit changes; the headline one re-runs on every tolerance change). A **third** pass
-plus ladder runs in [`Dashboard.jsx`](../../web_app/frontend/src/components/Dashboard.jsx) to feed the
-AI assistant, gated on `wantAssistantData` so it stays idle until the assistant page is opened.
+when the structure or the limit changes; the headline one re-runs on every tolerance change). The open comparison
+adds those two passes per kind. The Copilot runs its own passes on the Dashboard's model
+once opened (`useCopilotRun`).
 
 The two parts run in **different places**. Parsing and the average-structure basis (Steps 1–5,
 `structureFromRmc6f`) run inside [`workers/localStructureWorker.js`](../../web_app/frontend/src/workers/localStructureWorker.js),
@@ -4810,7 +4840,7 @@ Problems row, including the refusal of a file that would lose atoms.
 | threshold epsilon | `symmetryLadder`, `spaceGroupAtTolerance` | `1e-9` | Å | float-safety slack on `residual ≤ r` |
 | $\tau$ floor (detection) | `spaceGroupAtTolerance()` | `1e-3` | Å | `Math.max(tol, 1e-3)` for the full detection pass |
 | resultant floor | `structureFromRmc6f()` | `1e-6` | dimensionless | floor on $\bar R$ inside $\sqrt{-2\ln\bar R}$ |
-| `maxPoints` | `Dashboard.jsx` (Flask query and `localStructureWorker` post) | `100` | atoms | 3D-preview subsample only; **not** used by the summary or symmetry |
+| `maxPoints` | `Dashboard.jsx` (Flask query and `localStructureWorker` post) | `100` | atoms | default sample limit, raised to 1 000 000 for the full reads of Step 6b |
 | `maxPoints` = `STRUCTURE_MAX_POINTS` | `StructurePage.jsx` (Flask query and worker post) | `1000000` | atoms | KDE/3D page — effectively stride 1, no subsampling |
 | `MAX_STRUCTURE_POINTS` | `web_app/backend/app.py` | `1_000_000` | atoms | server-side clamp: `max(100, min(maxPoints, 1e6))` |
 | brick fill span | `ModelSummary.jsx` `brickStyle()` | `12 %`–`86 %` accent | — | $P = 12 + 74\lambda$ with $\lambda=\ln n/\ln n_{\max}$, and $\lambda = 0$ when $n_{\max}\le1$ |

@@ -2,14 +2,14 @@
 // Copyright (C) 2026 Tsung-Han Yang
 
 import React, { useContext, useMemo, useState } from 'react';
-import { foldNotes, foldStructure, FOLD_RANGE, NO_FOLD } from '../cellFold';
+import { foldNotes, foldStructure, FOLD_RANGE, isFolded, NO_FOLD, onlyKind, sharedKinds } from '../cellFold';
 import { conventionalCell, describeSymmetry, LADDER_TOL_MAX, LADDER_TOL_RANGE, toleranceLadder } from '../symmetryModel';
-import { fillingNotes, fillingHelp } from '../siteFillingText';
+import { fillingNotes, fillingHelp, positionsNote } from '../siteFillingText';
 import { brickCif } from '../symmetryCif';
 import { downloadBlob } from '../figureExport';
 import { moveRatios } from '../moveStats';
 import { SymTolContext } from '../symTolContext';
-import { CardNote, Chip, Stat, StatRail, UnitField, useIssue, useReportIssue, useResolveIssue } from '../ui';
+import { Card, CardNote, Chip, Pill, Stat, StatRail, UnitField, useIssue, useReportIssue, useResolveIssue } from '../ui';
 import InfoBadge from '../ui/InfoBadge';
 import useLabelIssues from '../useLabelIssues';
 import './ModelSummary.css';
@@ -71,9 +71,7 @@ const CardNumber = ({ value, onChange, range, whole = false, unit, label, title 
 // counts: browserData.structureFromRmc6f / Flask /api/structure `parseReport`),
 // condensed for the card; the full sentence goes in its ? help (and the
 // value's tooltip). Null when the atom section parsed cleanly.
-const parseSummary = (structure) => {
-    const report = structure?.parseReport;
-    const warning = structure?.parseWarning;
+const parseSummary = ({ parseReport: report, parseWarning: warning }) => {
     if (!report || !warning) return null;
     const skipped = (report.invalidLines || 0) + (report.nonFiniteLines || 0);
     const accepted = (report.parsedAtoms || 0) + (report.coordsOnlyAtoms || 0);
@@ -87,18 +85,20 @@ const parseSummary = (structure) => {
 // `stale` (Dashboard Live Data): a re-read came back shorter than the header
 // declares, so the card still shows the previous complete read — flagged by a
 // chip in the heading.
-const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
+const ModelSummary = ({ structure, showSymmetry = true, stale = false, options }) => {
     // Tolerance is shared via context (kept across page switches); fall back to
     // local state if no provider is present.
     // Atoms the parser skipped are listed in the page's Problems section too.
     useIssue('structure-atoms-skipped', structure?.parseWarning, { severity: 'warning', source: 'Atoms skipped' });
+    const localOptions = useState(false);
+    const [open, setOpen] = options ?? localOptions;
     const sharedSymTol = useContext(SymTolContext);
     const localSymTol = useState(0.2);
     const localTolMax = useState(LADDER_TOL_MAX);
     const [pick, setSymTol, tolMax, setTolMax, foldCells = NO_FOLD, setFoldCells] = sharedSymTol ?? [...localSymTol, ...localTolMax];
     // A pick above the limit reads the ladder's last brick, and holds again when the limit is raised.
     const symTol = Math.min(pick, tolMax);
-    // What the card analyses: the structure it shows, folded for the cell repeats (cellFold.js); under them, the smaller cell or why there is none.
+    // The headline, comparisons and CIF all start from the same cell.
     const folded = useMemo(() => (showSymmetry ? foldStructure(structure, foldCells) : structure), [structure, foldCells, showSymmetry]);
     const foldedCell = folded?.fold && (folded.fold.refused ?? `cell ${conventionalCell(folded).map((row) => formatNumber(vectorLength(row))).join(' × ')} Å`);
 
@@ -122,11 +122,38 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
     const widestBrick = ladder.reduce((best, b, i) => ((b.to - b.from) > (ladder[best].to - ladder[best].from) ? i : best), 0);
     const brickWidth = (i) => (ladder.length <= 1 ? 100 : i === widestBrick ? 34 : 66 / (ladder.length - 1));
 
+    const selectedBrick = ladder.findLast((b) => symTol >= b.from) ?? null;
+    const comparisons = useMemo(() => {
+        if (!open || !selectedBrick) return null;
+        const kinds = sharedKinds(folded);
+        if (!kinds.length) return null;
+        if (!folded.atoms && folded.points?.length !== folded.totalAtoms) {
+            return <CardNote>Comparing shared sites needs every atom, but only a sample is loaded.</CardNote>;
+        }
+        const line = (label, group, brick) => (
+            <div className="ui-stat__sub" key={label}>
+                <b>{label}</b> · {group.spaceGroup}{brick && ` · from ${brick.from.toFixed(2)} Å`}
+                {group.positionOnlyGroup && ` ${positionsNote(group.positionOnlyGroup)}`}
+                {group.skipped && ` · ${group.reason}`}
+            </div>
+        );
+        return (
+            <>
+                {line('All together', symmetry, selectedBrick)}
+                {kinds.map(kind => {
+                    const model = onlyKind(folded, kind);
+                    const brick = toleranceLadder(model, tolMax).findLast(b => symTol >= b.from);
+                    const label = kind === 'Va' ? 'Only vacancies' : `Only ${kind}`;
+                    return line(label, describeSymmetry(model, symTol, tolMax), brick);
+                })}
+            </>
+        );
+    }, [open, folded, selectedBrick, symmetry, symTol, tolMax]);
+
     // The selected group (the brick holding symTol, i.e. the headline) can be downloaded as
     // its symmetry-averaged CIF (symmetryCif.js) from the button under the card's title. A
     // failed export is listed in the page's Problems section until an export succeeds, as
     // SaveMenu does for figures.
-    const selectedBrick = ladder.findLast((b) => symTol >= b.from) ?? null;
     const reportIssue = useReportIssue();
     const resolveIssue = useResolveIssue();
     const downloadCif = (brick) => {
@@ -143,29 +170,16 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
     const summary = useMemo(() => {
         if (!structure?.latticeVectors || !structure?.supercell) return null;
 
-        const boxLengths = structure.latticeVectors.map(vectorLength);
-        const cellLengths = boxLengths.map((length, index) => length / Math.max(structure.supercell[index], 1));
-        const angles = [
-            angleBetween(structure.latticeVectors[1], structure.latticeVectors[2]),
-            angleBetween(structure.latticeVectors[0], structure.latticeVectors[2]),
-            angleBetween(structure.latticeVectors[0], structure.latticeVectors[1])
-        ];
+        const [a, b, c] = structure.latticeVectors;
+        const angles = [angleBetween(b, c), angleBetween(a, c), angleBetween(a, b)];
         const elementEntries = Object.entries(structure.elementCounts || {})
-            .sort(([a], [b]) => a.localeCompare(b))
-            .map(([element, count]) => ({
-                element,
-                count,
-                referenceSites: structure.atomIndices?.[element]?.length || 0
-            }));
+            .sort(([a], [b]) => a.localeCompare(b));
         const referenceSites = Object.values(structure.atomIndices || {}).reduce((sum, indices) => sum + indices.length, 0);
 
         return {
             source: structure.source?.split('/').pop() || 'Structure file',
-            sourcePath: structure.source,
-            totalAtoms: structure.totalAtoms,
             referenceSites,
-            supercell: structure.supercell,
-            cellLengths,
+            cellLengths: conventionalCell(structure).map(vectorLength),
             angles,
             elementEntries,
             moves: moveRatios(structure.moves, structure.totalAtoms),
@@ -175,18 +189,21 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
 
     if (!summary) return null;
 
-    // The first move counter present starts the moves band.
+    const siteCount = count => count > 0 && (
+        <span className="ui-stat__sub">{formatNumber(count, 0)} sites</span>
+    );
     const moves = summary.moves || {};
-    const movesBand = moves.generatedPerAtom !== undefined
-        ? 'generated'
-        : moves.acceptedPerAtom !== undefined ? 'accepted' : 'ratio';
+    const counters = [
+        { label: 'Generated', value: moves.generatedPerAtom, count: moves.generated, digits: 1 },
+        { label: 'Accepted', value: moves.acceptedPerAtom, count: moves.accepted, digits: 2 }
+    ].filter(counter => counter.value !== undefined);
 
     return (
         <div className="ui-stack">
             <StatRail
                 aria-label="Model information"
                 data-copilot-card="model-info"
-                headingProps={{ title: summary.sourcePath || summary.source }}
+                headingProps={{ title: structure.source || summary.source }}
                 heading={(
                     <>
                         Model information
@@ -218,21 +235,17 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
                     {summary.angles.map((value) => `${formatNumber(value, 1)}°`).join(' · ')}
                 </Stat>
                 <Stat label="Supercell">
-                    {summary.supercell.map((value) => formatNumber(value, 0)).join(' × ')}
+                    {structure.supercell.map((value) => formatNumber(value, 0)).join(' × ')}
                 </Stat>
-                {summary.elementEntries.map(({ element, count, referenceSites }, index) => (
+                {summary.elementEntries.map(([element, count], index) => (
                     <Stat key={element} symbol label={element} band={index === 0}>
                         {formatNumber(count, 0)}
-                        {referenceSites > 0 && (
-                            <span className="ui-stat__sub">{formatNumber(referenceSites, 0)} sites</span>
-                        )}
+                        {siteCount(structure.atomIndices?.[element]?.length)}
                     </Stat>
                 ))}
                 <Stat label="Total atoms" band={!summary.elementEntries.length}>
-                    {formatNumber(summary.totalAtoms, 0)}
-                    {summary.referenceSites > 0 && (
-                        <span className="ui-stat__sub">{formatNumber(summary.referenceSites, 0)} sites</span>
-                    )}
+                    {formatNumber(structure.totalAtoms, 0)}
+                    {siteCount(summary.referenceSites)}
                 </Stat>
                 {/* Atom lines the parser could not use: unparsed layouts, non-finite
                     coordinates, or fewer atoms than the header declares (e.g. a
@@ -258,199 +271,191 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
                         )}
                     </Stat>
                 )}
-                {/* Move counters per atom — the raw totals mean little without the
-                    box size. Absent for configurations whose header omits them. */}
-                {summary.moves?.generatedPerAtom !== undefined && (
+                {counters.map(({ label, value, count, digits }, i) => (
                     <Stat
+                        key={label}
                         end
-                        band={movesBand === 'generated'}
-                        label="Generated / atom"
-                        ddProps={{ title: `${formatNumber(summary.moves.generated, 0)} moves generated over ${formatNumber(summary.totalAtoms, 0)} atoms` }}
+                        band={i === 0}
+                        label={`${label} / atom`}
+                        ddProps={{ title: `${formatNumber(count, 0)} moves ${label.toLowerCase()} over ${formatNumber(structure.totalAtoms, 0)} atoms` }}
                     >
-                        {formatNumber(summary.moves.generatedPerAtom, 1)}
-                        <span className="ui-stat__sub">{formatNumber(summary.moves.generated, 0)} moves</span>
+                        {formatNumber(value, digits)}
+                        <span className="ui-stat__sub">{formatNumber(count, 0)} moves</span>
                     </Stat>
-                )}
-                {summary.moves?.acceptedPerAtom !== undefined && (
-                    <Stat
-                        end
-                        band={movesBand === 'accepted'}
-                        label="Accepted / atom"
-                        ddProps={{ title: `${formatNumber(summary.moves.accepted, 0)} moves accepted over ${formatNumber(summary.totalAtoms, 0)} atoms` }}
-                    >
-                        {formatNumber(summary.moves.acceptedPerAtom, 2)}
-                        <span className="ui-stat__sub">{formatNumber(summary.moves.accepted, 0)} moves</span>
-                    </Stat>
-                )}
-                {summary.moves?.acceptedPerGenerated !== undefined && (
-                    <Stat
-                        end
-                        band={movesBand === 'ratio'}
-                        label="Accepted / generated"
-                        ddProps={{ title: 'Acceptance ratio: accepted moves as a fraction of those generated' }}
-                    >
-                        {formatNumber(summary.moves.acceptedPerGenerated, 3)}
-                        <span className="ui-stat__sub">
-                            {formatNumber(summary.moves.acceptedPerGenerated * 100, 1)}% accepted
-                        </span>
+                ))}
+                {moves.acceptedPerGenerated !== undefined && (
+                    <Stat end label="Accepted / generated" ddProps={{ title: 'Acceptance ratio: accepted moves as a fraction of those generated' }}>
+                        {formatNumber(moves.acceptedPerGenerated, 3)}
+                        <span className="ui-stat__sub">{formatNumber(moves.acceptedPerGenerated * 100, 1)}% accepted</span>
                     </Stat>
                 )}
             </StatRail>
 
             {symmetry && (
-                <StatRail
-                    aria-label="Detected space group"
-                    data-copilot-card="detected-sg"
-                    heading={(
-                        <>
-                            Detected SG
-                            <InfoBadge label="How space-group detection works">
-                                <p>
-                                    The average (reference) site positions from the <code>.rmc6f</code> model
-                                    are tested for the symmetry operations {'{R | t}'} that map them onto
-                                    themselves within a position tolerance (Å). Each matching operation is
-                                    split into a rotation and a translation part, so screw axes and glide
-                                    planes are named as such, giving the Hermann–Mauguin symbol and number.{' '}{fillingHelp}
-                                </p>
-                                <p>
-                                    It runs entirely in your browser — no fitting or external service.
-                                    Loosening the tolerance admits more operations, so higher symmetry
-                                    appears; the ladder shows which space group holds over each tolerance range, up to the
-                                    maximum tolerance you set. Towards the distance between neighbouring
-                                    atoms, different sites can be taken for one another.
-                                </p>
-                                <p>
-                                    The unit cell is the <code>.rmc6f</code> supercell divided by its supercell
-                                    dimensions, but the symbol is reported in its standard setting: the finder also
-                                    tries the other axis orders and cells built from the symmetry elements (a centred
-                                    or primitive cell, or the true cell of a supercell). Where no standard setting is
-                                    found the crystal class is shown, without a number; a symbol marked ≥ is a lower
-                                    bound. Unlike FINDSYM the card does not shift the origin (the CIF below does).
-                                </p>
-                                <p>
-                                    For a run set up with a supercell as its unit cell (2 × 2 × 2, say), set <em>Cell
-                                    repeats</em> to how often the true cell repeats along a, b and c. Every atom is
-                                    then laid on the nearest place of its element in that smaller cell, however far, and
-                                    the card and its CIF describe it; a real pattern between the parts turns into thermal
-                                    motion, or into a mixed or partly empty site.
-                                </p>
-                                <p>
-                                    The CIF button under the title downloads the selected group&apos;s structure. It is
-                                    averaged, not idealized: each site&apos;s mean over its copies in the box is averaged
-                                    over its orbit, so special positions are exact and free coordinates keep their
-                                    measured values. U<sub>ij</sub> is the spread of every atom of the orbit about that
-                                    position, so a distortion the group averages away shows up there. Orbits are taken at
-                                    the brick&apos;s tightest tolerance. The cell is the standard one the symbol is named in,
-                                    on International Tables&apos; origin (of the equivalent ones, the one nearest the
-                                    <code>.rmc6f</code> origin), so every site gets its Wyckoff letter; a group with no
-                                    standard cell is written in the <code>.rmc6f</code> cell with its operations listed.
-                                </p>
-                                {symmetry.skipped && <p>{symmetry.reason}</p>}
-                            </InfoBadge>
-                            {/* Under the title (beside it on a phone), as Model information
-                                shows its file: the card does not grow. Kit save-pill look. */}
-                            {selectedBrick && (
-                                <span className="ui-save sym-cif-action">
-                                    <button
-                                        type="button"
-                                        className="ui-save__trigger"
-                                        title={`Download the symmetry-averaged structure in ${selectedBrick.spaceGroup}${selectedBrick.spaceGroupNumber ? ` (No. ${selectedBrick.spaceGroupNumber})` : ''} as a CIF`}
-                                        aria-label={`Download CIF for ${selectedBrick.spaceGroup}`}
-                                        onClick={() => downloadCif(selectedBrick)}
-                                    >
-                                        <span className="ui-save__icon" aria-hidden="true">⤓</span>
-                                        <span className="sym-cif-label">CIF · {selectedBrick.spaceGroup}</span>
-                                    </button>
-                                </span>
-                            )}
-                        </>
-                    )}
-                >
-                    {/* A skipped (not analysed) structure has no fit -- maxResidual is
-                        NaN -- so its tooltip gives the reason, never 'fits to NaN Å'. */}
-                    <Stat
-                        label="Space group"
-                        ddProps={{
-                            title: symmetry.skipped
-                                ? symmetry.reason
-                                : `Point group ${symmetry.pointGroup}${Number.isFinite(symmetry.maxResidual)
-                                    ? ` · fits to ${symmetry.maxResidual.toFixed(3)} Å`
-                                    : ''}`
-                        }}
-                    >
-                        {symmetry.spaceGroup}
-                        <span className="ui-stat__sub">
-                            {symmetry.spaceGroupNumber ? `No. ${symmetry.spaceGroupNumber} · ` : ''}{symmetry.pointGroup}
-                        </span>
-                    </Stat>
-                    <Stat label="Operations">
-                        {symmetry.nSpace}
-                        <span className="ui-stat__sub">symmetry ops</span>
-                    </Stat>
-                    {/* Also without a ladder: a tighter limit can bring a cell within the operation budget. */}
-                    <Stat label="Max. tolerance">
-                        <CardNumber
-                            value={tolMax}
-                            onChange={setTolMax}
-                            range={LADDER_TOL_RANGE}
-                            unit="Å"
-                            label="Maximum tolerance"
-                            title={`Loosest atomic-position tolerance of the ladder, ${LADDER_TOL_RANGE.join('–')} Å`}
-                        />
-                    </Stat>
-                    {/* The repeats live in App's shared state: a card outside it has none to set. */}
-                    {setFoldCells && (
-                    <Stat label="Cell repeats">
-                        <span className="ui-pair sym-repeats">
-                            {['a', 'b', 'c'].map((axis, i) => (
-                                <CardNumber
-                                    key={axis}
-                                    value={foldCells[i]}
-                                    onChange={(next) => setFoldCells(foldCells.map((n, k) => (k === i ? next : n)))}
-                                    range={FOLD_RANGE}
-                                    whole
-                                    unit={axis}
-                                    label={`Cell repeats along ${axis}`}
-                                    title={`How often the true cell repeats along ${axis} in the .rmc6f unit cell, ${FOLD_RANGE.join('–')}`}
-                                />
-                            ))}
-                        </span>
-                        {foldedCell && <span className="ui-stat__sub">{foldedCell}</span>}
-                    </Stat>
-                    )}
-                    {ladder.length > 0 && (
+                <Card as="section" className="ui-stat-rail sym-card" aria-label="Detected space group" data-copilot-card="detected-sg">
+                    <h2 className="ui-stat-rail__title">
+                        Detected SG
+                        <InfoBadge label="How space-group detection works">
+                            <p>
+                                The average (reference) site positions from the <code>.rmc6f</code> model
+                                are tested for the symmetry operations {'{R | t}'} that map them onto
+                                themselves within a position tolerance (Å). Each matching operation is
+                                split into a rotation and a translation part, so screw axes and glide
+                                planes are named as such, giving the Hermann–Mauguin symbol and number.{' '}{fillingHelp}
+                            </p>
+                            <p>
+                                It runs entirely in your browser — no fitting or external service.
+                                Loosening the tolerance admits more operations, so higher symmetry
+                                appears; the ladder shows which space group holds over each tolerance range, up to the
+                                maximum tolerance you set. Towards the distance between neighbouring
+                                atoms, different sites can be taken for one another.
+                            </p>
+                            <p>
+                                The unit cell is the <code>.rmc6f</code> supercell divided by its supercell
+                                dimensions, but the symbol is reported in its standard setting: the finder also
+                                tries the other axis orders and cells built from the symmetry elements (a centred
+                                or primitive cell, or the true cell of a supercell). Where no standard setting is
+                                found the crystal class is shown, without a number; a symbol marked ≥ is a lower
+                                bound. Unlike FINDSYM the card does not shift the origin (the CIF below does).
+                            </p>
+                            <p>
+                                For a run set up with a supercell as its unit cell (2 × 2 × 2, say), set <em>Cell
+                                repeats</em> to how often the true cell repeats along a, b and c. Every atom is
+                                then laid on the nearest place of its element in that smaller cell, however far, and
+                                the card and its CIF describe it; a real pattern between the parts turns into thermal
+                                motion, or into a mixed or partly empty site.
+                            </p>
+                            <p>
+                                The CIF button under the title downloads the selected group&apos;s structure. It is
+                                averaged, not idealized: each site&apos;s mean over its copies in the box is averaged
+                                over its orbit, so special positions are exact and free coordinates keep their
+                                measured values. U<sub>ij</sub> is the spread of every atom of the orbit about that
+                                position, so a distortion the group averages away shows up there. Orbits are taken at
+                                the brick&apos;s tightest tolerance. The cell is the standard one the symbol is named in,
+                                on International Tables&apos; origin (of the equivalent ones, the one nearest the
+                                <code>.rmc6f</code> origin), so every site gets its Wyckoff letter; a group with no
+                                standard cell is written in the <code>.rmc6f</code> cell with its operations listed.
+                            </p>
+                            <p>
+                                Options compares all atoms together with one kind at a time on the sites it shares.
+                                Vacancies need <code>Va</code> rows in the file. A position based on only a few atoms
+                                is uncertain.
+                            </p>
+                            {symmetry.skipped && <p>{symmetry.reason}</p>}
+                        </InfoBadge>
+                        {selectedBrick && (
+                            <span className="ui-save sym-cif-action">
+                                <button
+                                    type="button"
+                                    className="ui-save__trigger"
+                                    title={`Download the symmetry-averaged structure in ${selectedBrick.spaceGroup}${selectedBrick.spaceGroupNumber ? ` (No. ${selectedBrick.spaceGroupNumber})` : ''} as a CIF`}
+                                    aria-label={`Download CIF for ${selectedBrick.spaceGroup}`}
+                                    onClick={() => downloadCif(selectedBrick)}
+                                >
+                                    <span className="ui-save__icon" aria-hidden="true">⤓</span>
+                                    <span className="sym-cif-label">CIF · {selectedBrick.spaceGroup}</span>
+                                </button>
+                            </span>
+                        )}
+                    </h2>
+                    <dl className="ui-stat-rail__stats">
+                        {/* A skipped (not analysed) structure has no fit -- maxResidual is
+                            NaN -- so its tooltip gives the reason, never 'fits to NaN Å'. */}
                         <Stat
-                            className="sym-ladder-cell"
-                            dtProps={{ className: 'sym-ladder-dt' }}
-                            label={(
-                                <>
-                                    <span>Space group vs. tolerance</span>
-                                    <span className="sym-tol-arrow" title="Bricks run from tight (left) to loose (right) atomic-position tolerance">atom pos. tol. →</span>
-                                </>
-                            )}
+                            label="Space group"
+                            ddProps={{
+                                title: symmetry.skipped
+                                    ? symmetry.reason
+                                    : `Point group ${symmetry.pointGroup}${Number.isFinite(symmetry.maxResidual)
+                                        ? ` · fits to ${symmetry.maxResidual.toFixed(3)} Å`
+                                        : ''}`
+                            }}
                         >
-                            <div className="sym-ladder" role="group" aria-label="Space group vs. tolerance — click to select">
-                                {ladder.map((b, i) => {
-                                    const active = b === selectedBrick;
-                                    return (
-                                        <button
-                                            key={i}
-                                            type="button"
-                                            className={`sym-brick${active ? ' is-active' : ''}`}
-                                            aria-pressed={active}
-                                            style={{ '--brick-w': brickWidth(i), ...brickStyle(b.nSpace, maxOps) }}
-                                            title={`${b.spaceGroup}${b.spaceGroupNumber ? ` (No. ${b.spaceGroupNumber})` : ''} · holds ${b.from.toFixed(2)}–${b.to.toFixed(2)} Å · ${b.nSpace} ops — click to select`}
-                                            onClick={() => setSymTol((b.from + b.to) / 2)}
-                                        >
-                                            <span className="sym-brick-label">{b.spaceGroup}</span>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                            {[...fillingNotes(symmetry), ...foldNotes(folded.fold)].map(note => <CardNote key={note}>{note}</CardNote>)}
+                            {symmetry.spaceGroup}
+                            <span className="ui-stat__sub">
+                                {symmetry.spaceGroupNumber ? `No. ${symmetry.spaceGroupNumber} · ` : ''}{symmetry.pointGroup}
+                            </span>
                         </Stat>
+                        <Stat label="Operations">
+                            {symmetry.nSpace}
+                            <span className="ui-stat__sub">symmetry ops</span>
+                        </Stat>
+                        {(ladder.length > 0 || foldedCell) && (
+                            <Stat
+                                className="sym-ladder-cell"
+                                dtProps={{ className: 'sym-ladder-dt' }}
+                                label={ladder.length > 0 && (
+                                    <>
+                                        <span>Space group vs. tolerance</span>
+                                        <span className="sym-tol-arrow" title="Bricks run from tight (left) to loose (right) atomic-position tolerance">atom pos. tol. →</span>
+                                    </>
+                                )}
+                            >
+                                {ladder.length > 0 && <div className="sym-ladder" role="group" aria-label="Space group vs. tolerance — click to select">
+                                    {ladder.map((b, i) => {
+                                        const active = b === selectedBrick;
+                                        return (
+                                            <button
+                                                key={i}
+                                                type="button"
+                                                className={`sym-brick${active ? ' is-active' : ''}`}
+                                                aria-pressed={active}
+                                                style={{ '--brick-w': brickWidth(i), ...brickStyle(b.nSpace, maxOps) }}
+                                                title={`${b.spaceGroup}${b.spaceGroupNumber ? ` (No. ${b.spaceGroupNumber})` : ''} · holds ${b.from.toFixed(2)}–${b.to.toFixed(2)} Å · ${b.nSpace} ops — click to select`}
+                                                onClick={() => setSymTol((b.from + b.to) / 2)}
+                                            >
+                                                <span className="sym-brick-label">{b.spaceGroup}</span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>}
+                                {[foldedCell, ...fillingNotes(symmetry), ...foldNotes(folded.fold)]
+                                    .filter(Boolean).map(note => <CardNote key={note}>{note}</CardNote>)}
+                            </Stat>
+                        )}
+                    </dl>
+                    <Pill className="sym-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+                        Options
+                        {!open && isFolded(foldCells) && ` · cell ${foldCells.join(' × ')}`}
+                        {!open && tolMax !== LADDER_TOL_MAX && ` · max. ${tolMax} Å`}
+                        <span aria-hidden="true">{open ? ' ▴' : ' ▾'}</span>
+                    </Pill>
+                    {open && (
+                        <dl className="ui-stat-rail__stats sym-options">
+                            {/* Also without a ladder: a tighter limit can bring a cell within the operation budget. */}
+                            <Stat label="Max. tolerance">
+                                <CardNumber
+                                    value={tolMax}
+                                    onChange={setTolMax}
+                                    range={LADDER_TOL_RANGE}
+                                    unit="Å"
+                                    label="Maximum tolerance"
+                                    title={`Loosest atomic-position tolerance of the ladder, ${LADDER_TOL_RANGE.join('–')} Å`}
+                                />
+                            </Stat>
+                            {/* The repeats live in App's shared state: a card outside it has none to set. */}
+                            {setFoldCells && (
+                                <Stat label="Cell repeats">
+                                    <span className="ui-pair sym-repeats">
+                                        {['a', 'b', 'c'].map((axis, i) => (
+                                            <CardNumber
+                                                key={axis}
+                                                value={foldCells[i]}
+                                                onChange={(next) => setFoldCells(foldCells.map((n, k) => (k === i ? next : n)))}
+                                                range={FOLD_RANGE}
+                                                whole
+                                                unit={axis}
+                                                label={`Cell repeats along ${axis}`}
+                                                title={`How often the true cell repeats along ${axis} in the .rmc6f unit cell, ${FOLD_RANGE.join('–')}`}
+                                            />
+                                        ))}
+                                    </span>
+                                </Stat>
+                            )}
+                            {comparisons && <Stat className="sym-ladder-cell" label="Shared sites, one kind at a time">{comparisons}</Stat>}
+                        </dl>
                     )}
-                </StatRail>
+                </Card>
             )}
         </div>
     );

@@ -25,6 +25,8 @@ const composition = filling => Object.entries(filling)
   .sort((a, b) => (a[0] === 'empty') - (b[0] === 'empty') || byAbundance(a, b))
   .map(([el, share]) => `${el} ${share.toFixed(precision(share, 1, 2))}`).join(' / ');
 
+export const positionsNote = group => `Positions alone fit ${group}.`;
+
 export function loweringNote({ positionOnlyGroup, fillingDifference }) {
   if (!positionOnlyGroup) return null;
   let named = '';
@@ -35,7 +37,7 @@ export function loweringNote({ positionOnlyGroup, fillingDifference }) {
     while (digits < 6 && percent(high, digits) === percent(low, digits)) digits++;
     named = ` (${element} ${percent(high, digits)} and ${percent(low, digits)})`;
   }
-  return `Positions alone fit ${positionOnlyGroup}. The fillings differ by more than chance${named}, so these sites are not equal.`;
+  return `${positionsNote(positionOnlyGroup)} The fillings differ by more than chance${named}, so these sites are not equal.`;
 }
 
 // `filling` for the Copilot, 4 decimals like the coordinates beside it.

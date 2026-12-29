@@ -21,6 +21,7 @@ import {
     WATCH_INTERVAL_MS
 } from '../browserData';
 import { saveSvgFiguresAsZip } from '../figureExport';
+import { sharedSite } from '../cellFold';
 import { dashboardFigureNames } from '../figureNames';
 import { attachFtUncertainty } from '../ftUncertaintyRun';
 import { useWatchdogEnabled, WatchdogBadge } from '../llm';
@@ -122,14 +123,16 @@ const ServerWatchdog = ({ file, version, attempt }) => {
 // `listing` is App's of the server folder, which a Load and an opening use; the
 // page asks for its own where App has none, and for its polls.
 // `onServerRead(directory, files, path)` tells App which model the server read
-// for a listing, or without a path that it refused one. While `everyAtom` (a cell
-// repeat is set on the Detected SG card: cellFold.js) the model is read with
-// every atom, else with the sample; a change reads it again.
+// for a listing, or without a path that it refused one. The card needs every atom for cell
+// repeats or an open comparison of shared sites. A change reads the model again.
 const Dashboard = ({
     directory, localRun, watchFiles = false, wantAssistantData = false, onRunChange, cardMarks = NO_MARKS, dataEpoch = 0,
     loadRequest = 0, listing = null, onServerRead, everyAtom = false
 }) => {
-    const maxPoints = everyAtom ? undefined : DASHBOARD_MAX_POINTS;
+    const [readStructure, setStructure] = useState(null);
+    const options = useState(false);
+    const compare = options[0] && readStructure?.totalAtoms > DASHBOARD_MAX_POINTS && readStructure.basis?.some(sharedSite);
+    const maxPoints = everyAtom || compare ? undefined : DASHBOARD_MAX_POINTS;
     // A picked folder's read follows it by the effect of localRun, a server folder's by the effect of dataEpoch.
     const localMaxPoints = localRun ? maxPoints : null;
     const maxPointsRef = useRef(maxPoints);
@@ -138,7 +141,6 @@ const Dashboard = ({
     const [listedDirectory, setListedDirectory] = useState(null);
     const [listedRunId, setListedRunId] = useState(null);
     const [metadata, setMetadata] = useState({});
-    const [readStructure, setStructure] = useState(null);
     // A picked folder's model can become another run's under Live Data. The
     // one read before is then not the open model's: no page part and no
     // Copilot prop pairs it with the new run's files, while the new one is read
@@ -1025,7 +1027,7 @@ const Dashboard = ({
         <Page wide ref={pageRef}>
             <PageIssues />
 
-            <ModelSummary structure={structure} stale={structureStale} />
+            <ModelSummary structure={structure} stale={structureStale} options={options} />
 
             {renderLoadedFilesPanel()}
 

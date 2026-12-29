@@ -37,6 +37,20 @@ describe('Model information card', () => {
         expect(html).toMatch(/title="The \.rmc6f could not be read to its end \(still being written\?\); showing the previous complete read\."/);
     });
 
+    it.each([
+        [{ generated: 16, accepted: 4 }, ['Generated / atom', 'Accepted / atom', 'Accepted / generated']],
+        [{ accepted: 4 }, ['Accepted / atom']],
+        [{ generated: 0, accepted: 0 }, ['Generated / atom', 'Accepted / atom']]
+    ])('starts the moves band with the first counter in %j', (moves, labels) => {
+        const html = render({ structure: { ...structure(), moves } });
+        expect(html.match(/>2 sites<\/span>/g)).toHaveLength(2);
+        expect(html).toContain('5 × 5 × 5');
+        expect(html).toContain('90° · 90° · 90°');
+        expect(html).toContain(`ui-stat--end ui-stat--band"><dt>${labels[0]}</dt>`);
+        expect([...html.matchAll(/<dt>([^<]+ \/ [^<]+)<\/dt>/g)].map(match => match[1])).toEqual(labels);
+        if (moves.accepted) expect(html).toContain('title="4 moves accepted over 8 atoms">0.5<span');
+    });
+
     it('puts the parse warning in the label help, with no "hover for details"', () => {
         const html = render({ structure: structure({ invalidLines: 2, nonFiniteLines: 0, parsedAtoms: 8, coordsOnlyAtoms: 0, declaredAtoms: null }) });
         expect(html).not.toMatch(/hover for details/);
