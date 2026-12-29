@@ -544,7 +544,7 @@ matching answers are on their way.
 If a request finds another save, the pages and the Copilot share one notice in the header,
 **RMCProfile saved a new model.** The **Load new model** button opens the same folder through
 `openServerFolder` for all pages. The notice belongs to the `model` in App and ends with it, not with a Load.
-Each load or change of configuration clears it, even when a previous save returns.
+Another save or configuration clears it, even when a previous save returns.
 With Live Data off the app waits for the user. With Live Data on the next successful check
 that sees the save does this automatically. These checks cover the model. The run's separate
 plot files and logs still follow their own updates.
