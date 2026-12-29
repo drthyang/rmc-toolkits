@@ -177,7 +177,9 @@ const symmetryContext = (structure, symmetry) => {
     if (symmetry.positionOnlyGroup) block.position_only_group = symmetry.positionOnlyGroup;
     if (symmetry.pointGroup) block.point_group = symmetry.pointGroup;
     if (Number.isFinite(symmetry.nSpace)) block.n_ops = symmetry.nSpace;
-    if (Number.isFinite(symmetry.toleranceA)) block.tolerance_A = roundSig(symmetry.toleranceA, 2);
+    const digits = symmetry.toleranceMaxA ? 3 : 2;   // a limit the user set can lie between two rounded values
+    if (Number.isFinite(symmetry.toleranceA)) block.tolerance_A = roundSig(symmetry.toleranceA, digits);
+    if (symmetry.toleranceMaxA) block.ladder_max_tolerance_A = symmetry.toleranceMaxA;
     if (Number.isFinite(symmetry.maxResidual)) block.max_residual_A = roundSig(symmetry.maxResidual, 2);
     // A structure the finder did not analyse (too many sites, over the
     // operation budget) says why, instead of a bare 'not analysed'.
@@ -186,7 +188,7 @@ const symmetryContext = (structure, symmetry) => {
         block.ladder = symmetry.ladder.map((brick) => ({
             sg: brick.spaceGroup,
             ...(brick.pointGroup ? { pg: brick.pointGroup } : {}),
-            holds_A: [roundSig(brick.from, 2), roundSig(brick.to, 2)],
+            holds_A: [roundSig(brick.from, digits), roundSig(brick.to, digits)],
             n_ops: brick.nSpace
         }));
     }

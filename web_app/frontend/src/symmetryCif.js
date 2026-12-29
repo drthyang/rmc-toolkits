@@ -21,12 +21,12 @@ export const brickTolerance = (brick) => brick.from + 1e-6;
 
 /**
  * The CIF of `structure` (browserData.structureFromRmc6f) in the group of `brick`
- * (symmetryModel.toleranceLadder). Throws with a user-facing message when there is nothing
+ * (symmetryModel.toleranceLadder, up to `tolMax`). Throws with a user-facing message when there is nothing
  * to export.
  * @returns {{ filename:string, text:string }}
  */
-export function brickCif(structure, brick, { date = new Date().toISOString().slice(0, 10) } = {}) {
-  const model = symmetryAveragedStructure(structure, brickTolerance(brick));
+export function brickCif(structure, brick, { tolMax, date = new Date().toISOString().slice(0, 10) } = {}) {
+  const model = symmetryAveragedStructure(structure, brickTolerance(brick), tolMax);
   const stem = (structure.source?.split('/').pop() || 'structure').replace(/\.rmc6f$/i, '');
   const name = sanitizeFilename(`${stem}_${brick.spaceGroup}`);
   const text = writeCif(model, { dataName: name, date, tolRange: [brick.from, brick.to] });

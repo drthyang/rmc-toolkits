@@ -373,7 +373,7 @@ stem matches the `.rmc6f` — `KEY :: value` lines with `>`-prefixed sub-lines. 
 ### Step 5 — Symmetry and per-orbit displacement (`context.symmetry`)
 
 **Input:** the `symmetry` prop = `describeSymmetry(structure, tol)` merged with
-`toleranceLadder(structure, 1.0)` (the run module, `copilotRun.js` `runSymmetry`). Requires
+`toleranceLadder(structure, tolMax)`, both up to the card's limit (the run module, `copilotRun.js` `runSymmetry`). Requires
 `structure.basis`: a browser-loaded run's (`structureFromRmc6f`) or, since plan item 4.5, a server
 folder's (`/api/structure`, `structure_basis.py`). A coords-only file has none, and then the block is
 absent.
@@ -389,14 +389,15 @@ run's context. Every field of this block — `space_group`, `point_group`, `n_op
 entire Wyckoff-orbit partition that decides which sites exist and how `mean_disp_A` is averaged — is
 recomputed at whatever tolerance is currently set. Only `tolerance_A` records which one was used. Two
 chat sessions on the same run can therefore legitimately receive different space groups and different
-site lists. The ladder itself is always computed up to a maximum tolerance of **1.0 Å**.
+site lists. The ladder is computed up to the card's *Max. tolerance*, **1.0 Å** unless the user sets another
+one; then the block names it (`ladder_max_tolerance_A`).
 
 **Fields.**
 
 - `space_group` — `"F-43m (No. 216)"`. The `(No. N)` suffix is appended **only** when
   `symmetry.spaceGroupNumber` is truthy, so a bare symbol such as `"F-43m"` is possible.
 - `point_group`; `n_ops` (order of the space group).
-- `tolerance_A` and `max_residual_A` (2 s.f., Å).
+- `tolerance_A` (2 s.f., Å; 3 when the user set the limit) and `max_residual_A` (2 s.f., Å).
 - `note` — present only for a structure the finder did **not analyse** (over the 2000-site cap or
   the 384-operation budget): the finder's `reason`, so the model reads why instead of a bare
   "not analysed". Since 0.6.0 `space_group` carries no `(No. N)` when the card shows a crystal class
@@ -3122,7 +3123,7 @@ Flask analyses read ([run-dashboard.md](run-dashboard.md), Step 9).
 | `baseUrl` | `http://localhost:11434/v1` | — | `settings.js` | Default endpoint (Ollama) |
 | `model`, `apiKey` | `''` (empty) | — | `settings.js` | `model` may be auto-set to `models[0]` by the mount probe; `apiKey` is the entry of `apiKeys` for `baseUrl` |
 | symmetry tolerance | 0.2 **initial**, then user-set | Å | `App.jsx` (`SymTolContext`), `ModelSummary.jsx` | Shared "Detected SG" tolerance; changes the whole `symmetry` block |
-| ladder max tolerance | 1.0 | Å | `Dashboard.jsx` | `toleranceLadder(structure, 1.0)` |
+| ladder max tolerance | 1.0 unless set on the card | Å | `copilotRun.js` | the view's `toleranceMaxA` |
 | PCA cluster distance | 1.5 (slider 0.4–2.5, step 0.1) | Å | `PcaKdePage.jsx` | Only for reconstructed sites; re-numbers `ref` when moved |
 | `DEGENERATE_RATIO` | $10^{-6}$ | — | `pcaKde.js`, `pca_kde.py` | $\lambda_3/\lambda_1$ below this flags a planar/linear cloud |
 | Rwp acceptability band | 0.01–0.10 | — | `prompts/system.js` | **Prompt assertion only** — no code enforces or cites it |

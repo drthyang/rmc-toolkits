@@ -952,8 +952,8 @@ are not repeated here.
 conventional cell lengths $|\text{lattice row}_i| / \max(\mathrm{supercell}_i, 1)$, the three cell
 angles from `acos` of the normalized dot products (with a `1e-12` denominator floor and a $[-1,1]$
 clamp), the display rounding (3 fractional digits for lengths, 1 for angles, locale-formatted), and
-the client-side symmetry finder at a **default tolerance of 0.2 Å** with a tolerance ladder capped
-at **1.0 Å** — is documented in the **Model summary and the Detected SG symmetry finder** section.
+the client-side symmetry finder at a **default tolerance of 0.2 Å** with a tolerance ladder up
+to **1.0 Å**, a limit the user can set — is documented in the **Model summary and the Detected SG symmetry finder** section.
 It is listed here because the card is part of this page and its numbers come from the data path
 above.
 
@@ -1168,7 +1168,7 @@ caches (KDE slice, PCA, triplets, scaling) are keyed on a full file signature (`
 | circular-resultant floor | `1e-6` | `browserData.js` → `structureFromRmc6f` | guards $\sqrt{-2\ln R}$ |
 | `.rmc6f` header window | `4000` characters | `browserData.js` → `readMovesMetadata` | fallback when `Atoms:` is not found early |
 | symmetry tolerance (default) | `0.2` Å | `ModelSummary.jsx` | model-summary space-group search |
-| symmetry ladder cap | `1.0` Å | `ModelSummary.jsx` → `toleranceLadder` | upper bound of the tolerance sweep |
+| symmetry ladder limit | `1.0` Å, the user's 0.05–1.5 Å | `symmetryModel.js` `LADDER_TOL_MAX`, `LADDER_TOL_RANGE` | upper bound of the tolerance sweep |
 | χ² clamp | `1e-12` | `browserData.js`, `app.py` | floor before `ln`; ⇒ y ≥ −27.63. **Absent** in `plots.py` |
 | R-value log-header skip | first **2** lines | `read_chi_log()` / `readChi()` | fixed, not sniffed (line 2 holds the discarded `WEIGHT PARAMETERS`) |
 | R-value row token count | = number of names on line 1 (first data row's count when line 1 names < 2) | `read_chi_log()` / `readChi()` | other counts are skipped; an unterminated final line is always dropped |
@@ -3589,7 +3589,7 @@ starting points refine to the same translation; which atom is $a_0$ is fixed ind
 basis order (above), so even a seed that settles in another local optimum does so in every order.
 
 **Deduplication**: every seed is refined (Step 9). Refined translations of one $R$ closer than
-$\tau$ Å to each other — $\tau$ being the **pass** tolerance, 1 Å in the card's ladder and headline
+$\tau$ Å to each other — $\tau$ being the **pass** tolerance, `tolMax` (1 Å unless set) in the card's ladder and headline
 (Step 12) — (minimum-image Cartesian distance) are one operation at this resolution, and
 the **best-fitting** one is kept: they are taken in order of residual (ties by translation) and
 each is dropped if it lies within $\tau$ of one already kept. Before 0.6.0 the first one found, in
@@ -4039,7 +4039,7 @@ well-known structures in eight cells found none. The card shows it as such, with
 
 1. Run one detection pass (Steps 7–9) at $\tau' = \max(\text{passTol}, \tau, 10^{-3})$ Å — its
    lattice strain bound, pairing radius $2\tau'$ and near-duplicate radius $\tau'$.
-   `describeSymmetry` passes `passTol = max(τ, 1 Å)`, the ladder's own pass (Step 13); the default
+   `describeSymmetry` passes `passTol = max(τ, tolMax)`, the ladder's own pass (Step 13), `tolMax` its limit (1 Å unless the user sets another); the default
    `passTol = τ` is a cheaper pass at τ alone.
 2. Walk its residual thresholds $\le\tau$ and apply the orbit filling test (Step 11).
    Take the group holding at the last one. When fillings lowered the group, also return
@@ -4078,7 +4078,7 @@ tens of milliseconds for the 52-site GaNb₄Se₈ and GaTa₄Se₈ bases.
 #### Step 13. The tolerance ladder
 
 `symmetryLadder(A, basis, tolMax, latticeTol, N)` builds the coloured brick strip from **one** detection
-pass at the loosest tolerance (`tolMax`; the app passes **1.0 Å**):
+pass at the loosest tolerance (`tolMax`; the app passes the card's *Max. tolerance*, **1.0 Å** unless set):
 
 1. Walk every distinct residual threshold $r_i$ with the same filling test (Step 11). The group at $r_i$ holds over
    $[r_i, r_{i+1})$; the last one extends to `tolMax`.
@@ -4091,7 +4091,7 @@ The first threshold is always 0 — the identity maps every site onto itself wit
 left → right (Step 11). Each brick carries `{ from, to, spaceGroup, spaceGroupNumber, pointGroup, nSpace }`.
 
 **One-pass caveat.** The ladder's translation dedup radius (Step 8) is `tolMax` for every rung
-(the card's headline shares it, Step 12): distinct translations of one rotation closer than 1 Å are
+(the card's headline shares it, Step 12): distinct translations of one rotation closer than `tolMax` are
 one operation at every tolerance.
 
 **Code**: `symmetry.js` → `symmetryLadder()`; `symmetryModel.js` → `toleranceLadder()`.
@@ -4207,9 +4207,8 @@ its primitive cell (`4a`/`4b`). Pinned by `llm/__tests__/runContextWyckoff.test.
   when $\texttt{from} \le \tau < \texttt{to}$ — **a half-open interval, closed at `from` and open at
   `to`**. In practice this covers
   every reachable $\tau$: `bricks[0].from` is 0 (the identity's residual) and the last brick's `to` is `tolMax`, the
-  bricks are contiguous, and the only setter is the midpoint click (which always yields
-  $\tau < \texttt{tolMax}$), so exactly one brick highlights for any $\tau\in[0,1)$. A $\tau$ of
-  exactly 1.0 Å would highlight nothing, but no code path produces it.
+  bricks are contiguous, and the highlighted one is the last that starts at or below $\tau$. A pick
+  above the limit reads as $\tau = \texttt{tolMax}$, the last brick, and holds again when the limit is raised.
 - A **`⤓ CIF · <group>` button** under the card's title downloads the **symmetry-averaged CIF**
   (Part C) of the selected brick, the one holding $\tau$ and named in the headline. Its label
   follows the selection, and its tooltip and accessible name read "Download CIF for <group>". It
@@ -4231,9 +4230,9 @@ local `useState(0.2)` if no provider is present.
 
 #### Where and how often this runs
 
-`ModelSummary.jsx` computes `describeSymmetry(structure, symTol)` and `toleranceLadder(structure, 1.0)`
+`ModelSummary.jsx` computes `describeSymmetry(structure, symTol, tolMax)` and `toleranceLadder(structure, tolMax)`
 in two `useMemo`s — that is **two full detection passes** per structure (the ladder one re-runs only
-when the structure changes; the headline one re-runs on every tolerance change). A **third** pass
+when the structure or the limit changes; the headline one re-runs on every tolerance change). A **third** pass
 plus ladder runs in [`Dashboard.jsx`](../../web_app/frontend/src/components/Dashboard.jsx) to feed the
 AI assistant, gated on `wantAssistantData` so it stays idle until the assistant page is opened.
 
@@ -4286,7 +4285,7 @@ ladder of a noisy $3\times3\times3$ one (216 sites, 5184) took over a minute (No
 `operationEstimate(A, basis, tol, limit)` (`symmetry.js`) for the lattice rotations admitted at the
 tolerance (Step 7) times the pure translations $\{I\,|\,\mathbf t\}$ of the structure there
 (Steps 8–9 for the identity alone, stopped as soon as the product passes `limit`). It is judged at
-the ladder's loosest tolerance, $\max(\tau, 1.0)$ Å, for the headline as well, so the card either
+the ladder's loosest tolerance, $\max(\tau, \texttt{tolMax})$, for the headline as well, so the card either
 analyses a structure at every tolerance or says why not. Above **`MAX_SYMMETRY_OPS` = 384** — twice
 the 48 × 4 = 192 a correctly declared cell can reach (F centring), enough for a $2\times2\times2$
 supercell of a primitive cubic cell — `describeSymmetry` returns the same `skipped` shape with
@@ -4529,7 +4528,7 @@ Problems row, including the refusal of a file that would lose atoms.
 | `symTol` ($\tau$) | `App.jsx` `useRunTolerance` (reset per run), `ModelSummary.jsx` fallback, `Dashboard.jsx` fallback | `0.2` | Å (Cartesian) | atomic-position tolerance for accepting an operation |
 | `tol` | `spaceGroupAtTolerance()` | `0.2` | Å | same, function-level default |
 | `tol` | `findSpaceGroupOps()` | `0.1` | Å | never used from the app (callers always pass) |
-| `tolMax` | `toleranceLadder()` (called with `1.0`) | `1.0` | Å | loosest tolerance the ladder explores |
+| `tolMax` | `LADDER_TOL_MAX`; the card's *Max. tolerance* sets 0.05–1.5 | `1.0` | Å | loosest tolerance the ladder explores; also the pass radius of the headline and the CIF, and where the operation budget is judged, so another limit can change a rung below it |
 | `tolMax` | `symmetryLadder()` signature | `1.5` | Å | never used (callers pass `1.0`) |
 | `latticeTol` ($\tau_L$) | `findSpaceGroupOps`, `symmetryLadder`, `spaceGroupAtTolerance` | $\tau$ (the pass tolerance) | Å | largest Cartesian lattice strain $\varrho_L(R)$ of an admitted point operation (Step 7); the strain is also a floor on that operation's residual. Not forwarded by `symmetryModel.js`, so it follows $\tau$ |
 | `tol` | `latticePointOps()` signature | `0.01` | Å | exported wrapper only; the finder calls `latticeCandidates()` with $\tau_L$ |
@@ -4550,7 +4549,8 @@ Problems row, including the refusal of a file that would lose atoms.
 | widest-brick width | `ModelSummary.jsx` `brickWidth()` | `34 %` | — | remaining `66 %` split evenly |
 | search space | `latticePointOps()` | $3^9=19\,683$ | — | 6960 have $\lvert\det R\rvert=1$ |
 | `MAX_SYMMETRY_SITES` | `symmetryModel.js` | `2000` | sites | larger bases are not analysed (`skipped: true`), and the ladder is empty |
-| `MAX_SYMMETRY_OPS` | `symmetryModel.js` | `384` | operations | lattice rotations × pure translations (`operationEstimate`, at $\max(\tau,1.0)$ Å) above which a structure is not analysed (`skipped: true`) and the ladder is empty; with mixed sites, only if all three pairing rules of Step 11 are above it |
+| `MAX_SYMMETRY_OPS` | `symmetryModel.js` | `384` | operations | lattice rotations × pure translations (`operationEstimate`, at $\max(\tau, \texttt{tolMax})$) above which a structure is not analysed (`skipped: true`) and the ladder is empty; with mixed sites, only if all three pairing rules of Step 11 are above it at $\min(\max(\tau,\texttt{tolMax}), 1.0)$ |
+| `MAX_SYMMETRY_WORK` | `symmetryModel.js` | `1e7` | site pairs | at a `tolMax` other than 1.0, the site pairs a search may compare (lattice rotations × those of the pure translations); above it the structure is not analysed and the reason asks for a smaller *Max. tolerance* |
 | `ALPHA` | `siteFillings.js` | `0.0026997960632602` | probability | divided among multi-site orbits with two or more kinds; in the second search, among all pairs of sites |
 | `EXACT_ATOMS` | `siteFillingChance.js` | `100` | atoms | a kind with at most this many atoms can be summed exactly (Step 11) |
 | `SPARSE_ATOMS` | `siteFillingChance.js` | `300` | atoms | the same on many sites, at least 0.6 per atom (Step 11) |
@@ -4591,7 +4591,7 @@ Problems row, including the refusal of a file that would lose atoms.
   symmetry below its strain and as the higher one above it, and the ladder shows where. The strain
   is measured on the three cell edges; an atom far from the origin of a large cell can be displaced
   more by the same strain than an edge-length figure suggests. There is still no separate knob: the
-  only user-adjustable parameter on this page is $\tau$, set by clicking a ladder brick.
+  user-adjustable parameters are $\tau$, set by clicking a ladder brick, and the ladder's limit, *Max. tolerance*.
 - **The answer is tolerance-dependent by design.** An RMC configuration is disordered; the basis is
   a circular mean over supercell copies, and residual displacements of 0.05–0.5 Å are normal. There
   is no "correct" $\tau$ — the ladder exists precisely because the reported group is a function of
@@ -4606,10 +4606,10 @@ Problems row, including the refusal of a file that would lose atoms.
 - **Minimum image is component-wise.** `cartDist()` rounds each fractional component independently,
   which is exact for orthogonal cells and can over-estimate distances for strongly oblique ones.
 - **Translation dedup radius equals the detection tolerance.** At the ladder's `tolMax = 1.0` Å,
-  distinct translations less than 1 Å apart are merged for *every* rung. On a small cell this can
+  distinct translations less than `tolMax` (1 Å by default) apart are merged for *every* rung. On a small cell this can
   suppress real centering vectors.
 - **The headline pays for the ladder's pass.** The card's headline is walked from the ladder's
-  own 1 Å detection pass (Step 12), so it is exactly the ladder's group at $\tau$, and every τ change
+  own detection pass at `tolMax` (Step 12), so it is exactly the ladder's group at $\tau$, and every τ change
   reruns that pass. A direct `spaceGroupAtTolerance(A, basis, τ)` call without `passTol` runs a
   cheaper pass at $\tau$ and can differ from the ladder at a brick midpoint.
 - **A merged brick shows its loosest rung's operation count.** Merging keeps `from` and takes the

@@ -288,8 +288,8 @@ const toleranceQuestion = (run, noiseFloor) => {
     const ladder = run.symmetry?.ladder;
     if (!Array.isArray(ladder) || ladder.length < 2) return null;
     const floor = Number.isFinite(noiseFloor) ? noiseFloor : 0;
-    // A group counts when it holds clearly above the floor, not only up to it.
-    const above = ladder.filter((brick) => brick.to > NOISE_FLOOR_MARGIN * floor && brick.spaceGroup);
+    // A group counts when it holds clearly above the floor, not only up to it, and starts within the card's default 1 Å.
+    const above = ladder.filter((brick) => brick.to > NOISE_FLOOR_MARGIN * floor && brick.from <= 1 && brick.spaceGroup);
     if (above.length < 2) return null;
     const atDefault = above.find((brick) => brick.from <= 0.2 && 0.2 < brick.to) || above.at(-1);
     const choices = above.slice(-MAX_OPTIONS).reverse().map((brick) => choice(

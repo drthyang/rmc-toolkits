@@ -94,6 +94,7 @@
  "skills_offered": [],
  "view": {
   "toleranceA": 0.2,
+  "toleranceMaxA": 1,
   "hiddenPlots": [],
   "pcaSites": {
    "sites": [

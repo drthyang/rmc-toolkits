@@ -190,10 +190,12 @@ function App() {
   const pageKeyRef = useRef(pageKey);
   pageKeyRef.current = pageKey;
   const failedKeyRef = useRef(null);
-  // Shared "Detected SG" tolerance, so the ladder selection persists across
+  // Shared "Detected SG" tolerance and the ladder's limit, so both persist across
   // pages and Live Data saves; it starts at the card's default (copilotRun.js
   // DEFAULT_VIEW) and returns to it when another run opens (runKey).
   const symTolState = useRunTolerance(runKey, DEFAULT_VIEW.toleranceA);
+  const symTolMaxState = useRunTolerance(runKey, DEFAULT_VIEW.toleranceMaxA);
+  const symTolContext = useMemo(() => [...symTolState, ...symTolMaxState], [symTolState, symTolMaxState]);
   // The run as the AI Copilot sees it (copilotRun.js, through its browser
   // adapter useCopilotRun.js): CopilotChat's eight run props, and the
   // analyses it may run, which compute through the same engines as the pages
@@ -204,7 +206,7 @@ function App() {
     localRun,
     // Without a Dashboard on screen, what it last published is a closed run's.
     dashboard: firstScreen ? null : dashboardRun,
-    view: { toleranceA: symTolState[0], pcaSites, liveData: watchFiles },
+    view: { toleranceA: symTolState[0], toleranceMaxA: symTolMaxState[0], pcaSites, liveData: watchFiles },
     enabled: copilotOpened,
   });
   const { plotFiles: copilotPlotFiles, rValueFile: copilotRValueFile, symmetry: copilotSymmetry } = copilotRun.props;
@@ -879,7 +881,7 @@ function App() {
           </div>
           {renderBrowseStatus()}
         </header>
-        <SymTolContext.Provider value={symTolState}>
+        <SymTolContext.Provider value={symTolContext}>
         <div className="workspace-pages">
           {SHOW_AUTO_STOG && visitedPages.autostog && (
             <div

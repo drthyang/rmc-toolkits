@@ -224,6 +224,7 @@ function partnerIndex(basis, A, radius, allow = null) {
   return {
     partners,
     allowed,
+    work: 0,   // site pairs compared so far (matchImages)
     near(site, p) {
       const cells = cellsOf.get(site);
       if (oneCell) return cells[0];
@@ -251,7 +252,9 @@ function matchImages(R, t, basis, index, A, radius) {
     img[0] += t[0]; img[1] += t[1]; img[2] += t[2];
     let best = Infinity;
     let bestD = null;
-    for (const o of index.near(s, img)) {
+    const near = index.near(s, img);
+    index.work += near.length;
+    for (const o of near) {
       const { d, dist } = offset(img, o.frac, A);
       if (dist < best) { best = dist; bestD = d; }
     }
@@ -319,8 +322,8 @@ export const UNDETERMINED = Object.freeze({
 // is also the pass's pairing (2·tol) and near-duplicate (tol) radius; a caller that wants
 // the operations of a looser pass below some threshold runs the looser pass and filters.
 // `pointOps` restricts the rotations tried (operationEstimate passes the identity alone);
-// the search stops once `maxOps` operations are found; `allow` is partnerIndex's.
-function detectOperations(A, basis, tol, latticeTol, pointOps = latticeCandidates(A, Math.min(latticeTol, tol)), maxOps = Infinity, allow = null) {
+// the search stops once `maxOps` operations are found or more than `maxWork` site pairs compared; `allow` is partnerIndex's.
+function detectOperations(A, basis, tol, latticeTol, pointOps = latticeCandidates(A, Math.min(latticeTol, tol)), maxOps = Infinity, allow = null, maxWork = Infinity) {
   const ops = [];
   let maxResidual = 0;
   const index = partnerIndex(basis, A, 2 * tol, allow);
@@ -342,6 +345,7 @@ function detectOperations(A, basis, tol, latticeTol, pointOps = latticeCandidate
     // (0.2 Å) for good.
     const refined = [];
     for (const cand of index.allowed.get(refAtom)) {
+      if (index.work > maxWork) return { ops, maxResidual, work: index.work };
       const seed = [wrap01(cand.frac[0] - Ra0[0]), wrap01(cand.frac[1] - Ra0[1]), wrap01(cand.frac[2] - Ra0[2])];
       const op = refineOperation(R, seed, basis, index, A, tol);
       if (op) refined.push({ ...op, key: translationKey(op.t) });
@@ -354,10 +358,10 @@ function detectOperations(A, basis, tol, latticeTol, pointOps = latticeCandidate
       const residual = Math.max(op.residual, strain);
       ops.push({ R, t: op.t, residual });
       if (residual > maxResidual) maxResidual = residual;
-      if (ops.length >= maxOps) return { ops, maxResidual };
+      if (ops.length >= maxOps) return { ops, maxResidual, work: index.work };
     }
   }
-  return { ops, maxResidual };
+  return { ops, maxResidual, work: index.work };
 }
 
 // Order-independent tie-break for operations of equal residual.
@@ -372,18 +376,20 @@ const translationKey = (t) => t.map(v => Math.round(wrap01(v) * 1e6) % 1e6).join
  * 192 (F centring); far more means the cell is a supercell of the structure's repeat
  * unit. Counting stops once rotations × translations exceeds `limit` (then `exceeds` is
  * true and `translations` is a lower bound), so declining a large box stays cheap.
+ * `maxWork` bounds the site pairs the whole pass would compare: rotations × those of the
+ * identity's own search.
  *
  * @returns {{ translations:number, rotations:number, operations:number, exceeds:boolean }}
  */
-export function operationEstimate(A, basis, tol, limit = Infinity, allow = null) {
+export function operationEstimate(A, basis, tol, limit = Infinity, allow = null, maxWork = Infinity) {
   if (!basis || !basis.length) return { translations: 0, rotations: 0, operations: 0, exceeds: false };
   const rotations = latticeCandidates(A, tol).length;
   if (!rotations) return { translations: 0, rotations: 0, operations: 0, exceeds: false };
   const identity = [{ R: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], strain: 0 }];
   const cap = Number.isFinite(limit) ? Math.floor(limit / rotations) + 1 : Infinity;
-  const translations = detectOperations(A, basis, tol, tol, identity, cap, allow).ops.length;
+  const { ops: { length: translations }, work } = detectOperations(A, basis, tol, tol, identity, cap, allow, maxWork / rotations);
   const operations = translations * rotations;
-  return { translations, rotations, operations, exceeds: operations > limit };
+  return { translations, rotations, operations, exceeds: operations > limit || work * rotations > maxWork };
 }
 
 /* ── group closure ───────────────────────────────────────────────────────────
@@ -798,7 +804,7 @@ export function symmetryLadder(A, basis, tolMax = 1.5, latticeTol = tolMax, N = 
  * A pass pairs each seed within 2·passTol while refining it and merges translations of one
  * rotation closer than passTol (detectOperations), so which operations it keeps depends on
  * passTol. With passTol = the ladder's tolMax (what describeSymmetry passes: the card's
- * 1 Å) the pass IS the ladder's, and the result is exactly the ladder's group at `tol`.
+ * limit) the pass IS the ladder's, and the result is exactly the ladder's group at `tol`.
  * The default, a pass at `tol` alone, is cheaper but can differ from the ladder where a
  * seed refines to another least-squares optimum or near-duplicates are merged differently.
  *
