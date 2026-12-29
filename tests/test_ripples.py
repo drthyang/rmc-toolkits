@@ -162,8 +162,8 @@ class RunFiles(unittest.TestCase):
         self.assertEqual((xray["qMin"], xray["qMax"], xray["qStep"]), (0.0, 20.0, 0.01))
         self.assertTrue(reciprocal["convolve"] and reciprocal["convolveQ"] is None and reciprocal["realSpaceFit"])
         provenance = {"tool": "rmc-autoscale", "outputs": {"rmc_gr": "/x/autoscale/scale_ft_rmc.gr"},
-                      "enforcement": {"cutoff": 1.5}, "provenance": {"n_q_points": 2551,
-                      "config": {"qmin": 0.5, "qmax": 26.0, "lorch": True, "r_cutoff": 1.0}}}
+                      "enforcement": {"cutoff": 1.5}, "provenance": {"n_q_points": 2551, "q_tail_window": [21.2, 26.0],
+                      "config": {"qmin": 0.5, "qmax": 30.0, "lorch": True, "r_cutoff": 1.0}}}
         found = R.provenance_transform(provenance, "scale_ft_rmc.gr")
         self.assertEqual((found["qMax"], found["window"], found["filterCutoff"], found["enforceCutoff"]), (26.0, "lorch", 1.0, 1.5))
         self.assertAlmostEqual(found["dQ"], 0.01)

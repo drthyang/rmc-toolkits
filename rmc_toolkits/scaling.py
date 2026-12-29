@@ -1103,7 +1103,7 @@ def scale_pipeline(
                 "despike_nsigma", "max_iter", "tol", "enforce_cutoff",
             )
         },
-        "q_tail_window": [config.q_tail_min, config.qmax],
+        "q_tail_window": [config.q_tail_min, float(q[-1])],  # the data can end before qmax
         "r_fit_window": list(config.r_fit_window),
         "n_q_points": int(q.size),
         "n_despiked": n_despiked,

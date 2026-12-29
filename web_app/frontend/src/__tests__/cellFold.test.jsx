@@ -110,7 +110,7 @@ describe('a set-up cell folded into the true cell gives the sites of the same bo
         expectKnownAnswer(folded, answer);
         expect(describeSymmetry(folded).spaceGroup).toBe('Fm-3m');
         expect(folded.fold).toEqual({ cells: [2, 2, 2], farShare: 0, joinedA: 0 });
-    });
+    }, 20000); // 3 to 5 s on CI's machines
 
     it('a swapped element gives a mixed site, a missing atom a partly empty one', () => {
         const { file, answer } = boxes(SALT, cubic(5.6), [2, 2, 2], {
