@@ -608,6 +608,8 @@ Two limits keep a faulty file from holding up the page. A lattice whose shortest
 searches of one structure share an allowance of $10^7$ steps (rows and images) beyond the first 20 of each
 (`FREE_STEPS`, `FURTHER_STEPS`), where a crystal asks for a few to some hundred a search; past it, images
 farther than one cell either way can be missing.
+Thousands of sites at the same position can still slow the search for the shortest bond because
+it checks every pair even though it skips zero distances.
 `averageStructureBonds` (Step 9) searches the same way, for every bond of the first shell.
 
 **Code:** [`llm/context/pairCorrelations.js`](../../web_app/frontend/src/llm/context/pairCorrelations.js) →
@@ -3196,6 +3198,9 @@ Flask analyses read ([run-dashboard.md](run-dashboard.md), Step 9).
   group, point group, operation count, residual, and the entire orbit partition (hence which sites exist
   and how their displacements are averaged) change with the shared "Detected SG" tolerance. Only
   `tolerance_A` records the value used. Two sessions on the same run can get different answers.
+- **`detect_symmetry` and `measure_symmetry_lowering` ignore the card's *Max. tolerance*.**
+  Both search up to 1 Å, except that the lower group search extends to its default tolerance
+  (1.25 times the noise floor) if that is higher.
 - **PCA sites may be reconstructed.** If the configuration has no reference-site columns, the site
   partition is a distance clustering at a user-set threshold, and `ref` numbering changes when that
   slider moves. The context carries neither the `reconstructed` flag nor the threshold, so the model

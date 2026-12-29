@@ -1690,6 +1690,8 @@ by `kdeParity.test.js` against Python goldens (slabs below the fit cap; see the 
     3 distinct in-plane points, a collinear spread, a covariance singular to round-off, or an invalid
     bandwidth (Step 6). The canvas reads "No density drawn for this slab" and a one-line reason
     (keyed on `messageCode`, full sentence in its tooltip) is printed under it; `fitCount` is 0.
+    With three or four atoms the map can be drawn only if periodic images near the cell edges
+    bring the count to at least five rows. With fewer than three atoms it is always declined.
 15. **A missing lattice block degrades silently.** If `structure.latticeVectors` or
     `structure.supercell` is absent the frontend draws a 1 Å cubic cell with no warning.
 16. **The page may not be analysing the file you think.** In a folder with several `.rmc6f`
