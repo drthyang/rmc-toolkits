@@ -132,7 +132,7 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
         const line = (label, group, brick) => (
             <div className="ui-stat__sub" key={label}>
                 <b>{label}</b> · {group.spaceGroup}{brick && ` · from ${brick.from.toFixed(2)} Å`}
-                {group.positionOnlyGroup && ` ${positionsNote(group.positionOnlyGroup)}`}
+                {group.positionOnlyGroup && ` · ${positionsNote(group.positionOnlyGroup)}`}
                 {group.skipped && ` · ${group.reason}`}
             </div>
         );
