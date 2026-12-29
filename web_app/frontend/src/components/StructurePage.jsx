@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import API_BASE_URL from '../api';
 import { isStaticMode } from '../browserData';
-import { markUnread } from '../modelFile';
+import { markUnread, matchesSave } from '../modelFile';
 import { COLORMAP_NAMES, getLut } from '../colormaps';
 import { buildElementColors, DEFAULT_ELEMENT_COLOR, elementColorNote } from '../atomColors';
 import { canvasToPngBlob, downloadBlob, sanitizeFilename, saveCanvasAsPng } from '../figureExport';
@@ -44,7 +44,7 @@ import {
 import useCopilotViewer from '../useCopilotViewer';
 import './StructurePage.css';
 import { isDisplayed } from './pageVisibility';
-import { readServer, usable } from '../serverReads';
+import { readServer, readServerStructure, STRUCTURE_MAX_POINTS, usable, useSaveNotice } from '../serverReads';
 import useSceneRenderer from './useSceneRenderer';
 import LostView from './LostView';
 
@@ -68,7 +68,6 @@ const CUBE_EDGES = [
     [4, 5], [4, 6], [5, 7], [6, 7],
     [0, 4], [1, 5], [2, 6], [3, 7]
 ];
-const STRUCTURE_MAX_POINTS = 1000000;
 
 // One short line per reason a slab drew no map (keyed on the payload's
 // messageCode, a kde.py KDE_MESSAGES key); the full payload sentence is the
@@ -335,10 +334,9 @@ const makeSectionEdgeGeometry = (sections) => {
 // the same directory: the structure is re-read in place, which in turn
 // re-requests the KDE slice, while the element, slice normal and slab
 // position, KDE settings and 3D camera are kept.
-const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
-    const [structure, setStructure] = useState(null);
-    const [error, setError] = useState(null);
-    const [loading, setLoading] = useState(false);
+const StructurePage = ({ directory, localRun, acceptsSave, onMismatch, theme, dataEpoch = 0 }) => {
+    const [read, setRead] = useState({});
+    const { structure, error, loading, stale } = read;
     const [selectedElement, setSelectedElement] = useState('all');
     const [sliceDirection, setSliceDirection] = useState('c');
     const [normalMenuOpen, setNormalMenuOpen] = useState(false);
@@ -355,8 +353,6 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
     // Why the KDE worker itself stopped, whatever it was asked; the next
     // request starts a new one.
     const [kdeWorkerError, setKdeWorkerError] = useState(null);
-    // Flask: { directory } the structure on screen was read from.
-    const [structureOwner, setStructureOwner] = useState(null);
     // Bumped whenever a panel's layout size changes, so the 2D slice canvases
     // re-measure and re-draw at the real display resolution (see the ResizeObserver
     // effect). Guards the first-visit race where a panel is measured before layout
@@ -424,21 +420,11 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
 
         worker.onmessage = (event) => {
             if (event.data.id !== localStructureRequestRef.current) return;
-            setLoading(false);
-            if (event.data.error) {
-                setStructure(null);
-                setError(event.data.error);
-                return;
-            }
-            setStructure(event.data.result);
-            setError(null);
+            const { result, error } = event.data;
+            setRead(error ? { error } : { structure: result });
         };
 
-        worker.onerror = () => {
-            setLoading(false);
-            setStructure(null);
-            setError('Browser structure parser failed');
-        };
+        worker.onerror = () => setRead({ error: 'Browser structure parser failed' });
 
         return () => {
             worker.terminate();
@@ -480,70 +466,32 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
         setKdeWorkerError(null); // the previous run's worker says nothing about this one
         if (localRun) {
             setKdeResult(null);
-            setStructureOwner(null);
             if (localRun.structure) {
-                setStructure(localRun.structure);
-                setError(null);
-                setLoading(false);
+                setRead({ structure: localRun.structure });
                 return;
             }
-            if (localRun.structureFile) {
-                const worker = localStructureWorkerRef.current;
-                if (!worker) {
-                    setStructure(null);
-                    setError('Browser structure parser is not available');
-                    setLoading(false);
-                    return;
-                }
-                const id = localStructureRequestRef.current + 1;
-                localStructureRequestRef.current = id;
-                setStructure(null);
-                setError(null);
-                setLoading(true);
-                worker.postMessage({
-                    id,
-                    file: localRun.structureFile,
-                    maxPoints: STRUCTURE_MAX_POINTS
-                });
+            if (!localRun.structureFile) {
+                setRead({ error: localRun.structureError || 'No structure data available in this folder' });
                 return;
             }
-            setStructure(null);
-            setError(localRun.structureError || 'No structure data available in this folder');
-            setLoading(false);
+            const worker = localStructureWorkerRef.current;
+            if (!worker) {
+                setRead({ error: 'Browser structure parser is not available' });
+                return;
+            }
+            const id = localStructureRequestRef.current + 1;
+            localStructureRequestRef.current = id;
+            setRead({ loading: true });
+            worker.postMessage({ id, file: localRun.structureFile, maxPoints: STRUCTURE_MAX_POINTS });
             return;
         }
 
-        // Static mode has no Flask backend; structure data comes from a selected
-        // local run. Without one the page shows the no-run hint (noRun), not an error.
         if (isStaticMode()) {
-            setStructure(null);
-            setError(null);
-            setLoading(false);
+            setRead({});
             return;
         }
-
-        // The previous structure stays on screen until the new one arrives, so
-        // a Live Data reload does not blank the page; a response for a
-        // directory or configuration that has since been replaced is dropped.
-        setLoading(true);
-        setError(null);
-        return readServer(() => axios.get(`${API_BASE_URL}/api/structure`, {
-            params: { dir: directory || '.', maxPoints: STRUCTURE_MAX_POINTS }
-        }).then((response) => usable('structure')(response.data)), {
-            pageRef,
-            onAnswer: (data) => {
-                setStructure(data);
-                setStructureOwner({ directory });
-                setError(null);
-                setLoading(false);
-            },
-            onFailure: (err) => {
-                setStructure(null);
-                setError(err.response?.data?.error || 'No usable answer from the server about the model structure');
-                setLoading(false);
-            }
-        });
-    }, [directory, localRun, dataEpoch]);
+        return readServerStructure(directory, acceptsSave, pageRef, setRead);
+    }, [directory, localRun, acceptsSave, dataEpoch]);
 
     useEffect(() => {
         if (!normalMenuOpen) return undefined;
@@ -761,13 +709,13 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
         structure, points, directory, selectedElement, sliceDirection, sliceConfig, zCenter, thickness, bandwidth, gridSize, logScale
     }), [structure, points, directory, selectedElement, sliceDirection, sliceConfig, zCenter, thickness, bandwidth, gridSize, logScale]);
     const kdeAnswered = kdeResult?.request === kdeRequest;
-    const kdePending = !kdeAnswered && !kdeWorkerError;
+    const kdePending = !stale && !kdeAnswered && !kdeWorkerError;
     const kdeError = kdeAnswered ? kdeResult.error : kdeWorkerError;
     // While a new map is computed the previous one stays, marked as such, only
     // if it shows the same atoms in the same plane and direction (a slider
     // moved). Anything else, "no atoms" included, says nothing about the new
     // settings and is dropped.
-    const kde = useMemo(() => {
+    const slice = useMemo(() => {
         const last = kdeResult?.kde ?? null;
         if (kdeAnswered || !last) return last;
         if (!kdePending) return null;
@@ -776,10 +724,13 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
             .every((key) => request?.[key] === kdeRequest[key]);
         return sameView && isDrawnMap(last) ? last : null;
     }, [kdeResult, kdeAnswered, kdePending, kdeRequest]);
+    const kde = matchesSave(structure?.modelSave, slice) ? slice : null;
     // After a folder change the previous folder's structure stays on screen until
     // the new one is read. The new folder's density waits for it: it must not be
     // drawn on the other cell.
-    const structureReady = isLocalStructure || (structureOwner !== null && structureOwner.directory === directory);
+    const currentRead = read.directory === directory && read.acceptsSave === acceptsSave && !loading;
+    const structureReady = isLocalStructure || (currentRead && !stale);
+    useSaveNotice(currentRead && (read.changed || (!stale && slice !== kde)), onMismatch);
 
     // Fetch a real server-side gaussian_kde slice, or compute a lightweight
     // browser-side density field for uploaded static-mode data.
@@ -1001,9 +952,9 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
             // in Problems) nothing is printed.
             const emptyText = kdePending
                 ? 'Computing KDE…'
-                : !kde
-                    ? null
-                    : kde.slabCount > 0 ? 'No density drawn for this slab' : 'No atoms in this slab';
+                : kde?.slabCount === 0
+                    ? 'No atoms in this slab'
+                    : kde || stale ? 'No density drawn for this slab' : null;
             if (emptyText) {
                 ctx.save();
                 ctx.fillStyle = themeVars.muted;
@@ -1041,7 +992,7 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
         }
         ctx.restore();
         drawCaption(ctx, lines, { x: 14 * s, s, color: themeVars.text });
-    }, [kde, colormap, showContours, kdePending, themeVars, unitCell, sliceConfig, kernelAngstrom]);
+    }, [kde, colormap, showContours, kdePending, stale, themeVars, unitCell, sliceConfig, kernelAngstrom]);
 
     // Colormap and contour visibility are pure client-side re-renders (no refetch).
     useEffect(() => {
@@ -1477,7 +1428,7 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
 
             {structure && (
                 <>
-                    <ModelSummary structure={structure} />
+                    <ModelSummary structure={structure} stale={stale} />
 
                     <ControlsBar variant="dense">
                         <Control label="Element">
@@ -1621,7 +1572,10 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
                                     <CardMeta title={isLocalStructure ? "Visualization path — the Flask app's SciPy KDE gives reference-grade values" : undefined}>
                                         {isLocalStructure ? 'browser' : 'server'}
                                     </CardMeta>
-                                    <SaveMenu onSave={saveKdeSlice} options={PANEL_SAVE_OPTIONS} label="Save" name="KDE slice" align="right" />
+                                    <SaveMenu
+                                        onSave={saveKdeSlice} options={PANEL_SAVE_OPTIONS} label="Save"
+                                        name="KDE slice" align="right" disabled={slice !== kde || (stale && !kde)}
+                                    />
                                 </span>
                             </CardHeader>
                             <div className="kde-figure">

@@ -529,7 +529,7 @@ export default function OrientationView({
         dispose(meshGroup);
         dispose(outlineGroup);
         dispose(axesGroup);
-        if (!result?.polygons) return;
+        if (!result?.polygons) return renderMinis();
 
         // Amplitude relief: per-cell radial factors from the mean |Δr| of each
         // cell's movers, averaged at shared polygon vertices so the surface
@@ -756,7 +756,7 @@ export default function OrientationView({
                     {/* Nothing to draw and nothing pending: say so in the stage, where the
                         Computing… badge goes, so it shows above the fold (the PCA page's
                         wording: "Loading sites…", then "No site selected."). */}
-                    {!result && !loading && !error && (
+                    {!result && loadedRef == null && !loading && !error && (
                         <div className="ui-overlay-badge">{loadingSites ? 'Loading sites…' : 'No site selected.'}</div>
                     )}
                     {hoverCell != null && result && (

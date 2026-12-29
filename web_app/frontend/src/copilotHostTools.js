@@ -22,9 +22,9 @@ import { buildViewTools } from './copilotViewTools';
  * `openPage(key)` a page switch for the change tool.
  */
 export const copilotHostTools = ({
-    engineTools = [], elements = [], cards = [], pages = {}, activePage = () => null, history, openPage = null
+    engineTools = [], modelSave, elements = [], cards = [], pages = {}, activePage = () => null, history, openPage = null
 } = {}) => [
     ...engineTools,
     ...buildViewTools({ cards, pages, activePage }),
-    ...buildChangeTools({ elements, history, openPage })
+    ...buildChangeTools({ elements, modelSave, history, openPage })
 ];

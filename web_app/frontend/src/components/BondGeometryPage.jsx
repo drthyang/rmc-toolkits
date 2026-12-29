@@ -27,8 +27,6 @@
 // computes as the Compute button does.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import axios from 'axios';
-import API_BASE_URL from '../api';
 import { isStaticMode } from '../browserData';
 import useModelPartials from '../useModelPartials';
 import { buildElementColors, speciesCounts } from '../atomColors';
@@ -48,18 +46,14 @@ import useSiteCloud from '../useSiteCloud';
 import useLabelIssues from '../useLabelIssues';
 import { tripletInputsFromRequest, tripletRequestFromInputs } from '../workers/triplets';
 import { registerBondGeometry } from '../bondGeometryControl';
-import { markUnread } from '../modelFile';
-import { readServer, usable } from '../serverReads';
+import { markUnread, matchesSave, SAVE_CHANGED } from '../modelFile';
+import { readServerStructure, STRUCTURE_MAX_POINTS, usable, useSaveNotice } from '../serverReads';
 import { BOND_GEOMETRY_LIMITS, DEFAULT_INPUTS, sameRequest } from '../bondGeometryInputs';
 import { grTabForFocus } from '../bondGeometryTabs';
 import { windowWarning } from '../bondWindowCheck';
 import { FOCUS_ATTR } from '../llm/focus/focus';
 import AppFooter from './AppFooter';
 import './BondGeometryPage.css';
-
-// Same cap as StructurePage/Dashboard: the Model information card needs the
-// full counts, and parsing is worker-side anyway.
-const STRUCTURE_MAX_POINTS = 1000000;
 
 const DEGREES = '°';
 const ANGSTROM = 'Å';
@@ -186,19 +180,23 @@ const createAngleTripletsWorker = () => new Worker(
     { type: 'module' }
 );
 
-export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, request = null }) {
+export default function BondGeometryPage({ directory, localRun, modelSave, acceptsSave, onMismatch, dataEpoch = 0, request = null }) {
     const pageRef = useRef(null);
+    const [read, setRead] = useState({});
     const {
-        sites,
+        sites: table,
         sitesError,
+        modelChanged,
         loadingSites,
         requestPca,
         localFile,
         rmc6fText,
         ready,
         datasetKey
-    } = useSiteCloud({ directory, localRun, dataEpoch, pageRef });
+    } = useSiteCloud({ directory, localRun, modelSave, acceptsSave, dataEpoch, pageRef });
 
+    const sites = read.stale && !matchesSave(read.structure?.modelSave, table) ? null : table;
+    const selectedSave = modelSave ?? sites?.modelSave;
     const elements = useMemo(() => sites?.elements ?? [], [sites]);
     const elementColors = useMemo(() => buildElementColors(sites?.elements ?? [], speciesCounts(sites?.sites)), [sites]);
 
@@ -323,7 +321,7 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
         setResultRequest(null);
         setResultError(null);
         setComputing(false);
-        settlePending('a new configuration of the run was saved');
+        settlePending(SAVE_CHANGED);
     }, [dataEpoch, rmc6fText, settlePending]);
 
     // The request the current inputs would send, or null while one is invalid.
@@ -369,6 +367,10 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
         try {
             const data = usable('triplets')(await requestPca('triplets', params));
             if (runEpoch.current !== epoch) return { ok: false, error: 'another run or configuration opened before it finished' };
+            if (!matchesSave(selectedSave, data)) {
+                onMismatch?.();
+                return { ok: false, error: SAVE_CHANGED };
+            }
             hasResult.current = true;
             setResult(data);
             setResultRequest(params);
@@ -386,9 +388,10 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
         }
     // fieldRefs holds stable refs; listing it would re-create compute each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [requestPca, end1, apex, end2, r12Min, r12Max, split23, r23Min, r23Max, binWidth]);
+    }, [requestPca, selectedSave, onMismatch, end1, apex, end2, r12Min, r12Max, split23, r23Min, r23Max, binWidth]);
 
-    const canCompute = !computing && ready && elements.length > 0 && Boolean(end1 && apex && end2);
+    const inputsReady = ready && elements.length > 0 && Boolean(end1 && apex && end2) && matchesSave(modelSave, sites);
+    const canCompute = !computing && inputsReady;
     const submit = (event) => {
         event.preventDefault();
         if (canCompute) compute();
@@ -456,8 +459,10 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
     // The page as the controller reads it, refreshed every render.
     const live = useRef(null);
     live.current = {
+        modelSave: selectedSave,
+        modelChanged,
         noRun,
-        ready: !noRun && ready && elements.length > 0 && Boolean(end1 && apex && end2),
+        ready: !noRun && inputsReady,
         sitesError: sitesError || null,
         elements,
         inputs: { end1, apex, end2, r12Min, r12Max, split23, r23Min, r23Max, binWidth },
@@ -521,9 +526,9 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
     // directory asks /api/structure. ModelSummary renders the model card only
     // (showSymmetry={false}): the Detected SG card stays on the Dashboard and
     // Atomic Density pages.
-    const [structure, setStructure] = useState(null);
-    // Flask mode: why the server gave no structure.
-    const [structureError, setStructureError] = useState(null);
+    const { structure: model, error: structureError } = read;
+    const structure = matchesSave(model?.modelSave, sites, result) ? model : null;
+    useSaveNotice(modelChanged || (read.changed && read.acceptsSave === acceptsSave), onMismatch);
     const isLocalRun = Boolean(localRun);
     const localStructure = localRun?.structure ?? null;
     // The same object while the model file is unchanged, whatever else of a
@@ -532,17 +537,15 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
     // a new one in its place.
     const localModel = localRun?.structureFile ?? null;
     useEffect(() => {
-        if (!isLocalRun) return undefined;
-        setStructure(localStructure);
-        setStructureError(null);
-        if (localStructure || !localModel) return undefined;
+        setRead({ structure: localStructure });
+        if (!isLocalRun || localStructure || !localModel) return undefined;
         const worker = new Worker(new URL('../workers/localStructureWorker.js', import.meta.url), { type: 'module' });
         let cancelled = false;
         const settle = ({ result = null, error = null }) => {
             if (cancelled) return;
             worker.terminate();
             if (error) markUnread(localModel.sourceFile);
-            setStructure(error ? null : result);
+            setRead({ structure: error ? null : result });
         };
         worker.onerror = () => settle({ error: 'Structure parser failed' });
         worker.addEventListener('message', (event) => settle(event.data));
@@ -551,35 +554,11 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
             cancelled = true;
             worker.terminate();
         };
-    }, [isLocalRun, localStructure, localModel]);
-    // Another folder's model goes at once; the same folder's stays until its new
-    // save is read.
-    useEffect(() => {
-        if (!isLocalRun) {
-            setStructure(null);
-            setStructureError(null);
-        }
-    }, [isLocalRun, directory]);
-    // Each attempt tells the model card and the partials the same outcome.
-    const readStructure = useCallback((onModel) => {
-        setStructureError(null);
-        const ask = () => axios
-            .get(`${API_BASE_URL}/api/structure`, { params: { dir: directory || '.', maxPoints: STRUCTURE_MAX_POINTS } })
-            .then((response) => usable('structure')(response.data));
-        return readServer(ask, {
-            pageRef,
-            onAnswer: (model) => {
-                setStructure(model);
-                setStructureError(null);
-                onModel({ path: model.source });
-            },
-            onFailure: (error) => {
-                setStructure(null);
-                setStructureError(error.response?.data?.error || 'No usable answer from the server about the model structure');
-                onModel({ path: null, error });
-            }
-        });
-    }, [directory]);
+    }, [directory, isLocalRun, localStructure, localModel]);
+    const readStructure = useCallback(
+        (onModel) => readServerStructure(directory, acceptsSave, pageRef, setRead, onModel),
+        [directory, acceptsSave]
+    );
 
     // --- Partial g(r) for the window helper. ---------------------------------
     // The run's PDFpartials.csv (when present) shows where the first
@@ -896,7 +875,7 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
         ? 'Open a run folder first.'
         : partials
             ? <>No {end1}{'–'}{apex} partial in <code>PDFpartials.csv</code>.</>
-            : partialsError
+            : partialsError || read.changed
                 ? 'The partial g(r) could not be loaded.'
                 : <>No <code>PDFpartials.csv</code> in this run.</>;
 
@@ -927,7 +906,7 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
                 card stays on the Dashboard/Atomic Density pages only. */}
             {structure && (
                 <div className="geom-model">
-                    <ModelSummary structure={structure} showSymmetry={false} />
+                    <ModelSummary structure={structure} stale={read.stale} showSymmetry={false} />
                 </div>
             )}
             {/* A form, so Enter in any field computes; validation stays the

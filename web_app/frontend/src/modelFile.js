@@ -8,6 +8,20 @@ import { configurationSignature, fileSignature, pickStructureFile } from './brow
 /** Whether two .rmc6f entries are the same save of the same file. */
 export const isSameSave = (a, b) => Boolean(a && b) && fileSignature([a]) === fileSignature([b]);
 
+export const SAVE_CHANGED = 'a new configuration of the run was saved';
+
+// Without a listing, compare the answers with each other. Workers have no save.
+export const matchesSave = (save, ...answers) => {
+    const expected = save ?? answers.find((answer) => answer?.modelSave)?.modelSave;
+    return answers.every((answer) => answer?.modelSave == null || answer.modelSave === expected);
+};
+
+// Without a listed save, the first server answer sets it for this configuration.
+export const saveCheck = (save) => (answer) => {
+    save ??= answer?.modelSave;
+    return matchesSave(save, answer);
+};
+
 // Browser files a page could not read to the end.
 const unread = new WeakSet();
 export const markUnread = (file) => { if (file) unread.add(file); };

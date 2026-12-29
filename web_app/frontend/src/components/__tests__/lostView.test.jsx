@@ -272,6 +272,19 @@ describe.each(Object.keys(VIEWS))('%s', (name) => {
 describe('the axis views beside the direction sphere', () => {
     const mini = () => live().find(({ domElement }) => domElement.matches('.orient-multiview-canvas'));
 
+    it('redraws all three panes empty when the histogram is withheld', async () => {
+        const page = VIEWS['direction sphere'];
+        await show(page);
+        const view = mini();
+        const before = view.renders;
+        expect(content(view)).toContain('Mesh');
+        await show(React.cloneElement(page, { result: null, loading: true }));
+        expect(view.renders).toBe(before + 3);
+        expect(content(view)).not.toContain('Mesh');
+        await show(React.cloneElement(page, { result: null, loading: false }));
+        expect(content(view)).not.toContain('Mesh');
+    });
+
     it('are drawn again when their context comes back, though nothing redraws them each frame', async () => {
         await show(VIEWS['direction sphere']);
         const view = mini();

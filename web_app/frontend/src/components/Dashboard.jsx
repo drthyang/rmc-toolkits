@@ -25,7 +25,7 @@ import { dashboardFigureNames } from '../figureNames';
 import { attachFtUncertainty } from '../ftUncertaintyRun';
 import { useWatchdogEnabled, WatchdogBadge } from '../llm';
 import { ribbonIssues, ribbonProp, ribbonSources } from '../grRibbon';
-import { isSameSave, markUnread } from '../modelFile';
+import { isSameSave, markUnread, matchesSave } from '../modelFile';
 import { fetchPlotData, followPlotData, hasRetryablePlot, mayRecover } from '../plotDataCache';
 import { FIRST_RETRY, isNewest, listFolder, retryFailedReads, takeCheck } from '../serverReads';
 import { RibbonNote, RibbonToggle } from './GrRibbon';
@@ -122,12 +122,12 @@ const ServerWatchdog = ({ file, version, attempt }) => {
 // `listing` is App's of the server folder, which a Load and an opening use; the
 // page asks for its own where App has none, and for its polls.
 // `onServerRead(directory, files, path)` tells App which model the server read
-// for a listing, or without a path that it refused one. While `everyAtom` (a cell
-// repeat is set on the Detected SG card: cellFold.js) the model is read with
-// every atom, else with the sample; a change reads it again.
+// for a listing. No path means a refusal and null files mean a failed listing
+// on Load. Setting a cell repeat on the Detected SG card (`everyAtom`) reads
+// every atom. Clearing it reads the sample again.
 const Dashboard = ({
     directory, localRun, watchFiles = false, wantAssistantData = false, onRunChange, cardMarks = NO_MARKS, dataEpoch = 0,
-    loadRequest = 0, listing = null, onServerRead, everyAtom = false
+    loadRequest = 0, listing = null, onServerRead, everyAtom = false, acceptsSave, onMismatch
 }) => {
     const maxPoints = everyAtom ? undefined : DASHBOARD_MAX_POINTS;
     // A picked folder's read follows it by the effect of localRun, a server folder's by the effect of dataEpoch.
@@ -153,8 +153,8 @@ const Dashboard = ({
     // than a running job takes to write its next log line.
     const modelReadRef = useRef(null);
     const [structureError, setStructureError] = useState(null);
-    // A previously read model is incomplete, unreadable or gone. A failed server
-    // read of a new save clears the summary but still leaves the model choice stale.
+    // A read during a write keeps the previous summary, marked as stale.
+    // Other failures on a new save clear it but leave the model choice stale.
     const [structureStale, setStructureStale] = useState(false);
     const structureRef = useRef(null);
     const [error, setError] = useState(null);
@@ -187,8 +187,8 @@ const Dashboard = ({
     // The loads of a server folder are numbered in the same way: an answer that
     // arrives after a newer load began, or after another run was opened, is dropped.
     const dashboardLoadRef = useRef(0);
-    const listingRef = useRef(listing);
-    listingRef.current = listing;
+    const loadRef = useRef(null);
+    loadRef.current = { listing, acceptsSave, onMismatch };
     // What failed and may not the next time, and when a check asks for it again.
     const failedRef = useRef(NOTHING_FAILED);
     const retryRef = useRef(FIRST_RETRY);
@@ -219,9 +219,13 @@ const Dashboard = ({
         structureRef.current = structure;
     }, [structure]);
 
-    // Tells App which model (none: refused) the server read for a listing, unless a later one is known.
-    const tellApp = useCallback((path) => (isNewest(directory || '.', filesRef.current)
-        ? onServerRead?.(directory, filesRef.current, path) : undefined), [directory, onServerRead]);
+    // If this answer moves the pages, the Dashboard already has its read for that epoch.
+    const tellApp = useCallback((path) => {
+        if (!isNewest(directory || '.', filesRef.current)) return undefined;
+        const isNew = onServerRead?.(directory, filesRef.current, path);
+        if (isNew === true) epochRef.current += 1;
+        return isNew;
+    }, [directory, onServerRead]);
 
     // The run's structure from Flask: the Model information card, the Detected
     // SG card and its CIF (from the response's average-structure basis, as the
@@ -233,7 +237,8 @@ const Dashboard = ({
     const loadServerStructure = useCallback(async ({ silent = false } = {}) => {
         structureRequestRef.current += 1;
         const request = structureRequestRef.current;
-        const version = modelVersion(filesRef.current);
+        const listed = filesRef.current;
+        const version = modelVersion(listed);
         const isReread = silent && modelVersionRef.current === version;
         if (!isReread) modelVersionRef.current = null;
         try {
@@ -243,6 +248,11 @@ const Dashboard = ({
             if (request !== structureRequestRef.current) return undefined;
             // A cut-off body arrives as a raw string.
             if (!structureResponse.data?.source) throw new Error('not a structure');
+            // The server can choose another candidate in this listing, but a later save waits for Load.
+            const file = listed.find((entry) => entry.path === structureResponse.data.source);
+            const changed = file ? !matchesSave(file.modelSave, structureResponse.data)
+                : listed.some((entry) => entry.modelSave) || loadRef.current.acceptsSave?.(structureResponse.data) === false;
+            if (changed) return loadRef.current.onMismatch?.();
             const isKept = silent && structureRef.current?.source === structureResponse.data.source && isIncompleteStructure(structureResponse.data);
             failedRef.current = { ...failedRef.current, structure: isKept };
             if (!isKept) setStructure(structureResponse.data);
@@ -254,16 +264,15 @@ const Dashboard = ({
             return tellApp(structureResponse.data.source);
         } catch (structureErr) {
             if (request !== structureRequestRef.current) return undefined;
-            if (!isReread) setStructure(null);
+            const writing = silent && structureErr.response?.status === 409
+                && listed.some((file) => file.path === structureRef.current?.source);
+            if (!isReread && !writing) setStructure(null);
             const hadModel = Boolean(structureRef.current);
             setStructureStale((stale) => silent && hasModelFile(filesRef.current) && (stale || hadModel));
             failedRef.current = { ...failedRef.current, structure: mayRecover(structureErr) && hasModelFile(filesRef.current) };
             setStructureError(structureErr.response?.data?.error
                 || (structureErr.response ? 'No model structure detected' : 'No usable answer from the server about the model structure'));
-            const isNew = tellApp();
-            // The epoch this moves is of the listing just refused: not asked for again.
-            if (isNew === true) epochRef.current += 1;
-            return isNew;
+            return tellApp();
         }
     }, [directory, tellApp]);
 
@@ -307,7 +316,7 @@ const Dashboard = ({
         }
         setError(null);
         try {
-            const givenFiles = knownFiles ?? listingRef.current;
+            const givenFiles = knownFiles ?? loadRef.current.listing;
             const loadedFiles = givenFiles ?? await listFolder(directory || '.', isLatest);
             // Null: a Load that began since brings the listing.
             if (!isLatest() || !loadedFiles) return;
@@ -343,7 +352,8 @@ const Dashboard = ({
         maxPointsRef.current = maxPoints;
         if (localRun || isStaticMode()) return;
         // Read for App's listing, which this page may not have yet.
-        filesRef.current = listingRef.current ?? filesRef.current;
+        if (!loadRef.current.listing && signatureRef.current === null) return;
+        filesRef.current = loadRef.current.listing ?? filesRef.current;
         loadServerStructure({ silent: true });
     }, [dataEpoch, maxPoints, localRun, loadServerStructure]);
 
@@ -509,7 +519,7 @@ const Dashboard = ({
             if (inFlight) return;
             inFlight = true;
             try {
-                const loadedFiles = (isLoad ? listingRef.current : null) ?? await listFolder(directory || '.', () => !cancelled);
+                const loadedFiles = (isLoad ? loadRef.current.listing : null) ?? await listFolder(directory || '.', () => !cancelled);
                 if (cancelled || !loadedFiles) return;
                 // Else App hears of it with the structure answer.
                 if (modelVersionRef.current === modelVersion(loadedFiles)) onServerRead?.(directory, loadedFiles, structureRef.current?.source);
@@ -533,6 +543,7 @@ const Dashboard = ({
                 if (structureFailed && load === dashboardLoadRef.current) await loadServerStructure({ silent: true });
             } catch (err) {
                 if (cancelled) return;
+                if (isLoad && onServerRead?.(directory, null)) filesRef.current = NO_LISTING;
                 setError(err.response?.data?.error || 'Failed to monitor dashboard files');
                 setLoading(false);
             } finally {

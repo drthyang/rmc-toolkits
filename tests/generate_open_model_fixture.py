@@ -108,8 +108,9 @@ def build() -> list[dict]:
                     "case": case,
                     "predictable": case in CASES,
                     "listing": [
-                        # A folder's size is null already; its time is the machine's.
-                        {**entry, "path": f"/run/{entry['name']}", "modified": 1000} for entry in listing
+                        # A folder's size is null already; its time and the save are the machine's.
+                        {key: value for key, value in entry.items() if key != "modelSave"}
+                        | {"path": f"/run/{entry['name']}", "modified": 1000} for entry in listing
                     ],
                     "model": Path(answer.get_json()["source"]).name if answer.status_code == 200 else None,
                 })

@@ -26,6 +26,7 @@ import {
     buildAxisTriad,
     buildCrystalAxes
 } from './sceneAxes';
+import { matchesSave } from '../modelFile';
 import useSiteCloud from '../useSiteCloud';
 import useLabelIssues from '../useLabelIssues';
 import { crystalOrientationRows, projectVolumeOntoFrame } from '../pcaCrystalFrame';
@@ -34,7 +35,7 @@ import AppFooter from './AppFooter';
 import useCopilotViewer from '../useCopilotViewer';
 import './PcaKdePage.css';
 import { isDisplayed } from './pageVisibility';
-import { readServer, usable } from '../serverReads';
+import { readServer, usable, useSaveNotice } from '../serverReads';
 import useSceneRenderer from './useSceneRenderer';
 import LostView from './LostView';
 
@@ -496,8 +497,8 @@ const frameAlongCellAxis = (camera, controls, kde, unitCell, axisIndex, aspect =
     placeMainCamera(camera, controls, kde, dir, [up.x, up.y, up.z], aspect);
 };
 
-export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpoch = 0 }) {
-    const [kde, setKde] = useState(null);
+export default function PcaKdePage({ directory, localRun, modelSave, acceptsSave, onMismatch, onSitesChange, dataEpoch = 0 }) {
+    const [volume, setVolume] = useState(null);
     const [kdeError, setKdeError] = useState(null);
     const [loadingKde, setLoadingKde] = useState(false);
 
@@ -548,6 +549,7 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
     const {
         sites,
         sitesError,
+        modelChanged,
         loadingSites,
         selectedRef,
         setSelectedRef,
@@ -558,13 +560,17 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
         ready,
         unitCell,
         datasetKey
-    } = useSiteCloud({ directory, localRun, probability, clusterThreshold, dataEpoch, pageRef });
+    } = useSiteCloud({ directory, localRun, modelSave, acceptsSave, probability, clusterThreshold, dataEpoch, pageRef });
+
+    const mismatch = !matchesSave(sites?.modelSave ?? modelSave, volume);
+    const kde = !mismatch && volume?.referenceNumber === selectedRef ? volume : null;
+    useSaveNotice(modelChanged || (sites && mismatch && !loadingSites && !loadingKde), onMismatch);
 
     // --- Load the KDE volume for the selected site. ---------------------------
     useEffect(() => {
         // Not ready (the static build with no run open): nothing to ask.
         // eslint-disable-next-line react-hooks/set-state-in-effect
-        if (selectedRef == null || !ready) { setKde(null); setKdeError(null); return undefined; }
+        if (selectedRef == null || !ready) { setVolume(null); setKdeError(null); return undefined; }
         if (localFile && !rmc6fText) return undefined;
         setLoadingKde(true);
         setKdeError(null);
@@ -584,18 +590,13 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
                     framedDatasetRef.current = datasetKey;
                     framedRefRef.current = null;
                 }
-                setKde(data);
+                setVolume(data);
                 setKdeError(null);
                 setLoadingKde(false);
             },
             onFailure: (error) => {
                 setLoadingKde(false);
-                // Changing the cluster distance re-clusters and re-numbers the sites, so
-                // the KDE effect can momentarily request a reference number the new
-                // clustering dropped. That self-heals when the reloaded sites re-pick a
-                // valid site, so keep the current volume and don't surface the transient.
-                if (/Unknown reference number/i.test(error.message || '')) return;
-                setKde(null);
+                setVolume(null);
                 setKdeError(error.message);
             }
         });
@@ -702,7 +703,7 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
         },
         ready: () => Boolean(kde && sceneRef.current) && !loadingKde,
         settled: (ref) => Boolean(kde) && !loadingKde
-            && (kde.referenceNumber ?? selectedRef) === ref && framedRefRef.current === ref,
+            && selectedRef === ref && framedRefRef.current === ref,
         pcaAxes: () => selectedEllipsoid?.axes || kde?.axes || null,
         describe: (orbit) => ({ ...(orbit.describe() || {}), site: selectedRef }),
         lookAlong: (direction, up, orbit) => {
@@ -1037,12 +1038,11 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
         // run's first site shares a reference number with the old one. frameMainCamera
         // is deterministic (it neutralizes orbit momentum), so it lands cleanly even
         // when this runs while the panel is off-screen after a load.
-        const kdeRef = kde.referenceNumber ?? selectedRef;
-        if (framedRefRef.current !== kdeRef) {
+        if (framedRefRef.current !== selectedRef) {
             const m = mountRef.current;
             const frameAxes = axisFrame === 'crystal' && crystalDisplay ? crystalDisplay.frame : kde.axes;
             frameMainCamera(camera, controls, kde, frameAxes, m && m.clientHeight ? m.clientWidth / m.clientHeight : 1);
-            framedRefRef.current = kdeRef;
+            framedRefRef.current = selectedRef;
             forgetCamera();
             // A fresh diagonal framing supersedes any snapped axis view.
             // eslint-disable-next-line react-hooks/set-state-in-effect

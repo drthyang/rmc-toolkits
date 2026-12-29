@@ -343,8 +343,10 @@ documented in [ALGORITHMS.md](ALGORITHMS.md) stands.
 - **Parsers and API:**
   - Flipping `iter_rmc6f_atoms`'s full-layout-only default in 2.0.
   - Renaming the `xray_sq`/`neutron_sq` kinds.
-  - The mid-write guard on the analysis pages.
-  - A "configuration changed" banner with Live Data off.
+  - The model cards now keep the previous read during a server write. Other analyses
+    check the save but can still read a file paused partway through a write.
+  - ~~A "configuration changed" banner with Live Data off.~~ Done for model answers
+    ([notation.md §3c](algorithms/notation.md#3c-the-two-runtime-modes)).
   - Rejecting out-of-range grids and z instead of clamping them.
   - Caching `rmc6f_problem` per file signature (each request re-reads a 64 KiB head per
     candidate, ~0.4 ms).
