@@ -10,6 +10,7 @@
 // Dashboard.
 
 import axios from 'axios';
+import { useEffect, useEffectEvent } from 'react';
 import API_BASE_URL from './api';
 import { fileSignature, hasModelFile } from './browserData';
 import { isDisplayed, onceDisplayed } from './components/pageVisibility';
@@ -147,6 +148,12 @@ export const readServer = (ask, { pageRef, onAnswer, onFailure, waitForPage = fa
 };
 
 export const STRUCTURE_MAX_POINTS = 1000000;
+
+// Report a mismatch once when the answers settle. A Load alone must not report it again.
+export const useSaveNotice = (changed, onMismatch) => {
+    const report = useEffectEvent(() => onMismatch?.());
+    useEffect(() => { if (changed) report(); }, [changed]);
+};
 
 // Atomic Density and Bond Geometry keep the previous complete model during a write.
 // Only the answer to the current request can supply a new model or a save notice.

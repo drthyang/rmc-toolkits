@@ -30,6 +30,7 @@ import InfoBadge from '../ui/InfoBadge';
 import OrientationView from './OrientationView';
 import SiteStructurePanel from './SiteStructurePanel';
 import { matchesSave } from '../modelFile';
+import { useSaveNotice } from '../serverReads';
 import useSiteCloud from '../useSiteCloud';
 import useLabelIssues from '../useLabelIssues';
 import useDirectionHistogram from '../useDirectionHistogram';
@@ -49,7 +50,7 @@ const WEIGHT_OPTIONS = [
     { value: 'amplitude2', label: '|Δr|²' }
 ];
 
-export default function OrientationPage({ directory, localRun, modelSave, saveNotice, dataEpoch = 0, request = null }) {
+export default function OrientationPage({ directory, localRun, modelSave, onMismatch, dataEpoch = 0, request = null }) {
     // Fold-and-cluster distance (Å), used only when the loaded file has no
     // reference-site/cell columns and its sites must be reconstructed.
     const [clusterThreshold, setClusterThreshold] = useState(DEFAULT_CLUSTER_THRESHOLD);
@@ -92,6 +93,7 @@ export default function OrientationPage({ directory, localRun, modelSave, saveNo
     });
     const mismatch = !matchesSave(sites?.modelSave ?? modelSave, loaded.readout, loaded.map);
     const histogram = mismatch ? { ...loaded, readout: null, map: null } : loaded;
+    useSaveNotice(modelChanged || (sites && mismatch && !loadingSites && !loaded.loading), onMismatch);
     // Auto's label names the ν the engine chose for the site on screen.
     const autoLabel = autoResolutionLabel(histogram.loadedRef === selectedRef ? histogram.readout : null);
 
@@ -128,7 +130,6 @@ export default function OrientationPage({ directory, localRun, modelSave, saveNo
     return (
         <Page as="div" column ref={pageRef}>
             <PageIssues />
-            {(modelChanged || (sites && mismatch && !loadingSites && !loaded.loading)) && saveNotice}
             <ControlsBar>
                 {/* Site & resolution */}
                 <ControlGroup label="Site and resolution">

@@ -88,7 +88,7 @@ const useRunEngine = ({ directory, localRun, modelSave, onMismatch }) => {
             const answer = await requestAnalysis(kind, params, { directory, signal });
             save ??= answer?.modelSave;
             if (matchesSave(save, answer)) return answer;
-            onMismatch?.(modelSave);
+            onMismatch?.();
             throw new Error(SAVE_CHANGED);
         };
     }, [canRequest, localFile, directory, modelSave, onMismatch]);

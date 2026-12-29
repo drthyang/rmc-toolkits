@@ -1201,6 +1201,10 @@ site, so a coordinates-only file defaults to a genuine thermal site rather than 
 otherwise the first site in the list. `copiesPerCell` is null for files with real site columns, so
 the preference is inert for them.
 
+The 3D view and its Save button require a volume for the selected reference number and
+the same model save as the table. If the server refuses the site, the view clears and the
+server's message appears on the view and in Problems.
+
 Geometry of the scene, all from `sites` (Step 1 + Step 3):
 
 - **Unit-cell vectors** are recomputed inline as `lattice[i][k] / supercell[i]` — the component does

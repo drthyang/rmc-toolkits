@@ -44,7 +44,7 @@ import {
 import useCopilotViewer from '../useCopilotViewer';
 import './StructurePage.css';
 import { isDisplayed } from './pageVisibility';
-import { readServer, readServerStructure, STRUCTURE_MAX_POINTS, usable } from '../serverReads';
+import { readServer, readServerStructure, STRUCTURE_MAX_POINTS, usable, useSaveNotice } from '../serverReads';
 import useSceneRenderer from './useSceneRenderer';
 import LostView from './LostView';
 
@@ -334,7 +334,7 @@ const makeSectionEdgeGeometry = (sections) => {
 // the same directory: the structure is re-read in place, which in turn
 // re-requests the KDE slice, while the element, slice normal and slab
 // position, KDE settings and 3D camera are kept.
-const StructurePage = ({ directory, localRun, modelSave, saveNotice, theme, dataEpoch = 0 }) => {
+const StructurePage = ({ directory, localRun, modelSave, onMismatch, theme, dataEpoch = 0 }) => {
     const [read, setRead] = useState({});
     const { structure, error, loading, stale } = read;
     const [selectedElement, setSelectedElement] = useState('all');
@@ -709,7 +709,7 @@ const StructurePage = ({ directory, localRun, modelSave, saveNotice, theme, data
         structure, points, directory, selectedElement, sliceDirection, sliceConfig, zCenter, thickness, bandwidth, gridSize, logScale
     }), [structure, points, directory, selectedElement, sliceDirection, sliceConfig, zCenter, thickness, bandwidth, gridSize, logScale]);
     const kdeAnswered = kdeResult?.request === kdeRequest;
-    const kdePending = !kdeAnswered && !kdeWorkerError;
+    const kdePending = !stale && !kdeAnswered && !kdeWorkerError;
     const kdeError = kdeAnswered ? kdeResult.error : kdeWorkerError;
     // While a new map is computed the previous one stays, marked as such, only
     // if it shows the same atoms in the same plane and direction (a slider
@@ -730,6 +730,7 @@ const StructurePage = ({ directory, localRun, modelSave, saveNotice, theme, data
     // drawn on the other cell.
     const currentRead = read.directory === directory && read.modelSave === modelSave && !loading;
     const structureReady = isLocalStructure || (currentRead && !stale);
+    useSaveNotice(currentRead && (read.changed || (!stale && slice !== kde)), onMismatch);
 
     // Fetch a real server-side gaussian_kde slice, or compute a lightweight
     // browser-side density field for uploaded static-mode data.
@@ -951,9 +952,9 @@ const StructurePage = ({ directory, localRun, modelSave, saveNotice, theme, data
             // in Problems) nothing is printed.
             const emptyText = kdePending
                 ? 'Computing KDE…'
-                : !kde
-                    ? null
-                    : kde.slabCount > 0 ? 'No density drawn for this slab' : 'No atoms in this slab';
+                : kde?.slabCount === 0
+                    ? 'No atoms in this slab'
+                    : kde || stale ? 'No density drawn for this slab' : null;
             if (emptyText) {
                 ctx.save();
                 ctx.fillStyle = themeVars.muted;
@@ -991,7 +992,7 @@ const StructurePage = ({ directory, localRun, modelSave, saveNotice, theme, data
         }
         ctx.restore();
         drawCaption(ctx, lines, { x: 14 * s, s, color: themeVars.text });
-    }, [kde, colormap, showContours, kdePending, themeVars, unitCell, sliceConfig, kernelAngstrom]);
+    }, [kde, colormap, showContours, kdePending, stale, themeVars, unitCell, sliceConfig, kernelAngstrom]);
 
     // Colormap and contour visibility are pure client-side re-renders (no refetch).
     useEffect(() => {
@@ -1420,7 +1421,6 @@ const StructurePage = ({ directory, localRun, modelSave, saveNotice, theme, data
     return (
         <Page ref={pageRef}>
             <PageIssues />
-            {currentRead && (read.changed || (!stale && slice !== kde)) && saveNotice}
 
             {noRun && <Hint>Open a run folder with an <code>.rmc6f</code> file.</Hint>}
 
@@ -1574,7 +1574,7 @@ const StructurePage = ({ directory, localRun, modelSave, saveNotice, theme, data
                                     </CardMeta>
                                     <SaveMenu
                                         onSave={saveKdeSlice} options={PANEL_SAVE_OPTIONS} label="Save"
-                                        name="KDE slice" align="right" disabled={slice !== kde}
+                                        name="KDE slice" align="right" disabled={slice !== kde || (stale && !kde)}
                                     />
                                 </span>
                             </CardHeader>

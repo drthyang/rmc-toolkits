@@ -1286,10 +1286,10 @@ keeps a height of its own (64 px), so its five labels stay apart. The caption (`
 #### An empty canvas says why
 
 The draw gate is `density && grid > 0 && kde.vmax > kde.vmin` and no `unresolved` warning (Step 9).
-When it fails the canvas prints
-`"Computing KDE…"` while the settings on screen have no answer yet, `"No atoms in this slab"` when
-their answer has `slabCount = 0`, and `"No density drawn for this slab"` when the slab has atoms but the estimator
-declined it (Step 6); after a KDE error (listed in the page's Problems section), it prints
+When it fails the canvas prints `"Computing KDE…"` while waiting for a slice and
+`"No atoms in this slab"` when the answer has `slabCount = 0`. It prints
+`"No density drawn for this slab"` when a previous read prevents a new slice or the estimator
+declines a slab with atoms (Step 6). After a KDE error listed in Problems, the canvas prints
 nothing. A declined slab gets one short note under the canvas keyed on the payload's `messageCode`
 (e.g. *"Slab atoms collinear in this plane — no kernel."*), with the payload's `message` — the same
 string from either runtime — as its tooltip; a code the page does not know shows the `message`
@@ -1477,12 +1477,15 @@ Both panels use the same per-element palette (`atomColors.js` → `buildElementC
   the debounce has sent anything, the page is *pending*. If only a slider, the grid or the log switch
   changed, the previous map stays, drawn faint under its own numbers and scale and marked *"previous
   map shown"*; after a change of structure, element or plane, or if the previous slab drew no map, the
-  canvas says `"Computing KDE…"`. *Save* on the KDE panel refuses while pending, since the file name
-  follows the settings, while a new configuration's structure is being read, since the map may already be
-  of the new file, and after an error, since there is no map.
+  canvas says `"Computing KDE…"` while the page waits for a slice. *Save* on the KDE panel
+  refuses while pending, since the file name follows the settings, while a new configuration's
+  structure is being read, since the map may already be of the new file, and after an error,
+  since there is no map.
 * **A folder change waits for its structure.** On the Flask path the previous folder's structure stays on
   screen until the new one is read. The density request waits for the structure of the selected
-  folder and save (`structureReady`), including while a previous read is marked stale.
+  folder and save (`structureReady`). While the model is marked *previous read*, changing
+  the element sends no request. The canvas says `"No density drawn for this slab"` and Save
+  is disabled until a slice is available.
 * **Error handling differs.**
   * *Browser worker.* `self.onmessage` wraps `computeKde` in `try/catch` and posts
     `{ id, error: error.message || 'Browser KDE computation failed' }`; a worker-level failure
@@ -2611,9 +2614,9 @@ machinery, plus a set of fallbacks worth knowing when a panel looks empty. **Cod
 4. Contour polylines are mapped point-by-point through the same `mapper.map` (1 px, `themeVars.contour`).
    They are drawn inside the same branch as the heatmap and clipped to the same cell polygon.
 5. When the gate in (3) fails, the panel instead shows a single placeholder string in `--muted`,
-   `500 13px Inter`, at the centre of the outline: `Computing KDE…` while the settings on screen have
-   no answer yet,
-   `No density drawn for this slab` when the slab has atoms but the estimator declined it (a short
+   `500 13px Inter`, at the centre of the outline: `Computing KDE…` while waiting for a slice,
+   `No density drawn for this slab` when a previous read prevents a new slice or
+   the slab has atoms but the estimator declined it (a short
    note keyed on the payload's `messageCode` is then shown under the canvas, the `message` as its
    tooltip), `No atoms in this slab` when the result's `slabCount` is 0, and nothing after a
    KDE error.

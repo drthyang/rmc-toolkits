@@ -127,7 +127,7 @@ const ServerWatchdog = ({ file, version, attempt }) => {
 // every atom, else with the sample; a change reads it again.
 const Dashboard = ({
     directory, localRun, watchFiles = false, wantAssistantData = false, onRunChange, cardMarks = NO_MARKS, dataEpoch = 0,
-    loadRequest = 0, listing = null, onServerRead, everyAtom = false, saveNotice
+    loadRequest = 0, listing = null, onServerRead, everyAtom = false, onMismatch
 }) => {
     const maxPoints = everyAtom ? undefined : DASHBOARD_MAX_POINTS;
     // A picked folder's read follows it by the effect of localRun, a server folder's by the effect of dataEpoch.
@@ -156,7 +156,6 @@ const Dashboard = ({
     // A read during a write keeps the previous summary, marked as stale.
     // Other failures on a new save clear it but leave the model choice stale.
     const [structureStale, setStructureStale] = useState(false);
-    const [supersededVersion, setSupersededVersion] = useState(null);
     const structureRef = useRef(null);
     const [error, setError] = useState(null);
     const [loading, setLoading] = useState(false);
@@ -188,8 +187,8 @@ const Dashboard = ({
     // The loads of a server folder are numbered in the same way: an answer that
     // arrives after a newer load began, or after another run was opened, is dropped.
     const dashboardLoadRef = useRef(0);
-    const listingRef = useRef(listing);
-    listingRef.current = listing;
+    const loadRef = useRef(null);
+    loadRef.current = { listing, onMismatch };
     // What failed and may not the next time, and when a check asks for it again.
     const failedRef = useRef(NOTHING_FAILED);
     const retryRef = useRef(FIRST_RETRY);
@@ -235,6 +234,7 @@ const Dashboard = ({
         structureRequestRef.current += 1;
         const request = structureRequestRef.current;
         const listed = filesRef.current;
+        const load = loadRef.current;
         const version = modelVersion(listed);
         const isReread = silent && modelVersionRef.current === version;
         if (!isReread) modelVersionRef.current = null;
@@ -249,8 +249,7 @@ const Dashboard = ({
             const file = listed.find((entry) => entry.path === structureResponse.data.source);
             const changed = file ? !matchesSave(file.modelSave, structureResponse.data)
                 : listed.some((entry) => entry.modelSave);
-            setSupersededVersion(changed ? version : null);
-            if (changed) return undefined;
+            if (changed) return load.onMismatch?.();
             const isKept = silent && structureRef.current?.source === structureResponse.data.source && isIncompleteStructure(structureResponse.data);
             failedRef.current = { ...failedRef.current, structure: isKept };
             if (!isKept) setStructure(structureResponse.data);
@@ -262,7 +261,6 @@ const Dashboard = ({
             return tellApp(structureResponse.data.source);
         } catch (structureErr) {
             if (request !== structureRequestRef.current) return undefined;
-            setSupersededVersion(null);
             const writing = silent && structureErr.response?.status === 409
                 && listed.some((file) => file.path === structureRef.current?.source);
             if (!isReread && !writing) setStructure(null);
@@ -313,13 +311,12 @@ const Dashboard = ({
             setHiddenPlotPaths(new Set());
             setStructure(null);
             setStructureStale(false);
-            setSupersededVersion(null);
             setStructureError(null);
             setLoading(true);
         }
         setError(null);
         try {
-            const givenFiles = knownFiles ?? listingRef.current;
+            const givenFiles = knownFiles ?? loadRef.current.listing;
             const loadedFiles = givenFiles ?? await listFolder(directory || '.', isLatest);
             // Null: a Load that began since brings the listing.
             if (!isLatest() || !loadedFiles) return;
@@ -355,7 +352,7 @@ const Dashboard = ({
         maxPointsRef.current = maxPoints;
         if (localRun || isStaticMode()) return;
         // Read for App's listing, which this page may not have yet.
-        filesRef.current = listingRef.current ?? filesRef.current;
+        filesRef.current = loadRef.current.listing ?? filesRef.current;
         loadServerStructure({ silent: true });
     }, [dataEpoch, maxPoints, localRun, loadServerStructure]);
 
@@ -521,7 +518,7 @@ const Dashboard = ({
             if (inFlight) return;
             inFlight = true;
             try {
-                const loadedFiles = (isLoad ? listingRef.current : null) ?? await listFolder(directory || '.', () => !cancelled);
+                const loadedFiles = (isLoad ? loadRef.current.listing : null) ?? await listFolder(directory || '.', () => !cancelled);
                 if (cancelled || !loadedFiles) return;
                 // Else App hears of it with the structure answer.
                 if (modelVersionRef.current === modelVersion(loadedFiles)) onServerRead?.(directory, loadedFiles, structureRef.current?.source);
@@ -1036,7 +1033,6 @@ const Dashboard = ({
     return (
         <Page wide ref={pageRef}>
             <PageIssues />
-            {supersededVersion && supersededVersion === modelVersion(listing ?? files) && saveNotice}
 
             <ModelSummary structure={structure} stale={structureStale} />
 

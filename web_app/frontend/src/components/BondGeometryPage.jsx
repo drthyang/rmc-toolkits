@@ -47,7 +47,7 @@ import useLabelIssues from '../useLabelIssues';
 import { tripletInputsFromRequest, tripletRequestFromInputs } from '../workers/triplets';
 import { registerBondGeometry } from '../bondGeometryControl';
 import { markUnread, matchesSave, SAVE_CHANGED } from '../modelFile';
-import { readServerStructure, STRUCTURE_MAX_POINTS, usable } from '../serverReads';
+import { readServerStructure, STRUCTURE_MAX_POINTS, usable, useSaveNotice } from '../serverReads';
 import { BOND_GEOMETRY_LIMITS, DEFAULT_INPUTS, sameRequest } from '../bondGeometryInputs';
 import { grTabForFocus } from '../bondGeometryTabs';
 import { windowWarning } from '../bondWindowCheck';
@@ -180,7 +180,7 @@ const createAngleTripletsWorker = () => new Worker(
     { type: 'module' }
 );
 
-export default function BondGeometryPage({ directory, localRun, modelSave, saveNotice, dataEpoch = 0, request = null }) {
+export default function BondGeometryPage({ directory, localRun, modelSave, onMismatch, dataEpoch = 0, request = null }) {
     const pageRef = useRef(null);
     const [read, setRead] = useState({});
     const {
@@ -240,7 +240,6 @@ export default function BondGeometryPage({ directory, localRun, modelSave, saveN
     const [binWidth, setBinWidth] = useState(DEFAULT_INPUTS.binWidth);
 
     const [result, setResult] = useState(null);
-    const [supersededSave, setSupersededSave] = useState(null);
     // The request the shown result was computed from (stale check).
     const [resultRequest, setResultRequest] = useState(null);
     const [resultError, setResultError] = useState(null);
@@ -369,7 +368,7 @@ export default function BondGeometryPage({ directory, localRun, modelSave, saveN
             const data = usable('triplets')(await requestPca('triplets', params));
             if (runEpoch.current !== epoch) return { ok: false, error: 'another run or configuration opened before it finished' };
             if (!matchesSave(selectedSave, data)) {
-                setSupersededSave(selectedSave);
+                onMismatch?.();
                 return { ok: false, error: SAVE_CHANGED };
             }
             hasResult.current = true;
@@ -389,7 +388,7 @@ export default function BondGeometryPage({ directory, localRun, modelSave, saveN
         }
     // fieldRefs holds stable refs; listing it would re-create compute each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [requestPca, selectedSave, end1, apex, end2, r12Min, r12Max, split23, r23Min, r23Max, binWidth]);
+    }, [requestPca, selectedSave, onMismatch, end1, apex, end2, r12Min, r12Max, split23, r23Min, r23Max, binWidth]);
 
     const inputsReady = ready && elements.length > 0 && Boolean(end1 && apex && end2) && matchesSave(modelSave, sites);
     const canCompute = !computing && inputsReady;
@@ -529,6 +528,7 @@ export default function BondGeometryPage({ directory, localRun, modelSave, saveN
     // Atomic Density pages.
     const { structure: model, error: structureError } = read;
     const structure = matchesSave(model?.modelSave, sites, result) ? model : null;
+    useSaveNotice(modelChanged || (read.changed && read.modelSave === modelSave), onMismatch);
     const isLocalRun = Boolean(localRun);
     const localStructure = localRun?.structure ?? null;
     // The same object while the model file is unchanged, whatever else of a
@@ -902,7 +902,6 @@ export default function BondGeometryPage({ directory, localRun, modelSave, saveN
     return (
         <Page as="div" column ref={pageRef}>
             <PageIssues />
-            {(modelChanged || supersededSave === modelSave || (read.changed && read.modelSave === modelSave)) && saveNotice}
             {/* Model information first, as on the Dashboard; the Detected SG
                 card stays on the Dashboard/Atomic Density pages only. */}
             {structure && (

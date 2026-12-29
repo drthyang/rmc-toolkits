@@ -529,7 +529,7 @@ export default function OrientationView({
         dispose(meshGroup);
         dispose(outlineGroup);
         dispose(axesGroup);
-        if (!result?.polygons) return;
+        if (!result?.polygons) return renderMinis();
 
         // Amplitude relief: per-cell radial factors from the mean |Δr| of each
         // cell's movers, averaged at shared polygon vertices so the surface

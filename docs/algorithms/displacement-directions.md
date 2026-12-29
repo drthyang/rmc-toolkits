@@ -2819,15 +2819,13 @@ with `setViewport` and `setScissor` identical and `setScissorTest(true)` around 
 > the rendered panes drift out of registration by up to 2 px at the third pane. Both are cosmetic at
 > the panel's size, but they are real.
 
-**Cost.** The cameras never move, so `renderMinis` is *not* on the animation loop. It runs only from
-(a) the end of the mesh-rebuild effect and (b) a `ResizeObserver` on the mini mount. It reads only
+**Cost.** The cameras never move, so `renderMinis` runs when the mesh changes, the mini mount
+resizes or the mini renderer's context returns. It reads only
 refs (`sceneRef`, `miniRef`, `miniMountRef`, `miniAxesRef`), never state, so it is a single stable
 `useCallback` with an empty dependency list.
 
-> **Stale-pane edge case.** The rebuild effect disposes the three groups and then early-returns when
-> `!result?.polygons`, *before* reaching `renderMinis()`. So on an error or a cleared result the main
-> viewport goes empty (its rAF loop keeps rendering the now-empty scene) while the three mini panes
-> keep showing the last successfully rendered image until the next successful rebuild.
+When the histogram is withheld or cleared, the rebuild effect disposes the three groups and
+calls `renderMinis()` on the empty scene. All three panes clear along with the sphere.
 
 **Click to snap.** Three transparent `<button class="orient-multiview-zone">` elements are absolutely
 positioned over the canvas (`top: i·100/3 %`, `height: 33.334%`, `z-index: 1` above the canvas's
@@ -3236,9 +3234,9 @@ within its degenerate subspace (engine section, caveat 9). Its axis *signs* are 
 convention too, so two symmetry-related sites can show the same one-sided lobe on opposite poles
 in the PCA frame (engine section, caveat 16) — compare asymmetric maps in the Crystal frame.
 
-**8. The mini panes can go stale**, and in the no-cell-metadata case their labels (`x, y, z`) disagree
+**8. Without cell metadata** the mini panes' labels (`x, y, z`) disagree
 with the rods actually drawn (the site's PC axes — unless the site has fewer than 4 vectors, in which
-case the labels are right and the rod *colours* are wrong). Both are described in Steps 10–11.
+case the labels are right and the rod *colours* are wrong). See Steps 10–11.
 
 **9. Exports lose the scale.** A saved PNG contains the canvas only: no colorbar, no $v_{\max}$, no
 peak/anisotropy/asymmetry/significance numbers, and a transparent background. Record the settings

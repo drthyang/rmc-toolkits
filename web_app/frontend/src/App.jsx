@@ -34,7 +34,7 @@ import { beginListing, listFolder, retryFailedReads } from './serverReads';
 import { SymTolContext, useRunTolerance } from './symTolContext';
 import { isFolded, NO_FOLD } from './cellFold';
 import {
-  Banner, Hint, Pill, IconButton, IssueScope, IssueStoreProvider, IssueWatcher, PageIssues, Segmented, SegmentedButton
+  Hint, Pill, IconButton, IssueScope, IssueStoreProvider, IssueWatcher, PageIssues, Segmented, SegmentedButton
 } from './ui';
 import { RetryBoundary } from './ui/Issues';
 import InfoBadge from './ui/InfoBadge';
@@ -186,8 +186,9 @@ function App() {
   // them when a failed Dashboard cannot.
   const [listing, setListing] = useState(null);
   const [modelSave, setModelSave] = useState();
-  const [toolMismatch, setToolMismatch] = useState(null);
   const modelKey = useMemo(() => ({ runKey, configKey, loadRequest }), [runKey, configKey, loadRequest]);
+  const [mismatch, setMismatch] = usePublication(modelKey);
+  const onMismatch = useCallback(() => setMismatch(true), [setMismatch]);
   const pageKey = useMemo(() => ({ modelKey, localRun, listing }), [modelKey, localRun, listing]);
   // The Dashboard tries again on each new pageKey: it is down while the last one it failed on is this one.
   const pageKeyRef = useRef(pageKey);
@@ -210,7 +211,7 @@ function App() {
     directory: currentDirectory,
     localRun,
     modelSave: copilotSave,
-    onMismatch: setToolMismatch,
+    onMismatch,
     // Without a Dashboard on screen, what it last published is a closed run's.
     dashboard: firstScreen ? null : dashboardRun,
     view: { toleranceA: symTolState[0], toleranceMaxA: symTolMaxState[0], pcaSites, liveData: watchFiles },
@@ -395,7 +396,9 @@ function App() {
   const tellPages = useCallback((next, files, isLoad = null) => {
     const known = configurationRef.current;
     configurationRef.current = next;
-    setModelSave(files.find((file) => file.path === next.path)?.modelSave);
+    // Even an empty model has a save. A complete answer after truncation belongs to a later one.
+    const model = next.path ? files.find((file) => file.path === next.path) : files.find((file) => file.modelSave);
+    setModelSave(model?.modelSave);
     if (known.listing !== next.listing) setListing(files);
     if (known.directory !== next.directory) return false;
     const isNew = known.saves !== next.saves || known.path !== next.path;
@@ -656,25 +659,20 @@ function App() {
     });
   };
 
-  const saveNotice = (
+  const saveNotice = mismatch && !localRun && !opening && (
     <>
       <span>RMCProfile saved a new model. </span>
       <Pill tint onClick={() => openServerFolder(currentDirectory)}>Load new model</Pill>
     </>
   );
-  const canNotice = modelSave && !localRun && !opening;
-  const toolChanged = canNotice && toolMismatch === modelSave;
-  const pageProps = {
-    directory: currentDirectory, localRun, dataEpoch: configEpoch, modelSave,
-    saveNotice: canNotice && !toolChanged && <Banner tone="caution" role="status">{saveNotice}</Banner>,
-  };
+  const pageProps = { directory: currentDirectory, localRun, dataEpoch: configEpoch, modelSave, onMismatch };
 
   const renderBrowseStatus = () => {
     const current = progress.filter((line) => line.text && !line.dismissed).at(-1);
     // The Demo's line stays while the Demo is open, behind any other.
     const status = browseStatus || (current ? { kind: 'loading', text: current.text }
       : demoActive && demoNotice ? { kind: 'info', text: demoNotice } : null);
-    if (!status) return toolChanged ? <div className="ui-status" role="status">{saveNotice}</div> : null;
+    if (!status) return saveNotice && <div className="ui-status" role="status">{saveNotice}</div>;
     const close = () => {
       if (browseStatus) setBrowseStatus(null);
       else if (current?.key === 'picker') setProgress((lines) => lines.filter((line) => line !== current));
@@ -703,7 +701,7 @@ function App() {
         >
           &times;
         </IconButton>
-        {toolChanged && saveNotice}
+        {saveNotice}
       </div>
     );
   };
