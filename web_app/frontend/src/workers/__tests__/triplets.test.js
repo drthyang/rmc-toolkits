@@ -59,6 +59,7 @@ describe('Python parity (triplets_fixture.json)', () => {
         expect(result.coordination).toEqual(summary.coordination);
         expect(result.lengths12.counts).toEqual(summary.lengths12.counts);
         expect(result.lengths12.uniqueBonds).toBe(summary.lengths12.uniqueBonds);
+        expect(result.lengths12.stdLength).toBeCloseTo(summary.lengths12.stdLength, 9);
         if (summary.lengths23) {
           expect(result.lengths23.counts).toEqual(summary.lengths23.counts);
           expect(result.lengths23.uniqueBonds).toBe(summary.lengths23.uniqueBonds);

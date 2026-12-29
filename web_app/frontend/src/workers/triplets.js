@@ -473,11 +473,14 @@ const lengthHistogram = (perCenter, [lo, hi], homonuclear) => {
   const counts = new Array(LENGTH_BINS).fill(0);
   const width = (hi - lo) / LENGTH_BINS;
   let total = 0;
-  let sum = 0;
+  let mean = 0;
+  let m2 = 0;
   for (const bonds of perCenter) {
     for (const bond of bonds) {
       total += 1;
-      sum += bond.length;
+      const delta = bond.length - mean;
+      mean += delta / total;
+      m2 += delta * (bond.length - mean);
       // Clipped into the window (a bond admitted by WINDOW_TOL just outside
       // a bound goes to the edge bin), exactly as the Python engine.
       counts[histogramIndex(Math.min(Math.max(bond.length, lo), hi), lo, hi, LENGTH_BINS)] += 1;
@@ -495,7 +498,8 @@ const lengthHistogram = (perCenter, [lo, hi], homonuclear) => {
     counts,
     count: total,
     uniqueBonds: homonuclear ? total / 2 : total,
-    meanLength: total ? sum / total : null
+    meanLength: total ? mean : null,
+    stdLength: total ? Math.sqrt(m2 / total) : null
   };
 };
 

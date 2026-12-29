@@ -924,6 +924,7 @@ def bond_angle_summary(
             # Physical bonds, each once.
             "uniqueBonds": unique,
             "meanLength": float(np.mean(bonds.lengths)) if bonds.lengths.size else None,
+            "stdLength": float(np.std(bonds.lengths)) if bonds.lengths.size else None,
         }
 
     coordination = np.bincount(

@@ -582,10 +582,13 @@ const angleModes = (centers, counts, total, maxModes = 3) => {
         return sum / n;
     });
     const peaks = [];
+    let start = 0;
     for (let i = 0; i < smooth.length; i += 1) {
         const left = i > 0 ? smooth[i - 1] : -Infinity;
         const right = i < smooth.length - 1 ? smooth[i + 1] : -Infinity;
-        if (smooth[i] > 0 && smooth[i] >= left && smooth[i] > right) peaks.push(i);
+        if (smooth[i] !== left) start = i;
+        // The middle of a flat top: perfect angles fill one bin, five bins of the running mean.
+        if (smooth[i] > 0 && smooth[i] >= left && smooth[i] > right) peaks.push(Math.ceil((start + i) / 2));
     }
     return peaks
         .sort((a, b) => smooth[b] - smooth[a])
@@ -599,26 +602,10 @@ const angleModes = (centers, counts, total, maxModes = 3) => {
         .sort((a, b) => a.angle_deg - b.angle_deg);
 };
 
-// The engine's counts re-binned into 18 bins of 10°, each bin's count shared
-// by overlap: a 15° or 30° bin straddles two 10° bins, and putting it whole
-// into the one its centre falls in left every third 10° bin empty (a comb).
-export const tenDegreeBins = (centers, counts) => {
+// The engine's 1° counts summed into 18 bins of 10°.
+const tenDegreeBins = (centers, counts) => {
     const bins = new Array(18).fill(0);
-    const width = centers.length > 1 ? centers[1] - centers[0] : 0;
-    centers.forEach((center, index) => {
-        const count = counts[index] || 0;
-        if (!count) return;
-        const lo = Math.max(0, center - width / 2);
-        const hi = Math.min(180, center + width / 2);
-        if (!(width > 0) || !(hi > lo)) {
-            bins[Math.min(17, Math.max(0, Math.floor(center / 10)))] += count;
-            return;
-        }
-        for (let j = Math.max(0, Math.floor(lo / 10)); j <= Math.min(17, Math.floor(hi / 10)); j += 1) {
-            const overlap = Math.min(hi, 10 * (j + 1)) - Math.max(lo, 10 * j);
-            if (overlap > 0) bins[j] += count * overlap / (hi - lo);
-        }
-    });
+    centers.forEach((center, index) => { bins[Math.min(17, Math.floor(center / 10))] += counts[index]; });
     return bins;
 };
 
@@ -667,18 +654,11 @@ const polyhedronReference = (centers, counts, total, meanCoordination) => {
     return null;
 };
 
-// The bonds' mean and spread; the spread from the engine's 40-bin length
-// histogram over the window (bins ~0.01 Å for a 0.4 Å window), so the model
-// quotes a measured width instead of inventing one.
-const lengthSummary = (lengths) => {
-    if (!lengths) return null;
-    const summary = { mean_A: round(lengths.meanLength, 4), unique_bonds: lengths.uniqueBonds };
-    const { binCenters, counts, count, meanLength } = lengths;
-    if (count > 1 && Array.isArray(binCenters) && binCenters.length === counts?.length && Number.isFinite(meanLength)) {
-        const variance = counts.reduce((sum, n, i) => sum + n * (binCenters[i] - meanLength) ** 2, 0) / count;
-        summary.sd_A = round(Math.sqrt(variance), 2);
-    }
-    return summary;
+// The bonds' mean and spread, both from the lengths themselves.
+const lengthSummary = (lengths) => lengths && {
+    mean_A: round(lengths.meanLength, 4),
+    unique_bonds: lengths.uniqueBonds,
+    ...(lengths.count > 1 ? { sd_A: round(roundFixed(lengths.stdLength, 6), 2) } : {})
 };
 
 const BOND_LENGTHS = oneOf({ mean_A: 'number|null', unique_bonds: 'number', 'sd_A?': 'number|null' }, 'null');
@@ -2452,7 +2432,8 @@ export const buildCopilotTools = ({ request, structure, elements = [], plotFiles
                     end2: args.end2,
                     r12Min: args.r12_min,
                     r12Max: args.r12_max,
-                    binWidth: args.bin_width ?? 1
+                    // The answer is read from 1° bins; bin_width is the page figure's.
+                    binWidth: 1
                 };
                 if (args.r23_min != null) {
                     params.r23Min = args.r23_min;

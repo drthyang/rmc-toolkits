@@ -901,8 +901,8 @@ isAnalysis(step)           // the one definition of an analysis
 **Facts the model reads.** `detect_symmetry` and the context's ladder state each point group's
 facts (`context/pointGroups.js`: crystal system, inversion centre, Sohncke class, polarity), so the
 model need not recall them (the spot check called P-42₁m chiral). `compute_bond_angles` returns the
-10° histogram sin θ-corrected as well (1 for random directions: raw counts deplete 180°; the
-engine's bins are shared out by overlap, so 15° or 30° bins leave no comb), and for a whole shell
+10° histogram sin θ-corrected as well (1 for random directions: raw counts deplete 180°;
+always from 1° bins, whatever `bin_width` the page is given), and for a whole shell
 of about six or four neighbours, in an A–B–A triplet with one window (a mixed or split triplet's
 angles are a subset of the polyhedron's), the split against an ideal octahedron (80 % cis at
 90°, 20 % trans at 180°) or tetrahedron: the Demo's TaSe₆ shell is 80 % cis at a mean 89° and 20 %
