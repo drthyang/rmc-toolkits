@@ -159,22 +159,24 @@ const TWO_LARGEST_SKILLS_TODAY = Object.freeze([
 // (2026-12-26): 24 (the tools 8,990 → 9,014; the headroom at 48k 2,885 → 2,861).
 // analyze_clusters' description names shared sites (2026-12-27): 31 (the tools
 // 9,014 → 9,044; the headroom at 48k 2,861 → 2,830).
+// compute_bond_angles' bin_width says the answer does not depend on it
+// (2026-12-28): 20 (the tools 9,075 → 9,096), in arm B 21.
 const DOCK_WORST_TURN_TODAY = Object.freeze({
     systemPrompt: 5321,
-    toolJson: 9075,
+    toolJson: 9096,
     contextBlock: 2480,
     question: 70,
     skills: 12507,
     analyses: 8724,
     replyReserve: 8192,
-    firstRequest: 16945,
-    prompt: 38176,
-    needed: 46368,
-    headroom: -13600,
-    lmStudioHeadroom: -9504
+    firstRequest: 16965,
+    prompt: 38196,
+    needed: 46388,
+    headroom: -13620,
+    lmStudioHeadroom: -9524
 });
 // By how much the dock's worst turn overflows the window today.
-const DOCK_OVERFLOW_TOKENS_TODAY = 13600;
+const DOCK_OVERFLOW_TOKENS_TODAY = 13620;
 
 // Arm B's first request on each dev case is 9.7k–11.2k tokens; the largest,
 // since plan item 4.6, is the fit-data case: its fit tools (assess_convergence,
@@ -203,20 +205,20 @@ const ARM_B_LARGEST_DEV_CASE = 'dev-fit-unconverged';
 // analyze_clusters' description on shared sites (2026-12-27) adds 30 (the tools +31).
 const ARM_B_WORST_TURN_TODAY = Object.freeze({
     systemPrompt: 4719,
-    toolJson: 5759,
+    toolJson: 5779,
     contextBlock: 1700,
     question: 610,
     skills: 12507,
     analyses: 8723,
     replyReserve: 8192,
-    firstRequest: 12787,
-    prompt: 34016,
-    needed: 42208,
-    headroom: -9440,
-    lmStudioHeadroom: -5344
+    firstRequest: 12807,
+    prompt: 34037,
+    needed: 42229,
+    headroom: -9461,
+    lmStudioHeadroom: -5365
 });
 // By how much arm B's worst turn (largest dev case) overflows the window today.
-const ARM_B_OVERFLOW_TOKENS_TODAY = 9440;
+const ARM_B_OVERFLOW_TOKENS_TODAY = 9461;
 
 // --- the turn ------------------------------------------------------------------------
 
@@ -443,6 +445,6 @@ describe('the worst realistic turn in a 32,768-token window (plan 5.5)', () => {
             expect(plan.needed).toBe(turn.numbers.needed);
             expect(turn.numbers.prompt + LMSTUDIO_REPLY_MIN_TOKENS).toBeLessThanOrEqual(window);
         }
-        expect([window - dockTurn.numbers.needed, window - armBTurn.numbers.needed]).toEqual([2784, 6944]);
+        expect([window - dockTurn.numbers.needed, window - armBTurn.numbers.needed]).toEqual([2764, 6923]);
     });
 });

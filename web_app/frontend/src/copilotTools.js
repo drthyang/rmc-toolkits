@@ -716,7 +716,7 @@ const shellReadingOf = (reading, centre, partner) => ({
  * show the cut are returned instead. The rule is the one the Workbench asks
  * on (llm/context/shells.js windowCut; approved by the user, 2026-10-19):
  * each bond window the tool reads (`shells`, the catalogue's window() for
- * each of its shellWindows: A–B, and B–C for another element C or a window of its own; null
+ * A–B, and for B–C where C is another element or has a window of its own; null
  * where the run reads no shell) cuts its shell when it meets it and holds
  * fewer partner atoms than the whole shell by max(0.5, 15 % of the shell's
  * CN). Only where there is no shell to compare the A–B window with does the
@@ -762,8 +762,8 @@ export const summarizeBondAngles = (payload, { windowConfirmed = false, shells =
             unbonded_share: round(summary.unbondedShare, 2)
         }
     };
-    // Each bond window the tool reads (its shellWindows: A–B, and B–C for
-    // another element C or a window of its own) by the one cut rule (shells.js windowCut, the
+    // Each bond window the tool reads (A–B, and B–C where C is
+    // another element or has a window of its own) by the one cut rule (shells.js windowCut, the
     // Workbench's): against the run's first shell of its pair, the A–B window
     // with the engine's counts as the fallback where there is none.
     const windows = [
@@ -859,7 +859,8 @@ export const summarizeBondAngles = (payload, { windowConfirmed = false, shells =
  * compute_bond_angles' bond windows (its `shellWindows`): the A–B window
  * around the central atom B, and the B–C window when the call gives one. The
  * Workbench asks about these before the tool runs (llm clarify.js), and the
- * tool refuses on the same windows by the same rule; `apply` puts a chosen
+ * tool refuses by the same rule, also on a B–C window the call leaves to the
+ * A–B one, which the Workbench does not ask about; `apply` puts a chosen
  * window back into the arguments, confirmed when it is the user's own.
  */
 const bondShellWindows = (args) => [
@@ -2391,7 +2392,7 @@ export const buildCopilotTools = ({ request, structure, elements = [], plotFiles
                     r12_max: { type: 'number', minimum: 0, maximum: 15, description: 'A–B window maximum (Å).' },
                     r23_min: { type: 'number', minimum: 0, maximum: 15, description: 'B–C window minimum (Å); give both or neither.' },
                     r23_max: { type: 'number', minimum: 0, maximum: 15, description: 'B–C window maximum (Å).' },
-                    bin_width: { type: 'number', minimum: 0.05, maximum: 30, description: 'Histogram bin (degrees). Default 1.' },
+                    bin_width: { type: 'number', minimum: 0.05, maximum: 30, description: 'Bin width of the page\'s figure (degrees); the answer does not depend on it. Default 1.' },
                     window_confirmed: {
                         type: 'boolean',
                         description: 'true only when the user chose or typed this window (in the question, or through ask_user). '
@@ -2400,9 +2401,8 @@ export const buildCopilotTools = ({ request, structure, elements = [], plotFiles
                 },
                 required: ['end1', 'apex', 'end2', 'r12_min', 'r12_max']
             },
-            // The bond windows, for the Workbench's check that a window does
-            // not cut a coordination shell before this runs (llm clarify.js),
-            // and for this tool's own refusal: the same windows, the same rule.
+            // The bond windows the call gives, for the Workbench's check that none
+            // cuts a coordination shell before this runs (llm clarify.js).
             shellWindows: bondShellWindows,
             dataShape: BOND_ANGLES_SHAPE,
             label: ({ end1, apex, end2, r12_min: lo, r12_max: hi }) => (
