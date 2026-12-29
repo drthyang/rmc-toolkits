@@ -409,6 +409,32 @@ function byRotation(ops) {
   return byR;
 }
 
+/**
+ * nearest(same, t): of the operations `same` (indices, one rotation), the one whose translation
+ * is nearest t, and its distance (Å); ties go to the lowest index. A list longer than the 27
+ * bins a lookup visits is looked up on partnerIndex's grid: it holds every operation within
+ * `radius` of t, so none outside it is nearer than one found there. Else the list is searched.
+ */
+function nearestOperation(ops, A, byR) {
+  let grid = null;
+  const build = () => {
+    const sites = ops.map((o, k) => ({ el: rotKey(o.R), frac: o.t, k }));
+    const radius = Math.cbrt(Math.abs(det3(A)) / Math.max(...[...byR.values()].map(same => same.length))) / 2;
+    return { sites, radius, index: partnerIndex(sites, A, radius) };
+  };
+  return (same, t) => {
+    let best = -1, d = Infinity;
+    const take = (k) => { const dk = cartDist(t, ops[k].t, A); if (dk < d || (dk === d && k < best)) { d = dk; best = k; } };
+    if (same.length > 27) {
+      grid ??= build();
+      for (const site of grid.index.near(grid.sites[same[0]], t)) take(site.k);
+      if (d <= grid.radius) return { best, d };
+    }
+    for (const k of same) take(k);
+    return { best, d };
+  };
+}
+
 /** {Ra|ta}·{Rb|tb} = {Ra·Rb | Ra·tb + ta}, translation reduced mod 1. */
 function composeOps(a, b) {
   const t = applyR(a.R, b.t);
@@ -420,9 +446,16 @@ const PRODUCT_SLACK = 1e-5;
 // Above this many candidate operations the elimination pass (quadratic per threshold)
 // is skipped and the groups come from growth alone.
 const ELIMINATION_MAX_OPS = 256;
-// A set of more operations than this is reported without the exact test, which is quadratic
-// in them. The page analyses no cell with more candidates (symmetryModel MAX_SYMMETRY_OPS).
-export const EXACT_TEST_MAX_OPS = 384;
+/**
+ * Most candidate operations (lattice rotations × pure translations, operationEstimate) the
+ * page analyses (symmetryModel.js), and the largest set put to the exact test, which is
+ * quadratic in them: a larger one is reported untested. A correctly declared cell has at
+ * most 48 × 4 = 192; this allows twice that (a 2×2×2 supercell of a primitive cubic cell).
+ * A crystalline box declared as a 1×1×1 supercell has one pure translation per repeat unit,
+ * and the candidates then grow with the square of the box: a 4×4×4 rocksalt box (12 288)
+ * took seconds, a noisy 3×3×3 one (5184) minutes, on the main thread.
+ */
+export const MAX_SYMMETRY_OPS = 384;
 
 // Canonical sort key of an operation, so ties in residual are broken the same way
 // whatever order the operations were found in.
@@ -440,14 +473,14 @@ const opKey = (o) => `${rotKey(o.R)}|${o.t.map(v => Math.round(wrap01(v) * 1e4) 
 function productTable(ops, A) {
   const n = ops.length;
   const byR = byRotation(ops);
+  const nearest = nearestOperation(ops, A, byR);
   const memo = new Map();
   const product = (i, j) => {
     const code = i * n + j;
     const hit = memo.get(code);
     if (hit !== undefined) return hit;
     const p = composeOps(ops[i], ops[j]);
-    let best = -1, bestD = Infinity;
-    for (const k of byR.get(rotKey(p.R)) || []) { const d = cartDist(p.t, ops[k].t, A); if (d < bestD) { bestD = d; best = k; } }
+    const { best, d: bestD } = nearest(byR.get(rotKey(p.R)) || [], p.t);
     const out = best >= 0 && bestD <= ops[i].residual + ops[j].residual + ops[best].residual + PRODUCT_SLACK ? best : -1;
     memo.set(code, out);
     return out;
@@ -630,39 +663,14 @@ function groupsByThreshold(ops, A, limit, table = productTable(ops, A)) {
 }
 
 /**
- * Whether an operation set is closed under composition modulo lattice translations, each
- * product matched to a same-rotation member within `ttol` in every fractional component.
- */
-export function isClosedSet(ops, ttol = 1e-3) {
-  const byR = byRotation(ops);
-  const near = (u, v) => Math.abs(nearestInt(u[0] - v[0])) <= ttol && Math.abs(nearestInt(u[1] - v[1])) <= ttol
-    && Math.abs(nearestInt(u[2] - v[2])) <= ttol;
-  // One rotation product for each pair of rotations, not for each pair of operations.
-  for (const left of byR.values()) {
-    for (const right of byR.values()) {
-      const same = byR.get(rotKey(mul3(ops[left[0]].R, ops[right[0]].R)));
-      if (!same) return false;
-      for (const i of left) for (const j of right) {
-        const t = applyR(ops[i].R, ops[j].t).map((v, q) => wrap01(v + ops[i].t[q]));
-        if (!same.some(k => near(ops[k].t, t))) return false;
-      }
-    }
-  }
-  return true;
-}
-
-// Two exact translations are the same within this (cell fractions): round-off only.
-const EXACT_EPS = 1e-6;
-
-/**
  * The exact space group nearest a detected one. `ops` is the detected set {R, t} in the
  * fractional basis of A (rows, Å), t the refined translations (any lift). The one test of
  * "is this set a group": a set is a rung of the ladder only if it passes (fillingWalk), and
  * the CIF is written from the exact operations (averageStructure.js).
  *
- * @returns {{ ops:{R,t}[], s:number[][], origin:number[], lifts:number[][], defect:number }|null}
- *   ops    — exact operations, same order (t unwrapped: s + (R − I)·origin)
- *   s      — the exact translations at the cocycle's own origin (denominators divide |G|)
+ * @returns {{ ops:{R,t}[], origin:number[], lifts:number[][], defect:number }|null}
+ *   ops    — exact operations, same order (t unwrapped: s + (R − I)·origin, s the exact
+ *            translations at the cocycle's own origin, with denominators that divide |G|)
  *   origin — o, the data's origin relative to s's
  *   lifts  — the detected translations the cocycle was computed from
  *   defect — the largest |t_g + R_g·t_h − t_gh − n(g,h)|, cell fractions: how far the
@@ -674,20 +682,19 @@ export function exactGroup(ops, A) {
   const n = ops.length;
   if (!n) return null;
   const byR = byRotation(ops);
+  const nearest = nearestOperation(ops, A, byR);
   const s = ops.map(() => [0, 0, 0]);
+  const classes = [];                      // [left, right, the rotation of their products]
   let defect = 0;
   for (const left of byR.values()) {
     for (const right of byR.values()) {
-      const same = byR.get(rotKey(mul3(ops[left[0]].R, ops[right[0]].R)));
+      const key = rotKey(mul3(ops[left[0]].R, ops[right[0]].R));
+      const same = byR.get(key);
       if (!same) return null;
+      classes.push([left, right, key]);
       for (const i of left) for (const j of right) {
         const c = applyR(ops[i].R, ops[j].t).map((v, q) => v + ops[i].t[q]);
-        let k = same[0];
-        let best = Infinity;
-        for (const m of same) {
-          const d = cartDist(c, ops[m].t, A);
-          if (d < best) { best = d; k = m; }
-        }
+        const k = nearest(same, c).best;
         for (let q = 0; q < 3; q++) {
           const v = c[q] - ops[k].t[q];
           const r = Math.round(v);
@@ -698,17 +705,20 @@ export function exactGroup(ops, A) {
     }
   }
   if (!(defect < 0.25)) return null;
+  // Here s holds n·s, integers, and the exact translations of one rotation differ by s alone. So
+  // "all distinct" and "every product is a member" are tests on integers mod n, with no tolerance.
+  const code = (v) => v.reduce((c, x) => c * n + ((x % n) + n) % n, 0);
+  const codes = new Map([...byR].map(([key, same]) => [key, new Set(same.map((g) => code(s[g])))]));
+  if ([...byR].some(([key, same]) => codes.get(key).size < same.length)) return null;
+  for (const [left, right, key] of classes) for (const i of left) for (const j of right) {
+    if (!codes.get(key).has(code(applyR(ops[i].R, s[j]).map((v, q) => v + s[i][q])))) return null;
+  }
   for (const v of s) for (let q = 0; q < 3; q++) v[q] /= n;
   const sum = [0, 0, 0];
   ops.forEach((o, g) => { for (let q = 0; q < 3; q++) sum[q] += o.t[q] - s[g][q]; });
   const origin = sum.map((v) => -v / n);
-  const exact = ops.map((o, g) => ({ R: o.R, t: applyR(o.R, origin).map((v, q) => s[g][q] + (v - origin[q])) }));
-  const distinct = [...byR.values()].every((same) => same.every((g, i) => same.slice(0, i)
-    .every((h) => exact[g].t.some((v, q) => Math.abs(nearestInt(v - exact[h].t[q])) > EXACT_EPS))));
-  if (!distinct || !isClosedSet(exact, EXACT_EPS)) return null;
   return {
-    ops: exact,
-    s,
+    ops: ops.map((o, g) => ({ R: o.R, t: applyR(o.R, origin).map((v, q) => s[g][q] + (v - origin[q])) })),
     origin,
     lifts: ops.map((o) => o.t.slice()),
     defect,
@@ -769,7 +779,7 @@ function isValidGroup(cls) {
 
 // One search with one pairing rule: its operations, its walk up to `limit`, and per set the
 // orbits, the subgroup that passes the filling rule and whether it is exactly a group (one of
-// more than EXACT_TEST_MAX_OPS operations counts as one). Every rung shares one product table.
+// more than MAX_SYMMETRY_OPS operations counts as one). Every rung shares one product table.
 function search(A, basis, limit, pass, latticeTol, N, allow) {
   const { ops } = detectOperations(A, basis, pass, latticeTol, undefined, undefined, allow);
   const table = productTable(ops, A);
@@ -786,7 +796,7 @@ function search(A, basis, limit, pass, latticeTol, N, allow) {
     ops, walk, allow,
     orbits: members => orbitIndices(basis.length, members, images),
     judge: once(members => fillingSubgroup(members, options)),
-    exact: once(members => members.length > EXACT_TEST_MAX_OPS || !!exactGroup(members.map(k => ops[k]), A)),
+    exact: once(members => members.length > MAX_SYMMETRY_OPS || !!exactGroup(members.map(k => ops[k]), A)),
   };
 }
 

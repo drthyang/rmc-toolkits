@@ -7,7 +7,7 @@
 // pure symmetry finder (symmetry.js): builds the conventional cell + basis and
 // returns a space-group description + tolerance ladder for the UI.
 
-import { spaceGroupAtTolerance, symmetryLadder, siteOrbits, operationEstimate } from './symmetry.js';
+import { spaceGroupAtTolerance, symmetryLadder, siteOrbits, operationEstimate, MAX_SYMMETRY_OPS } from './symmetry.js';
 import { orbitFilling, pairRules, withSiteCounts } from './siteFillings.js';
 import { assignWyckoffLetters } from './wyckoff.js';
 
@@ -29,16 +29,6 @@ const siteCount = (structure) => structure?.basis?.length || structure?.basisOmi
 const cellCount = structure => structure.supercell.reduce((n, v) => n * v, 1);
 
 const tooLarge = (structure) => siteCount(structure) > MAX_SYMMETRY_SITES;
-
-/**
- * Most candidate operations (lattice rotations × pure translations, operationEstimate) the
- * page analyses. A correctly declared cell has at most 48 × 4 = 192; this allows twice
- * that (a 2×2×2 supercell of a primitive cubic cell). A crystalline box declared as a
- * 1×1×1 supercell has one pure translation per repeat unit, and the candidates then grow
- * with the square of the box: a 4×4×4 rocksalt box (12 288) took seconds, a noisy 3×3×3
- * one (5184) minutes, on the main thread.
- */
-export const MAX_SYMMETRY_OPS = 384;
 
 /**
  * The loosest tolerance (Å) the card's ladder explores, unless the user sets another one

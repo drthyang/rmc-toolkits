@@ -331,6 +331,10 @@ describe('operations that are not a group', () => {
     // Loose rungs in small cells whose products match within the residuals only. The finder
     // tests a rung as the CIF does, so the last exact group stays: [cell, sites, max. tolerance,
     // the ladder, the tolerance its last group holds from, cells along each edge of the box].
+    // The export keeps its own refusal ("do not form a closed group") as a guard. No row reaches
+    // it: the export takes a structure and searches it itself, and that search now hands it
+    // only sets that passed (a cell over the page's budget of 384 operations is declined unsearched). What
+    // exactGroup refuses is tested on sets, below and in averageStructure.test.js.
     const C = (...fracs) => fracs.map((frac) => ['C', frac, 8]);
     it.each([
         // Two Na and two O per cell. From 0.70 Å the set was "not a group".
