@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Tsung-Han Yang
 
 import React, { useContext, useMemo, useState } from 'react';
-import { farNote, foldStructure, FOLD_RANGE, NO_FOLD } from '../cellFold';
+import { foldNotes, foldStructure, FOLD_RANGE, NO_FOLD } from '../cellFold';
 import { conventionalCell, describeSymmetry, LADDER_TOL_MAX, LADDER_TOL_RANGE, toleranceLadder } from '../symmetryModel';
 import { fillingNotes, fillingHelp } from '../siteFillingText';
 import { brickCif } from '../symmetryCif';
@@ -447,7 +447,7 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
                                     );
                                 })}
                             </div>
-                            {[...fillingNotes(symmetry), farNote(folded.fold)].filter(Boolean).map(note => <CardNote key={note}>{note}</CardNote>)}
+                            {[...fillingNotes(symmetry), ...foldNotes(folded.fold)].map(note => <CardNote key={note}>{note}</CardNote>)}
                         </Stat>
                     )}
                 </StatRail>

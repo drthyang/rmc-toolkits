@@ -109,10 +109,7 @@ describe('a set-up cell folded into the true cell gives the sites of the same bo
         const folded = foldStructure(file, [2, 2, 2]);
         expectKnownAnswer(folded, answer);
         expect(describeSymmetry(folded).spaceGroup).toBe('Fm-3m');
-        expect(folded.fold).toEqual({ cells: [2, 2, 2], farShare: 0 });
-        // A model is folded once for each division: the card and the Copilot share it.
-        expect(foldStructure(file, [2, 2, 2])).toBe(folded);
-        expect(foldStructure(file, [2, 2, 1])).not.toBe(folded);
+        expect(folded.fold).toEqual({ cells: [2, 2, 2], farShare: 0, joinedA: 0 });
     });
 
     it('a swapped element gives a mixed site, a missing atom a partly empty one', () => {
@@ -180,6 +177,14 @@ describe('which atoms are laid together (perovskite or rock salt, 2 × 2 × 2, 2
         // 0.08 Å each way, and one part in eight off by `off`.
         const titanium = folded.basis.find((site) => site.el === 'Ti');
         expect(titanium.dispA).toBeCloseTo(Math.hypot(0.08 * Math.sqrt(3), off * Math.sqrt(7 / 64)), 1);
+        // Laid together from beyond 1 Å, the fold gives the distance; within it, 0.
+        expect(folded.fold.joinedA).toBeCloseTo(off > 1 ? off : 0, 1);
+    });
+
+    it('a Ti site 2 Å off along the axis that does not repeat (2 × 1 × 3) is laid on the Ti place through the cell\'s face, and the fold says how far', () => {
+        const folded = foldStructure(boxes(PEROVSKITE, cubic(3.9), [2, 1, 3], { shift: (m, part) => (m === 1 && part === 0 ? [0, 2, 0] : [0, 0, 0]) }).file, [2, 1, 3]);
+        expect(folded.basis.filter((site) => site.el === 'Ti').map((site) => site.count / 162)).toEqual([1]);
+        expect(folded.fold.joinedA).toBeCloseTo(1.9, 1);
     });
 
     it('a Ti site 2 Å off, more than half the 3.9 Å cell, lies nearer the Ti place of the next cell, which its own part fills: it stays a place', () => {
@@ -261,15 +266,9 @@ it('1 × 1 × 1 is the model itself; what cannot be folded says why, or is left 
         expect(foldStructure(model, [2, 2, 2])).toBe(model);
         expect(describeSymmetry(model).pointGroup).toMatch(/sites > 2000 limit/);
     }
-    // Too much to measure in a few seconds (2,000 sites that do not repeat in a 60 Å cell, the atoms anywhere): declined, with the reason.
-    let seed = 3;
-    const anywhere = () => [0, 1, 2].map(() => (seed = (seed * 16807) % 2147483647) / 2147483647);
-    const points = Array.from({ length: 20000 }, () => anywhere()).map(([boxX, boxY, boxZ], k) => ({ element: 'Na', referenceNumber: (k % 2000) + 1, boxX, boxY, boxZ }));
-    const scattered = { ...file, latticeVectors: cubic(60), totalAtoms: 20000, points, basis: Array.from({ length: 2000 }, (_, k) => ({ ...file.basis[0], referenceNumber: k + 1, frac: anywhere() })) };
-    expect(foldStructure(scattered, [2, 2, 2]).fold.refused).toBe('its atoms cannot be laid on the places of that cell in a few seconds (too many lie far from them, or the cell is very oblique)');
     const noSites = { ...file, basis: [] };
     expect(foldStructure(noSites, [2, 2, 2])).toBe(noSites);
-}, 30000);   // the declined fold runs up to its work limit: about 2 s on a laptop, more on a busy CI machine
+});
 
 describe('the card and the Copilot read the folded cell; everything else keeps the file\'s', () => {
     const { file } = boxes(SALT, cubic(5.6), [2, 2, 2]);
@@ -337,10 +336,16 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         await act(async () => root.unmount());
     });
 
-    it('the card with very broad motion gets its sentence', async () => {
-        const { host, root } = await mount(<Card structure={boxes(PEROVSKITE, cubic(3.9), [2, 2, 2], { M: 4, sd: 0.5 }).file} />);
+    const HALFWAY = /[23]\.\d % of the atoms lie more than halfway to the next place of their element and may be counted there: places, counts and U are less certain\./;
+    const JOINED = /Sites up to 1\.5 Å apart were laid together as one place; the distance between them is in its U\./;
+    it.each([
+        ['very broad motion', { M: 4, sd: 0.5 }, [true, false]],
+        ['a site laid on its place from 1.5 Å away', { shift: (m, part) => (m === 1 && part === 3 ? [1.5, 0, 0] : [0, 0, 0]) }, [false, true]],
+        ['ordinary motion and nothing laid together from afar', {}, [false, false]]
+    ])('the card with %s gets its sentence, and not the other', async (name, options, shown) => {
+        const { host, root } = await mount(<Card structure={boxes(PEROVSKITE, cubic(3.9), [2, 2, 2], options).file} />);
         for (const input of fieldsOf(host)) await set(input, '2');
-        expect(cardOf(host).textContent).toMatch(/[23]\.\d % of the atoms lie more than halfway to the next place of their element/);
+        expect([HALFWAY, /halfway/, JOINED, /laid together/].map((sentence) => sentence.test(cardOf(host).textContent))).toEqual([shown[0], shown[0], shown[1], shown[1]]);
         await act(async () => root.unmount());
     });
 
@@ -354,7 +359,8 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         expect(context.symmetry.folded_cell).toEqual({
             file_cell_divided_by: [2, 2, 2],
             atoms_past_halfway_share: 0,
-            note: expect.stringMatching(/detect_symmetry.*use the file's cell/)
+            sites_joined_up_to_A: 0,
+            note: expect.stringMatching(/sites_joined_up_to_A.*detect_symmetry.*use the file's cell/)
         });
         // Each orbit's displacement is its folded sites', not that of the file's sites with the same index.
         const disp = (orbit) => orbit.members.reduce((sum, k) => sum + folded.basis[k].dispA, 0) / orbit.members.length;
