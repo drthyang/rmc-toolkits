@@ -162,6 +162,9 @@ export const lowerGroupTolerance = (basis) => Number(
     ((symmetryNoiseFloor(basis) ?? FLOOR_WITHOUT_COUNTS_A) * NOISE_FLOOR_MARGIN).toPrecision(2)
 );
 
+/** The average sites the orbits of `symmetry` index: the folded cell's where the card divided the cell, else the file's. */
+export const symmetrySites = (structure, symmetry) => symmetry?.fold?.basis ?? structure?.basis;
+
 // The detected-symmetry block: space group, the tolerance ladder (distortion
 // magnitude + symmetry character), and the Wyckoff orbits with per-orbit rms
 // displacement aggregated from structure.basis[].dispA — sorted largest first
@@ -174,6 +177,17 @@ const symmetryContext = (structure, symmetry) => {
         space_group: `${symmetry.spaceGroup}`
             + `${symmetry.spaceGroupNumber ? ` (No. ${symmetry.spaceGroupNumber})` : ''}`
     };
+    if (symmetry.fold) {
+        block.folded_cell = {
+            file_cell_divided_by: symmetry.fold.cells,
+            atoms_past_halfway_share: roundSig(symmetry.fold.farShare, 2),
+            sites_joined_up_to_A: roundSig(symmetry.fold.joinedA, 2),
+            note: 'this block is about the file\'s cell divided by these numbers along a, b, c: every atom was laid on the nearest '
+                + 'place of its element, however far, so a pattern between the parts counts as displacement or as a mixed or partly '
+                + 'empty site. From a share of 0.01 on, places, counts and U are less certain. Average positions as far apart as sites_joined_up_to_A '
+                + '(Å, 0: none) were laid together as one place. The other blocks and every tool, detect_symmetry and measure_symmetry_lowering too, use the file\'s cell.'
+        };
+    }
     if (symmetry.positionOnlyGroup) block.position_only_group = symmetry.positionOnlyGroup;
     if (symmetry.pointGroup) block.point_group = symmetry.pointGroup;
     if (Number.isFinite(symmetry.nSpace)) block.n_ops = symmetry.nSpace;
@@ -197,14 +211,14 @@ const symmetryContext = (structure, symmetry) => {
     const groups = [symmetry.pointGroup, ...(symmetry.ladder || []).map((brick) => brick.pointGroup)];
     const facts = [...new Set(groups.filter(Boolean))].map(describePointGroup).filter(Boolean);
     if (facts.length) block.point_group_facts = facts;
-    const floor = symmetryNoiseFloor(structure?.basis);
+    const basis = symmetrySites(structure, symmetry);
+    const floor = symmetryNoiseFloor(basis);
     if (floor) {
         block.noise_floor_A = roundSig(floor, 2);
         block.noise_floor_note = 'the site means carry sampling noise (rms displacement / √copies); a group change '
             + 'at a tolerance below noise_floor_A is within that noise, not evidence of a distortion';
     }
     if (Array.isArray(symmetry.orbits) && symmetry.orbits.length) {
-        const basis = structure?.basis;
         const sites = symmetry.orbits.map((orbit) => {
             const site = { element: orbit.element, multiplicity: orbit.size };
             // `multiplicity` is the orbit's size in the GIVEN cell; the letter is

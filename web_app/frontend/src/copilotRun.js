@@ -15,7 +15,7 @@
 // The seam is the LoadedRun below; whatever builds one, the Copilot is
 // handed the same thing for the same files and view.
 //
-//   LoadedRun  { name, files, structure, structurePath, settings, engine, ripples? }
+//   LoadedRun  { name, files, structure, structurePath, settings, engine, ripples?, foldCells? }
 //     name:          the run folder's name (the picked or Demo root, the
 //                    Flask directory, the harness's root folder)
 //     files:         as the Dashboard holds them (plotKind from
@@ -26,6 +26,7 @@
 //     structurePath: the .rmc6f the Model card describes (picks the χ² logs and the partials)
 //     settings:      the parsed <stem>.dat, or null (always null in Flask mode)
 //     engine:        (kind, params, { signal }) => Promise<payload>, or null
+//     foldCells:     the Detected SG card's cell repeats (cellFold.js; the page's run only): the symmetry reads the structure folded by them
 //     ripples:       (paths, args, { signal }) => Promise<result>, the run's
 //                    termination-ripple source (ripplesRun.js over the run's
 //                    files, or Flask's /api/ripples), or null/absent
@@ -34,6 +35,7 @@
 
 import { chartedRValueFile, dashboardPlotFiles, modelPartials } from './browserData';
 import { buildCopilotTools } from './copilotTools';
+import { foldStructure } from './cellFold';
 import { describeSymmetry, LADDER_TOL_MAX, toleranceLadder } from './symmetryModel';
 
 /**
@@ -118,11 +120,12 @@ export const runLadder = (structure, ladder, toleranceMaxA) => (
  * is the 'not analysed' one the browser shows for the same files.
  */
 export const runSymmetry = (structure, toleranceA, ladder, toleranceMaxA) => {
-    if (!structure?.basis?.length && !structure?.basisOmitted) return null;
     const detected = describeSymmetry(structure, toleranceA, toleranceMaxA);
     // The limit is named only where the user set another one.
     const limit = toleranceMaxA === LADDER_TOL_MAX ? {} : { toleranceMaxA };
-    return detected ? { ...detected, toleranceA, ...limit, ladder } : null;
+    // Of a folded structure, the division, its share of far atoms and its sites: the orbits' `members` index them.
+    const fold = structure?.fold && !structure.fold.refused && { fold: { ...structure.fold, basis: structure.basis } };
+    return detected ? { ...detected, toleranceA, ...limit, ladder, ...fold } : null;
 };
 
 /** The run's elements: the sorted keys of the structure's element counts. */
@@ -169,13 +172,14 @@ export const copilotRun = (loaded, view = DEFAULT_VIEW) => {
     const engine = loaded?.engine || null;
     const plotFiles = runPlotFiles(loaded?.files, loaded?.structurePath);
     const elements = runElements(structure);
+    const analysed = foldStructure(structure, loaded?.foldCells);
     return assembleCopilotRun({
         name: loaded?.name ?? '',
         plotFiles,
         rValueFile: runRValueFile(plotFiles, normalized.hiddenPlots, loaded?.structurePath),
         structure,
         symmetry: runSymmetry(
-            structure, normalized.toleranceA, runLadder(structure, normalized.ladder, normalized.toleranceMaxA), normalized.toleranceMaxA
+            analysed, normalized.toleranceA, runLadder(analysed, normalized.ladder, normalized.toleranceMaxA), normalized.toleranceMaxA
         ),
         settings: loaded?.settings ?? null,
         tools: runEngineTools({

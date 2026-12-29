@@ -138,6 +138,8 @@ function lettersInSetting(sg, found, basis, A, tol) {
  */
 export function analyseSymmetry(structure, tol = 0.2, tolMax = LADDER_TOL_MAX) {
   const loosest = Math.max(tol, tolMax);
+  // The cell repeats ask for a cell that could not be made (cellFold.js): no group of the file's cell under them.
+  if (structure?.fold?.refused) return notAnalysed('cell not divided', `The cell is not divided: ${structure.fold.refused}.`);
   if (!siteCount(structure) || !structure?.latticeVectors) return null;
   if (tooLarge(structure)) {
     const n = siteCount(structure);

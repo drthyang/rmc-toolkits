@@ -3338,7 +3338,8 @@ A circular (not arithmetic) mean is required so that a site straddling the cell 
 by `structureFromRmc6f site displacement (dispA) › handles a boundary-wrapping site (mean at 0 ≡ 1)`
 in [`__tests__/browserData.test.js`](../../web_app/frontend/src/__tests__/browserData.test.js).
 
-The per-site spread comes from a **second pass** over the atoms. Each copy's within-cell offset from
+The per-site spread comes from a **second pass** over the atoms (`averageSites`, which also counts each
+site's atoms and their elements; the cell fold of Step 6b calls the same function on its places). Each copy's within-cell offset from
 its site mean is wrapped to the nearest image, $d_i = w_i - \bar w_i - \operatorname{round}(w_i - \bar w_i)$,
 and mapped to Cartesian Å through the conventional-cell vectors $\mathbf a_i = \mathbf L_i / N_i$,
 $\Delta\mathbf r = \sum_i d_i\,\mathbf a_i$, so the **full metric** enters. The site's rms displacement is
@@ -3381,7 +3382,7 @@ All copies, listed `Va` atoms included, enter `frac`, `mean`, `dispA`, `covFrac`
 counts. A basis row missing either count field represents a full site of its label. The per-element `atomIndices` of Step 2 still counts a shared reference number once per
 species, so the sum of the card's site counts can exceed the number of basis rows.
 
-**Code**: `browserData.js` → `structureFromRmc6f()`, the `rnAcc` accumulator and the `basis` map.
+**Code**: `browserData.js` → `structureFromRmc6f()`, the `rnAcc` accumulator (the circular means) and `averageSites()`.
 
 **Python counterpart** (Flask mode): [`rmc_toolkits/structure_basis.py`](../../rmc_toolkits/structure_basis.py)
 → `structure_basis(atoms, lattice_vectors, supercell)` (and `read_structure_basis(path)`), which
@@ -3445,6 +3446,7 @@ Part B is pure JavaScript (no React, no I/O) in the following modules under `web
 | [`spaceGroupTable.js`](../../web_app/frontend/src/spaceGroupTable.js) | the 230 groups: number, standard short symbol, crystal class, pre-2002 `e`-glide spellings |
 | [`wyckoff.js`](../../web_app/frontend/src/wyckoff.js) + [`wyckoffTable.js`](../../web_app/frontend/src/wyckoffTable.js) | Wyckoff positions of the 230 groups and the letter assignment (Step 14) |
 | [`symmetryModel.js`](../../web_app/frontend/src/symmetryModel.js) | structure → finder glue: the cell, the basis-size cap and operation budget, orbits and letters in the naming cell |
+| [`cellFold.js`](../../web_app/frontend/src/cellFold.js) | the card's *Cell repeats*: the structure folded atom by atom into a smaller cell before the finder reads it (Step 6b) |
 
 Tests: `web_app/frontend/src/__tests__/symmetry*.test.js`, `siteFill*.test.js` and `wyckoff.test.js` (the 230-group
 fixtures in `__tests__/fixtures/spaceGroups.js`, well-known structures in
@@ -3464,6 +3466,212 @@ conventional cell — it is whatever cell the `.rmc6f` header says the box tiles
 built on a primitive cell, or on a non-standard setting, the finder analyses that cell.
 
 **Code**: `symmetryModel.js` → `conventionalCell()`.
+
+#### Step 6b. Cell repeats: a set-up supercell folded into the true cell (`cellFold.js`)
+
+A run can be set up with a supercell as its "unit cell": a 2 × 2 × 2 block of the true cell, say, with
+a site number for each of its eight parts. The finder then analyses that block (and often declines it:
+too many translations, Step 12). The card's three **Cell repeats** say how often the true cell repeats
+along a, b and c in the `.rmc6f` unit cell, whole numbers from 1 to 8 (`FOLD_RANGE`). With
+**1 × 1 × 1**, the default, nothing below applies.
+
+With other numbers $n_1 n_2 n_3$ the cell is $A_{ij} = L_{ij} / (N_i n_i)$, the supercell
+$N_i n_i$, and the basis is made again from the atoms, **atom by atom**:
+
+1. **The first places.** Every average site of the file (Step 5) is laid into the small cell,
+   $w_i = (n_i\,\texttt{frac}_i) \bmod 1$, with its elements. `frac`, the circular mean, is used and
+   not `mean`: where site numbers are wrong, the mean of a site lies between two places. The sites are
+   then joined, the closest pairs first, by two rules in turn. A place takes at most $n_1 n_2 n_3$
+   sites, whatever the rule; it is counted in **sites of the file**, not in atoms, so a site that
+   every part has is a full place however few atoms it holds.
+   Only **images of one another in different parts** are joined, in every rule: two sites of the
+   file are such images when they lie nearer to one another in the small cell than in the file's own
+   cell, by more than 0.5 Å (half of `SAME_PLACE_A`). Both distances are to the nearest image in
+   their cell (item 2), so a hexagonal or oblique cell is judged as a cubic one, and no part is
+   numbered for it, so a site at the cell's border is treated like any other. Two sites of the same
+   part are equally far in both cells and stay two places, however close (a split site, an O–H
+   pair) and however full. Not so two sites of one part near opposite faces of the small cell: each
+   is as near to the other's copy in the next part as an image would be, and they are taken for
+   images (O at 0.12 and H at 0.88 along an axis that repeats, 0.96 Å apart through the face: one
+   mixed place). Where two positions lie about half a small cell apart, in the same part or in
+   parts next to one another along that direction, the image in another part is no nearer than the
+   direct way: such a tie is not taken for an image either, and the two stay two places. The test
+   holds for every two sites of two places.
+   1. Images within 1 Å (`SAME_PLACE_A`) are one place, whatever their elements: another element on a
+      site in some parts gives one mixed place.
+   2. Then, however far: a place with **fewer than half** its sites joins the nearest place of its
+      own element that has **at least half** of them and still has room. A site that sits 1.5 Å off
+      in one of eight parts of a 3.9 Å cell is therefore the same place as in the other seven, and
+      its offset becomes displacement. The fold keeps the greatest distance over which this rule
+      joined two places, from mean to mean (`fold.joinedA`, Å; 0 where it joined none), and above 1 Å the card says so:
+      *Average positions up to 1.5 Å apart were laid together as one place.* It mostly ends in the place's $U$, but not where the atoms then go
+      elsewhere (vacancies that all carry another site's number: the note, and a small $U$).
+      Two places that each have fewer than half their sites are never joined this way. The
+      rule comes last, so an atom of another element on a site meets that site's place (rule 1)
+      before any far place of its own element.
+
+      **How far.** Up to half the diagonal of the small cell, the farthest two positions in it can
+      lie apart. A limit of half the cell holds only next to a filled neighbour: a site displaced
+      along an axis that repeats lies, beyond half the cell, nearer the same place of the next
+      cell, and where the neighbouring part fills that place the tie above keeps the site a place of
+      its own, 0.125 beside 0.875, where it can be seen. Measured for a Ti site displaced by 0.2 to
+      2.6 Å in one part of a 3.9 Å cell, along each axis at 2 × 2 × 2 and along a and c at
+      2 × 1 × 3: one place up to 1.6 Å (with the note from 1.2 Å on), a place of its own from 1.8 Å
+      on (the limit is half the cell less 0.25 Å). Along an axis that does not repeat (b at
+      2 × 1 × 3) nothing contradicts: the site is joined at every distance, through the cell's face
+      where that is nearer (2.0 Å off: one place, and the note says 1.9 Å). The same where the
+      neighbouring parts leave the place empty (two Li positions 2.0 Å apart in a 4 Å cell, the
+      sparse one in a part whose neighbours lack the other: one place, $U$ 0.21 Å², the note says
+      2.0 Å).
+
+   A pair is joined when its rule holds for the two places as the rule finds them and again for what
+   they have grown into when the pair's turn comes, with the distance then between their means. In
+   a file with a number for each atom two stray atoms of two places therefore do not join the places
+   (Li on two positions 1.7 Å apart, each in exactly half of the cells, 50 invented boxes: all right at 0.15 Å motion, 48
+   at 0.20 Å).
+2. **The atoms.** Each atom goes to the nearest place where its element occurs, however far. The
+   distance is the shortest among the **27 images** around the one nearest along each axis. (In a
+   hexagonal or oblique cell the image nearest along each axis is not the nearest from about half
+   the cell's width on.) The 27 hold the nearest image in cubic to orthorhombic, hexagonal and
+   rhombohedral cells, in monoclinic cells up to about β = 115° and in triclinic cells with angles
+   between 75° and 105°, unless the edges differ very much. In a more oblique cell a distance near
+   half the cell's diagonal can come out too long, by up to 0.75 Å in 46 of 36 000 random pairs with
+   angles between 60° and 120°. To keep this short an atom is first compared with
+   the place it had, in the first pass the place of its own site: if it lies no farther from it than
+   halfway to the next place that shares an element (item 3), no other place of its element can be
+   nearer, by the triangle inequality; only the other atoms are compared with every place. The
+   places are then averaged from their atoms (`averageSites`, the function of Step 5, with the place
+   as the centre and each atom at the image found for it), and a place no atom came to is dropped.
+   This is done five times (`PASSES`); the last pass's rows are the basis. A row's `frac` is the mean
+   of the pass before; `mean`, `covFrac`, `dispA`, `count`, `elementCounts` and `el` are those of its
+   atoms; its `referenceNumber` is the site of the file from which most of its atoms of that main
+   element come (the lowest number among equals), so it is always a site that holds the element.
+3. **Atoms beyond halfway.** After the last pass the fold counts the atoms that lie farther from
+   their place than half the distance from that place to the nearest other place that shares an
+   element (`fold.farShare`). With ordinary motion there are none. From 1 % on (`FAR_SHARE`) the card
+   says so: these atoms may be counted at the next place, and places, counts and $U$ are less
+   certain. It does not say that they are miscounted (in an invented box with two Na places 2 Å apart,
+   one of them spread widely, 12.5 % lie beyond halfway while every atom is at its own place), and
+   the share is of all atoms: one place can be off by more. Places are named too, because with a
+   site number for each atom strong motion can leave a place split in two, and the number of
+   places and the group are then wrong as well (a perovskite set up as 6 × 6 × 6 with 0.30 Å in each
+   direction: 7 places for 5 and P1 for Pm-3m, with the note; 5 places and Pm-3m at 0.15 Å; a
+   body-centred cell as 8 × 8 × 8 with 0.25 Å: 6 places for 2, with the note). A site that sits
+   0.7 Å off in another direction in each part can be split too, also with one site number for each
+   part (three places for one in 16 of 50 invented boxes, with the note).
+
+What this means for a structure that does differ between the parts:
+
+| In the file | After the fold |
+| --- | --- |
+| a site shifted in one part by less than about half the small cell (0.9 or 1.5 Å of 3.9 Å, in one of eight) | one full place; the shift is in its displacement, and from 1 Å on the card names the distance |
+| a site shifted in one part by more, along an axis that repeats, next to a part that has the place (2 Å of 3.9 Å) | a place of its own, 0.125, beside the place it left, 0.875 |
+| a site shifted in one part by any distance along an axis that does not repeat, or next to parts that lack the place | one full place, with the card's note |
+| two sites of one part near opposite faces of the small cell, within 1 Å through the face | one place |
+| a site missing in some parts | the place stays, partly empty (0.875, 0.375 …) |
+| an atom between full places in one part | its own place, 0.125 |
+| two places of one element, each in half of the parts, more than 1 Å apart | two half-full places |
+| a partly filled site that every part has (4 in 10 atoms, say), or two sites 0.8 Å apart in every part | as in the file: each its own place |
+| another element on a site in some parts | one mixed place |
+| another element on two different sites, in one part each | two mixed places |
+| one element at two places 4.8 Å apart, both in one part only | two places, 0.125 each |
+| one element at two places half a cell apart, in parts 0 to 2 and 0 to 4, or in parts 0 to 2 and 3 to 7 | two places, 0.375 and 0.625 |
+| two sites 0.8 to 1 Å apart in the same part or parts only (H and H, O and H) | two places |
+| two sites 0.8 Å apart, one in one part and one in that part and four others | two places, 0.125 and 0.625 |
+| vacancies written with the site number of another part | the atoms decide: the places, counts and $U$ of the true cell |
+
+A real pattern between the parts is thus averaged away: it turns into thermal motion, or into a mixed
+or partly empty site. That is the purpose of the fold, and its limit.
+
+What the fold does not repair, or cannot tell apart:
+
+- **A split site.** Two positions of one element that never share a part, one of them in fewer
+  than half the parts and the other in at least half, are one place with a large $U$: that is
+  the normal result of rule 2, which cannot tell them from one site displaced in some parts. More
+  than 1 Å apart the card says how far apart the sites were (50 of 50 invented boxes with a number
+  for each atom, the positions 1.7 Å apart, the sparse one in 30 % of the cells: one place, $U$
+  0.19 Å², with the note). Within 1 Å rule 1 joins them whatever their numbers and no note is
+  given (0.8 Å: $U$ 0.05 Å²); one after another it can also join sites that lie up to 1.4 Å apart
+  around one place (a Ti site 0.7 Å off its place in another direction in each part).
+- **A site displaced onto another place of its element** (within reach of it, but less than half a
+  cell from its own): its atoms are laid on the nearest place, as every atom is, so that place
+  counts them (an O site 1.98 Å off along a face diagonal in one of eight parts: 1.125 and 0.875).
+  They lie near it, so no note is given.
+- **Site numbers of two sites exchanged** in part of the boxes are not repaired, because the first
+  places come from the file's sites: they give two partly empty places on one spot, and the CIF is
+  refused with its own sentence. Vacancies numbered as another part are repaired (below).
+- **A site of another element about 0.5 Å from a full place**, in a file with a site number for each
+  atom, can take an atom of that place, which is then split in two. In 100 invented boxes this
+  happened in 3 at 0.08 Å motion, without a note, and in 92 at 0.15 Å, with the card's note.
+
+**Where the atoms come from.** The fold needs every atom in the structure's `points`. The Atomic
+Density page reads them anyway. The Dashboard reads a sample of 100 (`DASHBOARD_MAX_POINTS`), and
+every atom only while a repeat is set (App's `everyAtom`): its own read of the model, through the
+structure worker for a browser-loaded run and from `/api/structure` without `maxPoints` for a server
+folder, is then made again, and once more with the sample when the repeats are back at 1 × 1 × 1. It
+is the read that fills Model information, with that read's rules for a new save, a half-written file
+and a failure. So the card can only fold the file the page shows, and at 1 × 1 × 1 nothing more is
+read than before. Either read gives at most 1 000 000 points. If the read of every atom fails or
+comes back short, the model on the page stays, marked *previous read*, with the card and its repeat
+fields (which can be set back to 1). A server folder is asked for it again by the next Load or Live
+Data poll, also while only a log grows; this holds for a re-read of the save on screen, and a
+refused read of a new save clears the model as before. A picked folder is not asked again by a
+Live Data poll that finds the file unchanged, as before this change: the next save of the model
+reads it again, or setting the repeats to 1 × 1 × 1 and back. An answer that will not change (the
+server refuses the request itself) is not asked for again either.
+
+**Who folds.** The Detected SG card folds the structure it is given (`foldStructure(structure,
+foldCells)`), and the Copilot's run folds the structure the Dashboard publishes (`useCopilotRun`,
+`LoadedRun.foldCells`), only once the Copilot has been opened; with it open the same structure is
+folded twice. The result is one of three things:
+
+- the folded structure;
+- `{ fold: { cells, refused } }`, where the cell is not divided: `only N of its M atoms are read`
+  while the page still holds the sample (or for a model of more than 1 000 000 atoms). The finder
+  reads it as **"not analysed · cell not divided"** with that reason, so no group of the file's
+  cell stands under the new repeats;
+- the model itself, where it has more average sites than the finder reads (2000,
+  `MAX_SYMMETRY_SITES`) or none: the card then shows the finder's own "not analysed" sentence.
+
+**Time.** The fold runs on the main thread, once for each structure and division (three fields set
+one after another fold three times). Measured (Node, one core of an Apple M-series laptop): 110 000
+atoms on 40 sites 0.3 s, 39 000 atoms on 1456 sites 0.6 s, 266 000 atoms on 200 sites 0.9 s,
+250 000 atoms on 2000 sites (the cap) 1.5 s; the three fields set one after another for 40 000 atoms
+on 2000 sites, 1.4 + 1.0 + 0.9 s. The joining and the halfway distances compare every two places;
+beyond that only the atoms farther from their place than halfway to the next are compared with
+every place. No division is declined for its time. Repeats that do not fit the box leave many
+atoms far from every place and take longer: up to 0.6 s for 110 000 atoms on 40 sites and up to 7 s
+for 266 000 atoms on 200 sites, during which the page stands still; a box of 2000 sites that does
+not repeat at all took 5 to 13 s, and minutes with very strong motion besides.
+
+**Who reads the folded structure.** Only the Detected SG card (its group, ladder and CIF, whose header
+names the division) and the Copilot's `symmetry` block (ai-assistant.md). Model information, every
+other page, every engine tool and the rest of the Copilot's context keep the file's cell; the
+Copilot's own `detect_symmetry` and `measure_symmetry_lowering` do too. The orbits' `members` of a
+folded group index the folded basis, which travels with it (`symmetry.fold.basis`). A run opened
+outside the app (`openRunFolder`, the validation harness) is not folded: the repeats are not part of
+its view.
+
+**Known answers** (`cellFold.test.jsx`). The same invented box is written twice: as set up, with a
+site number for each part, and with the true cell. The fold of the first must give the sites of the
+second: means to 10⁻⁹, covariances to 12 decimals, counts, elements, the ladder's groups and the CIF
+(which differs only by the line that names the division, and in the last digit of the origin shift in
+its header, since `frac` is not a circular mean). This holds for rock salt set up as 2 × 2 × 2 (not
+analysed as set up, Fm-3m folded), for a box with another element on one site and a site missing in one
+part, for an oblique cell set up as 2 × 1 × 3, and for a hexagonal cell set up as 2 × 2 × 1 whose
+vacancies carry the site number of another part (all of them, or 3 in 10). The rows of the table above
+are tested one by one. With motion of 0.5 Å in each direction the counts stay within 2 % and the share
+of atoms beyond halfway is 2 to 4 %. For the nearest image: in a hexagonal cell (a = 3.6 Å) one atom
+is put 1.80 Å from its own place, 2.40 Å from the other place and 3.06 Å from the image of its own
+place that is nearest along each axis; it stays with its own place, is counted beyond halfway, and
+enters that place's spread with 1.80 Å. In a hexagonal cell of a = 2 Å two sites of one part 0.88 Å
+apart stay two places, though along each axis the nearest image is another one. Wrong site numbers:
+the 120 invented boxes whose vacancies carry the number of another part are all folded right, and
+in a wider check 985 of 1 000, the other 15 with the card's note.
+
+**Code**: `cellFold.js` → `foldStructure(model, cells)`, `foldNotes`; `browserData.js` →
+`averageSites`; `Dashboard.jsx` (`everyAtom`: the read with every atom); `ModelSummary.jsx` and
+`useCopilotRun.js` (the fold).
 
 #### Step 7. Lattice point operations: integer automorphisms of the metric
 
@@ -4232,6 +4440,13 @@ its primitive cell (`4a`/`4b`). Pinned by `llm/__tests__/runContextWyckoff.test.
   every reachable $\tau$: `bricks[0].from` is 0 (the identity's residual) and the last brick's `to` is `tolMax`, the
   bricks are contiguous, and the highlighted one is the last that starts at or below $\tau$. A pick
   above the limit reads as $\tau = \texttt{tolMax}$, the last brick, and holds again when the limit is raised.
+- **Cell repeats**: three whole-number fields a, b, c (1 to 8, default 1 × 1 × 1), taken on Enter or
+  on leaving the field like *Max. tolerance*; a value that is not a whole number in range is not taken.
+  They are kept across pages and Live Data saves and return to 1 × 1 × 1 when another run opens
+  (`useRunTolerance`). When they are set the line under them reads `cell a × b × c Å` (the folded
+  cell), or why the cell is not divided (`only 100 of its N atoms are read` at first, until the page has read every atom); the card's group, ladder, notes and CIF are then
+  those of the folded structure (Step 6b), and a note under the ladder says so from 1 % of atoms
+  beyond halfway to the next place on, and another where sites more than 1 Å apart were laid together.
 - A **`⤓ CIF · <group>` button** under the card's title downloads the **symmetry-averaged CIF**
   (Part C) of the selected brick, the one holding $\tau$ and named in the headline. Its label
   follows the selection, and its tooltip and accessible name read "Download CIF for <group>". It
@@ -4253,7 +4468,7 @@ local `useState(0.2)` if no provider is present.
 
 #### Where and how often this runs
 
-`ModelSummary.jsx` computes `describeSymmetry(structure, symTol, tolMax)` and `toleranceLadder(structure, tolMax)`
+`ModelSummary.jsx` folds its structure where the cell repeats are set (`foldStructure`, Step 6b; else the structure itself) and computes `describeSymmetry(structure, symTol, tolMax)` and `toleranceLadder(structure, tolMax)`
 in two `useMemo`s — that is **two full detection passes** per structure (the ladder one re-runs only
 when the structure or the limit changes; the headline one re-runs on every tolerance change). A **third** pass
 plus ladder runs in [`Dashboard.jsx`](../../web_app/frontend/src/components/Dashboard.jsx) to feed the
@@ -4514,7 +4729,9 @@ site each atom is on, or $U_{ij}$ are right.
 
 CIF 1.1, ASCII only (Å, ×, ≥ are spelled out). The file calls itself an "average-structure model of an
 RMC configuration" (the header's first line and `_audit_creation_method`; never a refined structure:
-the local-symmetry interview, 2026-10-24). A header comment records the source, the group,
+the local-symmetry interview, 2026-10-24). A header comment records the source (and, for a structure folded by the card's
+*Cell repeats*, Step 6b, the division, since the sites, the supercell and "the .rmc6f unit cell" of the
+lines below are then the smaller cell's), the group,
 its ladder range, $\tau_\mathrm{CIF}$, the operation count and worst residual, the cell
 transformation, $\boldsymbol\delta$, the largest and rms symmetrization shift, and the definitions of
 $U$ and the occupancy. `writeCif` includes the card's filling notes as ASCII comments
@@ -4567,6 +4784,10 @@ Problems row, including the refusal of a file that would lose atoms.
 | `tol` | `findSpaceGroupOps()` | `0.1` | Å | never used from the app (callers always pass) |
 | `tolMax` | `LADDER_TOL_MAX`; the card's *Max. tolerance* sets 0.05–1.5 | `1.0` | Å | loosest tolerance the ladder explores; also the pass radius of the headline and the CIF, and where the operation budget is judged, so another limit can change a rung below it |
 | `tolMax` | `symmetryLadder()` signature | `1.5` | Å | never used (callers pass `1.0`) |
+| cell repeats | `cellFold.js` `NO_FOLD`, `FOLD_RANGE`; `App.jsx` `useRunTolerance` (reset per run) | `1 × 1 × 1`, each 1–8 | — | how often the true cell repeats along a, b, c in the `.rmc6f` unit cell (Step 6b) |
+| `SAME_PLACE_A` | `cellFold.js` | `1` | Å | sites within it that are images of one another in different parts are one place, whatever their elements; half of it is the margin by which images must be nearer in the small cell than in the file's own |
+| `PASSES` | `cellFold.js` | `5` | — | times every atom is laid on its nearest place and the places are averaged again |
+| `FAR_SHARE` | `cellFold.js` | `0.01` | share of atoms | from here on the card names the atoms beyond halfway to the next place of their element |
 | `latticeTol` ($\tau_L$) | `findSpaceGroupOps`, `symmetryLadder`, `spaceGroupAtTolerance` | $\tau$ (the pass tolerance) | Å | largest Cartesian lattice strain $\varrho_L(R)$ of an admitted point operation (Step 7); the strain is also a floor on that operation's residual. Not forwarded by `symmetryModel.js`, so it follows $\tau$ |
 | `tol` | `latticePointOps()` signature | `0.01` | Å | exported wrapper only; the finder calls `latticeCandidates()` with $\tau_L$ |
 | `tol` | `siteOrbits()` signature | `0.1` | Å | never used (`describeSymmetry` always passes `symTol`) |

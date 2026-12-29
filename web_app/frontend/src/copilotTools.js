@@ -691,7 +691,7 @@ const SHELL_READING = { note: 'string', window_A: ['number', 'number'], cn: 'num
 // and drops the angles (mean_deg … histogram_10deg_sin_corrected), with
 // `refused` saying why; the B–C window and bond read 'same as A–B' for one
 // shared window; `shell_ab` only where the run reads a first shell for the
-// A–B pair, `shell_bc` only for a B–C window of its own; `polyhedron` only for
+// A–B pair, `shell_bc` only for another element C or a B–C window of its own; `polyhedron` only for
 // a whole shell of about six (octahedron) or four (tetrahedron).
 const BOND_ANGLES_SHAPE = {
     triplet: 'string',
@@ -736,7 +736,7 @@ const shellReadingOf = (reading, centre, partner) => ({
  * show the cut are returned instead. The rule is the one the Workbench asks
  * on (llm/context/shells.js windowCut; approved by the user, 2026-10-19):
  * each bond window the tool reads (`shells`, the catalogue's window() for
- * each of its shellWindows: A–B, and B–C when it has a window of its own; null
+ * each of its shellWindows: A–B, and B–C for another element C or a window of its own; null
  * where the run reads no shell) cuts its shell when it meets it and holds
  * fewer partner atoms than the whole shell by max(0.5, 15 % of the shell's
  * CN). Only where there is no shell to compare the A–B window with does the
@@ -782,8 +782,8 @@ export const summarizeBondAngles = (payload, { windowConfirmed = false, shells =
             unbonded_share: round(summary.unbondedShare, 2)
         }
     };
-    // Each bond window the tool reads (its shellWindows: A–B, and B–C when it
-    // has a window of its own) by the one cut rule (shells.js windowCut, the
+    // Each bond window the tool reads (its shellWindows: A–B, and B–C for
+    // another element C or a window of its own) by the one cut rule (shells.js windowCut, the
     // Workbench's): against the run's first shell of its pair, the A–B window
     // with the engine's counts as the fallback where there is none.
     const windows = [
@@ -808,7 +808,8 @@ export const summarizeBondAngles = (payload, { windowConfirmed = false, shells =
     const cutTexts = windows.filter(({ verdict }) => verdict.cut).map(({ key, partner, reading, verdict }) => {
         if (verdict.by === 'cn-margin') {
             return `The window cuts the first ${b}–${partner} shell: it holds ${round(reading.cn)} ${partner} per ${b} (${key}.cn_in_window) `
-                + `of the shell's ${round(reading.shell.cn)} (${key}.cn, in ${key}.window_A), fewer by at least max(0.5, 15 % of the shell's CN).`;
+                + `of the shell's ${round(reading.shell.cn)} (${key}.cn, in ${key}.window_A), fewer by at least max(0.5, 15 % of the shell's CN).`
+                + (key === 'shell_bc' ? ' This is the B–C window (r23_min, r23_max).' : '');
         }
         if (verdict.by === 'unbonded') {
             return `${Math.round(summary.unbondedShare * 100)} % of the ${b} atoms have no ${a}–${b} bond in the window: it misses most of the shell.`;
@@ -2458,9 +2459,11 @@ export const buildCopilotTools = ({ request, structure, elements = [], plotFiles
                     params.r23Max = args.r23_max;
                 }
                 const payload = await request('triplets', params, { signal });
-                // Each window the Workbench reads, against the run's shell of its pair.
+                // Each window the Workbench reads, against the run's shell of its pair; for another
+                // element C, the B–C window also where the call leaves it to the A–B window.
                 const catalogue = shells();
-                const readings = bondShellWindows(args).map(({ centre, partner, window }) => catalogue?.window(centre, partner, window) ?? null);
+                const bonds = args.end1 === args.end2 ? args : { ...args, r23_min: args.r23_min ?? args.r12_min, r23_max: args.r23_max ?? args.r12_max };
+                const readings = bondShellWindows(bonds).map(({ centre, partner, window }) => catalogue?.window(centre, partner, window) ?? null);
                 return summarizeBondAngles(payload, { windowConfirmed: args.window_confirmed === true, shells: readings });
             }
         });

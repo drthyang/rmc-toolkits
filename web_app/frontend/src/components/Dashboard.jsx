@@ -122,11 +122,17 @@ const ServerWatchdog = ({ file, version, attempt }) => {
 // `listing` is App's of the server folder, which a Load and an opening use; the
 // page asks for its own where App has none, and for its polls.
 // `onServerRead(directory, files, path)` tells App which model the server read
-// for a listing, or without a path that it refused one.
+// for a listing, or without a path that it refused one. While `everyAtom` (a cell
+// repeat is set on the Detected SG card: cellFold.js) the model is read with
+// every atom, else with the sample; a change reads it again.
 const Dashboard = ({
     directory, localRun, watchFiles = false, wantAssistantData = false, onRunChange, cardMarks = NO_MARKS, dataEpoch = 0,
-    loadRequest = 0, listing = null, onServerRead
+    loadRequest = 0, listing = null, onServerRead, everyAtom = false
 }) => {
+    const maxPoints = everyAtom ? undefined : DASHBOARD_MAX_POINTS;
+    // A picked folder's read follows it by the effect of localRun, a server folder's by the effect of dataEpoch.
+    const localMaxPoints = localRun ? maxPoints : null;
+    const maxPointsRef = useRef(maxPoints);
     const [files, setFiles] = useState(NO_LISTING);
     // On a folder change the previous listing can render once before it clears.
     const [listedDirectory, setListedDirectory] = useState(null);
@@ -140,15 +146,15 @@ const Dashboard = ({
     // keeps the last one read, under its own path.)
     const openModelPath = localRun?.structureFile?.path ?? null;
     const structure = openModelPath && readStructure && readStructure.source !== openModelPath ? null : readStructure;
-    // The .rmc6f entry (path, modified, size) last read to the end.
+    // The read of a .rmc6f entry (path, modified, size) last made to the end: { file, maxPoints }.
     const readModelRef = useRef(null);
-    // The browser read of a .rmc6f under way: { worker, file }. It runs on while
+    // The browser read of a .rmc6f under way: { worker, file, maxPoints }. It runs on while
     // the folder changes beside that file: a large model takes longer to read
     // than a running job takes to write its next log line.
     const modelReadRef = useRef(null);
     const [structureError, setStructureError] = useState(null);
-    // A previously read model is incomplete, unreadable or gone. A failed
-    // server re-read clears the summary but still leaves the model choice stale.
+    // A previously read model is incomplete, unreadable or gone. A failed server
+    // read of a new save clears the summary but still leaves the model choice stale.
     const [structureStale, setStructureStale] = useState(false);
     const structureRef = useRef(null);
     const [error, setError] = useState(null);
@@ -175,8 +181,8 @@ const Dashboard = ({
     const structureRequestRef = useRef(0);
     // The last dataEpoch that the structure follows.
     const epochRef = useRef(dataEpoch);
-    // The modelVersion() that the structure on screen was read for; null while it
-    // is not the last one asked for, or was not read whole.
+    // The modelVersion() that the structure on screen was read whole for (the save
+    // on screen), or null. Nothing is left to read for it unless a read failed since.
     const modelVersionRef = useRef(null);
     // The loads of a server folder are numbered in the same way: an answer that
     // arrives after a newer load began, or after another run was opened, is dropped.
@@ -222,27 +228,25 @@ const Dashboard = ({
     // browser's structureFromRmc6f gives a picked folder) and, published below,
     // the Copilot's structure, symmetry and symmetry tools. A silent (Live
     // Data) re-read that lands mid-write keeps the previous complete model
-    // instead of flashing a short count.
+    // instead of flashing a short count; a failed re-read of the save on screen
+    // (a cell repeat, a retry) keeps it too. Both are marked and asked for again.
     const loadServerStructure = useCallback(async ({ silent = false } = {}) => {
         structureRequestRef.current += 1;
         const request = structureRequestRef.current;
         const version = modelVersion(filesRef.current);
-        modelVersionRef.current = null;
+        const isReread = silent && modelVersionRef.current === version;
+        if (!isReread) modelVersionRef.current = null;
         try {
             const structureResponse = await axios.get(`${API_BASE_URL}/api/structure`, {
-                params: { dir: directory || '.', maxPoints: DASHBOARD_MAX_POINTS }
+                params: { dir: directory || '.', maxPoints: maxPointsRef.current }
             });
             if (request !== structureRequestRef.current) return undefined;
             // A cut-off body arrives as a raw string.
             if (!structureResponse.data?.source) throw new Error('not a structure');
-            failedRef.current = { ...failedRef.current, structure: false };
-            if (silent && structureRef.current?.source === structureResponse.data.source
-                && isIncompleteStructure(structureResponse.data)) {
-                setStructureStale(true);
-            } else {
-                setStructure(structureResponse.data);
-                setStructureStale(false);
-            }
+            const isKept = silent && structureRef.current?.source === structureResponse.data.source && isIncompleteStructure(structureResponse.data);
+            failedRef.current = { ...failedRef.current, structure: isKept };
+            if (!isKept) setStructure(structureResponse.data);
+            setStructureStale(isKept);
             setStructureError(null);
             // Which files the server read is known only if none of another version was listed meanwhile.
             if (version !== modelVersion(filesRef.current)) return undefined;
@@ -250,7 +254,7 @@ const Dashboard = ({
             return tellApp(structureResponse.data.source);
         } catch (structureErr) {
             if (request !== structureRequestRef.current) return undefined;
-            setStructure(null);
+            if (!isReread) setStructure(null);
             const hadModel = Boolean(structureRef.current);
             setStructureStale((stale) => silent && hasModelFile(filesRef.current) && (stale || hadModel));
             failedRef.current = { ...failedRef.current, structure: mayRecover(structureErr) && hasModelFile(filesRef.current) };
@@ -315,7 +319,7 @@ const Dashboard = ({
             setLoading(false);
             await loadTitles(loadedFiles.filter(isDashboardPlotFile), isLatest);
             // Not for a log that only grew: a save made since the listing would show here alone.
-            if (!isLatest() || modelVersionRef.current === modelVersion(loadedFiles)) return;
+            if (!isLatest() || (modelVersionRef.current === modelVersion(loadedFiles) && !failedRef.current.structure)) return;
             const isNew = await loadServerStructure({ silent });
             // A page that is back after a failure: its Load reaches the other pages' reads too.
             if (!givenFiles && isNew === false) retryFailedReads(loadedFiles, true);
@@ -334,13 +338,14 @@ const Dashboard = ({
     // analysis pages and the Copilot's Flask analyses read. The plots follow the
     // same Loads and polls (checkFolder below).
     useEffect(() => {
-        if (epochRef.current === dataEpoch) return;
+        if (epochRef.current === dataEpoch && maxPointsRef.current === maxPoints) return;
         epochRef.current = dataEpoch;
+        maxPointsRef.current = maxPoints;
         if (localRun || isStaticMode()) return;
         // Read for App's listing, which this page may not have yet.
         filesRef.current = listingRef.current ?? filesRef.current;
         loadServerStructure({ silent: true });
-    }, [dataEpoch, localRun, loadServerStructure]);
+    }, [dataEpoch, maxPoints, localRun, loadServerStructure]);
 
     const stopModelRead = useCallback(() => {
         modelReadRef.current?.worker.terminate();
@@ -414,23 +419,24 @@ const Dashboard = ({
             // read (another run's, a new save, or a failed read), and keep the current summary
             // of the same model visible until the new one is ready (no flash to empty).
             const openModel = localRun.structureFile;
-            if (!sameRun || !isSameSave(modelReadRef.current?.file, openModel)) stopModelRead();
+            const isRead = (read) => isSameSave(read?.file, openModel) && read.maxPoints === localMaxPoints;
+            if (!sameRun || !isRead(modelReadRef.current)) stopModelRead();
             if (!openModel) {
                 // Gone, or being replaced: the last one read stays, marked as such.
                 setStructureStale(true);
                 setStructureError(localRun.structureError || 'No model structure detected');
-            } else if (isSameSave(readModelRef.current, openModel)) {
+            } else if (isRead(readModelRef.current)) {
                 setStructureStale(false);
                 setStructureError(null);
             } else if (!modelReadRef.current) {
-                if (sameRun && readModelRef.current?.path !== openModel.path) {
+                if (sameRun && readModelRef.current?.file.path !== openModel.path) {
                     setStructureStale(false);
                     setStructureError(STRUCTURE_LOADING);
                 }
                 const worker = new Worker(new URL('../workers/localStructureWorker.js', import.meta.url), {
                     type: 'module'
                 });
-                const read = { worker, file: openModel };
+                const read = { worker, file: openModel, maxPoints: localMaxPoints };
                 modelReadRef.current = read;
                 // One answer per read, unless a newer one took its place. A model of
                 // this run already on screen stays when the new read is no better,
@@ -444,12 +450,12 @@ const Dashboard = ({
                     setStructureStale(isKept);
                     setStructureError(failure || null);
                     if (isKept) return;
-                    readModelRef.current = openModel;
+                    readModelRef.current = read;
                     setStructure(result);
                 };
                 worker.onmessage = (event) => settle(event.data.result, event.data.error);
                 worker.onerror = () => settle(null, 'Structure parser failed');
-                worker.postMessage({ id: 1, file: openModel, maxPoints: DASHBOARD_MAX_POINTS });
+                worker.postMessage({ id: 1, file: openModel, maxPoints: localMaxPoints });
             }
 
             return () => { cancelled = true; };
@@ -475,7 +481,7 @@ const Dashboard = ({
         setLoading(false);
         setHiddenPlotPaths(new Set());
         return undefined;
-    }, [directory, loadServerDashboard, localRun, stopModelRead]);
+    }, [directory, loadServerDashboard, localRun, localMaxPoints, stopModelRead]);
 
     useEffect(() => {
         // Reset view state only when the folder changes, not on each Live Data refresh

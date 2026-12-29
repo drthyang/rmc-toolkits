@@ -5,8 +5,8 @@ import { createContext, useCallback, useMemo, useState } from 'react';
 
 // Shared symmetry-detection tolerance so the "Detected SG" ladder selection is
 // kept when switching between the Dashboard and KDE/3D pages (both keep their
-// ModelSummary mounted). Value is
-// [symTol, setSymTol, tolMax, setTolMax], tolMax the loosest tolerance of the ladder;
+// ModelSummary mounted). Value is [symTol, setSymTol, tolMax, setTolMax, foldCells, setFoldCells],
+// tolMax the loosest tolerance of the ladder and foldCells the cell repeats (cellFold.js);
 // null when no provider is present, so ModelSummary can fall back to local state.
 export const SymTolContext = createContext(null);
 
