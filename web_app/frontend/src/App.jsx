@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Tsung-Han Yang
 
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import Dashboard from './components/Dashboard';
 import StructurePage from './components/StructurePage';
@@ -24,17 +24,18 @@ import {
   buildLocalRunFromHandle,
   configurationSignature,
   fileSignature,
+  hasModelFile,
   isStaticMode,
   loadDemoRun,
   supportsFileSystemAccess,
   WATCH_INTERVAL_MS,
 } from './browserData';
-import { serverConfiguration, withReadModel } from './modelFile';
+import { saveCheck, serverConfiguration, withReadModel } from './modelFile';
 import { beginListing, listFolder, retryFailedReads } from './serverReads';
 import { SymTolContext, useRunTolerance } from './symTolContext';
 import { isFolded, NO_FOLD } from './cellFold';
 import {
-  Hint, IconButton, IssueScope, IssueStoreProvider, IssueWatcher, PageIssues, Segmented, SegmentedButton
+  Hint, Pill, IconButton, IssueScope, IssueStoreProvider, IssueWatcher, PageIssues, Segmented, SegmentedButton
 } from './ui';
 import { RetryBoundary } from './ui/Issues';
 import InfoBadge from './ui/InfoBadge';
@@ -185,7 +186,11 @@ function App() {
   // that failed. The Dashboard opens and Loads with them, and App still checks
   // them when a failed Dashboard cannot.
   const [listing, setListing] = useState(null);
-  const modelKey = useMemo(() => ({ runKey, configKey, loadRequest }), [runKey, configKey, loadRequest]);
+  const [modelSave, setModelSave] = useState();
+  const model = useMemo(() => ({ runKey, configKey, acceptsSave: saveCheck(modelSave) }), [runKey, configKey, modelSave]);
+  const modelKey = useMemo(() => ({ model, loadRequest }), [model, loadRequest]);
+  const [mismatch, setMismatch] = usePublication(modelKey);
+  const onMismatch = useCallback(() => setMismatch(true), [setMismatch]);
   const pageKey = useMemo(() => ({ modelKey, localRun, listing }), [modelKey, localRun, listing]);
   // The Dashboard tries again on each new pageKey: it is down while the last one it failed on is this one.
   const pageKeyRef = useRef(pageKey);
@@ -203,9 +208,11 @@ function App() {
   // analyses it may run, which compute through the same engines as the pages
   // and change nothing. The view is what is on screen: the shared Detected SG
   // tolerance, the PCA table once that page has computed it, Live Data.
+  const copilotSave = modelSave ?? dashboardRun?.structure?.modelSave ?? pcaSites?.modelSave;
+  const pageProps = { directory: currentDirectory, localRun, dataEpoch: configEpoch, modelSave, acceptsSave: model.acceptsSave, onMismatch };
   const copilotRun = useCopilotRun({
-    directory: currentDirectory,
-    localRun,
+    ...pageProps,
+    modelSave: copilotSave,
     // Without a Dashboard on screen, what it last published is a closed run's.
     dashboard: firstScreen ? null : dashboardRun,
     view: { toleranceA: symTolState[0], toleranceMaxA: symTolMaxState[0], pcaSites, liveData: watchFiles },
@@ -230,13 +237,14 @@ function App() {
   }), [copilotPlotFiles, copilotRValueFile, copilotSymmetry]);
   const copilotTools = useMemo(() => copilotHostTools({
     engineTools: copilotEngineTools,
+    modelSave: copilotSave,
     elements: copilotElements,
     cards: copilotCards,
     pages: COPILOT_PAGES,
     activePage: () => activePageRef.current,
     history: changeHistory,
     openPage: (page) => copilotOpenPageRef.current?.(page, null),
-  }), [copilotEngineTools, copilotElements, copilotCards, changeHistory]);
+  }), [copilotEngineTools, copilotSave, copilotElements, copilotCards, changeHistory]);
   // Only where the dock sits matters here (not its width), so dragging the
   // dock's edge does not re-render the pages.
   const handleCopilotLayout = useCallback((layout) => setCopilotLayout((current) => (
@@ -389,22 +397,25 @@ function App() {
   const tellPages = useCallback((next, files, isLoad = null) => {
     const known = configurationRef.current;
     configurationRef.current = next;
+    // Even an empty model has a save. A complete answer after truncation belongs to a later one.
+    const model = files?.find((file) => next.path ? file.path === next.path : file.modelSave);
+    setModelSave(model?.modelSave);
     if (known.listing !== next.listing) setListing(files);
     if (known.directory !== next.directory) return false;
-    const isNew = known.saves !== next.saves || known.path !== next.path;
+    const isNew = !files || known.saves !== next.saves || known.path !== next.path;
     if (isNew) setConfigEpoch((epoch) => epoch + 1);
     else if (isLoad !== null && failedKeyRef.current === pageKeyRef.current) retryFailedReads(files, isLoad);
     return isNew;
   }, []);
 
-  // The Dashboard's word on which model the server read (no path: refused), and
-  // for which listing: it settles the last check's if that saw the same listing,
-  // else the next one's. After a listing that App did not get it is all there is,
-  // and counts at once. Returns whether it moved the pages, undefined if not used.
+  // The Dashboard settles a matching listing or supplies its own. If neither
+  // listing succeeds, only a Load answering a save notice moves the pages.
   const handleServerRead = useCallback((directory, files, path) => {
+    const known = configurationRef.current;
+    if (!files) return known.directory === directory && known.mismatch && tellPages({ directory, listing: null }, null);
+    if (path && !hasModelFile(files)) return undefined;
     const listing = fileSignature(files);
     if (path) serverReadRef.current = { listing, path };
-    const known = configurationRef.current;
     if (known.directory !== directory || (known.listing !== null && (!path || known.listing !== listing))) return undefined;
     return tellPages({ ...serverConfiguration(known, directory, files, serverReadRef.current), listing: known.listing }, files);
   }, [tellPages]);
@@ -415,7 +426,7 @@ function App() {
   // check. A folder that cannot be listed opens as well, and the Dashboard says
   // why. `chosen` is false for the default folder; a `picked` one says at once
   // that it opens, in place of the picker's line.
-  const openServerFolder = useCallback(async (directory, { chosen = true, picked = false } = {}) => {
+  const openServerFolder = async (directory, { chosen = true, picked = false } = {}) => {
     opensRef.current += 1;
     const open = opensRef.current;
     setBrowseStatus(null);
@@ -438,10 +449,9 @@ function App() {
     setProgress((lines) => lines.filter((line) => line.key !== 'opening'));
     const known = configurationRef.current;
     if (files) tellPages(serverConfiguration(known, directory, files, serverReadRef.current), files, true);
-    // No listing says what the pages will read: what comes next is compared with
-    // what they had (another folder's files have other paths).
+    else if (known.directory !== directory) tellPages({ directory, listing: null }, null);
     else {
-      configurationRef.current = { ...known, directory, listing: null };
+      configurationRef.current = { ...known, listing: null, mismatch };
       setListing(null);
     }
     if (!chosen) {
@@ -455,7 +465,7 @@ function App() {
     setFolderChosen(chosen);
     setCurrentDirectory(directory);
     setLoadRequest((count) => count + 1);
-  }, [tellPages]);
+  };
 
   // A server retry must check for a new save before the Dashboard publishes.
   const opening = progress.some(({ key }) => key === 'opening' || key === 'demo');
@@ -463,9 +473,10 @@ function App() {
   const retryDashboard = opening ? () => {} : localRun ? undefined
     : () => openServerFolder(currentDirectory, { chosen: folderChosen });
 
+  const openDefault = useEffectEvent(() => openServerFolder('data', { chosen: false }));
   useEffect(() => {
-    if (!staticMode) openServerFolder('data', { chosen: false });
-  }, [staticMode, openServerFolder]);
+    if (!staticMode) openDefault();
+  }, [staticMode]);
 
   useEffect(() => {
     if (staticMode || localRun || !watchFiles) return undefined;
@@ -648,12 +659,19 @@ function App() {
     });
   };
 
+  const saveNotice = mismatch && !localRun && !opening && (
+    <>
+      <span>RMCProfile saved a new model. </span>
+      <Pill tint onClick={() => openServerFolder(currentDirectory)}>Load new model</Pill>
+    </>
+  );
+
   const renderBrowseStatus = () => {
     const current = progress.filter((line) => line.text && !line.dismissed).at(-1);
     // The Demo's line stays while the Demo is open, behind any other.
     const status = browseStatus || (current ? { kind: 'loading', text: current.text }
       : demoActive && demoNotice ? { kind: 'info', text: demoNotice } : null);
-    if (!status) return null;
+    if (!status) return saveNotice && <div className="ui-status" role="status">{saveNotice}</div>;
     const close = () => {
       if (browseStatus) setBrowseStatus(null);
       else if (current?.key === 'picker') setProgress((lines) => lines.filter((line) => line !== current));
@@ -682,6 +700,7 @@ function App() {
         >
           &times;
         </IconButton>
+        {saveNotice}
       </div>
     );
   };
@@ -919,9 +938,7 @@ function App() {
             >
               <IssueScope page="dashboard" resetKey={pageKey} onFailure={dashboardFailed} onRetry={retryDashboard}>
                 <Dashboard
-                  dataEpoch={configEpoch}
-                  directory={currentDirectory}
-                  localRun={localRun}
+                  {...pageProps}
                   everyAtom={isFolded(foldCellsState[0])}
                   watchFiles={watchFiles}
                   cardMarks={copilotMarks}
@@ -940,7 +957,7 @@ function App() {
               aria-hidden={activePage !== 'structure'}
             >
               <IssueScope page="structure" resetKey={modelKey}>
-                <StructurePage dataEpoch={configEpoch} directory={currentDirectory} localRun={modelRun} theme="light" />
+                <StructurePage {...pageProps} localRun={modelRun} theme="light" />
               </IssueScope>
             </div>
           )}
@@ -950,7 +967,7 @@ function App() {
               aria-hidden={activePage !== 'ellipsoids'}
             >
               <IssueScope page="ellipsoids" resetKey={modelKey} onFailure={clearSites}>
-                <PcaKdePage dataEpoch={configEpoch} directory={currentDirectory} localRun={localRun} theme="light" onSitesChange={setPcaSites} />
+                <PcaKdePage {...pageProps} theme="light" onSitesChange={setPcaSites} />
               </IssueScope>
             </div>
           )}
@@ -963,9 +980,7 @@ function App() {
                   (shares only the site picker via useSiteCloud). */}
               <IssueScope page="orientation" resetKey={modelKey} onFailure={() => clearPageRequest('orientation')}>
                 <OrientationPage
-                  dataEpoch={configEpoch}
-                  directory={currentDirectory}
-                  localRun={localRun}
+                  {...pageProps}
                   request={pageRequest?.page === 'orientation' ? pageRequest : null}
                 />
               </IssueScope>
@@ -980,9 +995,7 @@ function App() {
                   statistics — the RMCProfile `triplets` workflow. */}
               <IssueScope page="geometry" resetKey={pageKey} onFailure={() => clearPageRequest('geometry')}>
                 <BondGeometryPage
-                  dataEpoch={configEpoch}
-                  directory={currentDirectory}
-                  localRun={localRun}
+                  {...pageProps}
                   request={pageRequest?.page === 'geometry' ? pageRequest : null}
                 />
               </IssueScope>

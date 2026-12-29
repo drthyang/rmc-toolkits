@@ -20,6 +20,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -113,6 +114,51 @@ class SameSecondRewriteTests(_CacheCase):
     KDE = {"element": "Nb", "z": 0.0, "dz": 0.1, "grid": 24, "levels": 0}
     TRIPLETS = {"end1": "Se", "apex": "Nb", "end2": "Se", "r12Min": 6.0, "r12Max": 7.5}
 
+    def test_listing_and_answers_name_the_same_save_across_replacement(self):
+        def read():
+            save = self.get_json("/api/files", self.RUN)["files"][0]["modelSave"]
+            self.assertIsInstance(save, str)
+            self.assertIn(str(self.path), save)
+            stat = self.path.stat()
+            for field in (stat.st_mtime_ns, stat.st_size):
+                self.assertIn(str(field), save)
+            for route, params in [
+                ("structure", {}), ("pca/sites", {}), ("pca/kde", {"referenceNumber": 1, "grid": 12}),
+                ("pca/orientation", {"referenceNumber": 1}), ("kde/slice", self.KDE), ("triplets", self.TRIPLETS),
+                ("clusters", {"element": "Nb", "rMin": 1, "rMax": 2}), ("modulations", {}),
+            ]:
+                self.assertEqual(self.get_json("/api/" + route, self.RUN, **params)["modelSave"], save)
+            return save
+
+        write_at(self.path, FULL_TEXT)
+        first = read()
+        self.path.chmod(self.path.stat().st_mode ^ 0o100)
+        self.assertEqual(read(), first)
+        replacement = self.path.with_suffix(".new")
+        write_at(replacement, FULL_TEXT)
+        replacement.replace(self.path)
+        self.assertEqual(read(), first)
+        write_at(self.path, PARTIAL_TEXT)
+        self.assertNotEqual(read(), first)
+        write_at(self.path, FULL_TEXT, WHOLE_SECOND_NS + 1)
+        self.assertNotEqual(read(), first)
+
+    def test_model_route_errors(self):
+        routes = ("pca/sites", "pca/kde", "pca/orientation", "triplets", "clusters", "modulations", "distortion", "kde/slice")
+        errors = [(PermissionError, 403), (FileNotFoundError, 404), (ValueError, 400),
+                  (backend_app.SourceChangedError, 409), (RuntimeError, 500), (OverflowError, 500)]
+        for route in routes:
+            for error, status in errors:
+                target = "_find_rmc6f"
+                message = "reason"
+                if route == "kde/slice" and error is OverflowError:
+                    target = "oriented_kde_slice"
+                    status = 400
+                    message = "the kernel overflows for this bw (an extreme bandwidth); use a smaller bw"
+                with self.subTest(route=route, error=error), patch.object(backend_app, target, side_effect=error("reason")):
+                    response = self.client.get("/api/" + route, query_string={"dir": self.PRISTINE})
+                    self.assertEqual((response.status_code, response.get_json()), (status, {"error": message}))
+
     def snapshot(self, directory):
         return {
             "sites": self.get_json("/api/pca/sites", directory)["totalAtoms"],
@@ -147,6 +193,19 @@ class RaceDuringReadTests(_CacheCase):
         backend_app.load_site_displacements = self.real_loader
         super().tearDown()
 
+    def test_structure_refuses_a_save_during_the_read(self):
+        write_at(self.path, PARTIAL_TEXT)
+        parse = backend_app.parse_rmc6f_atoms
+
+        def finish(*args, **kwargs):
+            atoms = parse(*args, **kwargs)
+            write_at(self.path, FULL_TEXT)
+            return atoms
+
+        with patch.object(backend_app, "parse_rmc6f_atoms", finish):
+            response = self.client.get("/api/structure", query_string={"dir": self.RUN})
+        self.assertEqual(response.status_code, 409)
+
     def test_a_file_that_changes_during_the_read_is_reread_not_cached(self):
         write_at(self.path, PARTIAL_TEXT)
 
@@ -161,10 +220,14 @@ class RaceDuringReadTests(_CacheCase):
         backend_app.load_site_displacements = loader
         first = self.get_json("/api/pca/sites", self.RUN)
         self.assertEqual(first["totalAtoms"], FULL_ATOMS)
+        self.assertEqual(first["modelSave"], self.get_json("/api/files", self.RUN)["files"][0]["modelSave"])
         self.assertEqual(self.calls, 2)
 
         # The stable re-read was cached; the torn one was not.
-        again = self.get_json("/api/pca/sites", self.RUN)
+        # A later save during computation must not relabel the cache hit.
+        with patch.object(backend_app, "site_ellipsoids", side_effect=lambda *a, **kw: write_at(self.path, PARTIAL_TEXT)):
+            again = self.get_json("/api/pca/sites", self.RUN)
+        self.assertEqual(again["modelSave"], first["modelSave"])
         self.assertEqual(again["totalAtoms"], FULL_ATOMS)
         self.assertEqual(self.calls, 2)
 

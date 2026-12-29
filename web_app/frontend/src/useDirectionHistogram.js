@@ -75,10 +75,6 @@ export default function useDirectionHistogram({ requestPca, ready, selectedRef, 
             },
             onFailure: (requestError) => {
                 setLoading(false);
-                // A cluster-distance change can transiently request a re-numbered
-                // site (the sites effect re-selects a valid one a moment later):
-                // keep the current sphere rather than surfacing it.
-                if (/Unknown reference number/i.test(requestError.message || '')) return;
                 setLoaded(EMPTY);
                 setError(requestError.message);
             }

@@ -467,7 +467,26 @@ static-mode Live Data hands every page a new `localRun` when the folder changes.
 directory is different — every `/api/*` request reads the file **currently on disk**, so a page
 that kept its first response (the site table, the slab points) while later requests (a slider
 move, a site click) went to a newly saved configuration would mix two configurations in one view.
-In Flask mode `App.jsx` therefore checks the `.rmc6f` entries of `/api/files` (on every **Load**
+
+**How the pages recognise a save.** Flask gives each `.rmc6f` entry in `/api/files`, the structure
+and every model analysis a `modelSave` string combining path, modification time in nanoseconds
+and byte count. The string keeps the integers exact in JavaScript. Changing permissions leaves
+the save alone. If the only model is empty when listed, its save still identifies the file
+during the write. A complete answer from a later save waits for the next load.
+The server's full `_file_signature` also checks change time and inode. Cached answers derive
+`modelSave` from the signature accepted by `_FileCache.get_signed`, including on a retry or
+cache hit. For `/api/structure` the server checks the full signature before reading the cell and
+again after parsing the atoms. A change during that read gives HTTP 409.
+
+`matchesSave` in `modelFile.js` compares answers with the selected save. When the listing fails
+or names no model and no save is known, the pages and Copilot share one `saveCheck` for the
+configuration. The first structure, site table or tool answer names the save. A different
+save raises the notice. Browser workers supply no
+identifier and keep their usual behaviour. For a server folder, update the frontend and server
+together. A server that omits the field cannot provide this check.
+
+**When the pages move to another save.** In Flask mode `App.jsx` checks the `.rmc6f` entries of
+`/api/files` (on every **Load**
 or **Select Folder** — of the folder already shown too — then on every Live Data poll,
 `WATCH_INTERVAL_MS`) and bumps `configEpoch` once when the configuration is another one than the pages
 were last told of (`serverConfiguration()` in `modelFile.js`): the `fileSignature()` of those entries,
@@ -477,15 +496,13 @@ server on one table, `open_model_fixture.json`). A model without an Atoms sectio
 passes over, cannot be told from a listing: when a structure answer for that very listing names another
 model, the server's counts (so the pages can read such a folder twice). A folder is listed *before* it is
 handed to the pages (`openServerFolder()`), so nothing they read is older than what the checks compare
-with, however slow that listing is. If it fails, the folder opens all the same; the next good listing, or
-the Dashboard's structure answer with the listing it was asked for, is then compared with what the pages
-had before, and counts as another configuration if they had nothing of this folder. So does the listing the
-Dashboard then asks for itself, once the structure has been read or refused. Otherwise a **Load** lists the
-folder once and every page, the Dashboard included, goes by that listing: a file saved while the **Load** is
-running shows at the next **Load**, or at the next check with Live Data on. The server reads the file on disk,
-so a page that has to read after the listing (a new save in it, a request that had failed, a Dashboard that is
-back after an error) can still get a save later than the listing. When a **Load** and a
-check overlap, the listing asked for last counts ([run-dashboard.md](run-dashboard.md), "The order of the
+with, however slow that listing is. If it fails, the folder still opens and the Dashboard asks for
+its own listing. Once the server reads or refuses the structure, App counts that listing against
+the previous configuration. If both listings fail on a **Load** answering a save notice, App forgets
+the previous save and advances `configEpoch`. The first model answer sets the new save. Without a
+notice, a failed listing alone leaves the current configuration in place. Otherwise a **Load** lists the
+folder once and every page, the Dashboard included, goes by that listing. A later request may
+find a save made since the listing. When a **Load** and a check overlap, the listing asked for last counts ([run-dashboard.md](run-dashboard.md), "The order of the
 listings"). The Atomic
 Density, Bond Geometry, PCA Ellipsoid and Displacement Directions pages take it as a `dataEpoch`
 prop that sits in the dependencies of their backend fetches (`useSiteCloud`'s `requestPca` and
@@ -502,8 +519,8 @@ every Three.js view releases its WebGL context on teardown (`renderer.forceConte
 `dispose()`, in `useSceneRenderer.js`), so repeated saves do not pile up contexts. The Dashboard takes the epoch as well and
 re-reads its **structure** in place (`/api/structure`, keeping the previous complete read when the
 new one lands mid-write): the Model information card, the Detected SG card with its CIF, and the
-average-structure basis the Copilot's `detect_symmetry` / `measure_symmetry_lowering` compute on
-follow the same configuration as the analysis pages and the Copilot's Flask analyses. The AI Copilot receives the configuration
+average-structure basis follow that read. The Copilot uses the basis only when it matches the
+selected save. The AI Copilot receives the configuration
 as `configKey` (`configEpoch` in Flask mode; for a browser-loaded run, static-mode Live Data
 included, the path of the open model and the `fileSignature()` of the `.rmc6f` files,
 `configurationSignature()`). A new
@@ -513,15 +530,28 @@ question is sent with only the questions asked under the current configuration a
 model never reads an answer about the previous one as current
 ([ai-assistant.md](ai-assistant.md), *What "memory" contains*). The Detected SG pick is kept
 across a save or a Load of the same run, and returns to the card's default when another run opens.
-**Limitation:** with
-Live Data *off*, nothing is polled — a configuration saved while you are on an analysis page is
-picked up by that page's *next* request only. Before comparing numbers across a save, press
-**Load** again (it re-checks the folder and refreshes the Dashboard, and the analysis pages if the
-model changed), switch Live Data on (which re-checks at once), or reload the browser
-page.
-On the server side the parsed-file caches are keyed on a full file signature and never keep a
-parse of a file that changed while it was read (see the backend API notes in
-[REFERENCE.md](../REFERENCE.md)).
+
+**If the reads cross a save.** During a normal refresh the old site table can stay visible.
+PCA Ellipsoid withholds a volume from a different save or site, including for export.
+Displacement Directions checks both the raw counts and the smoothed map against the table
+and clears the sphere and all three axis views if either differs.
+Atomic Density checks its slice against the structure. Bond Geometry checks the model card,
+sites and angles together. On a 409 during a reread or a short atom count, the Dashboard,
+Atomic Density and Bond Geometry mark the previous complete structure as *previous read*.
+Bond Geometry withholds a newer table while showing that card. The pages wait quietly while
+matching answers are on their way.
+
+If a request finds another save, the pages and the Copilot share one notice in the header,
+**RMCProfile saved a new model.** The **Load new model** button opens the same folder through
+`openServerFolder` for all pages. The notice belongs to that load's `modelKey` in App.
+Each load or change of configuration clears it, even when a previous save returns.
+With Live Data off the app waits for the user. With Live Data on the next successful check
+that sees the save does this automatically. These checks cover the model. The run's separate
+plot files and logs still follow their own updates.
+
+**Limits.** In a folder with two model files, the notice can stay until the Dashboard answers
+if the preferred file has no atoms.
+The app cannot detect a replacement at the same path with the same size and time stamp.
 
 #### 3d. "Reference-grade" vs "visualization-grade"
 

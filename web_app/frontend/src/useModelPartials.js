@@ -37,7 +37,7 @@ const followPartials = (directory, readStructure, pageRef, show) => {
         const seen = serverConfiguration(configuration ?? {}, directory, files);
         const changed = configuration && (seen.saves !== configuration.saves || seen.path !== model.path);
         configuration = { ...seen, path: model.path };
-        selected = modelPartials(files, model.path)[0];
+        selected = model.changed ? null : modelPartials(files, model.path)[0];
         if (isSameSave(selected, current?.file)) return;
         if (selected && changed) {
             // Forget the old save without cancelling a queued read or retry.

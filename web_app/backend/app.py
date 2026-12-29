@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from fnmatch import fnmatchcase
+from functools import wraps
 from pathlib import Path
 import io
 import ipaddress
@@ -478,6 +479,8 @@ def _file_payload(path: Path, kind: str = "file") -> dict[str, object]:
     try:
         stat = path.stat()
         payload["modified"] = stat.st_mtime
+        if kind == "file" and path.suffix == ".rmc6f":
+            payload["modelSave"] = _model_save(path, _file_signature(path, stat))
         payload["size"] = stat.st_size if kind == "file" else None
     except OSError:
         payload["modified"] = None
@@ -676,7 +679,7 @@ def _require_finite_basis(basis: list[dict]) -> None:
 # then be served until the server restarted.
 
 
-def _file_signature(path: str | Path) -> tuple[int, int, int, int]:
+def _file_signature(path: str | Path, stat=None) -> tuple[int, int, int, int]:
     """Freshness key of a file: ``(st_mtime_ns, st_ctime_ns, st_size, st_ino)``.
 
     The size catches a completed write, the inode an atomic replace (write a
@@ -684,8 +687,15 @@ def _file_signature(path: str | Path) -> tuple[int, int, int, int]:
     write or utime, never by the writer -- a same-size rewrite whose mtime was
     reset (``scp -p``, ``rsync -t``) on a filesystem with sub-second ctimes.
     """
-    stat = os.stat(path)
+    if stat is None:
+        stat = os.stat(path)
     return (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size, stat.st_ino)
+
+
+def _model_save(path, signature):
+    # Page identity omits metadata changes. Keep nanoseconds out of JavaScript floats.
+    mtime_ns, _, size, _ = signature
+    return f"{path}:{mtime_ns}:{size}"
 
 
 class SourceChangedError(RuntimeError):
@@ -708,6 +718,11 @@ class _FileCache:
         self._lock = threading.Lock()
 
     def get(self, path: str | Path, params: tuple, load):
+        value, _ = self.get_signed(path, params, load)
+        return value
+
+    def get_signed(self, path: str | Path, params: tuple, load):
+        """Return the value and the signature that passed the read check."""
         path = str(path)
         for _attempt in range(2):
             signature = _file_signature(path)
@@ -715,7 +730,7 @@ class _FileCache:
             with self._lock:
                 if key in self._entries:
                     self._entries.move_to_end(key)
-                    return self._entries[key]
+                    return self._entries[key], signature
             value = load()
             if _file_signature(path) != signature:
                 continue
@@ -725,7 +740,7 @@ class _FileCache:
                 self._entries[key] = value
                 while len(self._entries) > self.maxsize:
                     self._entries.popitem(last=False)
-            return value
+            return value, signature
         raise SourceChangedError(
             f"{Path(path).name} changed while it was being read (it is probably still "
             "being written); retry in a moment"
@@ -1076,6 +1091,7 @@ def structure():
         )
         rmc6f_path = _find_rmc6f(target)
         _require_usable_rmc6f(rmc6f_path, target)
+        signature = _file_signature(rmc6f_path)
         lattice_vectors, supercell = read_cell_vectors(rmc6f_path)
         moves = read_moves_metadata(rmc6f_path)
 
@@ -1083,6 +1099,8 @@ def structure():
         # legacy coords-only atoms both count; non-finite / unparsed lines are
         # reported, and zero parsed atoms is an error naming what was found.
         atoms, parse_report = parse_rmc6f_atoms(rmc6f_path, include_coords_only=True)
+        if signature != _file_signature(rmc6f_path):
+            return jsonify({"error": f"{rmc6f_path.name} changed while it was being read; retry in a moment"}), 409
         index_sets: dict[str, set[int]] = {}
         for atom in atoms:
             if atom["reference_number"] is not None:
@@ -1130,6 +1148,7 @@ def structure():
         return _build_order_response(
             {
                 "source": str(rmc6f_path),
+                "modelSave": _model_save(rmc6f_path, signature),
                 "totalAtoms": len(atoms),
                 "sampledAtoms": len(points),
                 "sampleStride": stride,
@@ -1171,8 +1190,8 @@ def _require_kde_atoms(rmc6f_path: Path, element: str | None) -> None:
         raise ValueError(f"Unknown element {element!r}; available: {', '.join(available)}")
 
 
-def _cached_positions(rmc6f_path: Path, element: str | None) -> UnitCellPositions:
-    return _POSITIONS_CACHE.get(
+def _cached_positions(rmc6f_path: Path, element: str | None) -> tuple[UnitCellPositions, tuple]:
+    return _POSITIONS_CACHE.get_signed(
         rmc6f_path, (element,), lambda: load_unit_cell_positions(str(rmc6f_path), element=element)
     )
 
@@ -1254,35 +1273,59 @@ def _custom_slice_frame(normal) -> tuple[tuple | None, tuple | None]:
     return tuple(u.tolist()), tuple(v.tolist())
 
 
-@app.route("/api/kde/slice", methods=["GET"])
-def kde_slice_endpoint():
+def _model_route(route, respond=_strict_result_response):
+    """An analysis returns its result and the signature of the model it used."""
+    def register(analyse):
+        @app.get(route)
+        @wraps(analyse)
+        def endpoint():
+            try:
+                target = _resolve_inside_root(request.args.get("dir", "."))
+                path = _find_rmc6f(target)
+                result, signature = analyse(path)
+                # Some results belong to a cache. Leave the cached value alone.
+                return respond({**result, "source": str(path), "modelSave": _model_save(path, signature)})
+            except PermissionError as exc:
+                return jsonify({"error": str(exc)}), 403
+            except FileNotFoundError as exc:
+                return jsonify({"error": str(exc)}), 404
+            except ValueError as exc:
+                return jsonify({"error": str(exc)}), 400
+            except SourceChangedError as exc:
+                return jsonify({"error": str(exc)}), 409
+            except Exception as exc:
+                return jsonify({"error": str(exc)}), 500
+
+        return endpoint
+    return register
+
+
+@_model_route("/api/kde/slice")
+def kde_slice_endpoint(rmc6f_path):
+    # Element names are case-insensitive, as on /api/pca/* and /api/triplets
+    # (the parser capitalizes them: 'se' and 'SE' are Se).
+    element = (request.args.get("element") or "").strip()
+    element = None if element.lower() in ("", "all") else element.capitalize()
+
+    orientation, normal, u_axis, v_axis = _slice_orientation_from_request()
+
+    # z and dz arrive as fractions of the projection range along the slice
+    # normal. Keep the KDE slice in fractional coordinates so non-orthogonal
+    # cells can be projected through the actual cell basis in the frontend.
+    # z is clamped to [0, 1] by the engine (echoed back as "center").
+    z_frac = _query_number("z", 0.5)
+    dz_frac = _query_number("dz", 0.08, gt=0.0, le=1.0)
+    bw = _query_number("bw", 0.03, gt=0.0)
+    grid = _query_number("grid", 120, integer=True, clamp=KDE_GRID_CLAMP)
+    levels = _query_number("levels", 8, integer=True, ge=0, le=KDE_MAX_LEVELS)
+    log = request.args.get("log", "false").lower() in ("1", "true", "yes")
+
+    positions, signature = _cached_positions(rmc6f_path, element)
+    if positions.fractional_positions.shape[0] == 0:
+        _require_kde_atoms(rmc6f_path, element)
+    cell_lengths = positions.cell_lengths
+
     try:
-        target = _resolve_inside_root(request.args.get("dir", "."))
-        rmc6f_path = _find_rmc6f(target)
-
-        # Element names are case-insensitive, as on /api/pca/* and /api/triplets
-        # (the parser capitalizes them: 'se' and 'SE' are Se).
-        element = (request.args.get("element") or "").strip()
-        element = None if element.lower() in ("", "all") else element.capitalize()
-
-        orientation, normal, u_axis, v_axis = _slice_orientation_from_request()
-
-        # z and dz arrive as fractions of the projection range along the slice
-        # normal. Keep the KDE slice in fractional coordinates so non-orthogonal
-        # cells can be projected through the actual cell basis in the frontend.
-        # z is clamped to [0, 1] by the engine (echoed back as "center").
-        z_frac = _query_number("z", 0.5)
-        dz_frac = _query_number("dz", 0.08, gt=0.0, le=1.0)
-        bw = _query_number("bw", 0.03, gt=0.0)
-        grid = _query_number("grid", 120, integer=True, clamp=KDE_GRID_CLAMP)
-        levels = _query_number("levels", 8, integer=True, ge=0, le=KDE_MAX_LEVELS)
-        log = request.args.get("log", "false").lower() in ("1", "true", "yes")
-
-        positions = _cached_positions(rmc6f_path, element)
-        if positions.fractional_positions.shape[0] == 0:
-            _require_kde_atoms(rmc6f_path, element)
-        cell_lengths = positions.cell_lengths
-
         result = oriented_kde_slice(
             positions.fractional_positions,
             center=z_frac,
@@ -1295,124 +1338,76 @@ def kde_slice_endpoint():
             log=log,
             n_levels=levels,
         )
-        result["cellLengths"] = cell_lengths.tolist()
-        result["unitVectors"] = positions.unit_vectors.tolist()
-        result["orientation"] = orientation
-        result["source"] = str(rmc6f_path)
-        result["element"] = element or "all"
-        return _strict_result_response(result)
-    except PermissionError as exc:
-        return jsonify({"error": str(exc)}), 403
-    except FileNotFoundError as exc:
-        return jsonify({"error": str(exc)}), 404
-    except ValueError as exc:  # includes numpy.linalg.LinAlgError
-        return jsonify({"error": str(exc)}), 400
-    except OverflowError:
-        # A finite but huge bw passes _number(); forming the kernel bw**2 * C
-        # then overflows a Python float. Bad input, not a server failure.
-        return jsonify(
-            {"error": "the kernel overflows for this bw (an extreme bandwidth); use a smaller bw"}
-        ), 400
-    except SourceChangedError as exc:
-        return jsonify({"error": str(exc)}), 409
-    except Exception as exc:
-        return jsonify({"error": str(exc)}), 500
+    except OverflowError as exc:
+        raise ValueError("the kernel overflows for this bw (an extreme bandwidth); use a smaller bw") from exc
+    result["cellLengths"] = cell_lengths.tolist()
+    result["unitVectors"] = positions.unit_vectors.tolist()
+    result["orientation"] = orientation
+    result["element"] = element or "all"
+    return result, signature
 
 
-def _cached_site_displacements(rmc6f_path: Path) -> SiteDisplacements:
+def _cached_site_displacements(rmc6f_path: Path) -> tuple[SiteDisplacements, tuple]:
     # Looked up at call time (not bound here) so tests can intercept the loader.
-    return _SITES_CACHE.get(rmc6f_path, (), lambda: load_site_displacements(str(rmc6f_path)))
+    return _SITES_CACHE.get_signed(rmc6f_path, (), lambda: load_site_displacements(str(rmc6f_path)))
 
 
-@app.route("/api/pca/sites", methods=["GET"])
-def pca_sites_endpoint():
+@_model_route("/api/pca/sites", jsonify)
+def pca_sites_endpoint(rmc6f_path):
     """Anisotropic displacement tensor + thermal ellipsoid for every site.
 
     One cheap batched pass over the whole configuration; the frontend uses it to
     populate the site picker and the per-site ellipsoid summary table.
     """
-    try:
-        target = _resolve_inside_root(request.args.get("dir", "."))
-        rmc6f_path = _find_rmc6f(target)
-        probability = _query_number("probability", 0.5, gt=0.0, lt=1.0)
-        sites = _cached_site_displacements(rmc6f_path)
-        ellipsoids = site_ellipsoids(sites, probability=probability)
-        return jsonify(
-            {
-                "source": str(rmc6f_path),
-                "referenceNumbers": sites.reference_numbers.tolist(),
-                # Every species present, including the minority species of a
-                # mixed-occupancy site (site labels carry only the majority).
-                "elements": sites.species,
-                "totalAtoms": int(sites.counts.sum()),
-                "latticeVectors": sites.lattice_vectors.tolist(),
-                "supercell": sites.supercell.tolist(),
-                "probability": probability,
-                "sites": ellipsoids,
-                # Atom lines the shared .rmc6f grammar skipped (non-finite
-                # coordinates, unparsed lines, a header count mismatch), or
-                # null for a clean file -- a dropped atom is never silent.
-                "parseWarning": sites.parse_warning,
-                "labelWarnings": list(sites.label_warnings),
-            }
-        )
-    except PermissionError as exc:
-        return jsonify({"error": str(exc)}), 403
-    except FileNotFoundError as exc:
-        return jsonify({"error": str(exc)}), 404
-    except ValueError as exc:
-        # Bad input (no parseable atom, probability outside (0, 1)): a clear
-        # 400 naming the problem, not a 500.
-        return jsonify({"error": str(exc)}), 400
-    except SourceChangedError as exc:
-        return jsonify({"error": str(exc)}), 409
-    except Exception as exc:
-        return jsonify({"error": str(exc)}), 500
+    probability = _query_number("probability", 0.5, gt=0.0, lt=1.0)
+    sites, signature = _cached_site_displacements(rmc6f_path)
+    ellipsoids = site_ellipsoids(sites, probability=probability)
+    return {
+        "referenceNumbers": sites.reference_numbers.tolist(),
+        # Every species present, including the minority species of a
+        # mixed-occupancy site (site labels carry only the majority).
+        "elements": sites.species,
+        "totalAtoms": int(sites.counts.sum()),
+        "latticeVectors": sites.lattice_vectors.tolist(),
+        "supercell": sites.supercell.tolist(),
+        "probability": probability,
+        "sites": ellipsoids,
+        # Atom lines the shared .rmc6f grammar skipped (non-finite
+        # coordinates, unparsed lines, a header count mismatch), or
+        # null for a clean file -- a dropped atom is never silent.
+        "parseWarning": sites.parse_warning,
+        "labelWarnings": list(sites.label_warnings),
+    }, signature
 
 
-@app.route("/api/pca/kde", methods=["GET"])
-def pca_kde_endpoint():
+@_model_route("/api/pca/kde")
+def pca_kde_endpoint(rmc6f_path):
     """PCA-aligned 3D KDE volume for one site (or one element's pooled sites)."""
-    try:
-        target = _resolve_inside_root(request.args.get("dir", "."))
-        rmc6f_path = _find_rmc6f(target)
+    reference_number = _query_number("referenceNumber", None, integer=True)
+    element = request.args.get("element") or None
+    if element in ("", "all"):
+        element = None
+    bw = _bw_argument(request.args.get("bw"))
+    bw_scale = _query_number("bwScale", 1.0, gt=0.0)
+    grid = _query_number("grid", 48, integer=True, clamp=PCA_GRID_CLAMP)
+    extent = _query_number("extent", 3.0, gt=0.0)
+    probability = _query_number("probability", 0.5, gt=0.0, lt=1.0)
 
-        reference_number = _query_number("referenceNumber", None, integer=True)
-        element = request.args.get("element") or None
-        if element in ("", "all"):
-            element = None
-        bw = _bw_argument(request.args.get("bw"))
-        bw_scale = _query_number("bwScale", 1.0, gt=0.0)
-        grid = _query_number("grid", 48, integer=True, clamp=PCA_GRID_CLAMP)
-        extent = _query_number("extent", 3.0, gt=0.0)
-        probability = _query_number("probability", 0.5, gt=0.0, lt=1.0)
-
-        sites = _cached_site_displacements(rmc6f_path)
-        result = site_pca_kde(
-            sites,
-            reference_number=reference_number,
-            element=element,
-            bw=bw,
-            bw_scale=bw_scale,
-            grid=grid,
-            extent=extent,
-            cubic_box=request.args.get("cubicBox", "false").lower() in ("1", "true", "yes"),
-            probability=probability,
-            projections=request.args.get("projections", "true").lower() in ("1", "true", "yes"),
-        )
-        result["labelWarnings"] = list(sites.label_warnings)
-        result["source"] = str(rmc6f_path)
-        return _strict_result_response(result)
-    except PermissionError as exc:
-        return jsonify({"error": str(exc)}), 403
-    except FileNotFoundError as exc:
-        return jsonify({"error": str(exc)}), 404
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
-    except SourceChangedError as exc:
-        return jsonify({"error": str(exc)}), 409
-    except Exception as exc:
-        return jsonify({"error": str(exc)}), 500
+    sites, signature = _cached_site_displacements(rmc6f_path)
+    result = site_pca_kde(
+        sites,
+        reference_number=reference_number,
+        element=element,
+        bw=bw,
+        bw_scale=bw_scale,
+        grid=grid,
+        extent=extent,
+        cubic_box=request.args.get("cubicBox", "false").lower() in ("1", "true", "yes"),
+        probability=probability,
+        projections=request.args.get("projections", "true").lower() in ("1", "true", "yes"),
+    )
+    result["labelWarnings"] = list(sites.label_warnings)
+    return result, signature
 
 
 # Work budget for one /api/triplets request (same constant as the browser
@@ -1420,8 +1415,8 @@ def pca_kde_endpoint():
 TRIPLETS_MAX_ANGLES = APP_MAX_ANGLES
 
 
-@app.route("/api/triplets", methods=["GET"])
-def triplets_endpoint():
+@_model_route("/api/triplets", jsonify)
+def triplets_endpoint(rmc6f_path):
     """Bond-angle (triplet) summary of the run's configuration.
 
     Params: end1/apex/end2 (elements, apex central), r12Min/r12Max and the
@@ -1438,66 +1433,48 @@ def triplets_endpoint():
     the work can exceed the angle count (docs/algorithms/bond-geometry.md,
     Step 8).
     """
-    try:
-        target = _resolve_inside_root(request.args.get("dir", "."))
-        rmc6f_path = _find_rmc6f(target)
+    def window(min_key, max_key, fallback=None):
+        raw_min, raw_max = request.args.get(min_key), request.args.get(max_key)
+        # Blank (empty or whitespace) is missing, exactly as in the browser
+        # worker -- never a 0 A bound.
+        missing = [
+            key
+            for key, raw in ((min_key, raw_min), (max_key, raw_max))
+            if raw is None or not raw.strip()
+        ]
+        if len(missing) == 2 and fallback is not None:
+            return fallback
+        if missing:
+            raise ValueError(f"{min_key}/{max_key} are required together; missing {missing[0]}")
+        bounds = _number(raw_min, min_key), _number(raw_max, max_key)
+        if bounds[1] > 15.0:
+            raise ValueError(f"{max_key} is capped at 15 A for API requests, got {bounds[1]}")
+        return bounds
 
-        def window(min_key, max_key, fallback=None):
-            raw_min, raw_max = request.args.get(min_key), request.args.get(max_key)
-            # Blank (empty or whitespace) is missing, exactly as in the browser
-            # worker -- never a 0 A bound.
-            missing = [
-                key
-                for key, raw in ((min_key, raw_min), (max_key, raw_max))
-                if raw is None or not raw.strip()
-            ]
-            if len(missing) == 2 and fallback is not None:
-                return fallback
-            if missing:
-                raise ValueError(f"{min_key}/{max_key} are required together; missing {missing[0]}")
-            bounds = _number(raw_min, min_key), _number(raw_max, max_key)
-            if bounds[1] > 15.0:
-                raise ValueError(f"{max_key} is capped at 15 A for API requests, got {bounds[1]}")
-            return bounds
-
-        window12 = window("r12Min", "r12Max")
-        window23 = window("r23Min", "r23Max", fallback=window12)
-        bin_width = _query_number("binWidth", 1.0)
-        if bin_width < 0.05:
-            raise ValueError(f"binWidth is capped at >= 0.05 deg for API requests, got {bin_width}")
-        params = (
-            # Normalized here so 'se' and 'Se' share one cache entry.
-            request.args.get("end1", "").strip().capitalize(),
-            request.args.get("apex", "").strip().capitalize(),
-            request.args.get("end2", "").strip().capitalize(),
-            *window12,
-            *window23,
-            bin_width,
-            TRIPLETS_MAX_ANGLES,
-        )
-        # The uncached file entry point, memoized under the file-signature
-        # cache. `params` is both that cache key and the engine's argument
-        # list, so every engine argument -- a work budget included -- belongs
-        # in it (TripletsWorkBudgetTests guards this).
-        result = dict(
-            _TRIPLETS_CACHE.get(
-                rmc6f_path,
-                params,
-                lambda: bond_angle_summary_from_file(str(rmc6f_path), *params),
-            )
-        )
-        result["source"] = str(rmc6f_path)
-        return jsonify(result)
-    except PermissionError as exc:
-        return jsonify({"error": str(exc)}), 403
-    except FileNotFoundError as exc:
-        return jsonify({"error": str(exc)}), 404
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
-    except SourceChangedError as exc:
-        return jsonify({"error": str(exc)}), 409
-    except Exception as exc:
-        return jsonify({"error": str(exc)}), 500
+    window12 = window("r12Min", "r12Max")
+    window23 = window("r23Min", "r23Max", fallback=window12)
+    bin_width = _query_number("binWidth", 1.0)
+    if bin_width < 0.05:
+        raise ValueError(f"binWidth is capped at >= 0.05 deg for API requests, got {bin_width}")
+    params = (
+        # Normalized here so 'se' and 'Se' share one cache entry.
+        request.args.get("end1", "").strip().capitalize(),
+        request.args.get("apex", "").strip().capitalize(),
+        request.args.get("end2", "").strip().capitalize(),
+        *window12,
+        *window23,
+        bin_width,
+        TRIPLETS_MAX_ANGLES,
+    )
+    # The uncached file entry point, memoized under the file-signature
+    # cache. `params` is both that cache key and the engine's argument
+    # list, so every engine argument -- a work budget included -- belongs
+    # in it (TripletsWorkBudgetTests guards this).
+    return _TRIPLETS_CACHE.get_signed(
+        rmc6f_path,
+        params,
+        lambda: bond_angle_summary_from_file(str(rmc6f_path), *params),
+    )
 
 
 # A cluster's bonds are first-shell distances; a wider window only links every
@@ -1505,8 +1482,8 @@ def triplets_endpoint():
 MAX_CLUSTER_WINDOW = 8.0
 
 
-@app.route("/api/clusters", methods=["GET"])
-def clusters_endpoint():
+@_model_route("/api/clusters")
+def clusters_endpoint(rmc6f_path):
     """Cluster distortion of one element's finite clusters against a shuffle null.
 
     Params: element, rMin and rMax (the bond window in angstrom that links the
@@ -1514,35 +1491,23 @@ def clusters_endpoint():
     Payload shape is defined by rmc_toolkits.clusters.cluster_distortion and
     mirrored by the browser worker's 'clusters' request.
     """
-    try:
-        target = _resolve_inside_root(request.args.get("dir", "."))
-        rmc6f_path = _find_rmc6f(target)
-        element = (request.args.get("element") or "").strip().capitalize()
-        r_min = _query_number("rMin", None, ge=0.0)
-        r_max = _query_number("rMax", None, gt=0.0, le=MAX_CLUSTER_WINDOW)
-        missing = [name for name, value in (("element", element), ("rMin", r_min), ("rMax", r_max)) if value in (None, "")]
-        if missing:
-            raise ValueError(f"{', '.join(missing)} required")
-        sites = _cached_site_displacements(rmc6f_path)
-        result = dict(
-            _CLUSTERS_CACHE.get(
-                rmc6f_path,
-                (element, r_min, r_max),
-                lambda: cluster_distortion(sites, element, (r_min, r_max)),
-            )
-        )
-        result["source"] = str(rmc6f_path)
-        return _strict_result_response(result)
-    except PermissionError as exc:
-        return jsonify({"error": str(exc)}), 403
-    except FileNotFoundError as exc:
-        return jsonify({"error": str(exc)}), 404
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
-    except SourceChangedError as exc:
-        return jsonify({"error": str(exc)}), 409
-    except Exception as exc:
-        return jsonify({"error": str(exc)}), 500
+    element = (request.args.get("element") or "").strip().capitalize()
+    r_min = _query_number("rMin", None, ge=0.0)
+    r_max = _query_number("rMax", None, gt=0.0, le=MAX_CLUSTER_WINDOW)
+    missing = [name for name, value in (("element", element), ("rMin", r_min), ("rMax", r_max)) if value in (None, "")]
+    if missing:
+        raise ValueError(f"{', '.join(missing)} required")
+
+    # The outer cache must check the file across the site read as well.
+    def compute():
+        sites, _ = _cached_site_displacements(rmc6f_path)
+        return cluster_distortion(sites, element, (r_min, r_max))
+
+    return _CLUSTERS_CACHE.get_signed(
+        rmc6f_path,
+        (element, r_min, r_max),
+        compute,
+    )
 
 
 # A polyhedron's bonds are first-shell distances (the browser worker's
@@ -1552,8 +1517,8 @@ MAX_DISTORTION_WINDOW = 8.0
 DISTORTION_MAX_BONDS = APP_MAX_BONDS
 
 
-@app.route("/api/distortion", methods=["GET"])
-def distortion_endpoint():
+@_model_route("/api/distortion")
+def distortion_endpoint(rmc6f_path):
     """Polyhedral distortion of one centre element's coordination polyhedra.
 
     Params: centre and ligand (elements, case-insensitive), rMin and rMax (the
@@ -1563,41 +1528,24 @@ def distortion_endpoint():
     polyhedra and the average structure's) and mirrored by the browser
     worker's 'distortion' request.
     """
-    try:
-        target = _resolve_inside_root(request.args.get("dir", "."))
-        rmc6f_path = _find_rmc6f(target)
-        centre = (request.args.get("centre") or "").strip().capitalize()
-        ligand = (request.args.get("ligand") or "").strip().capitalize()
-        r_min = _query_number("rMin", None, ge=0.0)
-        r_max = _query_number("rMax", None, gt=0.0, le=MAX_DISTORTION_WINDOW)
-        missing = [
-            name
-            for name, value in (("centre", centre), ("ligand", ligand), ("rMin", r_min), ("rMax", r_max))
-            if value is None or value == ""
-        ]
-        if missing:
-            raise ValueError(f"{', '.join(missing)} required")
-        # The cache key is the engine's argument list, the work budget included.
-        params = (centre, ligand, r_min, r_max, DISTORTION_MAX_BONDS)
-        result = dict(
-            _DISTORTION_CACHE.get(
-                rmc6f_path,
-                params,
-                lambda: polyhedral_distortion_from_file(str(rmc6f_path), *params),
-            )
-        )
-        result["source"] = str(rmc6f_path)
-        return _strict_result_response(result)
-    except PermissionError as exc:
-        return jsonify({"error": str(exc)}), 403
-    except FileNotFoundError as exc:
-        return jsonify({"error": str(exc)}), 404
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
-    except SourceChangedError as exc:
-        return jsonify({"error": str(exc)}), 409
-    except Exception as exc:
-        return jsonify({"error": str(exc)}), 500
+    centre = (request.args.get("centre") or "").strip().capitalize()
+    ligand = (request.args.get("ligand") or "").strip().capitalize()
+    r_min = _query_number("rMin", None, ge=0.0)
+    r_max = _query_number("rMax", None, gt=0.0, le=MAX_DISTORTION_WINDOW)
+    missing = [
+        name
+        for name, value in (("centre", centre), ("ligand", ligand), ("rMin", r_min), ("rMax", r_max))
+        if value is None or value == ""
+    ]
+    if missing:
+        raise ValueError(f"{', '.join(missing)} required")
+    # The cache key is the engine's argument list, the work budget included.
+    params = (centre, ligand, r_min, r_max, DISTORTION_MAX_BONDS)
+    return _DISTORTION_CACHE.get_signed(
+        rmc6f_path,
+        params,
+        lambda: polyhedral_distortion_from_file(str(rmc6f_path), *params),
+    )
 
 
 def _folder_signatures(folders) -> tuple:
@@ -1672,86 +1620,56 @@ def ripples_endpoint():
         return jsonify({"error": str(exc)}), 500
 
 
-@app.route("/api/modulations", methods=["GET"])
-def modulations_endpoint():
+@_model_route("/api/modulations")
+def modulations_endpoint(rmc6f_path):
     """Displacement power at every wavevector of the supercell's cell grid.
 
     Params: element (optional; every element when absent). Payload shape is
     defined by rmc_toolkits.modulations.displacement_modulations and mirrored
     by the browser worker's 'modulations' request.
     """
-    try:
-        target = _resolve_inside_root(request.args.get("dir", "."))
-        rmc6f_path = _find_rmc6f(target)
-        element = (request.args.get("element") or "").strip() or None
-        if element is not None and element.lower() == "all":
-            element = None
-        sites = _cached_site_displacements(rmc6f_path)
-        result = displacement_modulations(sites, element)
-        result["source"] = str(rmc6f_path)
-        return _strict_result_response(result)
-    except PermissionError as exc:
-        return jsonify({"error": str(exc)}), 403
-    except FileNotFoundError as exc:
-        return jsonify({"error": str(exc)}), 404
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
-    except SourceChangedError as exc:
-        return jsonify({"error": str(exc)}), 409
-    except Exception as exc:
-        return jsonify({"error": str(exc)}), 500
+    element = (request.args.get("element") or "").strip() or None
+    if element is not None and element.lower() == "all":
+        element = None
+    sites, signature = _cached_site_displacements(rmc6f_path)
+    return displacement_modulations(sites, element), signature
 
 
-@app.route("/api/pca/orientation", methods=["GET"])
-def pca_orientation_endpoint():
+@_model_route("/api/pca/orientation")
+def pca_orientation_endpoint(rmc6f_path):
     """Hex-binned solid-angle histogram of one site's displacement directions.
 
     Same site selection as /api/pca/kde (referenceNumber, or element for pooled
     sites); the binning and output are documented in rmc_toolkits.orientation.
     """
-    try:
-        target = _resolve_inside_root(request.args.get("dir", "."))
-        rmc6f_path = _find_rmc6f(target)
+    reference_number = _query_number("referenceNumber", None, integer=True)
+    element = request.args.get("element") or None
+    if element in ("", "all"):
+        element = None
+    # frequency's [1, 64] range is enforced by orientation.goldberg_tiling.
+    frequency = _query_number("frequency", None, integer=True)
+    min_amplitude = _query_number("minAmplitude", 0.0, ge=0.0)
+    min_amplitude_quantile = _query_number("minAmplitudeQuantile", 0.0, ge=0.0, lt=1.0)
+    smoothing = _query_number(
+        "smoothing", 0, integer=True, ge=0, le=MAX_ORIENTATION_SMOOTHING
+    )
 
-        reference_number = _query_number("referenceNumber", None, integer=True)
-        element = request.args.get("element") or None
-        if element in ("", "all"):
-            element = None
-        # frequency's [1, 64] range is enforced by orientation.goldberg_tiling.
-        frequency = _query_number("frequency", None, integer=True)
-        min_amplitude = _query_number("minAmplitude", 0.0, ge=0.0)
-        min_amplitude_quantile = _query_number("minAmplitudeQuantile", 0.0, ge=0.0, lt=1.0)
-        smoothing = _query_number(
-            "smoothing", 0, integer=True, ge=0, le=MAX_ORIENTATION_SMOOTHING
-        )
-
-        sites = _cached_site_displacements(rmc6f_path)
-        result = site_orientation_histogram(
-            sites,
-            reference_number=reference_number,
-            element=element,
-            frequency=frequency,
-            weight=request.args.get("weight", "count"),
-            min_amplitude=min_amplitude,
-            min_amplitude_quantile=min_amplitude_quantile,
-            smoothing=smoothing,
-            frame=request.args.get("frame", "cartesian"),
-            geometry=request.args.get("geometry", "true").lower() in ("1", "true", "yes"),
-        )
-        result["source"] = str(rmc6f_path)
-        result["parseWarning"] = sites.parse_warning
-        result["labelWarnings"] = list(sites.label_warnings)
-        return _strict_result_response(result)
-    except PermissionError as exc:
-        return jsonify({"error": str(exc)}), 403
-    except FileNotFoundError as exc:
-        return jsonify({"error": str(exc)}), 404
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
-    except SourceChangedError as exc:
-        return jsonify({"error": str(exc)}), 409
-    except Exception as exc:
-        return jsonify({"error": str(exc)}), 500
+    sites, signature = _cached_site_displacements(rmc6f_path)
+    result = site_orientation_histogram(
+        sites,
+        reference_number=reference_number,
+        element=element,
+        frequency=frequency,
+        weight=request.args.get("weight", "count"),
+        min_amplitude=min_amplitude,
+        min_amplitude_quantile=min_amplitude_quantile,
+        smoothing=smoothing,
+        frame=request.args.get("frame", "cartesian"),
+        geometry=request.args.get("geometry", "true").lower() in ("1", "true", "yes"),
+    )
+    result["parseWarning"] = sites.parse_warning
+    result["labelWarnings"] = list(sites.label_warnings)
+    return result, signature
 
 
 # --- Auto StoG scaling API ---------------------------------------------------

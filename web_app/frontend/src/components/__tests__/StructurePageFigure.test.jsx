@@ -326,6 +326,25 @@ describe('a map belongs to the settings it was computed for', () => {
         expect(said('Computing KDE…')).toBe(true);
     });
 
+    it('does not promise a new slice when changing element on a previous read', async () => {
+        vi.stubEnv('VITE_STATIC_MODE', 'false');
+        const { structure } = makeRun();
+        axios.get.mockClear().mockResolvedValueOnce({ data: structure }).mockResolvedValueOnce({
+            data: { ...structure, parseReport: { parsedAtoms: 3, declaredAtoms: 6 } }
+        });
+        const show = (epoch) => act(async () => {
+            root.render(<StructurePage directory="run" dataEpoch={epoch} theme="light" />);
+        });
+        await show(0);
+        await show(1);
+        slide('Element', 'B');
+        await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+        expect(axios.get).toHaveBeenCalledTimes(2);
+        expect(said('Computing')).toBe(false);
+        expect(said('No density drawn for this slab')).toBe(true);
+        expect(card('kde-slice').querySelector('.ui-save__trigger').disabled).toBe(true);
+    });
+
     it('leaves a failed browser worker behind when a server folder opens', async () => {
         vi.stubEnv('VITE_STATIC_MODE', 'false');
         axios.get.mockImplementation((url) => (url.endsWith('/api/structure')

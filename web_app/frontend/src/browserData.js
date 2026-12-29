@@ -27,7 +27,7 @@ export const WATCH_INTERVAL_MS = 3000;
 
 // Stable fingerprint of a run's files; a change signals the dashboard should reload.
 export const fileSignature = (items) => items
-    .map((file) => `${file.path}:${file.modified ?? ''}:${file.size ?? ''}:${file.plotKind ?? ''}`)
+    .map((file) => file.modelSave ?? `${file.path}:${file.modified ?? ''}:${file.size ?? ''}:${file.plotKind ?? ''}`)
     .sort()
     .join('|');
 
