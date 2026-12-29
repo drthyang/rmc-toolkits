@@ -497,7 +497,7 @@ const frameAlongCellAxis = (camera, controls, kde, unitCell, axisIndex, aspect =
     placeMainCamera(camera, controls, kde, dir, [up.x, up.y, up.z], aspect);
 };
 
-export default function PcaKdePage({ directory, localRun, modelSave, onMismatch, onSitesChange, dataEpoch = 0 }) {
+export default function PcaKdePage({ directory, localRun, modelSave, acceptsSave, onMismatch, onSitesChange, dataEpoch = 0 }) {
     const [volume, setVolume] = useState(null);
     const [kdeError, setKdeError] = useState(null);
     const [loadingKde, setLoadingKde] = useState(false);
@@ -560,7 +560,7 @@ export default function PcaKdePage({ directory, localRun, modelSave, onMismatch,
         ready,
         unitCell,
         datasetKey
-    } = useSiteCloud({ directory, localRun, modelSave, probability, clusterThreshold, dataEpoch, pageRef });
+    } = useSiteCloud({ directory, localRun, modelSave, acceptsSave, probability, clusterThreshold, dataEpoch, pageRef });
 
     const mismatch = !matchesSave(sites?.modelSave ?? modelSave, volume);
     const kde = !mismatch && volume?.referenceNumber === selectedRef ? volume : null;

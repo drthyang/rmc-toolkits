@@ -14,7 +14,6 @@ import { useEffect, useEffectEvent } from 'react';
 import API_BASE_URL from './api';
 import { fileSignature, hasModelFile } from './browserData';
 import { isDisplayed, onceDisplayed } from './components/pageVisibility';
-import { matchesSave } from './modelFile';
 import { isIncompleteStructure } from './structureReport';
 import { mayRecover } from './plotDataCache';
 
@@ -157,7 +156,7 @@ export const useSaveNotice = (changed, onMismatch) => {
 
 // Atomic Density and Bond Geometry keep the previous complete model during a write.
 // Only the answer to the current request can supply a new model or a save notice.
-export const readServerStructure = (directory, modelSave, pageRef, setRead, onModel) => {
+export const readServerStructure = (directory, acceptsSave, pageRef, setRead, onModel) => {
     setRead((last) => ({ ...last, loading: true, changed: false, error: null }));
     const ask = () => axios.get(`${API_BASE_URL}/api/structure`, {
         params: { dir: directory || '.', maxPoints: STRUCTURE_MAX_POINTS }
@@ -165,12 +164,12 @@ export const readServerStructure = (directory, modelSave, pageRef, setRead, onMo
     return readServer(ask, {
         pageRef,
         onAnswer: (structure) => {
-            const changed = !matchesSave(modelSave, structure);
+            const changed = acceptsSave?.(structure) === false;
             setRead((last) => {
                 if (last.structure?.source === structure.source && isIncompleteStructure(structure)) {
-                    return { directory, modelSave, changed, stale: true, structure: last.structure };
+                    return { directory, acceptsSave, changed, stale: true, structure: last.structure };
                 }
-                return { directory, modelSave, changed, structure: changed ? null : structure };
+                return { directory, acceptsSave, changed, structure: changed ? null : structure };
             });
             onModel?.({ path: structure.source, changed });
         },
@@ -178,7 +177,7 @@ export const readServerStructure = (directory, modelSave, pageRef, setRead, onMo
             const message = error.response?.data?.error || 'No usable answer from the server about the model structure';
             setRead((last) => {
                 const stale = last.directory === directory && error.response?.status === 409;
-                return { directory, modelSave, error: message, stale, structure: stale ? last.structure : null };
+                return { directory, acceptsSave, error: message, stale, structure: stale ? last.structure : null };
             });
             onModel?.({ path: null, error });
         }

@@ -188,6 +188,107 @@ describe('App: an analysis request that failed on a server folder', () => {
         expect(context()).toEqual(['data2', 'data2']);
     });
 
+    it('reports a late Dashboard answer after a second Load of the same save', async () => {
+        expect(drawn('structure')).toEqual(['data1']);
+        const pending = Promise.withResolvers();
+        server.hold = (kind) => kind === 'structure' && pending.promise;
+        server.files.data = folder('data', 2);
+        await load();
+        await load();
+        server.hold = null;
+        await open('Atomic Density');
+        expect(drawn('structure')).toEqual(['data2']);
+        await open('Dashboard');
+        expect(reload()).toBeUndefined();
+        server.files.data = folder('data', 3);
+        await act(async () => pending.resolve());
+        expect(drawn('structure')).toEqual(['data1']);
+        expect(reload()).toBeDefined();
+    });
+
+    const listBeforeModel = () => {
+        server.files.b = folder('b').slice(1);
+        saveAfterListing(() => { server.files.b = folder('b'); });
+    };
+
+    it.each([
+        ['Dashboard', 'structure', 'Atomic Density', 'structure'],
+        ['PCA Ellipsoid', 'pca/sites', 'Atomic Density', 'structure'],
+        ['Atomic Density', 'structure', 'Displacement Directions', 'pca/sites'],
+    ])('without a listed model, checks %s %s against %s', async (first, initial, later, kind) => {
+        if (first === 'Dashboard') listBeforeModel();
+        else failing('files', 403);
+        await loadFolder('b');
+        await open(first);
+        expect(drawn(initial)).toEqual(['b1']);
+        expect(reload()).toBeUndefined();
+        server.files.b = folder('b', 2);
+        await open(later);
+        expect(drawn(kind)).toEqual([]);
+        expect(container.textContent).toContain('RMCProfile saved a new model.');
+    });
+
+    it('keeps the first page visible when the unlisted Dashboard model arrives late, then changes folders', async () => {
+        await act(async () => server.dock.onOpenChange(true));
+        listBeforeModel();
+        const pending = Promise.withResolvers();
+        server.hold = (kind) => kind === 'structure' && pending.promise;
+        await loadFolder('b');
+        await open('PCA Ellipsoid');
+        expect(drawn('pca/sites')).toEqual(['b1']);
+        const reads = await askedBy(() => act(async () => pending.resolve()));
+        expect(reads).toEqual([]);
+        expect(drawn('pca/sites')).toEqual(['b1']);
+        expect(context()).toEqual(['b1', 'b1']);
+        expect(reload()).toBeUndefined();
+        failing('files', 403);
+        await loadFolder('data');
+        expect(drawn('pca/sites')).toEqual(['data1']);
+        expect(reload()).toBeUndefined();
+    });
+
+    it.each([
+        [false, false], [true, false], [true, true],
+    ])('loads the new model after a refused listing (first save listed: %s, retry succeeds: %s)', async (listed, recovers) => {
+        await act(async () => server.dock.onOpenChange(true));
+        if (!listed) failing('files', 403);
+        await loadFolder('b');
+        await open('Atomic Density');
+        expect(drawn('structure')).toEqual(['b1']);
+        if (recovers) listingFails();
+        else if (listed) failing('files', 403);
+        server.files.b = folder('b', 2);
+        await open('PCA Ellipsoid');
+        expect(drawn('pca/sites')).toEqual([]);
+        expect(container.textContent).toContain('RMCProfile saved a new model.');
+
+        await askedBy(() => click(reload()));
+        expect(reload()).toBeUndefined();
+        expect(drawn('pca/sites')).toEqual(['b2']);
+        await open('Atomic Density');
+        expect(drawn('structure')).toEqual(['b2']);
+        await open('Dashboard');
+        expect(drawn('structure')).toEqual(listed ? ['b2'] : []);
+        expect(context()).toEqual([listed ? 'b2' : undefined, 'b2']);
+        expect(asked('pca/sites')).toBe(1);
+        expect(asked('pca/kde')).toBe(1);
+        expect(asked('kde/slice')).toBe(1);
+        expect(asked('structure')).toBe(listed ? 2 : 1); // Atomic Density and any existing Dashboard model.
+    });
+
+    it('warns when Bond Geometry withholds the model after a refused listing', async () => {
+        failing('files', 403);
+        await loadFolder('b');
+        const pending = Promise.withResolvers();
+        server.hold = (kind) => kind === 'structure' && pending.promise;
+        await open('Bond Geometry');
+        expect(drawn('pca/sites')).toEqual(['b1']);
+        server.files.b = folder('b', 2);
+        await act(async () => pending.resolve());
+        expect(drawn('structure')).toEqual([]);
+        expect(reload()).toBeDefined();
+    });
+
     it('warns when the only model was empty at Load and complete at the structure read', async () => {
         await act(async () => server.dock.onOpenChange(true));
         await open('Atomic Density');
@@ -233,16 +334,21 @@ describe('App: an analysis request that failed on a server folder', () => {
         expect(inView().querySelector('[aria-label="Triplet result"]').textContent).not.toContain('1.0');
     });
 
-    it('without a listing the Copilot compares answers to the first save it reads', async () => {
-        failing('files');
+    it.each([['Copilot', 500], ['Atomic Density', 403]])('without a listing, %s checks the first save the Copilot reads', async (reader, status) => {
+        failing('files', status);
         await loadFolder('b');
         await act(async () => server.dock.onOpenChange(true));
         const tool = server.dock.tools.find(({ name }) => name === 'list_sites');
         await tool.run({});
         server.files.b = folder('b', 2);
-        await act(async () => {
-            await expect(tool.run({})).rejects.toThrow('a new configuration of the run was saved');
-        });
+        if (reader === 'Copilot') {
+            await act(async () => {
+                await expect(tool.run({})).rejects.toThrow('a new configuration of the run was saved');
+            });
+        } else {
+            await open(reader);
+            expect(drawn('structure')).toEqual([]);
+        }
         expect(reload()).toBeDefined();
     });
 
@@ -281,23 +387,28 @@ describe('App: an analysis request that failed on a server folder', () => {
         expect(context()).toEqual(['data2', 'data2']);
     });
 
-    it('withholds site 1 during a switch to site 2 and reports the missing site', async () => {
-        await open('PCA Ellipsoid');
-        const save = inView().querySelector('.pca-canvas').closest('.ui-card').querySelector('.ui-save__trigger');
-        expect(save.disabled).toBe(false);
+    it.each([
+        ['PCA Ellipsoid', 'pca/kde'], ['Displacement Directions', 'pca/orientation'],
+    ])('%s clears site 1 and reports the missing site 2', async (page, kind) => {
+        await open(page);
+        const save = inView().querySelector('.pca-canvas')?.closest('.ui-card').querySelector('.ui-save__trigger');
+        if (kind === 'pca/kde') expect(save.disabled).toBe(false);
+        else expect(drawn(kind)).toEqual(['data1']);
         server.files.data = folder('data', 2);
         const pending = Promise.withResolvers();
-        server.hold = (kind, params) => kind === 'pca/kde' && params.referenceNumber === 2 && pending.promise;
+        server.hold = (one, params) => one === kind && params.referenceNumber === 2 && pending.promise;
         const pick = inView().querySelector('select[aria-label="Site"]');
         act(() => {
             pick.value = '2';
             pick.dispatchEvent(new Event('change', { bubbles: true }));
         });
-        expect.soft(save.disabled).toBe(true);
+        if (save) expect.soft(save.disabled).toBe(true);
         const error = 'Unknown reference number 2';
         await act(async () => pending.reject(Object.assign(new Error(error), { response: { status: 400, data: { error } } })));
-        expect.soft(inView().textContent).not.toContain('Volume 2³');
-        expect.soft(save.disabled).toBe(true);
+        if (save) {
+            expect.soft(inView().textContent).not.toContain('Volume 2³');
+            expect.soft(save.disabled).toBe(true);
+        } else expect.soft(drawn(kind)).toEqual([]);
         expect(problems().map((issue) => issue.textContent).join()).toContain(error);
     });
 

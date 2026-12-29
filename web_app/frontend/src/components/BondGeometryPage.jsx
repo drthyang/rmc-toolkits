@@ -180,7 +180,7 @@ const createAngleTripletsWorker = () => new Worker(
     { type: 'module' }
 );
 
-export default function BondGeometryPage({ directory, localRun, modelSave, onMismatch, dataEpoch = 0, request = null }) {
+export default function BondGeometryPage({ directory, localRun, modelSave, acceptsSave, onMismatch, dataEpoch = 0, request = null }) {
     const pageRef = useRef(null);
     const [read, setRead] = useState({});
     const {
@@ -193,7 +193,7 @@ export default function BondGeometryPage({ directory, localRun, modelSave, onMis
         rmc6fText,
         ready,
         datasetKey
-    } = useSiteCloud({ directory, localRun, modelSave, dataEpoch, pageRef });
+    } = useSiteCloud({ directory, localRun, modelSave, acceptsSave, dataEpoch, pageRef });
 
     const sites = read.stale && !matchesSave(read.structure?.modelSave, table) ? null : table;
     const selectedSave = modelSave ?? sites?.modelSave;
@@ -528,7 +528,7 @@ export default function BondGeometryPage({ directory, localRun, modelSave, onMis
     // Atomic Density pages.
     const { structure: model, error: structureError } = read;
     const structure = matchesSave(model?.modelSave, sites, result) ? model : null;
-    useSaveNotice(modelChanged || (read.changed && read.modelSave === modelSave), onMismatch);
+    useSaveNotice(modelChanged || (read.changed && read.acceptsSave === acceptsSave), onMismatch);
     const isLocalRun = Boolean(localRun);
     const localStructure = localRun?.structure ?? null;
     // The same object while the model file is unchanged, whatever else of a
@@ -556,8 +556,8 @@ export default function BondGeometryPage({ directory, localRun, modelSave, onMis
         };
     }, [directory, isLocalRun, localStructure, localModel]);
     const readStructure = useCallback(
-        (onModel) => readServerStructure(directory, modelSave, pageRef, setRead, onModel),
-        [directory, modelSave]
+        (onModel) => readServerStructure(directory, acceptsSave, pageRef, setRead, onModel),
+        [directory, acceptsSave]
     );
 
     // --- Partial g(r) for the window helper. ---------------------------------

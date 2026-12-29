@@ -478,9 +478,10 @@ The server's full `_file_signature` also checks change time and inode. Cached an
 cache hit. For `/api/structure` the server checks the full signature before reading the cell and
 again after parsing the atoms. A change during that read gives HTTP 409.
 
-`matchesSave` in `modelFile.js` compares answers with the selected save. If the listing fails
-and no save is known, pages show the answers they can read and check them against each other.
-Two answers that name different saves can raise the notice even without a listing. Browser workers supply no
+`matchesSave` in `modelFile.js` compares answers with the selected save. When the listing fails
+or names no model and no save is known, the pages and Copilot share one `saveCheck` for the
+configuration. The first structure, site table or tool answer names the save. A different
+save raises the notice. Browser workers supply no
 identifier and keep their usual behaviour. For a server folder, update the frontend and server
 together. A server that omits the field cannot provide this check.
 
@@ -495,10 +496,11 @@ server on one table, `open_model_fixture.json`). A model without an Atoms sectio
 passes over, cannot be told from a listing: when a structure answer for that very listing names another
 model, the server's counts (so the pages can read such a folder twice). A folder is listed *before* it is
 handed to the pages (`openServerFolder()`), so nothing they read is older than what the checks compare
-with, however slow that listing is. If it fails, the folder opens all the same; the next good listing, or
-the Dashboard's structure answer with the listing it was asked for, is then compared with what the pages
-had before, and counts as another configuration if they had nothing of this folder. So does the listing the
-Dashboard then asks for itself, once the structure has been read or refused. Otherwise a **Load** lists the
+with, however slow that listing is. If it fails, the folder still opens and the Dashboard asks for
+its own listing. Once the server reads or refuses the structure, App counts that listing against
+the previous configuration. If both listings fail on a **Load** answering a save notice, App forgets
+the previous save and advances `configEpoch`. The first model answer sets the new save. Without a
+notice, a failed listing alone leaves the current configuration in place. Otherwise a **Load** lists the
 folder once and every page, the Dashboard included, goes by that listing. A later request may
 find a save made since the listing. When a **Load** and a check overlap, the listing asked for last counts ([run-dashboard.md](run-dashboard.md), "The order of the
 listings"). The Atomic

@@ -112,7 +112,7 @@ export function requestAnalysis(kind, params, { rmc6fText, directory, worker = n
 // every consumer of `requestPca`) to re-read. A browser-loaded run needs no
 // epoch — its new text changes `rmc6fText` instead. `pageRef` is the page's
 // element: a failed request is not asked for again while it is hidden.
-export default function useSiteCloud({ directory, localRun, modelSave, probability = 0.5, clusterThreshold, dataEpoch = 0, pageRef = null }) {
+export default function useSiteCloud({ directory, localRun, modelSave, acceptsSave, probability = 0.5, clusterThreshold, dataEpoch = 0, pageRef = null }) {
     // The loaded .rmc6f text, tagged with the file it came from, so a
     // just-changed dataset never runs against the previous model's text.
     const [loadedText, setLoadedText] = useState({ file: null, text: null });
@@ -193,8 +193,8 @@ export default function useSiteCloud({ directory, localRun, modelSave, probabili
         return readServer(() => requestPca('sites', { probability, clusterThreshold }).then(usable('sites')), {
             pageRef,
             onAnswer: (data) => {
-                if (!matchesSave(modelSave, data)) {
-                    setTable({ dataset, supersededSave: modelSave, loading: false });
+                if (acceptsSave?.(data) === false) {
+                    setTable({ dataset, superseded: acceptsSave, loading: false });
                     return;
                 }
                 const refs = data.sites.map((site) => site.referenceNumber);
@@ -212,7 +212,7 @@ export default function useSiteCloud({ directory, localRun, modelSave, probabili
                 setTable({ dataset, error: error.message, loading: false });
             }
         });
-    }, [requestPca, modelSave, localFile, rmc6fText, probability, clusterThreshold, pageRef, dataset]);
+    }, [requestPca, acceptsSave, localFile, rmc6fText, probability, clusterThreshold, pageRef, dataset]);
 
     const selectedEllipsoid = useMemo(
         () => sites?.sites.find((site) => site.referenceNumber === selectedRef) || null,
@@ -231,7 +231,7 @@ export default function useSiteCloud({ directory, localRun, modelSave, probabili
     return {
         sites,
         sitesError,
-        modelChanged: Boolean(modelSave && current?.supersededSave === modelSave),
+        modelChanged: Boolean(acceptsSave && current?.superseded === acceptsSave),
         loadingSites,
         selectedRef,
         setSelectedRef,

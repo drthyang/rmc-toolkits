@@ -16,6 +16,12 @@ export const matchesSave = (save, ...answers) => {
     return answers.every((answer) => answer?.modelSave == null || answer.modelSave === expected);
 };
 
+// Without a listed save, the first server answer sets it for this configuration.
+export const saveCheck = (save) => (answer) => {
+    save ??= answer?.modelSave;
+    return matchesSave(save, answer);
+};
+
 // Browser files a page could not read to the end.
 const unread = new WeakSet();
 export const markUnread = (file) => { if (file) unread.add(file); };

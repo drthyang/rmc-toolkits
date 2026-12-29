@@ -24,7 +24,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { isStaticMode, parseRunSettings } from './browserData';
-import { matchesSave, SAVE_CHANGED } from './modelFile';
+import { matchesSave, saveCheck, SAVE_CHANGED } from './modelFile';
 import { requestAnalysis } from './useSiteCloud';
 import { ripplesSource } from './ripplesRun';
 import { flaskRipplesSource } from './ripplesFlask';
@@ -45,7 +45,7 @@ const NO_FILES = Object.freeze([]);
  * folder goes to Flask, the request cancelled on abort. Null in the static
  * build with no run open. Flask tools keep the save of the question.
  */
-const useRunEngine = ({ directory, localRun, modelSave, onMismatch }) => {
+const useRunEngine = ({ directory, localRun, modelSave, acceptsSave, onMismatch }) => {
     const textRef = useRef({ file: null, text: null });
     const workerRef = useRef(null);
     const localFile = localRun?.structureFile?.sourceFile || null;
@@ -81,17 +81,15 @@ const useRunEngine = ({ directory, localRun, modelSave, onMismatch }) => {
                 signal?.removeEventListener('abort', onAbort);
             }
         };
-        // With no listing or published model, the first answer names the save.
-        let save = modelSave;
+        const check = acceptsSave ?? saveCheck(modelSave);
         return async (kind, params, { signal } = {}) => {
             if (localFile) return workerRequest(kind, params, signal);
             const answer = await requestAnalysis(kind, params, { directory, signal });
-            save ??= answer?.modelSave;
-            if (matchesSave(save, answer)) return answer;
+            if (check(answer)) return answer;
             onMismatch?.();
             throw new Error(SAVE_CHANGED);
         };
-    }, [canRequest, localFile, directory, modelSave, onMismatch]);
+    }, [canRequest, localFile, directory, modelSave, acceptsSave, onMismatch]);
 };
 
 /**
@@ -131,9 +129,9 @@ const useRunSettings = ({ localRun, enabled }) => {
  * Dashboard), `foldCells` the Detected SG card's cell repeats (cellFold.js), `enabled` whether the Copilot has been opened.
  */
 export default function useCopilotRun({
-    directory, localRun, modelSave, onMismatch, dashboard = null, view = DEFAULT_VIEW, foldCells = NO_FOLD, enabled = false
+    directory, localRun, modelSave, acceptsSave, onMismatch, dashboard = null, view = DEFAULT_VIEW, foldCells = NO_FOLD, enabled = false
 }) {
-    const engine = useRunEngine({ directory, localRun, modelSave, onMismatch });
+    const engine = useRunEngine({ directory, localRun, modelSave, acceptsSave, onMismatch });
     const settings = useRunSettings({ localRun, enabled });
     // check_ripples' source: a browser-loaded run's own files (every picked
     // file), else a typed server folder through Flask; none in the static

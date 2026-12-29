@@ -50,7 +50,7 @@ const WEIGHT_OPTIONS = [
     { value: 'amplitude2', label: '|Δr|²' }
 ];
 
-export default function OrientationPage({ directory, localRun, modelSave, onMismatch, dataEpoch = 0, request = null }) {
+export default function OrientationPage({ directory, localRun, modelSave, acceptsSave, onMismatch, dataEpoch = 0, request = null }) {
     // Fold-and-cluster distance (Å), used only when the loaded file has no
     // reference-site/cell columns and its sites must be reconstructed.
     const [clusterThreshold, setClusterThreshold] = useState(DEFAULT_CLUSTER_THRESHOLD);
@@ -80,7 +80,7 @@ export default function OrientationPage({ directory, localRun, modelSave, onMism
         localFile,
         ready,
         unitCell
-    } = useSiteCloud({ directory, localRun, modelSave, clusterThreshold, dataEpoch, pageRef });
+    } = useSiteCloud({ directory, localRun, modelSave, acceptsSave, clusterThreshold, dataEpoch, pageRef });
 
     // The selected site's readout (raw histogram) and drawn map.
     const loaded = useDirectionHistogram({

@@ -334,7 +334,7 @@ const makeSectionEdgeGeometry = (sections) => {
 // the same directory: the structure is re-read in place, which in turn
 // re-requests the KDE slice, while the element, slice normal and slab
 // position, KDE settings and 3D camera are kept.
-const StructurePage = ({ directory, localRun, modelSave, onMismatch, theme, dataEpoch = 0 }) => {
+const StructurePage = ({ directory, localRun, acceptsSave, onMismatch, theme, dataEpoch = 0 }) => {
     const [read, setRead] = useState({});
     const { structure, error, loading, stale } = read;
     const [selectedElement, setSelectedElement] = useState('all');
@@ -490,8 +490,8 @@ const StructurePage = ({ directory, localRun, modelSave, onMismatch, theme, data
             setRead({});
             return;
         }
-        return readServerStructure(directory, modelSave, pageRef, setRead);
-    }, [directory, localRun, modelSave, dataEpoch]);
+        return readServerStructure(directory, acceptsSave, pageRef, setRead);
+    }, [directory, localRun, acceptsSave, dataEpoch]);
 
     useEffect(() => {
         if (!normalMenuOpen) return undefined;
@@ -728,7 +728,7 @@ const StructurePage = ({ directory, localRun, modelSave, onMismatch, theme, data
     // After a folder change the previous folder's structure stays on screen until
     // the new one is read. The new folder's density waits for it: it must not be
     // drawn on the other cell.
-    const currentRead = read.directory === directory && read.modelSave === modelSave && !loading;
+    const currentRead = read.directory === directory && read.acceptsSave === acceptsSave && !loading;
     const structureReady = isLocalStructure || (currentRead && !stale);
     useSaveNotice(currentRead && (read.changed || (!stale && slice !== kde)), onMismatch);
 

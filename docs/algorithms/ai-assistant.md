@@ -227,8 +227,8 @@ through `useCopilotRun.js` in the app and `openRunFolder.js` in the validation h
 `modelSave` to `useCopilotRun` ([notation.md §3c](notation.md#3c-the-two-runtime-modes)).
 The Dashboard structure and the PCA table arrive independently. Each enters the context only
 when it matches that save, even if a page still shows its previous complete read. Without a
-listing, the structure names the save, or the table if there is no structure. If neither
-has arrived, the analysis tools compare their answers with the first one they receive. A missing
+listing, the structure names the save, or the table if there is no structure. The tools and
+pages share the first save they read when the listing supplies none. A missing
 structure also withholds its symmetry and the tools that need its basis. The identifier stays
 in the app and never enters the model's context. Browser-loaded runs keep their existing snapshot.
 

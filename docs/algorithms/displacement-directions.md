@@ -2212,11 +2212,9 @@ Three guards live in this path:
 * A hover is tagged with the map it was picked on, and the tooltip shows only a hover of the map on
   screen (`hover.map === result`, with the bounds check kept as a second guard), because a hover
   index from a *previous*, larger tiling would be out of range for a smaller one.
-* An error whose message matches `/Unknown reference number/i` is swallowed (no error banner, current
-  sphere retained). A cluster-distance change transiently renumbers the sites, so the in-flight
-  request can legitimately name a site that no longer exists; the sites effect re-selects a valid one
-  a moment later. **Every other error reaches the badge and clears the sphere and its readouts**,
-  including the engine's own `'no displacement vectors survive the amplitude cutoff'` (thrown when
+* **Every error on the current request reaches the badge and clears the sphere and its readouts**,
+  including `Unknown reference number …` when the selected site no longer exists.
+  The engine also reports `'no displacement vectors survive the amplitude cutoff'` (thrown when
   `used < 1`) and its validation errors on `minAmplitudeQuantile ∈ [0,1)`, `weight ∈ WEIGHTS`,
   `frame ∈ FRAMES` and `frequency ∈ [1, 64]`.
 * With no run or no site (`!ready || selectedRef == null`) the hook clears both results, the error
