@@ -7,7 +7,7 @@
 // pure symmetry finder (symmetry.js): builds the conventional cell + basis and
 // returns a space-group description + tolerance ladder for the UI.
 
-import { spaceGroupAtTolerance, symmetryLadder, siteOrbits, operationEstimate } from './symmetry.js';
+import { spaceGroupAtTolerance, symmetryLadder, siteOrbits, operationEstimate, MAX_SYMMETRY_OPS } from './symmetry.js';
 import { orbitFilling, pairRules, withSiteCounts } from './siteFillings.js';
 import { assignWyckoffLetters } from './wyckoff.js';
 
@@ -29,16 +29,6 @@ const siteCount = (structure) => structure?.basis?.length || structure?.basisOmi
 const cellCount = structure => structure.supercell.reduce((n, v) => n * v, 1);
 
 const tooLarge = (structure) => siteCount(structure) > MAX_SYMMETRY_SITES;
-
-/**
- * Most candidate operations (lattice rotations × pure translations, operationEstimate) the
- * page analyses. A correctly declared cell has at most 48 × 4 = 192; this allows twice
- * that (a 2×2×2 supercell of a primitive cubic cell). A crystalline box declared as a
- * 1×1×1 supercell has one pure translation per repeat unit, and the candidates then grow
- * with the square of the box: a 4×4×4 rocksalt box (12 288) took seconds, a noisy 3×3×3
- * one (5184) minutes, on the main thread.
- */
-export const MAX_SYMMETRY_OPS = 384;
 
 /**
  * The loosest tolerance (Å) the card's ladder explores, unless the user sets another one
@@ -137,8 +127,8 @@ function lettersInSetting(sg, found, basis, A, tol) {
  *   { A, sg, basis, N, found, positions, fillings }
  * N = unit cells in the box, basis includes full counts for legacy rows.
  * fillings holds the pooled mixed-site shares and any position-only group.
- * A = the conventional cell (rows, Å); sg = spaceGroupAtTolerance's group (closed within
- * its residuals, not always exactly: symmetry.js productTable) with its operations
+ * A = the conventional cell (rows, Å); sg = spaceGroupAtTolerance's group (an exact one:
+ * symmetry.js exactGroup) with its operations
  * {R, t, residual} in A's fractional basis and the standard `setting` it was named in
  * (null when there is none); found = siteOrbits (index lists into
  * structure.basis); positions = one { letter, multiplicity } per orbit in that setting.
@@ -178,7 +168,7 @@ export function analyseSymmetry(structure, tol = 0.2, tolMax = LADDER_TOL_MAX) {
   }
   // Detected in the ladder's own pass (pairing and near-duplicate radii of `tolMax`),
   // then walked to tol: the headline is then exactly the ladder's group at tol.
-  const sg = spaceGroupAtTolerance(A, basis, tol, loosest, N, allow);   // closed within its residuals, or 'undetermined'
+  const sg = spaceGroupAtTolerance(A, basis, tol, loosest, N, allow);   // an exact group, or 'undetermined'
   // No operation at all (a broken lattice): no orbits either — not one orbit per site.
   const found = sg.ops.length ? siteOrbits(A, basis, sg.ops, tol, sg.allow) : [];
   const positions = lettersInSetting(sg, found, basis, A, tol);

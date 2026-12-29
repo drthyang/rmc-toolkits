@@ -13,8 +13,8 @@
 
 import { describe, it, expect } from 'vitest';
 
-import { describeSymmetry, toleranceLadder, MAX_SYMMETRY_OPS } from '../symmetryModel.js';
-import { operationEstimate } from '../symmetry.js';
+import { describeSymmetry, toleranceLadder } from '../symmetryModel.js';
+import { MAX_SYMMETRY_OPS, operationEstimate } from '../symmetry.js';
 import { STRUCTURES, redescribe, withNoise } from './fixtures/symmetryStructures.js';
 
 const box = ({ A, basis }) => ({ latticeVectors: A, supercell: [1, 1, 1], basis });

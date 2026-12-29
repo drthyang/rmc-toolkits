@@ -10,7 +10,7 @@
 // idealized values of a structure type: a free coordinate keeps its measured value, and only
 // what the group fixes (a special position, the site-symmetry form of U) is exact.
 //
-//   1. Exact operations (exactGroup). The finder's translations are least-squares estimates
+//   1. Exact operations (symmetry.js exactGroup). The finder's translations are least-squares estimates
 //      (symmetry.js refineOperation), so the product of two operations matches a third only
 //      within the residual. Each product defines an integer 2-cocycle
 //      n(g,h) = round(t_g + R_g·t_h − t_gh); s_g = (1/|G|)·Σ_h n(g,h) solves
@@ -40,10 +40,10 @@
 //      the standard cell of the group (setting.Q from spaceGroupSymbol.js), the metric is
 //      averaged over the point group (Rᵀ·G·R), and each orbit is written once, at the image
 //      that fits its tabulated Wyckoff form when there is one.
-//   5. Refusals. A set of operations that is not a closed group is not exported (exactGroup),
-//      nor a file whose atoms per cell differ from the box's, element by element on every
-//      site (atomCountErrors): an average can put two close sites on one position, or
-//      spread one over several. Equal counts do not prove the structure right.
+//   5. Refusals. A set of operations that is not a closed group is not exported (exactGroup:
+//      a guard, the ladder's rungs pass it), nor a file whose atoms per cell differ from the
+//      box's, element by element on every site (atomCountErrors): an average can put two close
+//      sites on one position, or spread one over several. Equal counts do not prove it right.
 //
 // Fractional coordinates are COLUMN vectors, as in symmetry.js: x' = R·x + t; cell rows
 // A = [a, b, c] (Å). Covariances are fractional (cell fractions²) until the CIF's U_ij.
@@ -51,7 +51,7 @@
 import { byAbundance } from './siteLabel.js';
 import { analyseSymmetry } from './symmetryModel.js';
 import { applySetting, POINT_GROUP_SYSTEM } from './spaceGroupSymbol.js';
-import { inv3, isClosedSet } from './symmetry.js';
+import { exactGroup, inv3 } from './symmetry.js';
 import { wyckoffPositions, fitsForm } from './wyckoff.js';
 import { ORIGIN_CHOICE_2, itaGenerators, itaOperations } from './itaOperations.js';
 import { itaOriginShift } from './itaOrigin.js';
@@ -86,77 +86,6 @@ const cycDist = (A, u, v) => cartLength(A, [cyc(u[0] - v[0]), cyc(u[1] - v[1]), 
 
 /** Lattice rows of the cell with basis Q (columns, in the fractional basis of A). */
 export const cellRows = (A, Q) => [0, 1, 2].map((i) => [0, 1, 2].map((k) => Q[0][i] * A[0][k] + Q[1][i] * A[1][k] + Q[2][i] * A[2][k]));
-
-/* ── 1. exact operations ─────────────────────────────────────────────────── */
-
-// Two exact translations are the same within this (cell fractions): round-off only.
-const EXACT_EPS = 1e-6;
-
-/**
- * The exact space group nearest a detected one. `ops` is the detected set {R, t} in the
- * fractional basis of A (rows, Å), t the refined translations (any lift). The finder matches
- * products within the operations' residuals (symmetry.js productTable), so at a loose
- * tolerance its set need not be a group: that is checked here, on the exact operations.
- *
- * @returns {{ ops:{R,t}[], s:number[][], origin:number[], lifts:number[][], defect:number }|null}
- *   ops    — exact operations, same order (t unwrapped: s + (R − I)·origin)
- *   s      — the exact translations at the cocycle's own origin (denominators divide |G|)
- *   origin — o, the data's origin relative to s's
- *   lifts  — the detected translations the cocycle was computed from
- *   defect — the largest |t_g + R_g·t_h − t_gh − n(g,h)|, cell fractions: how far the
- *            detected set is from closing exactly
- * null when the set is not a group: a product's rotation is missing, the products miss by a
- * quarter of a cell or more, or the exact operations do not close or are not all distinct.
- */
-export function exactGroup(ops, A) {
-  const n = ops.length;
-  if (!n) return null;
-  const byR = new Map();
-  ops.forEach((o, k) => {
-    const key = rotKey(o.R);
-    if (!byR.has(key)) byR.set(key, []);
-    byR.get(key).push(k);
-  });
-  const s = ops.map(() => [0, 0, 0]);
-  let defect = 0;
-  for (let i = 0; i < n; i++) {
-    const a = ops[i];
-    for (let j = 0; j < n; j++) {
-      const b = ops[j];
-      const same = byR.get(rotKey(mul(a.R, b.R)));
-      if (!same) return null;
-      const c = add(mulV(a.R, b.t), a.t);
-      let k = same[0];
-      let best = Infinity;
-      for (const m of same) {
-        const d = cycDist(A, c, ops[m].t);
-        if (d < best) { best = d; k = m; }
-      }
-      for (let q = 0; q < 3; q++) {
-        const v = c[q] - ops[k].t[q];
-        const r = Math.round(v);
-        defect = Math.max(defect, Math.abs(v - r));
-        s[i][q] += r;
-      }
-    }
-  }
-  if (!(defect < 0.25)) return null;
-  for (const v of s) for (let q = 0; q < 3; q++) v[q] /= n;
-  const sum = [0, 0, 0];
-  ops.forEach((o, g) => { for (let q = 0; q < 3; q++) sum[q] += o.t[q] - s[g][q]; });
-  const origin = sum.map((v) => -v / n);
-  const exact = ops.map((o, g) => ({ R: o.R, t: add(s[g], sub(mulV(o.R, origin), origin)) }));
-  const distinct = [...byR.values()].every((same) => same.every((g, i) => same.slice(0, i)
-    .every((h) => exact[g].t.some((v, q) => Math.abs(cyc(v - exact[h].t[q])) > EXACT_EPS))));
-  if (!distinct || !isClosedSet(exact, EXACT_EPS)) return null;
-  return {
-    ops: exact,
-    s,
-    origin,
-    lifts: ops.map((o) => o.t.slice()),
-    defect,
-  };
-}
 
 /* ── 2. origin ───────────────────────────────────────────────────────────── */
 
