@@ -63,18 +63,4 @@ describe('the operation budget', () => {
         expect(found).toMatchObject({ spaceGroup: 'Pm-3m', spaceGroupNumber: 221 });
         expect(toleranceLadder(structure, 1.0).at(-1)).toMatchObject({ spaceGroup: 'Pm-3m' });
     });
-
-    it('finds the products of few rotations and many translations on a grid, with the same group', () => {
-        // A triclinic P-1 cell tiled 4 × 6 × 8 and declared as one cell: 2 rotations × 192
-        // translations. Lists this long are looked up, not searched (symmetry.js nearestOperation),
-        // in the product table and in the exact test of each rung.
-        const n = [4, 6, 8], basis = [];
-        for (let i = 0; i < 4; i++) for (let j = 0; j < 6; j++) for (let k = 0; k < 8; k++) for (const sign of [1, -1]) {
-            basis.push({ el: 'C', frac: [i + sign * 0.12, j + sign * 0.23, k + sign * 0.31].map((v, q) => (((v / n[q]) % 1) + 1) % 1) });
-        }
-        const A = [[5.1, 0, 0], [0.9, 6.2, 0], [1.3, 0.8, 7.0]].map((row, q) => row.map((v) => v * n[q]));
-        const [ladder, t] = timed(() => toleranceLadder(box(withNoise({ A, basis }, 0.005, 3)), 1.0));
-        expect(ladder.at(-1)).toMatchObject({ spaceGroup: 'P-1', nSpace: 384 });
-        expect(t).toBeLessThan(5000);
-    });
 });

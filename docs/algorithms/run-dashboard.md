@@ -3882,12 +3882,7 @@ when the Cartesian translation mismatch is at most $\varrho_a+\varrho_b+\varrho_
 operation maps every site to within its residual of a compatible site, so the product maps every
 site to within $\varrho_a+\varrho_b$, and two same-rotation operations sending a site to the same
 partner differ by at most the sum of all three. Translations of one rotation are at least $\tau$
-apart (Step 8 dedup), so the nearest one is the only candidate. The nearest one is found by
-`nearestOperation()`: a list of up to 27 translations is searched, a longer one (a supercell declared
-as one cell) is looked up on the cell list of Step 9 (`partnerIndex()`, with a radius of half the mean
-spacing of the longest list), which holds every operation within its radius, so none outside it is
-nearer than one found there; if none is that near, the list is searched after all. Ties go to the lowest
-index either way.
+apart (Step 8 dedup), so the nearest one (`nearestOperation()`) is the only candidate.
 
 **The walk** (`groupsByThreshold()`). The distinct residuals are visited tight → loose; at each
 threshold $r$ the newly admitted operations are offered, best residual first, to the current group
@@ -4016,15 +4011,11 @@ tolerance question and the CIF, and the card names no group whose file is refuse
 group". `positionOnlyGroup` (Step 12) is named on the same condition: positions alone are not said to
 fit a set that is not a group.
 
-Three limits. The rung before is not always the largest group that holds: the walk goes on from the
+Limits. The rung before is not always the largest group that holds: the walk goes on from the
 set that failed, and where both searches gave a group the larger was chosen before the test. After a
 set that failed, a later rung is compared in size with the last rung that passed, so in a box with
-mixed sites a group that the larger set used to hide can appear (3 new rungs in 400 such cells, all
-above 1.48 Å of a 1.5 Å ladder). A set of more than 384 operations (`MAX_SYMMETRY_OPS`, the page's
-budget) is reported untested, since the test is quadratic in the operations. The page declines a cell
-whose estimate is larger, and a group it names has no more operations than that estimate, so this is
-met through the library only (a noisy 3×3×3 CsCl cell, 1296 operations: 1.1 s, and 2.5 s if it were
-tested). `findSpaceGroupOps()` classifies the walk's last set without this test.
+mixed sites a group that the larger set used to hide can appear (3 new rungs in 400 such cells; the
+ones seen start within 0.06 Å of the limit). `findSpaceGroupOps()` classifies the walk's last set without this test.
 
 How often: one count over 300 random cells found a larger exact group than the rung in 13.
 And `positionOnlyGroup` is read at the picked tolerance, not for the step: within one step of the bar
@@ -4055,8 +4046,7 @@ $n_\mathrm{trans}$ = distinct pure translations, keyed on a $10^{-3}$ grid **aft
 is tested before, on the rung. A set that fails is labelled `not a group` with no number. A rung
 is an exact group, whose operations are its point group's times its pure translations, so the
 label is not expected on the card any more: the 800 random cells above show none at any of the four
-limits, where 149 rungs of the 1 Å ladders read it before. An untested set of more than 384
-operations can still carry it. Before
+limits, where 149 rungs of the 1 Å ladders read it before. Before
 0.6.0 it was reached through the Step 8 near-duplicates (a noisy $P4_322$ ladder ended in `not a
 group`), and until the exact test through sets closed within the residuals only: a 4-site
 noisy Pm structure read `not a group` (6–7 operations with two pure translations) at 0.90–0.98 Å in
@@ -4287,11 +4277,11 @@ ladder ≈ 0.1 s; 4000 sites ≈ 0.4 s + 0.2 s (before 0.6.0: 1.8 s + 5.3 s at 2
 The closure walk (Step 11) adds $O(n\cdot\text{generators})$ product look-ups per group growth for
 $n$ operations, plus the quadratic elimination only up to 256 operations; a $2\times2\times2$ supercell
 of rocksalt (1536 operations) with noise takes ≈ 0.8 s per pass. The exact test of a rung (Step 11)
-visits every pair of its operations, up to 384 of them. Measured (Node, median, before → with the
+visits every pair of its operations. Measured (Node, median, before → with the
 test): the Demo's bar (96 operations) 35 → 37.5 ms; an F-centred cubic cell (192) 42 → 58 ms; a
 2×2×2 primitive cubic supercell declared as one cell (384: 48 rotations × 8 translations) 49 → 108 ms;
-a triclinic cell tiled 4×6×8 (384: 2 rotations × 192 translations) 455 → 370 ms, faster because the
-product table finds its nearest translation by the same lookup. The headline costs the same again.
+a triclinic cell tiled 4×6×8 and declared as one cell (384: 2 rotations × 192 translations)
+0.5 → 1.2 s. The headline costs the same again.
 
 Because all of it is synchronous on the main thread, `symmetryModel.js` refuses a basis of more than
 **`MAX_SYMMETRY_SITES` = 2000** sites: `describeSymmetry` returns
@@ -4361,7 +4351,8 @@ nearest translation through $A$), the products define an integer 2-cocycle and i
 $$n(g,h) = \operatorname{round}\!\big(\mathbf t_g + R_g\mathbf t_h - \mathbf t_{gh}\big),\qquad
 \mathbf s_g = \frac1{|G|}\sum_h n(g,h).$$
 
-$\mathbf s$ satisfies $\mathbf s_g + R_g\mathbf s_h - \mathbf s_{gh} = n(g,h)$ **exactly**: it is an exact
+$\mathbf s$ satisfies $\mathbf s_g + R_g\mathbf s_h - \mathbf s_{gh} = n(g,h)$ **exactly** when the products $gh$ are those of a group (which is
+tested below): it is an exact
 group modulo the lattice, with denominators that divide $|G|$. The detected translations differ from it by
 a coboundary plus noise, $\mathbf t_g - \mathbf s_g \approx (R_g - I)\,\mathbf o$, and summing over the
 group gives $\mathbf o = -\frac1{|G|}\sum_g(\mathbf t_g - \mathbf s_g)$ (the fixed-subspace part of the
@@ -4380,7 +4371,7 @@ $|G|(\mathbf s_g + R_g\mathbf s_h) \equiv |G|\,\mathbf s_m$ for a member $m$ of 
 $|G|$ (a set of codes for each rotation, one look-up for each pair). The walk of Step 11 matches products within the residuals
 only, so each rung is put to this same test before the card names it (`exactGroup` is in
 `symmetry.js` for that; Step 11, "What closed means here"). The export keeps its own refusal ("do
-not form a closed group") as a guard; an untested set of more than 384 operations can still meet it.
+not form a closed group") as a guard.
 
 **Where the elements end up.** Step 9 fits each translation by least squares over **all** sites, each
 reference site counting once. A distortion carried by a few sites therefore pulls the symmetry
@@ -4593,7 +4584,7 @@ Problems row, including the refusal of a file that would lose atoms.
 | widest-brick width | `ModelSummary.jsx` `brickWidth()` | `34 %` | — | remaining `66 %` split evenly |
 | search space | `latticePointOps()` | $3^9=19\,683$ | — | 6960 have $\lvert\det R\rvert=1$ |
 | `MAX_SYMMETRY_SITES` | `symmetryModel.js` | `2000` | sites | larger bases are not analysed (`skipped: true`), and the ladder is empty |
-| `MAX_SYMMETRY_OPS` | `symmetry.js` | `384` | operations | also the largest rung put to the exact test of Step 11 (quadratic). Lattice rotations × pure translations (`operationEstimate`, at $\max(\tau, \texttt{tolMax})$) above which a structure is not analysed (`skipped: true`) and the ladder is empty; with mixed sites, only if all three pairing rules of Step 11 are above it at $\min(\max(\tau,\texttt{tolMax}), 1.0)$ |
+| `MAX_SYMMETRY_OPS` | `symmetry.js` | `384` | operations | Lattice rotations × pure translations (`operationEstimate`, at $\max(\tau, \texttt{tolMax})$) above which a structure is not analysed (`skipped: true`) and the ladder is empty; with mixed sites, only if all three pairing rules of Step 11 are above it at $\min(\max(\tau,\texttt{tolMax}), 1.0)$ |
 | `MAX_SYMMETRY_WORK` | `symmetryModel.js` | `1e7` | site pairs | at a `tolMax` other than 1.0, the site pairs a search may compare (lattice rotations × those of the pure translations); above it the structure is not analysed and the reason asks for a smaller *Max. tolerance* |
 | `ALPHA` | `siteFillings.js` | `0.0026997960632602` | probability | divided among multi-site orbits with two or more kinds; in the second search, among all pairs of sites |
 | `EXACT_ATOMS` | `siteFillingChance.js` | `100` | atoms | a kind with at most this many atoms can be summed exactly (Step 11) |
@@ -4641,8 +4632,7 @@ Problems row, including the refusal of a file that would lose atoms.
   $\tau$, and the default 0.2 Å is a UI convenience, not a physical constant.
 - **The acceptance test is a covering test, not a bijection.** Distinct sites may map onto the same
   partner without being rejected. There is no check that an accepted operation permutes the basis.
-- **Maximality is heuristic.** A rung is an exact group (Step 11; up to 384 operations, more are not
-  tested), but not always the largest one among the candidates. The largest closed set at a threshold is found greedily (growth, plus
+- **Maximality is heuristic.** A rung is an exact group (Step 11), but not always the largest one among the candidates. The largest closed set at a threshold is found greedily (growth, plus
   elimination for up to 256 operations), not by enumerating subgroups, and where that set is not a
   group the rung before stays although a larger group may hold: at loose tolerances in a small
   cell the ladder can stop early.

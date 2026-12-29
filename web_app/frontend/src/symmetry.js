@@ -409,30 +409,12 @@ function byRotation(ops) {
   return byR;
 }
 
-/**
- * nearest(same, t): of the operations `same` (indices, one rotation), the one whose translation
- * is nearest t, and its distance (Å); ties go to the lowest index. A list longer than the 27
- * bins a lookup visits is looked up on partnerIndex's grid: it holds every operation within
- * `radius` of t, so none outside it is nearer than one found there. Else the list is searched.
- */
-function nearestOperation(ops, A, byR) {
-  let grid = null;
-  const build = () => {
-    const sites = ops.map((o, k) => ({ el: rotKey(o.R), frac: o.t, k }));
-    const radius = Math.cbrt(Math.abs(det3(A)) / Math.max(...[...byR.values()].map(same => same.length))) / 2;
-    return { sites, radius, index: partnerIndex(sites, A, radius) };
-  };
-  return (same, t) => {
-    let best = -1, d = Infinity;
-    const take = (k) => { const dk = cartDist(t, ops[k].t, A); if (dk < d || (dk === d && k < best)) { d = dk; best = k; } };
-    if (same.length > 27) {
-      grid ??= build();
-      for (const site of grid.index.near(grid.sites[same[0]], t)) take(site.k);
-      if (d <= grid.radius) return { best, d };
-    }
-    for (const k of same) take(k);
-    return { best, d };
-  };
+// Of the operations `same` (indices, one rotation), the one whose translation is nearest t, and
+// its distance (Å); ties go to the first.
+function nearestOperation(ops, A, same, t) {
+  let best = -1, d = Infinity;
+  for (const k of same) { const dk = cartDist(t, ops[k].t, A); if (dk < d) { d = dk; best = k; } }
+  return { best, d };
 }
 
 /** {Ra|ta}·{Rb|tb} = {Ra·Rb | Ra·tb + ta}, translation reduced mod 1. */
@@ -448,9 +430,7 @@ const PRODUCT_SLACK = 1e-5;
 const ELIMINATION_MAX_OPS = 256;
 /**
  * Most candidate operations (lattice rotations × pure translations, operationEstimate) the
- * page analyses (symmetryModel.js), and the largest set put to the exact test, which is
- * quadratic in them: a larger one is reported untested. A correctly declared cell has at
- * most 48 × 4 = 192; this allows twice that (a 2×2×2 supercell of a primitive cubic cell).
+ * page analyses (symmetryModel.js). A correctly declared cell has at most 48 × 4 = 192; this allows twice that (a 2×2×2 supercell of a primitive cubic cell).
  * A crystalline box declared as a 1×1×1 supercell has one pure translation per repeat unit,
  * and the candidates then grow with the square of the box: a 4×4×4 rocksalt box (12 288)
  * took seconds, a noisy 3×3×3 one (5184) minutes, on the main thread.
@@ -473,14 +453,13 @@ const opKey = (o) => `${rotKey(o.R)}|${o.t.map(v => Math.round(wrap01(v) * 1e4) 
 function productTable(ops, A) {
   const n = ops.length;
   const byR = byRotation(ops);
-  const nearest = nearestOperation(ops, A, byR);
   const memo = new Map();
   const product = (i, j) => {
     const code = i * n + j;
     const hit = memo.get(code);
     if (hit !== undefined) return hit;
     const p = composeOps(ops[i], ops[j]);
-    const { best, d: bestD } = nearest(byR.get(rotKey(p.R)) || [], p.t);
+    const { best, d: bestD } = nearestOperation(ops, A, byR.get(rotKey(p.R)) || [], p.t);
     const out = best >= 0 && bestD <= ops[i].residual + ops[j].residual + ops[best].residual + PRODUCT_SLACK ? best : -1;
     memo.set(code, out);
     return out;
@@ -682,7 +661,6 @@ export function exactGroup(ops, A) {
   const n = ops.length;
   if (!n) return null;
   const byR = byRotation(ops);
-  const nearest = nearestOperation(ops, A, byR);
   const s = ops.map(() => [0, 0, 0]);
   const classes = [];                      // [left, right, the rotation of their products]
   let defect = 0;
@@ -694,7 +672,7 @@ export function exactGroup(ops, A) {
       classes.push([left, right, key]);
       for (const i of left) for (const j of right) {
         const c = applyR(ops[i].R, ops[j].t).map((v, q) => v + ops[i].t[q]);
-        const k = nearest(same, c).best;
+        const k = nearestOperation(ops, A, same, c).best;
         for (let q = 0; q < 3; q++) {
           const v = c[q] - ops[k].t[q];
           const r = Math.round(v);
@@ -778,8 +756,8 @@ function isValidGroup(cls) {
 }
 
 // One search with one pairing rule: its operations, its walk up to `limit`, and per set the
-// orbits, the subgroup that passes the filling rule and whether it is exactly a group (one of
-// more than MAX_SYMMETRY_OPS operations counts as one). Every rung shares one product table.
+// orbits, the subgroup that passes the filling rule and whether it is exactly a group. Every
+// rung shares one product table.
 function search(A, basis, limit, pass, latticeTol, N, allow) {
   const { ops } = detectOperations(A, basis, pass, latticeTol, undefined, undefined, allow);
   const table = productTable(ops, A);
@@ -796,7 +774,7 @@ function search(A, basis, limit, pass, latticeTol, N, allow) {
     ops, walk, allow,
     orbits: members => orbitIndices(basis.length, members, images),
     judge: once(members => fillingSubgroup(members, options)),
-    exact: once(members => members.length > MAX_SYMMETRY_OPS || !!exactGroup(members.map(k => ops[k]), A)),
+    exact: once(members => !!exactGroup(members.map(k => ops[k]), A)),
   };
 }
 

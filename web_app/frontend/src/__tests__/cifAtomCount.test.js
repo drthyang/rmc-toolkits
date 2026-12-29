@@ -72,7 +72,7 @@ function expectSameAtoms(structure, text) {
     const volume = Math.abs(L[0][0] * (L[1][1] * L[2][2] - L[1][2] * L[2][1]) - L[0][1] * (L[1][0] * L[2][2] - L[1][2] * L[2][0])
         + L[0][2] * (L[1][0] * L[2][1] - L[1][1] * L[2][0])) / cells;
     // The volume moves a little when the metric is averaged; the cell ratio is a simple number.
-    const box = boxAtoms(structure, Math.round((12 * file.volume) / volume) / 12);
+    const box = boxAtoms(structure, Math.round((24 * file.volume) / volume) / 24);
     expect(file.closed).toBe(true);
     expect(Object.keys(file.atoms).sort()).toEqual(Object.keys(box).sort());
     for (const el of Object.keys(box)) expect(file.atoms[el], el).toBeCloseTo(box[el], 2);
@@ -333,7 +333,7 @@ describe('operations that are not a group', () => {
     // the ladder, the tolerance its last group holds from, cells along each edge of the box].
     // The export keeps its own refusal ("do not form a closed group") as a guard. No row reaches
     // it: the export takes a structure and searches it itself, and that search now hands it
-    // only sets that passed (a cell over the page's budget of 384 operations is declined unsearched). What
+    // only sets that passed. What
     // exactGroup refuses is tested on sets, below and in averageStructure.test.js.
     const C = (...fracs) => fracs.map((frac) => ['C', frac, 8]);
     it.each([
@@ -349,6 +349,9 @@ describe('operations that are not a group', () => {
         // Kept: from 0.704 Å the positions close only roughly, but the Pmm2 that the fillings leave of them is exact.
         [[3.67, 4.87, 4.82], [['C', [0, 0, 0], { C: 20, N: 7 }], ['N', [0.5, 0.94, 0.07], { C: 7, N: 20 }],
             ['N', [0.64, 0.11, 0.51], { C: 13, N: 14 }]], 1, ['P1', 'Pm', 'Pmm2'], 0.704, 3],
+        // More operations than the estimate the page goes by (384): 576 from 0.724 Å, "not a group".
+        [[9, 9, 9], C(...[[0, 0, 0], [0.72, 0.95, 0.15]].flatMap((p) => [0, 1, 2, 3, 4, 5, 6, 7]
+            .map((c) => p.map((v, q) => (v + ((c >> q) & 1)) / 2)))), 1, ['P-1', 'P2/m', 'Cmmm'], 0.471],
     ])('a rung is a group whose CIF closes: %#', (cell, sites, tolMax, groups, lastFrom, n = 2) => {
         const structure = boxOf(cell, sites, n);
         const ladder = toleranceLadder(structure, tolMax);
