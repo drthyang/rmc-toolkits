@@ -226,7 +226,7 @@ const Dashboard = ({
     const tellApp = useCallback((path) => {
         if (!isNewest(directory || '.', filesRef.current)) return undefined;
         const isNew = onServerRead?.(directory, filesRef.current, path);
-        if (isNew) epochRef.current += 1;
+        if (isNew === true) epochRef.current += 1;
         return isNew;
     }, [directory, onServerRead]);
 

@@ -276,6 +276,44 @@ describe('App: an analysis request that failed on a server folder', () => {
         expect(asked('structure')).toBe(listed ? 2 : 1); // Atomic Density and any existing Dashboard model.
     });
 
+    it.each([
+        ['Atomic Density', 'structure'], ['PCA Ellipsoid', 'pca/sites'],
+        ['Displacement Directions', 'pca/sites'], ['Bond Geometry', 'pca/sites'],
+    ])('%s keeps the notice when a save lands while a Load lists the folder', async (page, kind) => {
+        const [answer, listing] = [Promise.withResolvers(), Promise.withResolvers()];
+        server.hold = (one) => one === kind && answer.promise;
+        await open(page);
+        server.hold = (one) => one === 'files' && listing.promise;
+        await load();
+        server.files.data = folder('data', 2);
+        await act(async () => answer.resolve());
+        server.files.data = folder('data');
+        await act(async () => listing.resolve());
+        server.hold = null;
+        expect(drawn(kind)).toEqual([]);
+        expect(reload()).toBeDefined();
+        server.files.data = folder('data', 2);
+        await click(reload());
+        expect(drawn(kind)).toEqual(['data2']);
+        expect(reload()).toBeUndefined();
+    });
+
+    it('loads the new save when Load is clicked again during the retry of a refused listing', async () => {
+        failing('files', 403);
+        await loadFolder('b');
+        await open('Atomic Density');
+        server.files.b = folder('b', 2);
+        await open('PCA Ellipsoid');
+        const retry = Promise.withResolvers();
+        let listings = 0;
+        server.hold = (kind) => kind === 'files' && (listings += 1) === 2 && retry.promise;
+        await click(reload());
+        await load();
+        await act(async () => retry.resolve());
+        expect(drawn('pca/sites')).toEqual(['b2']);
+        expect(reload()).toBeUndefined();
+    });
+
     it('warns when Bond Geometry withholds the model after a refused listing', async () => {
         failing('files', 403);
         await loadFolder('b');
