@@ -427,7 +427,8 @@ one; then the block names it (`ladder_max_tolerance_A`).
   3, 3m, 6, 6mm). The demo: `-43m: cubic; no inversion centre; achiral (not a Sohncke group);
   non-polar`.
 - `ladder` — a list of rungs `{sg, pg, holds_A: [from, to], n_ops}`: the space group (and its point group) the average sites
-  satisfy over each Cartesian tolerance interval in Å. **Emitted only when the ladder has more than one
+  satisfy over each Cartesian tolerance interval in Å, each an exact group, tested as its CIF is
+  (run-dashboard.md, Part B Step 11), so the tolerance question offers no group whose file is refused as not closed. **Emitted only when the ladder has more than one
   rung** (`symmetry.ladder.length > 1`); a structure whose ladder collapses to a single rung gets no
   `ladder` key at all, and nothing records that it was suppressed rather than not computed.
 - `noise_floor_A` (2 s.f.) and `noise_floor_note` — present when the basis carries counts and

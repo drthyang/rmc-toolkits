@@ -3,9 +3,19 @@
 
 import { expect, it } from 'vitest';
 import { analyseSymmetry, conventionalCell, toleranceLadder } from '../symmetryModel.js';
-import { isClosedSet, siteOrbits } from '../symmetry.js';
+import { siteOrbits } from '../symmetry.js';
 import { brickCif } from '../symmetryCif.js';
 import { bcc, fillingBox } from './fixtures/fillingBox.js';
+
+// Every product of two operations is one of them, modulo lattice translations (the test's own check).
+const isClosedSet = (ops, eps) => {
+    const keys = ops.map(o => String(o.R));
+    return ops.every(a => ops.every((b) => {
+        const key = String(a.R.map(row => [0, 1, 2].map(j => row[0] * b.R[0][j] + row[1] * b.R[1][j] + row[2] * b.R[2][j])));
+        const t = a.R.map((row, i) => row[0] * b.t[0] + row[1] * b.t[1] + row[2] * b.t[2] + a.t[i]);
+        return ops.some((c, k) => keys[k] === key && c.t.every((v, i) => Math.abs(v - t[i] - Math.round(v - t[i])) <= eps));
+    }));
+};
 
 const fcc = [bcc[0], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5]];
 const salt = [...fcc, ...fcc.map(p => p.map(v => 0.5 - v))];
