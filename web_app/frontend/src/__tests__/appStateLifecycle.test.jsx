@@ -14,7 +14,10 @@
 //   - the Detected SG pick (SymTolContext, which the card and the Copilot's
 //     context both read): kept across a Live Data save and a Load of the same
 //     run, back at the card's default (DEFAULT_VIEW.toleranceA) when another
-//     run opens, even one that was open before.
+//     run opens, even one that was open before. The card's cell repeats live
+//     there too: while one is set App tells the Dashboard to read every atom
+//     of its model and hands the Copilot the repeats. App reads no model and
+//     makes no fold of its own, so none can belong to another file.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act } from 'react';
@@ -28,6 +31,9 @@ const state = vi.hoisted(() => ({
     copilot: null,
     copilotView: null,
     symTol: null,
+    // What App hands on of the cell repeats: to the Copilot's run, and to the Dashboard (`everyAtom`).
+    copilotCells: null,
+    everyAtom: null,
 }));
 
 vi.mock('axios', () => ({
@@ -74,8 +80,9 @@ vi.mock('../components/Dashboard', async () => {
     const { useContext } = await import('react');
     const { SymTolContext } = await import('../symTolContext');
     return {
-        default: function TolerancePage() {
+        default: function TolerancePage({ everyAtom }) {
             state.symTol = useContext(SymTolContext);
+            state.everyAtom = everyAtom;
             return null;
         },
     };
@@ -93,13 +100,15 @@ vi.mock('../llm', () => ({
 }));
 // The Copilot's run module: what the context is built from (its view).
 vi.mock('../useCopilotRun', () => ({
-    default: ({ view }) => {
+    default: ({ view, foldCells }) => {
         state.copilotView = view;
+        state.copilotCells = foldCells;
         return { props: { plotFiles: [], rValueFile: null, symmetry: null }, tools: [] };
     },
 }));
 
 const { default: App } = await import('../App');
+const { default: axios } = await import('axios');
 const { WATCH_INTERVAL_MS } = await import('../browserData');
 const { DEFAULT_VIEW } = await import('../copilotRun');
 
@@ -151,6 +160,13 @@ describe('App state lifecycle', () => {
         expect(state.copilotView.toleranceA).toBe(state.symTol[0]);
         return state.symTol[0];
     };
+    // The cell repeats: set as the card sets them; as the card, the Copilot and the Dashboard have them, the members
+    // of the shared state, and how often App itself has asked for a model.
+    const repeat = async (cells) => {
+        await act(async () => { state.symTol[5](cells); });
+    };
+    const repeats = () => [state.symTol[4], state.copilotCells, state.everyAtom, state.symTol.length,
+        axios.get.mock.calls.filter(([url]) => url.endsWith('/api/structure')).length];
     const openFolder = async (path) => {
         const input = container.querySelector('#data-path');
         await act(async () => {
@@ -171,6 +187,10 @@ describe('App state lifecycle', () => {
             expect(tolerance()).toBe(DEFAULT_VIEW.toleranceA);
             await pick(0.05);
             expect(tolerance()).toBe(0.05);
+            // The cell repeats: the Dashboard reads every atom and the Copilot folds by them; App reads and folds nothing.
+            expect(repeats()).toEqual([[1, 1, 1], [1, 1, 1], false, 6, 0]);
+            await repeat([2, 2, 1]);
+            expect(repeats()).toEqual([[2, 2, 1], [2, 2, 1], true, 6, 0]);
 
             // RMCProfile saves a new configuration.
             state.files = listing({ modified: 200, size: 5100 }, { modified: 100, size: 10 });
@@ -178,6 +198,9 @@ describe('App state lifecycle', () => {
             expect(state.copilot.runKey).toBe(runKey);
             expect(state.copilot.configKey).not.toBe(configKey);
             expect(tolerance()).toBe(0.05);
+            expect(repeats()).toEqual([[2, 2, 1], [2, 2, 1], true, 6, 0]);
+            await repeat([1, 1, 1]);
+            expect(repeats()).toEqual([[1, 1, 1], [1, 1, 1], false, 6, 0]);
 
             // Only the .log changed: the same configuration.
             const saved = state.copilot.configKey;
@@ -205,11 +228,13 @@ describe('App state lifecycle', () => {
             await act(async () => { root.render(<App />); });
             await poll();
             await pick(0.05);
+            await repeat([2, 2, 2]);
             const first = state.copilot.runKey;
 
             await openFolder('other');
             expect(state.copilot.runKey).not.toBe(first);
             expect(tolerance()).toBe(DEFAULT_VIEW.toleranceA);
+            expect(repeats().slice(0, 3)).toEqual([[1, 1, 1], [1, 1, 1], false]);
 
             await pick(0.4);
             await openFolder('data');

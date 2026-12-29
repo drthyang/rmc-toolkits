@@ -78,6 +78,7 @@ vi.mock('../browserData', async (importOriginal) => ({
 vi.mock('../llm', async (importOriginal) => ({ ...(await importOriginal()), WatchdogBadge: () => null }));
 
 const { default: Dashboard } = await import('../components/Dashboard');
+const { default: axios } = await import('axios');
 const {
     CHI_HISTORY_Y_LABEL, chiHistoryLabels, combineChiTerms, detectPlotKind, plotDataFromText, structureFromRmc6f, WATCH_INTERVAL_MS
 } = await import('../browserData');
@@ -372,6 +373,47 @@ describe('Flask mode: the Copilot gets the run a picked folder gives it', () => 
         await flush();
         expect(container.querySelector('[data-copilot-card="chi2-history"] .interactive-plot svg')).not.toBeNull();
         expect(LOGS.map(callsFor)).toEqual([1, 0, 0]);
+
+        // A cell repeat set on the Detected SG card (`everyAtom`): the model alone is asked for again, with every
+        // atom (no maxPoints); back at 1 × 1 × 1, with the sample.
+        const modelCalls = () => axios.get.mock.calls.filter(([url]) => url.endsWith('/api/structure')).map(([, { params }]) => params.maxPoints);
+        const before = modelCalls().length;
+        expect(modelCalls().at(-1)).toBe(100);
+        await render({ everyAtom: true });
+        await render({ everyAtom: false });
+        expect(modelCalls().slice(before)).toEqual([undefined, 100]);
+        expect([...plotFileNames.map(callsFor), ...LOGS.map(callsFor)]).toEqual([...plotFileNames.map(() => 1), 1, 0, 0]);
+    });
+
+    const fail = () => { state.structures[SERVER_DIR] = null; };
+    const short = () => { state.structures[SERVER_DIR] = { ...serverStructure(SERVER_DIR), parseReport: { declaredAtoms: 1e6, parsedAtoms: 9 } }; };
+    it.each([
+        ['fails', fail, null],
+        ['fails, and a log has grown by the next Load', fail, 'log'],
+        ['comes back short', short, null],
+        ['comes back short, and the next Load\'s read fails', short, 'fail']
+    ])('a cell repeat set, and the read of every atom %s: the model stays with its cards, marked, and a Load asks again', async (name, spoil, then) => {
+        await render();
+        await until(() => published?.structure, 'the model');
+        const sample = published.structure;
+        const asked = () => axios.get.mock.calls.filter(([url]) => url.endsWith('/api/structure')).length;
+        spoil();
+        await render({ everyAtom: true });
+        const marked = () => [container.querySelector('[data-copilot-card="detected-sg"]') !== null, container.textContent.includes('previous read')];
+        expect([published.structure === sample, marked()]).toEqual([true, [true, true]]);
+        let load = 1;
+        if (then === 'fail') {
+            fail();
+            await render({ everyAtom: true, loadRequest: load++ });
+            expect([published.structure === sample, marked()]).toEqual([true, [true, true]]);
+        }
+        // A Load of the same folder, no new save in it: the model is asked for again, and now it comes whole.
+        serveFolder();
+        if (then === 'log') state.listings[SERVER_DIR] = listing(SERVER_DIR, { [LOGS[2]]: TIME / 1000 + 60 });
+        const before = asked();
+        await render({ everyAtom: true, loadRequest: load });
+        expect(asked() - before).toBe(1);
+        expect([published.structure === sample, marked()]).toEqual([false, [true, false]]);
     });
 
     it('Live Data: only the files whose version moved are asked again', async () => {

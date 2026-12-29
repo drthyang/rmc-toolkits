@@ -39,7 +39,7 @@
 // window meets a shell), the rule compute_bond_angles refuses on (approved by
 // the user, 2026-10-19).
 
-import { NOISE_FLOOR_MARGIN } from '../context/runContext';
+import { NOISE_FLOOR_MARGIN, symmetrySites } from '../context/runContext';
 import { CN_MATCH_TOLERANCE, cnMatches, shellCatalogue, windowCut } from '../context/shells';
 
 const roundTo = (value, digits = 2) => (Number.isFinite(value) ? Number(value.toFixed(digits)) + 0 : null);
@@ -261,11 +261,12 @@ const windowQuestion = (intent, catalog) => {
 const directionQuestion = (intent, run) => {
     const [element] = intent.elements;
     const orbits = (run.symmetry?.orbits || []).filter((orbit) => orbit.element === element);
-    const sites = (run.structure?.basis || []).filter((site) => site.el === element);
+    const basis = symmetrySites(run.structure, run.symmetry) || [];
+    const sites = basis.filter((site) => site.el === element);
     if (sites.length < 2 || !orbits.length) return null;
     const anisotropic = orbits.filter((orbit) => !CUBIC_SITE.has(String(orbit.site || '').replace(/\./g, '')));
     if (!anisotropic.length) return null;
-    const representative = (orbit) => run.structure.basis[orbit.members?.[0]]?.referenceNumber ?? null;
+    const representative = (orbit) => basis[orbit.members?.[0]]?.referenceNumber ?? null;
     const choices = orbits.slice(0, MAX_OPTIONS - 1).map((orbit, index) => {
         const ref = representative(orbit);
         const name = `${orbit.wyckoffMultiplicity ?? orbit.size}${orbit.wyckoff || ''}`;

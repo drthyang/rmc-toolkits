@@ -398,6 +398,24 @@ one; then the block names it (`ladder_max_tolerance_A`).
   `symmetry.spaceGroupNumber` is truthy, so a bare symbol such as `"F-43m"` is possible.
 - `point_group`; `n_ops` (order of the space group).
 - `tolerance_A` (2 s.f., Å; 3 when the user set the limit) and `max_residual_A` (2 s.f., Å).
+- `folded_cell` — present only when the card's *Cell repeats* are not 1 × 1 × 1 and the cell was
+  folded (run-dashboard.md, Step 6b; the run folds the structure the Dashboard publishes by the card's repeats, `foldCells`, the fold the card shows). The whole block (group, ladder, sites, noise floor) is then about
+  the smaller cell, and each site's displacement is read from the folded sites, which the orbits index
+  (`symmetry.fold.basis`; `symmetrySites` in `runContext.js`, which the sites question of
+  `clarify.js` reads too). It holds `file_cell_divided_by` (the three repeats),
+  `atoms_past_halfway_share` (the share of atoms farther from their place than halfway to the next
+  place of their element, 2 s.f.), `sites_joined_up_to_A` (the greatest distance, Å, between average
+  positions that were laid together as one place however far apart; 0 where none were) and a `note` saying that every
+  atom was laid on the nearest place of its element, that a pattern between the parts counts as
+  displacement or as a mixed or partly empty site, that from a share of 0.01 on places, counts and U
+  are less certain, that average positions as far apart as `sites_joined_up_to_A` were laid
+  together as one place, and that the other blocks and every tool, `detect_symmetry` and
+  `measure_symmetry_lowering` included, use the file's cell. While the page still holds a sample of
+  the atoms, or where the cell cannot be folded, the block is the "not analysed" one, and its `note`
+  says that the cell is not divided and why.
+  A place's site number (the sites question's `site_ref`) is the file's site that most of the place's
+  atoms of its main element come from: a site that holds the element, also where every site of the
+  place holds mostly another one.
 - `note` — present only for a structure the finder did **not analyse** (over the 2000-site cap or
   the 384-operation budget): the finder's `reason`, so the model reads why instead of a bare
   "not analysed". Since 0.6.0 `space_group` carries no `(No. N)` when the card shows a crystal class

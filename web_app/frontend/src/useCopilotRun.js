@@ -27,6 +27,7 @@ import { isStaticMode, parseRunSettings } from './browserData';
 import { requestAnalysis } from './useSiteCloud';
 import { ripplesSource } from './ripplesRun';
 import { flaskRipplesSource } from './ripplesFlask';
+import { foldStructure, NO_FOLD } from './cellFold';
 import {
     assembleCopilotRun, DEFAULT_VIEW, normalizeView, runElements, runEngineTools, runLadder, runPlotFiles,
     runRValueFile, runSymmetry
@@ -119,9 +120,9 @@ const useRunSettings = ({ localRun, enabled }) => {
  * goes whole to CopilotChat. `directory` and `localRun` are App's open run,
  * `dashboard` what the Dashboard publishes (or null), `view` the state on
  * screen ({ toleranceA, toleranceMaxA, pcaSites, liveData }; hiddenPlots come from the
- * Dashboard), `enabled` whether the Copilot has been opened.
+ * Dashboard), `foldCells` the Detected SG card's cell repeats (cellFold.js), `enabled` whether the Copilot has been opened.
  */
-export default function useCopilotRun({ directory, localRun, dashboard = null, view = DEFAULT_VIEW, enabled = false }) {
+export default function useCopilotRun({ directory, localRun, dashboard = null, view = DEFAULT_VIEW, foldCells = NO_FOLD, enabled = false }) {
     const engine = useRunEngine({ directory, localRun });
     const settings = useRunSettings({ localRun, enabled });
     // check_ripples' source: a browser-loaded run's own files (every picked
@@ -150,13 +151,14 @@ export default function useCopilotRun({ directory, localRun, dashboard = null, v
     );
     const plotFiles = useMemo(() => runPlotFiles(files, structurePath), [files, structurePath]);
     const rValueFile = useMemo(() => runRValueFile(plotFiles, hiddenPlots, structurePath), [plotFiles, hiddenPlots, structurePath]);
+    const analysed = useMemo(() => foldStructure(structure, foldCells), [structure, foldCells]);
     const ladderList = useMemo(
-        () => runLadder(structure, normalized.ladder, normalized.toleranceMaxA),
-        [structure, normalized.ladder, normalized.toleranceMaxA]
+        () => runLadder(analysed, normalized.ladder, normalized.toleranceMaxA),
+        [analysed, normalized.ladder, normalized.toleranceMaxA]
     );
     const symmetry = useMemo(
-        () => runSymmetry(structure, normalized.toleranceA, ladderList, normalized.toleranceMaxA),
-        [structure, normalized.toleranceA, ladderList, normalized.toleranceMaxA]
+        () => runSymmetry(analysed, normalized.toleranceA, ladderList, normalized.toleranceMaxA),
+        [analysed, normalized.toleranceA, ladderList, normalized.toleranceMaxA]
     );
     const elements = useMemo(() => runElements(structure), [structure]);
     const runSettings = published ? settings : null;
