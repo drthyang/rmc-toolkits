@@ -120,12 +120,11 @@ export const runLadder = (structure, ladder, toleranceMaxA) => (
  * is the 'not analysed' one the browser shows for the same files.
  */
 export const runSymmetry = (structure, toleranceA, ladder, toleranceMaxA) => {
-    if (!structure?.basis?.length && !structure?.basisOmitted && !structure?.fold) return null;
     const detected = describeSymmetry(structure, toleranceA, toleranceMaxA);
     // The limit is named only where the user set another one.
     const limit = toleranceMaxA === LADDER_TOL_MAX ? {} : { toleranceMaxA };
     // Of a folded structure, the division, its share of far atoms and its sites: the orbits' `members` index them.
-    const fold = structure.fold && !structure.fold.refused && { fold: { ...structure.fold, basis: structure.basis } };
+    const fold = structure?.fold && !structure.fold.refused && { fold: { ...structure.fold, basis: structure.basis } };
     return detected ? { ...detected, toleranceA, ...limit, ladder, ...fold } : null;
 };
 
