@@ -23,7 +23,7 @@ const FAR_SHARE = 0.01;
 /** What the card says of a fold: of atoms that may be counted at the next place, and of sites laid together from afar. */
 export const foldNotes = (fold) => [
   fold?.farShare >= FAR_SHARE && `${(100 * fold.farShare).toFixed(1)} % of the atoms lie more than halfway to the next place of their element and may be counted there: places, counts and U are less certain.`,
-  fold?.joinedA > SAME_PLACE_A && `Sites up to ${fold.joinedA.toFixed(1)} Å apart were laid together as one place; the distance between them is in its U.`,
+  fold?.joinedA > SAME_PLACE_A && `Sites of the file up to ${fold.joinedA.toFixed(1)} Å apart were laid together as one place.`,
 ].filter(Boolean);
 
 const wrap = (x) => x - Math.floor(x);
@@ -66,7 +66,8 @@ export function foldStructure(model, cells = NO_FOLD) {
   // more than half of SAME_PLACE_A. So are two sites of one part near opposite faces of the cell; a tie about half a cell apart is not.
   const images = (p, q) => p.sites.every((s) => q.sites.every((t) => way(laid(s), laid(t)).length < apart(s.frac, t.frac).length - SAME_PLACE_A / 2));
   const few = (p) => p.sites.length < parts / 2;
-  // Images are joined closest first by two rules in turn, a place taking at most one site for each part: those within
+  // Images are joined closest first by two rules in turn, a place taking at most one site for each part and lying at the mean of its
+  // sites (else two sites that stray towards one another would join the places of all the others): those within
   // SAME_PLACE_A, whatever their elements; then, however far, a place with few sites and one of its element with at least half.
   for (const [reach, fits] of [
     [SAME_PLACE_A, () => true],
@@ -82,10 +83,12 @@ export function foldStructure(model, cells = NO_FOLD) {
     const now = (p) => (taken.has(p) ? now(taken.get(p)) : p);
     for (const pair of pairs.sort((x, y) => x.length - y.length)) {
       const [p, q] = [now(pair.p), now(pair.q)].sort((x, y) => y.sites.length - x.sites.length);
-      if (p === q || p.sites.length + q.sites.length > parts || !fits(p, q) || !images(p, q)) continue;
+      const between = way(q.frac, p.frac);
+      if (p === q || p.sites.length + q.sites.length > parts || !fits(p, q) || between.length >= reach || !images(p, q)) continue;
+      p.frac = p.frac.map((v, i) => v + (q.frac[i] - v - between.image[i]) * q.sites.length / (p.sites.length + q.sites.length));
       p.sites.push(...q.sites);
       q.elements.forEach((el) => p.elements.add(el));
-      if (reach === Infinity) p.joined = Math.max(p.joined, q.joined, pair.length);
+      if (reach === Infinity) p.joined = Math.max(p.joined, between.length);
       taken.set(q, p);
     }
     places = places.filter((p) => !taken.has(p));

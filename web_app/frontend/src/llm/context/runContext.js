@@ -185,7 +185,7 @@ const symmetryContext = (structure, symmetry) => {
             note: 'this block is about the file\'s cell divided by these numbers along a, b, c: every atom was laid on the nearest '
                 + 'place of its element, however far, so a pattern between the parts counts as displacement or as a mixed or partly '
                 + 'empty site. From a share of 0.01 on, places, counts and U are less certain. Sites as far apart as sites_joined_up_to_A (Å, 0: none) '
-                + 'were laid together as one place, with that distance in its U. The other blocks and every tool, detect_symmetry and measure_symmetry_lowering too, use the file\'s cell.'
+                + 'in the file were laid together as one place. The other blocks and every tool, detect_symmetry and measure_symmetry_lowering too, use the file\'s cell.'
         };
     }
     if (symmetry.positionOnlyGroup) block.position_only_group = symmetry.positionOnlyGroup;

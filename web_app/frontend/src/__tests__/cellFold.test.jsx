@@ -242,6 +242,12 @@ describe('which atoms are laid together (perovskite or rock salt, 2 × 2 × 2, 2
         expect(places(hydrogen).filter((place) => place === 'H 1')).toHaveLength(2);
     });
 
+    it('a site number for each atom: Li on two places 1.7 Å apart, half of the cells each, stays two places at 0.2 Å motion', () => {
+        const motif = [['Li', [0.2, 0.3, 0.4]], ['Li', [0.2 + 1.7 / 8, 0.3, 0.4]]];
+        const { file } = boxes(motif, cubic(8), [8, 4, 4], { M: 1, sd: 0.2, element: (el, m, part) => ((part * 7 + (part >> 3)) % 2 === m ? el : null) });
+        expect(foldStructure(file, [8, 4, 4]).basis.map((site) => site.count)).toEqual([64, 64]);
+    });
+
     it('very broad motion (0.5 Å each way): places take a little of each other, and the fold says how much', () => {
         const folded = fold(PEROVSKITE, 3.9, { M: 4, sd: 0.5 });
         expect(folded.basis).toHaveLength(5);
@@ -337,7 +343,7 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
     });
 
     const HALFWAY = /[23]\.\d % of the atoms lie more than halfway to the next place of their element and may be counted there: places, counts and U are less certain\./;
-    const JOINED = /Sites up to 1\.5 Å apart were laid together as one place; the distance between them is in its U\./;
+    const JOINED = /Sites of the file up to 1\.5 Å apart were laid together as one place\./;
     it.each([
         ['very broad motion', { M: 4, sd: 0.5 }, [true, false]],
         ['a site laid on its place from 1.5 Å away', { shift: (m, part) => (m === 1 && part === 3 ? [1.5, 0, 0] : [0, 0, 0]) }, [false, true]],

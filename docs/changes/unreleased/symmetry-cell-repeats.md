@@ -11,7 +11,7 @@
   and U are less certain (with a site number for each atom and strong motion a place can be split
   in two, and the group is then wrong as well). The nearest place is sought among the 27 images of
   the cell around the nearest one along each axis, which is right for the usual cells; in a very
-  oblique triclinic cell a far distance can come out a little long.
+  oblique cell (a monoclinic angle above about 115°, say) a far distance can come out too long.
 - Vacancies written with the site number of another part are put right by this: in the tests' 120
   invented boxes always, and in a wider check in 985 of 1 000, the other 15 with the card's note.
   Site numbers of two sites exchanged in part of the boxes are not: they give two partly empty
@@ -22,8 +22,8 @@
   another through the face; nor are two positions about half a small cell apart in the same part
   or in parts next to one another.
 - A site that sits off in fewer than half the parts is laid on its place in the others, and the
-  offset is then in that place's U. From 1 Å on the card says so: "Sites up to 1.5 Å apart were
-  laid together as one place; the distance between them is in its U." Along an axis that repeats,
+  offset is then in that place's U. From 1 Å on the card says so: "Sites of the file up to 1.5 Å
+  apart were laid together as one place." Along an axis that repeats,
   next to a part that has the place, this ends at about half the small cell (up to 1.6 Å in a
   3.9 Å cell; from 1.8 Å on the site stays a place of its own beside it). Along an axis that does
   not repeat, or where the neighbouring parts leave the place empty, the site is laid on it at any

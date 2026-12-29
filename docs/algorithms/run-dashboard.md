@@ -3504,8 +3504,10 @@ $N_i n_i$, and the basis is made again from the atoms, **atom by atom**:
       in one of eight parts of a 3.9 Å cell is therefore the same place as in the other seven, and
       its offset becomes displacement. The fold keeps the greatest distance over which this rule
       joined two sites (`fold.joinedA`, Å; 0 where it joined none), and above 1 Å the card says so:
-      *Sites up to 1.5 Å apart were laid together as one place; the distance between them is in
-      its U.* Two places that each have fewer than half their sites are never joined this way. The
+      *Sites of the file up to 1.5 Å apart were laid together as one place.* The distance is one
+      between the first places. It mostly ends in the place's $U$, but not where the atoms then go
+      elsewhere (vacancies that all carry another site's number: the note, and a small $U$).
+      Two places that each have fewer than half their sites are never joined this way. The
       rule comes last, so an atom of another element on a site meets that site's place (rule 1)
       before any far place of its own element.
 
@@ -3524,15 +3526,18 @@ $N_i n_i$, and the basis is made again from the atoms, **atom by atom**:
       2.0 Å).
 
    A pair is joined when its rule holds for the two places as the rule finds them and again for what
-   they have grown into when the pair's turn comes.
+   they have grown into when the pair's turn comes, with the distance then between their means. In
+   a file with a number for each atom two stray atoms of two places therefore do not join the places
+   (Li on two half-filled positions 1.7 Å apart, 50 invented boxes: all right at 0.15 Å motion, 48
+   at 0.20 Å).
 2. **The atoms.** Each atom goes to the nearest place where its element occurs, however far. The
    distance is the shortest among the **27 images** around the one nearest along each axis. (In a
    hexagonal or oblique cell the image nearest along each axis is not the nearest from about half
-   the cell's width on.) The 27 hold the nearest image in cubic to monoclinic, hexagonal and
-   rhombohedral cells and in triclinic cells with angles between 75° and 105° (no miss in 138 000
-   random pairs); in a more oblique triclinic cell a distance near half the cell's diagonal can
-   come out a few tenths of an Å too long (3 of 18 000 random pairs with angles between 60° and
-   120°, the worst by 0.25 Å). To keep this short an atom is first compared with
+   the cell's width on.) The 27 hold the nearest image in cubic to orthorhombic, hexagonal and
+   rhombohedral cells, in monoclinic cells up to about β = 115° and in triclinic cells with angles
+   between 75° and 105°, unless the edges differ very much. In a more oblique cell a distance near
+   half the cell's diagonal can come out too long, by up to 0.75 Å in 46 of 36 000 random pairs with
+   angles between 60° and 120°. To keep this short an atom is first compared with
    the place it had, in the first pass the place of its own site: if it lies no farther from it than
    halfway to the next place that shares an element (item 3), no other place of its element can be
    nearer, by the triangle inequality; only the other atoms are compared with every place. The
@@ -3585,7 +3590,8 @@ What the fold does not repair, or cannot tell apart:
   than 1 Å apart the card says how far apart the sites were (50 of 50 invented boxes with a number
   for each atom, the positions 1.7 Å apart, the sparse one in 30 % of the cells: one place, $U$
   0.19 Å², with the note). Within 1 Å rule 1 joins them whatever their numbers and no note is
-  given (0.8 Å: $U$ 0.05 Å²).
+  given (0.8 Å: $U$ 0.05 Å²); one after another it can also join sites that lie up to 1.4 Å apart
+  around one place (a Ti site 0.7 Å off its place in another direction in each part).
 - **A site displaced onto another place of its element** (within reach of it, but less than half a
   cell from its own): its atoms are laid on the nearest place, as every atom is, so that place
   counts them (an O site 1.98 Å off along a face diagonal in one of eight parts: 1.125 and 0.875).
@@ -3609,8 +3615,9 @@ comes back short, the model on the page stays, marked *previous read*, with the 
 fields (which can be set back to 1). A server folder is asked for it again by the next Load or Live
 Data poll, also while only a log grows; this holds for a re-read of the save on screen, and a
 refused read of a new save clears the model as before. A picked folder is not asked again by a
-Live Data poll that finds the file unchanged, as before this change: the next save of the model,
-or another setting of the repeats, reads it again.
+Live Data poll that finds the file unchanged, as before this change: the next save of the model
+reads it again, or setting the repeats to 1 × 1 × 1 and back. An answer that will not change (the
+server refuses the request itself) is not asked for again either.
 
 **Who folds.** The Detected SG card folds the structure it is given (`foldStructure(structure,
 foldCells)`), and the Copilot's run folds the structure the Dashboard publishes (`useCopilotRun`,
