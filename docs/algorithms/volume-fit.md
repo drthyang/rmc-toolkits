@@ -24,7 +24,8 @@ another name and pairs with nothing. A text volume (`x.dat` with `x_calc.dat`) i
 beside the open model: every `> FILENAME ::` of a `DIFFUSE_SCATTERING3D ::` block, in its order, relative to
 the folder of the control file, so also in a subfolder or above it. `controlVolumes()` reads the lines as
 RMCProfile does (*measured* on 27 control files: capitals do not matter, `%%` starts a comment, a comment or an
-empty line does not end a block, a name may hold spaces, quotes are not taken). Only if the control file
+empty line does not end a block, a name may hold spaces, quotes are not taken). A `\` in a name, as Windows
+writes it, is read as `/` (not measured). Only if the control file
 names no volume, or is not there, do the pairs in the model's own folder count, and then nothing says whether
 their values are logarithms.
 
