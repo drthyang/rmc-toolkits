@@ -1031,8 +1031,10 @@ stay on the wrong one until the next save.
 *Failed and late answers.* Opening another folder clears the page at once, so a folder that cannot be
 listed shows its error and no other run's plots; the next check that can list it opens it. Loads and
 structure requests are numbered, and only the latest one's answer is applied. A short or failed
-re-read of the displayed save leaves the model marked *previous read*. If a retry for that same
-listing returns a different model, the Dashboard keeps the displayed one and raises the save notice.
+re-read of the displayed save leaves the model marked *previous read*. After a complete
+read, a retry for the same listing that returns a different model keeps the displayed one and raises
+the save notice. After an incomplete read it does not: the other model is shown, or the card goes if
+the retry fails.
 A failed `/api/structure`, `/api/plot/metadata` or `/api/plot/data`, or one with an unusable body, is asked again
 although no file changed, except after a 400 (the server read the file and refused it). Only what
 failed is asked again, at the next check and then 6, 12, 24 s and every 30 s later while something
