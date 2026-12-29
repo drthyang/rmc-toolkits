@@ -17,7 +17,7 @@ import clustersFixture from './fixtures/clusters_fixture.json';
 import distortionFixture from './fixtures/distortion_fixture.json';
 import { CLUSTER_BECAUSE, clusterDistortion } from '../workers/clusters';
 import { MODULATION_BECAUSE, SIGMA_MAX } from '../workers/modulations';
-import { coordinationSummaryOf } from '../workers/triplets';
+import { bondAngleSummary, coordinationSummaryOf } from '../workers/triplets';
 import { detectMethod, detectDescription } from '../siteFillingText';
 import { checkText, toolDescription } from '../llm/copilot/method';
 import { buildClarifier } from '../llm/copilot/clarify';
@@ -40,7 +40,6 @@ import {
     isDiffuseOrder,
     summarizeBondAngles,
     summarizePolyhedra,
-    tenDegreeBins,
     summarizeClusters,
     summarizeModulations,
     summarizeSymmetryLowering,
@@ -725,24 +724,36 @@ describe('Copilot summarizers', () => {
         expect(shell.checks[1].text).not.toMatch(/null/);
     });
 
-    it('bond-angle histograms: wide engine bins are shared by overlap, not combed (review 2026-10-12 #5)', () => {
-        // A flat distribution in 15° bins: each 10° bin gets two thirds of one.
-        const centers = Array.from({ length: 12 }, (_, i) => 7.5 + 15 * i);
-        const flat = tenDegreeBins(centers, centers.map(() => 150));
-        flat.forEach((value) => expect(value).toBeCloseTo(100, 9));
-        // 30° bins too, and 1° bins as before (whole bins).
-        const wide = tenDegreeBins([15, 45, 75, 105, 135, 165], [300, 300, 300, 300, 300, 300]);
-        wide.forEach((value) => expect(value).toBeCloseTo(100, 9));
-        const fine = Array.from({ length: 180 }, (_, i) => i + 0.5);
-        expect(tenDegreeBins(fine, fine.map((_, i) => i))).toEqual(
-            Array.from({ length: 18 }, (_, j) => Array.from({ length: 10 }, (_, k) => 10 * j + k).reduce((sum, value) => sum + value, 0))
-        );
-        const summary = summarizeBondAngles({
-            triplet: ['Se', 'Ta', 'Se'], sharedEnds: true, angleCount: 1800, apexCount: 100, coordination: [0, 0, 0, 0, 0, 0, 100],
-            coordinationSummary: coordinationSummaryOf([0, 0, 0, 0, 0, 0, 100]),
-            binCenters: centers, counts: centers.map(() => 150), meanAngle: 90, stdAngle: 50, lengths12: { meanLength: 2.6, uniqueBonds: 600 }
-        });
-        expect(summary.data.histogram_10deg.every((value) => value > 0.05)).toBe(true);
+    it('compute_bond_angles reads angles and spreads from the values, whatever bin width the page is given', async () => {
+        // Invented octahedra, 4 × 4 × 4 cells of 4 Å (bonds of 2 Å): perfect, and every atom moved by about `amplitude` Å.
+        const octahedra = async (amplitude, options) => {
+            const fractional = [];
+            const labels = [];
+            for (let n = 0; n < 256; n += 1) {
+                const cell = [n >> 2 & 3, n >> 4 & 3, n >> 6];
+                fractional.push(cell.map((value, axis) => (
+                    (value + (n % 4 === axis + 1 ? 0.5 : 0)) / 4 + amplitude / 16 * Math.sin(12.9898 * (3 * n + axis + 1)))));
+                labels.push(n % 4 ? 'O' : 'Nb');
+            }
+            const built = buildCopilotTools({
+                structure, elements: ['Nb', 'O'],
+                request: (_, { end1, apex, end2, r12Min, r12Max, binWidth }) => bondAngleSummary(fractional, labels,
+                    [[16, 0, 0], [0, 16, 0], [0, 0, 16]], { triplet: [end1, apex, end2], bond12: [r12Min, r12Max], binWidth })
+            });
+            return (await built.find((tool) => tool.name === 'compute_bond_angles')
+                .run({ end1: 'O', apex: 'Nb', end2: 'O', r12_min: 1.3, r12_max: 2.7, ...options })).data;
+        };
+        const perfect = await octahedra(0);
+        // Every angle is 90 or 180°; read from 1° bins, so within half a degree. Equal bonds have no spread.
+        expect(perfect.modes.map((mode) => [mode.angle_deg, mode.share])).toEqual([[90.5, 0.8], [179.5, 0.2]]);
+        expect(perfect.bond_ab).toEqual({ mean_A: 2, unique_bonds: 384, sd_A: 0 });
+        const moved = await octahedra(0.05);
+        expect(moved.modes[0].share).toBeCloseTo(0.8, 1);
+        expect(Math.abs(moved.modes[0].angle_deg - 90)).toBeLessThan(1);
+        for (const bin_width of [5, 10, 30]) {
+            expect(await octahedra(0, { bin_width })).toEqual(perfect);
+            expect(await octahedra(0.05, { bin_width })).toEqual(moved);
+        }
     });
 
     it('reports the judged clusters and counts the other kinds on shared sites', () => {

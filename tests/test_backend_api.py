@@ -444,6 +444,7 @@ class TripletsApiTests(unittest.TestCase):
         self.assertEqual(payload["apexCount"], 1)
         self.assertEqual(payload["lengths12"]["count"], 6)
         self.assertAlmostEqual(payload["lengths12"]["meanLength"], 2.0, places=9)
+        self.assertAlmostEqual(payload["lengths12"]["stdLength"], 0.0, places=9)
         self.assertIsNone(payload["lengths23"])
         self.assertTrue(payload["sharedEnds"])
         self.assertEqual(payload["coordination"], [0, 0, 0, 0, 0, 0, 1])
