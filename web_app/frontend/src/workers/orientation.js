@@ -24,11 +24,11 @@
 // Keep this file in sync with orientation.py -- same constants, same outputs.
 
 import { regularizedGamma } from '../gamma.js';
-import { displacementCloud, eigenDecomposition, ZERO_SPREAD_VARIANCE } from './pcaKde.js';
+import { displacementCloud, eigenDecomposition } from './pcaKde.js';
 
 export const MIN_FREQUENCY = 1;
 export const MAX_FREQUENCY = 64;
-export const NEGLIGIBLE_AMPLITUDE = 1e-9;
+export const NEGLIGIBLE_AMPLITUDE = 2e-4;
 export const SMOOTHING_ALPHA = 0.5;
 export const DEFAULT_TARGET_PER_CELL = 12;
 // Relative tolerance of the tied-peak rule (lowest index within it of the
@@ -797,8 +797,7 @@ export const orientationHistogram = (vectors, options = {}) => {
         if (amplitude[i] > cutoff) keptIndices.push(i);
     }
     const used = keptIndices.length;
-    const meanSquare = amplitude.reduce((sum, a) => sum + a * a, 0) / totalPoints;
-    if (used < 1 || meanSquare < ZERO_SPREAD_VARIANCE) throw new Error('no displacement vectors survive the amplitude cutoff');
+    if (used < 1) throw new Error('no displacement vectors survive the amplitude cutoff');
 
     let directions = keptIndices.map((i) => [
         vectors[i][0] / amplitude[i],

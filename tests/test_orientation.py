@@ -298,11 +298,11 @@ class HistogramTests(unittest.TestCase):
         self.assertEqual(result["usedPoints"] + result["rejectedPoints"], 1000)
 
     def test_a_site_that_did_not_move_has_no_direction(self):
-        cloud = np.random.default_rng(3).normal(size=(500, 3))
-        cloud /= np.sqrt((cloud ** 2).sum(axis=1).mean())
+        still = np.random.default_rng(3).uniform(-1e-4, 1e-4, size=(500, 3))   # a file's rounding
         with self.assertRaisesRegex(ValueError, "no displacement vectors survive"):
-            orientation_histogram(cloud * 0.99e-4)
-        self.assertEqual(orientation_histogram(cloud * 1.01e-4)["usedPoints"], 500)
+            orientation_histogram(still)
+        # Pooled with a site that moves, only the moving atoms are read.
+        self.assertEqual(orientation_histogram(np.vstack([still, still * 100]))["usedPoints"], 500)
 
     def test_pca_frame_aligns_lobe_with_first_axis(self):
         # A cloud stretched along an oblique direction must, in the PCA frame,

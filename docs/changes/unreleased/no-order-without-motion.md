@@ -3,6 +3,7 @@
 - In a starting model, where every atom still sits on its site, the only differences between cells are
   the last digits written in the file. The Copilot could call them an ordered pattern, and Displacement
   Directions a preferred direction (an invented 12 × 10 × 8 box with seven digits: 20 times isotropic at
-  36σ). A site whose atoms are displaced by less than 0.0001 Å (rms) now counts as not moving in both, as
-  it already did for the ellipsoids.
-- A file with only five digits can still show such a pattern: its rounding is larger than 0.0001 Å.
+  36σ). The Copilot's modulation tool now counts a site displaced by less than 0.0001 Å (rms) as not
+  moving, and the direction map leaves out atoms displaced by less than 0.0002 Å.
+- Too few digits for the size of the box can still show such a pattern: five digits in a box of more than
+  about 20 Å, six in one of more than about 200 Å.

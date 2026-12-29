@@ -161,18 +161,18 @@ $$\mathbf{u}_i \;=\; \frac{\Delta\mathbf{r}_i}{\lVert \Delta\mathbf{r}_i \rVert}
 \qquad \lVert\mathbf{u}_i\rVert = 1 \ \text{(dimensionless)} .$$
 
 **The amplitude floor.** $\mathbf{u}_i$ is undefined at $\Delta\mathbf{r}_i = \mathbf{0}$ and
-numerically meaningless just above it: an atom sitting 10⁻¹² Å from its site mean has a
-"direction" that is pure round-off from the mean subtraction, not physics. The engine
+meaningless just above it: an atom sitting 10⁻⁵ Å from its site mean has a
+"direction" that is the rounding of the coordinates in the file, not physics. The engine
 therefore always drops points below
 
 ```python
-NEGLIGIBLE_AMPLITUDE = 1e-9   # Angstrom   orientation.py:91
+NEGLIGIBLE_AMPLITUDE = 2e-4   # Angstrom   orientation.py
 ```
 
 **User cutoffs.** Two optional, cumulative cuts sharpen a weak pattern:
 
 - `min_amplitude` / `minAmplitude` — an absolute floor in Å. It must be finite (`NaN`/`inf` is
-  rejected, see "Errors" below); a negative value is accepted, has no effect (the $10^{-9}$ floor
+  rejected, see "Errors" below); a negative value is accepted, has no effect (the floor above
   dominates), and is then hidden by the `max(threshold, 0)` in the reported `amplitudeCutoff`.
 - `min_amplitude_quantile` / `minAmplitudeQuantile` $\in [0, 1)$ — the $q$-quantile of the
   $\{a_i\}$ themselves (NumPy's default linear-interpolation quantile; the JS port
@@ -218,7 +218,7 @@ validation before any work:
 | `frequency must lie in [1, 64]` | a non-finite `frequency` (checked here; the range itself is checked by the tiling) |
 | `target_per_cell must be a finite number >= 1` | non-finite or $< 1$ |
 | `vectors contain k non-finite (NaN/inf) row(s); first at row i` | any `NaN`/`inf` component — identical message in both engines |
-| `no displacement vectors survive the amplitude cutoff` | $N = 0$ after the cut, or the site did not move: rms displacement below $10^{-4}$ Å (`ZERO_SPREAD_VARIANCE`, the floor of the ellipsoid page) |
+| `no displacement vectors survive the amplitude cutoff` | $N = 0$ after the cut (also when no atom moved by more than the floor below) |
 | `displacement weights sum to zero` | $\sum_m M_m \le 0$ |
 
 **Non-finite rows are rejected, never dropped.** Before the 0.6.0 audit a single `NaN` or `inf` row
@@ -1553,7 +1553,7 @@ those reconstructed sites do to *this* page's numbers.
 |---|---|---|---|
 | `MIN_FREQUENCY` | 1 | — | $\nu=1$ is the dodecahedron (12 cells, all pentagons) |
 | `MAX_FREQUENCY` | 64 | — | 40 962 cells; 0.25 s (Py) / 0.11 s (JS) to tessellate |
-| `NEGLIGIBLE_AMPLITUDE` | $10^{-9}$ | Å | always-on floor; below it a direction is round-off |
+| `NEGLIGIBLE_AMPLITUDE` | $2\times10^{-4}$ | Å | always-on floor: below it a direction is the rounding of the file's coordinates (an rms of $10^{-4}$ Å, the ellipsoid page's `ZERO_SPREAD_VARIANCE`, reaches $\sqrt3$ times that) |
 | `SMOOTHING_ALPHA` | 0.5 | — | fraction of mass a cell exports per pass |
 | `PEAK_TIE_RTOL` | $10^{-9}$ | — | cells within this relative distance of the maximum enhancement tie; the lowest index is `peakCell` |
 | `ASSIGN_TIE_TOL` | $10^{-12}$ | dot product | cells within this of a direction's best dot product are tied; the lowest index gets it (Step 5 (e)) |
@@ -2183,7 +2183,7 @@ and `targetPerCell` (the 12-per-cell over-binning target). Each takes its engine
 
 > **There is always an amplitude floor, even at `Min |Δr| = 0`.** The engine takes
 > `cutoff = max(threshold, NEGLIGIBLE_AMPLITUDE)` with
-> `NEGLIGIBLE_AMPLITUDE = 1e-9` Å ([`workers/orientation.js:26, 512`](../../web_app/frontend/src/workers/orientation.js))
+> `NEGLIGIBLE_AMPLITUDE = 2e-4` Å ([`workers/orientation.js`](../../web_app/frontend/src/workers/orientation.js))
 > and the keep test is **strict**, `amplitude[i] > cutoff`. So an atom sitting exactly on its site
 > mean has no direction and is dropped, at every setting. `usedPoints` is therefore not in general
 > equal to the site's atom count even at the default.
@@ -2212,7 +2212,7 @@ Three guards live in this path:
   request can legitimately name a site that no longer exists; the sites effect re-selects a valid one
   a moment later. **Every other error reaches the badge and clears the sphere and its readouts**,
   including the engine's own `'no displacement vectors survive the amplitude cutoff'` (thrown when
-  `used < 1`, or the site did not move) and its validation errors on `minAmplitudeQuantile ∈ [0,1)`, `weight ∈ WEIGHTS`,
+  `used < 1`) and its validation errors on `minAmplitudeQuantile ∈ [0,1)`, `weight ∈ WEIGHTS`,
   `frame ∈ FRAMES` and `frequency ∈ [1, 64]`.
 * With no run or no site (`!ready || selectedRef == null`) the hook clears both results, the error
   and the `Computing…` state, so no badge from an earlier request survives over an emptied panel.
@@ -3090,7 +3090,7 @@ destructure.
 | --- | --- | --- |
 | Relief clamps | 0.3 (low) / 2.2 (high) | `reliefFactors` defaults, `orientationSphere.js:44` |
 | Vertex key rounding | 9 decimals | `vertexKey`, `orientationSphere.js:36` |
-| Negligible amplitude | $10^{-9}$ Å, strict `>` | `NEGLIGIBLE_AMPLITUDE`, `workers/orientation.js:26` |
+| Negligible amplitude | $2\times10^{-4}$ Å, strict `>` | `NEGLIGIBLE_AMPLITUDE`, `workers/orientation.js` |
 | Engine frequency bounds | `MIN_FREQUENCY = 1`, `MAX_FREQUENCY = 64` (UI reaches only 2–24) | `workers/orientation.js:24-25` |
 | Auto-frequency cap | `maxFrequency = 24`, `targetPerCell = 12` (a floor on the average occupancy) | `recommendedFrequency`, `workers/orientation.js` |
 | LUT | 5 anchors → 256-entry `Uint8ClampedArray`, index clamped to `[0, 255]`, unknown name → viridis | `colormaps.js:27-57` |
