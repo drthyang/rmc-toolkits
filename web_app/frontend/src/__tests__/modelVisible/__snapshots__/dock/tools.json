@@ -218,7 +218,7 @@
             "type": "number",
             "minimum": 0.05,
             "maximum": 30,
-            "description": "Histogram bin (degrees). Default 1."
+            "description": "Bin width of the page's figure (degrees); the answer does not depend on it. Default 1."
           },
           "window_confirmed": {
             "type": "boolean",

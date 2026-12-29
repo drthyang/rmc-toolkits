@@ -3592,7 +3592,8 @@ What the fold does not repair, or cannot tell apart:
   for each atom, the positions 1.7 Å apart, the sparse one in 30 % of the cells: one place, $U$
   0.19 Å², with the note). Within 1 Å rule 1 joins them whatever their numbers and no note is
   given (0.8 Å: $U$ 0.05 Å²); one after another it can also join sites that lie up to 1.4 Å apart
-  around one place (a Ti site 0.7 Å off its place in another direction in each part).
+  around one place (a Ti site 0.7 Å off its place in another direction in each part). At 0.8 to
+  0.9 Å such a site can come out as several places, without a note (128 of 720 invented boxes).
 - **A site displaced onto another place of its element** (within reach of it, but less than half a
   cell from its own): its atoms are laid on the nearest place, as every atom is, so that place
   counts them (an O site 1.98 Å off along a face diagonal in one of eight parts: 1.125 and 0.875).
