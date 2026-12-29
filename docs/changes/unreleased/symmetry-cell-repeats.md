@@ -37,8 +37,9 @@
 - A cell with more than 2000 average sites is not folded. No division is declined for the time it
   takes: repeats that do not fit a large box can hold the page for some seconds (up to 7 s for
   266 000 atoms on 200 sites).
-- Setting a repeat reads nothing again: the Dashboard always holds every atom of its model. For a
-  model of more than 1 000 000 atoms the card says how many atoms are read and shows no group.
+- Setting a repeat reads nothing again: the Dashboard always holds every atom of its model, up to
+  1 000 000. With a repeat set on a larger model the card says how many atoms are read and shows no
+  group.
   The repeats are kept across pages and Live Data saves and return to 1 × 1 × 1 when another run
   opens.
 - The AI Copilot's symmetry context follows the card and names the division. Model information,

@@ -4,8 +4,8 @@
   **Cell repeats**. It is closed at first; a changed setting is named on the button.
 - For a model with sites shared by two or more kinds (elements, or an element and listed vacancies
   `Va`) the row also gives the space group with one kind at a time: "All together", "Only Fe",
-  "Only vacancies", each with the tolerance from which it holds. On a shared site only the atoms of
-  that kind count; all other sites stay as they are, and how much of the kind sits on each site
+  "Only vacancies", each with the tolerance from which it holds. On a shared site that holds
+  that kind only its atoms count; all other sites stay as they are, and how much of the kind sits on each site
   counts. A line uses the average position of the kind on each site, so a kind spread over two
   positions can give a lower group than a model file with only that kind.
 - The headline group, its bar, the CIF and the AI Copilot use all atoms together, as before. A
