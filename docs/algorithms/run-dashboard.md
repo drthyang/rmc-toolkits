@@ -4498,12 +4498,16 @@ The comparison lines use the same group symbols as the headline, ladder and CIF 
 (for example, `P6_3/mmc`), including in the positions-only note.
 
 *All together* reuses the headline and its selected brick. For each kind $K$, `onlyKind` starts
-from that same basis. Only a shared site containing $K$ changes. Its count becomes the number
-of $K$ atoms, so the filling is that number divided by the number of cells. Its position is
-their arithmetic mean, unwrapped about the site's centre by `averageSites` (Step 5) and wrapped
+from that same basis. It changes each shared site containing $K$ and leaves all other sites
+as they are. On each changed site, the count becomes the number of $K$ atoms and the filling
+is that count divided by the number of cells. The site's position is the arithmetic mean of
+the $K$ atoms' positions, unwrapped about the site's centre by `averageSites` (Step 5) and wrapped
 back into the cell. In the file cell the reference number identifies the site. In the smaller
 cell each atom keeps its final place index and image from Step 6b, even if two places have the
-same displayed reference number. The vacancy comparison gives the selected `Va` atoms a
+same displayed reference number.
+
+Vacancies on a shared site are compared only with vacancies on other shared sites, not with
+a site that holds vacancies alone. The vacancy comparison gives the selected `Va` atoms a
 distinct internal species name. This lets the filling test distinguish 30 % from 60 % explicit
 vacancies instead of counting both the selected rows and all missing copies as empty.
 

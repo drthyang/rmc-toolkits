@@ -122,10 +122,10 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false, options }
     const widestBrick = ladder.reduce((best, b, i) => ((b.to - b.from) > (ladder[best].to - ladder[best].from) ? i : best), 0);
     const brickWidth = (i) => (ladder.length <= 1 ? 100 : i === widestBrick ? 34 : 66 / (ladder.length - 1));
 
-    const selectedBrick = ladder.findLast((b) => symTol >= b.from) ?? null;
+    const brickAt = (ladder, tol) => ladder.findLast(b => b.from <= tol + 1e-9) ?? null;
+    const selectedBrick = brickAt(ladder, symTol);
     const comparisons = useMemo(() => {
-        if (!open || !selectedBrick) return null;
-        const kinds = sharedKinds(folded);
+        const kinds = open && selectedBrick ? sharedKinds(folded) : [];
         if (!kinds.length) return null;
         if (!folded.atoms && folded.points?.length !== folded.totalAtoms) {
             return <CardNote>Comparing shared sites needs every atom, but only a sample is loaded.</CardNote>;
@@ -142,7 +142,7 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false, options }
                 {line('All together', symmetry, selectedBrick)}
                 {kinds.map(kind => {
                     const model = onlyKind(folded, kind);
-                    const brick = toleranceLadder(model, tolMax).findLast(b => symTol >= b.from);
+                    const brick = brickAt(toleranceLadder(model, tolMax), symTol);
                     const label = kind === 'Va' ? 'Only vacancies' : `Only ${kind}`;
                     return line(label, describeSymmetry(model, symTol, tolMax), brick);
                 })}

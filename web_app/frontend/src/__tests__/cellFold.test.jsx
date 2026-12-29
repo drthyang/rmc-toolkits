@@ -6,9 +6,12 @@
 // "unit cell" is folded on into the true cell, atom by atom. The known answer is the same box
 // written with the true cell as its unit cell: the same atoms, so the same average sites.
 
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import axios from 'axios';
+import App from '../App';
+import * as llm from '../llm';
 import { structureFromRmc6f } from '../browserData';
 import { foldStructure, isFolded, NO_FOLD, onlyKind } from '../cellFold';
 import Dashboard from '../components/Dashboard';
@@ -326,6 +329,24 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
 
     const toggle = host => act(async () => cardOf(host).querySelector('.sym-toggle').click());
     const shown = host => [cardOf(host).querySelector('dd').textContent, cardOf(host).querySelector('.sym-ladder-cell .ui-card__note')?.textContent];
+    const comparisons = host => [...host.querySelectorAll('.sym-options .ui-stat__sub')].map(line => line.textContent);
+
+    it.each([
+        ['Only Fe', 0.2],
+        ['All together', 0.1]
+    ])('%s starts at the exact tolerance edge of %s Å', async (label, pick) => {
+        let centre = 0;
+        const { file } = boxes([['O', [0, 0, 0]], ['Fe', [0.5, 0.5, 0.5]]], cubic(5), NO_FOLD, {
+            M: 2, sd: 0,
+            element: el => el === 'Fe' && centre++ % 2 ? 'Mn' : el,
+            shift: (m, part, name) => [name === 'Fe' ? 0.2 : 0, 0, 0]
+        });
+        const { host, root } = await mount(<Card structure={file} pick={pick} />);
+        await toggle(host);
+        expect(comparisons(host)).toContain(`${label} · Pm-3m · from ${pick.toFixed(2)} Å`);
+        expect(host.querySelector('.sym-brick.is-active').textContent).toBe('Pm-3m');
+        await act(async () => root.unmount());
+    });
 
     it.each([
         ['shifted Fe', [0.55, 0.55], 0.08, 0.2],
@@ -344,7 +365,7 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         expect(cardOf(host).textContent).not.toContain('All together');
         await toggle(host);
         expect(host.querySelector('.sym-options .sym-ladder-cell dt').textContent).toBe('Shared sites, one kind at a time');
-        const lines = [...host.querySelectorAll('.sym-options .ui-stat__sub')].map(line => line.textContent);
+        const lines = comparisons(host);
         if (shift) {
             expect(lines).toEqual([
                 'All together · P6_3/mmc · from 0.06 Å',
@@ -462,10 +483,43 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         expect(buildRunContext(plain.props).symmetry).not.toHaveProperty('folded_cell');
     });
 
+    const sharedBox = boxes(hexSites, hexagonal, NO_FOLD, {
+        element: (el, m, part, random) => el === 'Mn' && random() < 0.4 ? 'Va' : el
+    });
+
+    it.each(['a.rmc6f', 'b.rmc6f'])('opening Options after a.rmc6f is saved as %s keeps the displayed save', async (name) => {
+        vi.stubEnv('VITE_STATIC_MODE', 'false');
+        onTestFinished(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+        let chat;
+        vi.spyOn(llm, 'CopilotChat').mockImplementation(props => { chat = props; return null; });
+        const { text } = sharedBox;
+        const sample = { ...structureFromRmc6f({ path: 'a.rmc6f', text }), modelSave: 'first' };
+        let model = sample;
+        const reads = [];
+        vi.spyOn(axios, 'get').mockImplementation(async (url, { params }) => {
+            if (url.endsWith('/structure')) {
+                reads.push(params.maxPoints);
+                return { data: model };
+            }
+            const file = { type: 'file', name: model.source, path: model.source, modelSave: model.modelSave, size: text.length };
+            return { data: { files: [file] } };
+        });
+        const { host, root } = await mount(<App />);
+        await act(async () => chat.onOpenChange(true));
+        const cif = () => host.querySelector('.sym-cif-label').textContent;
+        expect(cif()).toBe('CIF · P6_3/mmc');
+        model = { ...perovskite, source: name, modelSave: 'second' };
+        await toggle(host);
+        expect(reads).toEqual([100, undefined]);
+        expect(host.textContent).toContain('RMCProfile saved a new model.');
+        expect(cardOf(host).textContent).toContain('only a sample is loaded');
+        expect(cif()).toBe('CIF · P6_3/mmc');
+        expect(chat.structure).toBe(sample);
+        await act(async () => root.unmount());
+    });
+
     it.each([false, true])('the Dashboard reads every atom for repeats or a shared site comparison (shared %s)', async (shared) => {
-        const { text } = shared ? boxes(hexSites, hexagonal, NO_FOLD, {
-            element: (el, m, part, random) => el === 'Mn' && random() < 0.4 ? 'Va' : el
-        }) : boxes(SALT, cubic(5.6), [2, 2, 2]);
+        const { text } = shared ? sharedBox : boxes(SALT, cubic(5.6), [2, 2, 2]);
         const structureFile = { name: 'box.rmc6f', path: 'run/box.rmc6f', modified: 1, size: text.length, sourceFile: { text: async () => text } };
         // The structure worker, in this thread: what it is asked for, and its answers held back until `answer`.
         const asked = [];
