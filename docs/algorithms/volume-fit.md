@@ -25,7 +25,7 @@ beside the open model: every `> FILENAME ::` of a `DIFFUSE_SCATTERING3D ::` bloc
 the folder of the control file, so also in a subfolder or above it. `controlVolumes()` reads the lines as
 RMCProfile does (*measured* on 27 control files: capitals do not matter, `%%` starts a comment, a comment or an
 empty line does not end a block, a name may hold spaces, quotes are not taken). A `\` in a name, as Windows
-writes it, is read as `/` (not measured). Only if the control file
+writes it, is always read as `/`, also on macOS and Linux (not measured). Only if the control file
 names no volume, or is not there, do the pairs in the model's own folder count, and then nothing says whether
 their values are logarithms.
 
