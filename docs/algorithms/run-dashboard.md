@@ -4305,6 +4305,11 @@ headline `Cm` there, and a 4-site Pm read `not a group` (Step 11) inside a `Pm` 
 (`symmetryHeadlineLadder.test.js`). The price is that every headline runs the ladder's 1 Å pass —
 tens of milliseconds for the 52-site GaNb₄Se₈ and GaTa₄Se₈ bases.
 
+**Left-handed axes.** The finder and the CIF assume right-handed axes, $\mathbf a\cdot(\mathbf b\times\mathbf c)>0$.
+A file with left-handed axes gives the mirror image of its structure, without a note: a quartz model in
+P3_121 with a and b exchanged reads P3_221. Only groups that exist as a left and a right form change
+their name; for any other group only the written coordinates are the mirror image.
+
 **Code**: `symmetry.js` → `spaceGroupAtTolerance()`, `UNDETERMINED`; glue in `symmetryModel.js` → `describeSymmetry()`.
 
 #### Step 13. The tolerance ladder
