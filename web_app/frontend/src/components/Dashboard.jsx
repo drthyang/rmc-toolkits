@@ -25,7 +25,7 @@ import { dashboardFigureNames } from '../figureNames';
 import { attachFtUncertainty } from '../ftUncertaintyRun';
 import { useWatchdogEnabled, WatchdogBadge } from '../llm';
 import { ribbonIssues, ribbonProp, ribbonSources } from '../grRibbon';
-import { isSameSave, markUnread } from '../modelFile';
+import { isSameSave, markUnread, matchesSave } from '../modelFile';
 import { fetchPlotData, followPlotData, hasRetryablePlot, mayRecover } from '../plotDataCache';
 import { FIRST_RETRY, isNewest, listFolder, retryFailedReads, takeCheck } from '../serverReads';
 import { RibbonNote, RibbonToggle } from './GrRibbon';
@@ -127,7 +127,7 @@ const ServerWatchdog = ({ file, version, attempt }) => {
 // every atom, else with the sample; a change reads it again.
 const Dashboard = ({
     directory, localRun, watchFiles = false, wantAssistantData = false, onRunChange, cardMarks = NO_MARKS, dataEpoch = 0,
-    loadRequest = 0, listing = null, onServerRead, everyAtom = false
+    loadRequest = 0, listing = null, onServerRead, everyAtom = false, saveNotice
 }) => {
     const maxPoints = everyAtom ? undefined : DASHBOARD_MAX_POINTS;
     // A picked folder's read follows it by the effect of localRun, a server folder's by the effect of dataEpoch.
@@ -156,6 +156,7 @@ const Dashboard = ({
     // A previously read model is incomplete, unreadable or gone. A failed server
     // read of a new save clears the summary but still leaves the model choice stale.
     const [structureStale, setStructureStale] = useState(false);
+    const [modelChanged, setModelChanged] = useState(false);
     const structureRef = useRef(null);
     const [error, setError] = useState(null);
     const [loading, setLoading] = useState(false);
@@ -233,7 +234,8 @@ const Dashboard = ({
     const loadServerStructure = useCallback(async ({ silent = false } = {}) => {
         structureRequestRef.current += 1;
         const request = structureRequestRef.current;
-        const version = modelVersion(filesRef.current);
+        const listed = filesRef.current;
+        const version = modelVersion(listed);
         const isReread = silent && modelVersionRef.current === version;
         if (!isReread) modelVersionRef.current = null;
         try {
@@ -243,6 +245,11 @@ const Dashboard = ({
             if (request !== structureRequestRef.current) return undefined;
             // A cut-off body arrives as a raw string.
             if (!structureResponse.data?.source) throw new Error('not a structure');
+            // The server can choose another candidate in this listing, but a later save waits for Load.
+            const file = listed.find((entry) => entry.path === structureResponse.data.source);
+            const changed = !matchesSave(file?.modelSave, structureResponse.data);
+            setModelChanged(changed);
+            if (changed) return undefined;
             const isKept = silent && structureRef.current?.source === structureResponse.data.source && isIncompleteStructure(structureResponse.data);
             failedRef.current = { ...failedRef.current, structure: isKept };
             if (!isKept) setStructure(structureResponse.data);
@@ -254,6 +261,7 @@ const Dashboard = ({
             return tellApp(structureResponse.data.source);
         } catch (structureErr) {
             if (request !== structureRequestRef.current) return undefined;
+            setModelChanged(false);
             if (!isReread) setStructure(null);
             const hadModel = Boolean(structureRef.current);
             setStructureStale((stale) => silent && hasModelFile(filesRef.current) && (stale || hadModel));
@@ -302,6 +310,7 @@ const Dashboard = ({
             setHiddenPlotPaths(new Set());
             setStructure(null);
             setStructureStale(false);
+            setModelChanged(false);
             setStructureError(null);
             setLoading(true);
         }
@@ -1024,6 +1033,7 @@ const Dashboard = ({
     return (
         <Page wide ref={pageRef}>
             <PageIssues />
+            {modelChanged && saveNotice}
 
             <ModelSummary structure={structure} stale={structureStale} />
 

@@ -48,7 +48,7 @@ import useSiteCloud from '../useSiteCloud';
 import useLabelIssues from '../useLabelIssues';
 import { tripletInputsFromRequest, tripletRequestFromInputs } from '../workers/triplets';
 import { registerBondGeometry } from '../bondGeometryControl';
-import { markUnread } from '../modelFile';
+import { markUnread, matchesSave } from '../modelFile';
 import { readServer, usable } from '../serverReads';
 import { BOND_GEOMETRY_LIMITS, DEFAULT_INPUTS, sameRequest } from '../bondGeometryInputs';
 import { grTabForFocus } from '../bondGeometryTabs';
@@ -186,18 +186,19 @@ const createAngleTripletsWorker = () => new Worker(
     { type: 'module' }
 );
 
-export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, request = null }) {
+export default function BondGeometryPage({ directory, localRun, modelSave, saveNotice, dataEpoch = 0, request = null }) {
     const pageRef = useRef(null);
     const {
         sites,
         sitesError,
+        modelChanged,
         loadingSites,
         requestPca,
         localFile,
         rmc6fText,
         ready,
         datasetKey
-    } = useSiteCloud({ directory, localRun, dataEpoch, pageRef });
+    } = useSiteCloud({ directory, localRun, modelSave, dataEpoch, pageRef });
 
     const elements = useMemo(() => sites?.elements ?? [], [sites]);
     const elementColors = useMemo(() => buildElementColors(sites?.elements ?? [], speciesCounts(sites?.sites)), [sites]);
@@ -242,6 +243,7 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
     const [binWidth, setBinWidth] = useState(DEFAULT_INPUTS.binWidth);
 
     const [result, setResult] = useState(null);
+    const [supersededSave, setSupersededSave] = useState(null);
     // The request the shown result was computed from (stale check).
     const [resultRequest, setResultRequest] = useState(null);
     const [resultError, setResultError] = useState(null);
@@ -369,6 +371,10 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
         try {
             const data = usable('triplets')(await requestPca('triplets', params));
             if (runEpoch.current !== epoch) return { ok: false, error: 'another run or configuration opened before it finished' };
+            if (!matchesSave(modelSave, data)) {
+                setSupersededSave(modelSave);
+                return { ok: false, error: 'a new configuration of the run was saved' };
+            }
             hasResult.current = true;
             setResult(data);
             setResultRequest(params);
@@ -386,9 +392,10 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
         }
     // fieldRefs holds stable refs; listing it would re-create compute each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [requestPca, end1, apex, end2, r12Min, r12Max, split23, r23Min, r23Max, binWidth]);
+    }, [requestPca, modelSave, end1, apex, end2, r12Min, r12Max, split23, r23Min, r23Max, binWidth]);
 
-    const canCompute = !computing && ready && elements.length > 0 && Boolean(end1 && apex && end2);
+    const inputsReady = ready && elements.length > 0 && Boolean(end1 && apex && end2) && matchesSave(modelSave, sites);
+    const canCompute = !computing && inputsReady;
     const submit = (event) => {
         event.preventDefault();
         if (canCompute) compute();
@@ -456,8 +463,9 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
     // The page as the controller reads it, refreshed every render.
     const live = useRef(null);
     live.current = {
+        modelSave,
         noRun,
-        ready: !noRun && ready && elements.length > 0 && Boolean(end1 && apex && end2),
+        ready: !noRun && inputsReady,
         sitesError: sitesError || null,
         elements,
         inputs: { end1, apex, end2, r12Min, r12Max, split23, r23Min, r23Max, binWidth },
@@ -521,7 +529,8 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
     // directory asks /api/structure. ModelSummary renders the model card only
     // (showSymmetry={false}): the Detected SG card stays on the Dashboard and
     // Atomic Density pages.
-    const [structure, setStructure] = useState(null);
+    const [model, setStructure] = useState(null);
+    const structure = !model?.modelSave || matchesSave(model.modelSave, sites, result) ? model : null;
     // Flask mode: why the server gave no structure.
     const [structureError, setStructureError] = useState(null);
     const isLocalRun = Boolean(localRun);
@@ -569,6 +578,10 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
         return readServer(ask, {
             pageRef,
             onAnswer: (model) => {
+                if (modelSave && !matchesSave(modelSave, model)) {
+                    setSupersededSave(modelSave);
+                    return;
+                }
                 setStructure(model);
                 setStructureError(null);
                 onModel({ path: model.source });
@@ -579,7 +592,7 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
                 onModel({ path: null, error });
             }
         });
-    }, [directory]);
+    }, [directory, modelSave]);
 
     // --- Partial g(r) for the window helper. ---------------------------------
     // The run's PDFpartials.csv (when present) shows where the first
@@ -923,6 +936,7 @@ export default function BondGeometryPage({ directory, localRun, dataEpoch = 0, r
     return (
         <Page as="div" column ref={pageRef}>
             <PageIssues />
+            {(modelChanged || supersededSave === modelSave) && saveNotice}
             {/* Model information first, as on the Dashboard; the Detected SG
                 card stays on the Dashboard/Atomic Density pages only. */}
             {structure && (

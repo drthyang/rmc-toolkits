@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import API_BASE_URL from '../api';
 import { isStaticMode } from '../browserData';
-import { markUnread } from '../modelFile';
+import { markUnread, matchesSave } from '../modelFile';
 import { COLORMAP_NAMES, getLut } from '../colormaps';
 import { buildElementColors, DEFAULT_ELEMENT_COLOR, elementColorNote } from '../atomColors';
 import { canvasToPngBlob, downloadBlob, sanitizeFilename, saveCanvasAsPng } from '../figureExport';
@@ -335,7 +335,7 @@ const makeSectionEdgeGeometry = (sections) => {
 // the same directory: the structure is re-read in place, which in turn
 // re-requests the KDE slice, while the element, slice normal and slab
 // position, KDE settings and 3D camera are kept.
-const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
+const StructurePage = ({ directory, localRun, modelSave, saveNotice, theme, dataEpoch = 0 }) => {
     const [structure, setStructure] = useState(null);
     const [error, setError] = useState(null);
     const [loading, setLoading] = useState(false);
@@ -532,18 +532,20 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
         }).then((response) => usable('structure')(response.data)), {
             pageRef,
             onAnswer: (data) => {
-                setStructure(data);
-                setStructureOwner({ directory });
+                const changed = !matchesSave(modelSave, data);
+                setStructure(changed ? null : data);
+                setStructureOwner({ directory, changed });
                 setError(null);
                 setLoading(false);
             },
             onFailure: (err) => {
                 setStructure(null);
+                setStructureOwner(null);
                 setError(err.response?.data?.error || 'No usable answer from the server about the model structure');
                 setLoading(false);
             }
         });
-    }, [directory, localRun, dataEpoch]);
+    }, [directory, localRun, modelSave, dataEpoch]);
 
     useEffect(() => {
         if (!normalMenuOpen) return undefined;
@@ -767,7 +769,7 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
     // if it shows the same atoms in the same plane and direction (a slider
     // moved). Anything else, "no atoms" included, says nothing about the new
     // settings and is dropped.
-    const kde = useMemo(() => {
+    const slice = useMemo(() => {
         const last = kdeResult?.kde ?? null;
         if (kdeAnswered || !last) return last;
         if (!kdePending) return null;
@@ -776,6 +778,7 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
             .every((key) => request?.[key] === kdeRequest[key]);
         return sameView && isDrawnMap(last) ? last : null;
     }, [kdeResult, kdeAnswered, kdePending, kdeRequest]);
+    const kde = matchesSave(structure?.modelSave, slice) ? slice : null;
     // After a folder change the previous folder's structure stays on screen until
     // the new one is read. The new folder's density waits for it: it must not be
     // drawn on the other cell.
@@ -1470,6 +1473,7 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
     return (
         <Page ref={pageRef}>
             <PageIssues />
+            {(structureOwner?.changed || slice !== kde) && saveNotice}
 
             {noRun && <Hint>Open a run folder with an <code>.rmc6f</code> file.</Hint>}
 
@@ -1621,7 +1625,10 @@ const StructurePage = ({ directory, localRun, theme, dataEpoch = 0 }) => {
                                     <CardMeta title={isLocalStructure ? "Visualization path — the Flask app's SciPy KDE gives reference-grade values" : undefined}>
                                         {isLocalStructure ? 'browser' : 'server'}
                                     </CardMeta>
-                                    <SaveMenu onSave={saveKdeSlice} options={PANEL_SAVE_OPTIONS} label="Save" name="KDE slice" align="right" />
+                                    <SaveMenu
+                                        onSave={saveKdeSlice} options={PANEL_SAVE_OPTIONS} label="Save"
+                                        name="KDE slice" align="right" disabled={slice !== kde}
+                                    />
                                 </span>
                             </CardHeader>
                             <div className="kde-figure">

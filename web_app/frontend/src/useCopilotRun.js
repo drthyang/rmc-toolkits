@@ -24,6 +24,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { isStaticMode, parseRunSettings } from './browserData';
+import { matchesSave } from './modelFile';
 import { requestAnalysis } from './useSiteCloud';
 import { ripplesSource } from './ripplesRun';
 import { flaskRipplesSource } from './ripplesFlask';
@@ -42,9 +43,9 @@ const NO_FILES = Object.freeze([]);
  * timed-out request terminates it (the next request starts a fresh one), and
  * the pages' shared worker never queues behind the Copilot. A typed server
  * folder goes to Flask, the request cancelled on abort. Null in the static
- * build with no run open. Rebuilt only when the run or the folder changes.
+ * build with no run open. Flask tools keep the save of the question.
  */
-const useRunEngine = ({ directory, localRun }) => {
+const useRunEngine = ({ directory, localRun, modelSave, onMismatch }) => {
     const textRef = useRef({ file: null, text: null });
     const workerRef = useRef(null);
     const localFile = localRun?.structureFile?.sourceFile || null;
@@ -80,10 +81,14 @@ const useRunEngine = ({ directory, localRun }) => {
                 signal?.removeEventListener('abort', onAbort);
             }
         };
-        return (kind, params, { signal } = {}) => (localFile
-            ? workerRequest(kind, params, signal)
-            : requestAnalysis(kind, params, { directory, signal }));
-    }, [canRequest, localFile, directory]);
+        return async (kind, params, { signal } = {}) => {
+            if (localFile) return workerRequest(kind, params, signal);
+            const answer = await requestAnalysis(kind, params, { directory, signal });
+            if (matchesSave(modelSave, answer)) return answer;
+            onMismatch?.(modelSave);
+            throw new Error('No usable answer from the server');
+        };
+    }, [canRequest, localFile, directory, modelSave, onMismatch]);
 };
 
 /**
@@ -122,8 +127,10 @@ const useRunSettings = ({ localRun, enabled }) => {
  * screen ({ toleranceA, toleranceMaxA, pcaSites, liveData }; hiddenPlots come from the
  * Dashboard), `foldCells` the Detected SG card's cell repeats (cellFold.js), `enabled` whether the Copilot has been opened.
  */
-export default function useCopilotRun({ directory, localRun, dashboard = null, view = DEFAULT_VIEW, foldCells = NO_FOLD, enabled = false }) {
-    const engine = useRunEngine({ directory, localRun });
+export default function useCopilotRun({
+    directory, localRun, modelSave, onMismatch, dashboard = null, view = DEFAULT_VIEW, foldCells = NO_FOLD, enabled = false
+}) {
+    const engine = useRunEngine({ directory, localRun, modelSave, onMismatch });
     const settings = useRunSettings({ localRun, enabled });
     // check_ripples' source: a browser-loaded run's own files (every picked
     // file), else a typed server folder through Flask; none in the static
@@ -137,13 +144,14 @@ export default function useCopilotRun({ directory, localRun, dashboard = null, v
 
     const published = enabled ? dashboard : null;
     const files = published?.files ?? NO_FILES;
-    const structure = published?.structure ?? null;
+    const structure = matchesSave(modelSave, published?.structure) ? published?.structure ?? null : null;
     const structurePath = published?.structurePath ?? null;
     const hiddenInput = published?.hiddenPlots ?? view?.hiddenPlots ?? DEFAULT_VIEW.hiddenPlots;
     const {
-        toleranceA = DEFAULT_VIEW.toleranceA, toleranceMaxA = DEFAULT_VIEW.toleranceMaxA, pcaSites = null, liveData = false, ladder = true
+        toleranceA = DEFAULT_VIEW.toleranceA, toleranceMaxA = DEFAULT_VIEW.toleranceMaxA, pcaSites: table, liveData = false, ladder = true
     } = view || {};
 
+    const pcaSites = matchesSave(modelSave, table) ? table : null;
     const hiddenPlots = useMemo(() => normalizeView({ hiddenPlots: hiddenInput }).hiddenPlots, [hiddenInput]);
     const normalized = useMemo(
         () => normalizeView({ toleranceA, toleranceMaxA, hiddenPlots, pcaSites, liveData, ladder }),

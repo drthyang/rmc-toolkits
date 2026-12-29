@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import API_BASE_URL from './api';
 import { isStaticMode } from './browserData';
-import { markUnread } from './modelFile';
+import { markUnread, matchesSave } from './modelFile';
 import { unitCellVectors } from './pcaCrystalFrame';
 import { readServer, usable } from './serverReads';
 import { analysisRoute } from './workers/requestGuards';
@@ -112,7 +112,7 @@ export function requestAnalysis(kind, params, { rmc6fText, directory, worker = n
 // every consumer of `requestPca`) to re-read. A browser-loaded run needs no
 // epoch — its new text changes `rmc6fText` instead. `pageRef` is the page's
 // element: a failed request is not asked for again while it is hidden.
-export default function useSiteCloud({ directory, localRun, probability = 0.5, clusterThreshold, dataEpoch = 0, pageRef = null }) {
+export default function useSiteCloud({ directory, localRun, modelSave, probability = 0.5, clusterThreshold, dataEpoch = 0, pageRef = null }) {
     // The loaded .rmc6f text, tagged with the file it came from, so a
     // just-changed dataset never runs against the previous model's text.
     const [loadedText, setLoadedText] = useState({ file: null, text: null });
@@ -193,6 +193,10 @@ export default function useSiteCloud({ directory, localRun, probability = 0.5, c
         return readServer(() => requestPca('sites', { probability, clusterThreshold }).then(usable('sites')), {
             pageRef,
             onAnswer: (data) => {
+                if (!matchesSave(modelSave, data)) {
+                    setTable({ dataset, changed: true, loading: false });
+                    return;
+                }
                 const refs = data.sites.map((site) => site.referenceNumber);
                 // Prefer a clean reconstructed site (members == one-per-cell) so
                 // the default view is a genuine thermal site, not a disordered
@@ -208,7 +212,7 @@ export default function useSiteCloud({ directory, localRun, probability = 0.5, c
                 setTable({ dataset, error: error.message, loading: false });
             }
         });
-    }, [requestPca, localFile, rmc6fText, probability, clusterThreshold, pageRef, dataset]);
+    }, [requestPca, modelSave, localFile, rmc6fText, probability, clusterThreshold, pageRef, dataset]);
 
     const selectedEllipsoid = useMemo(
         () => sites?.sites.find((site) => site.referenceNumber === selectedRef) || null,
@@ -227,6 +231,7 @@ export default function useSiteCloud({ directory, localRun, probability = 0.5, c
     return {
         sites,
         sitesError,
+        modelChanged: current?.changed,
         loadingSites,
         selectedRef,
         setSelectedRef,

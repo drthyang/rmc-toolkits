@@ -467,7 +467,20 @@ static-mode Live Data hands every page a new `localRun` when the folder changes.
 directory is different — every `/api/*` request reads the file **currently on disk**, so a page
 that kept its first response (the site table, the slab points) while later requests (a slider
 move, a site click) went to a newly saved configuration would mix two configurations in one view.
-In Flask mode `App.jsx` therefore checks the `.rmc6f` entries of `/api/files` (on every **Load**
+
+**How the pages recognise a save.** Flask gives each `.rmc6f` entry in `/api/files`, the structure
+and every model analysis a `modelSave` string. It combines the path with the full `_file_signature`
+(modification and change times in nanoseconds, byte count and inode). The string keeps the integers
+exact in JavaScript. A cached answer carries the signature accepted by `_FileCache.get_signed`,
+including on a retry or cache hit. For `/api/structure` the server checks the signature before
+reading the cell and again after parsing the atoms. A change during that read gives HTTP 409.
+
+`matchesSave` in `modelFile.js` compares answers with the selected save. Browser workers supply no
+identifier and keep their usual behaviour. For a server folder, update the frontend and server
+together. A server that omits the field cannot provide this check.
+
+**When the pages move to another save.** In Flask mode `App.jsx` checks the `.rmc6f` entries of
+`/api/files` (on every **Load**
 or **Select Folder** — of the folder already shown too — then on every Live Data poll,
 `WATCH_INTERVAL_MS`) and bumps `configEpoch` once when the configuration is another one than the pages
 were last told of (`serverConfiguration()` in `modelFile.js`): the `fileSignature()` of those entries,
@@ -481,11 +494,8 @@ with, however slow that listing is. If it fails, the folder opens all the same; 
 the Dashboard's structure answer with the listing it was asked for, is then compared with what the pages
 had before, and counts as another configuration if they had nothing of this folder. So does the listing the
 Dashboard then asks for itself, once the structure has been read or refused. Otherwise a **Load** lists the
-folder once and every page, the Dashboard included, goes by that listing: a file saved while the **Load** is
-running shows at the next **Load**, or at the next check with Live Data on. The server reads the file on disk,
-so a page that has to read after the listing (a new save in it, a request that had failed, a Dashboard that is
-back after an error) can still get a save later than the listing. When a **Load** and a
-check overlap, the listing asked for last counts ([run-dashboard.md](run-dashboard.md), "The order of the
+folder once and every page, the Dashboard included, goes by that listing. A later request may
+find a save made since the listing. When a **Load** and a check overlap, the listing asked for last counts ([run-dashboard.md](run-dashboard.md), "The order of the
 listings"). The Atomic
 Density, Bond Geometry, PCA Ellipsoid and Displacement Directions pages take it as a `dataEpoch`
 prop that sits in the dependencies of their backend fetches (`useSiteCloud`'s `requestPca` and
@@ -502,8 +512,8 @@ every Three.js view releases its WebGL context on teardown (`renderer.forceConte
 `dispose()`, in `useSceneRenderer.js`), so repeated saves do not pile up contexts. The Dashboard takes the epoch as well and
 re-reads its **structure** in place (`/api/structure`, keeping the previous complete read when the
 new one lands mid-write): the Model information card, the Detected SG card with its CIF, and the
-average-structure basis the Copilot's `detect_symmetry` / `measure_symmetry_lowering` compute on
-follow the same configuration as the analysis pages and the Copilot's Flask analyses. The AI Copilot receives the configuration
+average-structure basis follow that read. The Copilot uses the basis only when it matches the
+selected save. The AI Copilot receives the configuration
 as `configKey` (`configEpoch` in Flask mode; for a browser-loaded run, static-mode Live Data
 included, the path of the open model and the `fileSignature()` of the `.rmc6f` files,
 `configurationSignature()`). A new
@@ -513,15 +523,19 @@ question is sent with only the questions asked under the current configuration a
 model never reads an answer about the previous one as current
 ([ai-assistant.md](ai-assistant.md), *What "memory" contains*). The Detected SG pick is kept
 across a save or a Load of the same run, and returns to the card's default when another run opens.
-**Limitation:** with
-Live Data *off*, nothing is polled — a configuration saved while you are on an analysis page is
-picked up by that page's *next* request only. Before comparing numbers across a save, press
-**Load** again (it re-checks the folder and refreshes the Dashboard, and the analysis pages if the
-model changed), switch Live Data on (which re-checks at once), or reload the browser
-page.
-On the server side the parsed-file caches are keyed on a full file signature and never keep a
-parse of a file that changed while it was read (see the backend API notes in
-[REFERENCE.md](../REFERENCE.md)).
+
+**If the reads cross a save.** During a normal refresh the old site table can stay visible.
+PCA Ellipsoid withholds a volume from a different save. Displacement Directions checks both
+the raw counts and the smoothed map against the table and withholds both if either differs.
+Atomic Density checks its slice against the structure. Bond Geometry keeps the model card
+only while it agrees with the sites and angles. The pages wait quietly while matching answers
+are on their way.
+
+If a request finds another save, the page says **RMCProfile saved a new model.** The
+**Load new model** button opens the same folder through `openServerFolder` for all pages.
+With Live Data off the app waits for the user. With Live Data on the next successful check
+that sees the save does this automatically. These checks cover the model. The run's separate
+plot files and logs still follow their own updates.
 
 #### 3d. "Reference-grade" vs "visualization-grade"
 

@@ -41,8 +41,10 @@ vi.mock('axios', () => ({
 vi.mock('../browserData', async (importOriginal) => ({
     ...(await importOriginal()), isStaticMode: () => false, supportsFileSystemAccess: () => false,
 }));
-vi.mock('../llm', async (importOriginal) => ({ ...(await importOriginal()), CopilotChat: () => null, WatchdogBadge: () => null }));
-vi.mock('../useCopilotRun', () => ({ default: () => ({ props: { plotFiles: [], rValueFile: null, symmetry: null }, tools: [] }) }));
+vi.mock('../llm', async (importOriginal) => ({
+    ...(await importOriginal()), WatchdogBadge: () => null,
+    CopilotChat: (props) => { server.dock = props; return null; },
+}));
 // What each page draws, as the text of its cards: which save of which folder.
 vi.mock('../components/ModelSummary', () => ({ default: ({ structure }) => (structure ? <i data-has="structure">{structure.of}</i> : null) }));
 vi.mock('../components/FoldedCellPanel', () => ({ default: ({ sites }) => (sites ? <i data-has="pca/sites">{sites.of}</i> : null) }));
@@ -75,7 +77,7 @@ const site = (referenceNumber, element) => ({
     semiAxes: [0.2, 0.2, 0.2], covariance: UNIT, eigenvalues: [0.01, 0.01, 0.01], uIso: 0.01, bIso: 0.8, anisotropy: 1,
 });
 const ANSWERS = {
-    structure: { ...cell, atomCount: 2, pointCount: 2, points: [{ element: 'A', x: 0, y: 0, z: 0 }, { element: 'B', x: 0.5, y: 0.5, z: 0.5 }] },
+    structure: { ...cell, elementCounts: { A: 1, B: 1 }, atomCount: 2, pointCount: 2, points: [{ element: 'A', x: 0, y: 0, z: 0 }, { element: 'B', x: 0.5, y: 0.5, z: 0.5 }] },
     'pca/sites': { ...cell, sites: [site(1, 'A'), site(2, 'B')] },
     'pca/kde': {
         referenceNumber: 1, element: 'A', grid: 2, axes: UNIT, mean: [0, 0, 0], halfWidths: [1, 1, 1], vmax: 1,
@@ -103,11 +105,11 @@ describe('App: an analysis request that failed on a server folder', () => {
     let root;
 
     const folder = (dir, save = 1, log = 1) => [
-        { name: 'box.rmc6f', path: `${dir}/box.rmc6f`, type: 'file', plotKind: null, modified: save, size: 9 },
+        { name: 'box.rmc6f', path: `${dir}/box.rmc6f`, type: 'file', plotKind: null, modified: save, size: 9, modelSave: `${dir}${save}` },
         { name: 'box_PDFpartials.csv', path: `${dir}/box_PDFpartials.csv`, type: 'file', plotKind: 'pdf_partials', modified: 1, size: 9 },
         { name: 'box-00.log', path: `${dir}/box-00.log`, type: 'file', plotKind: 'r_value', modified: log, size: log },
     ];
-    const label = (dir) => `${dir}${server.files[dir].find((file) => file.name.endsWith('.rmc6f'))?.modified}`;
+    const label = (dir) => server.files[dir].find((file) => file.name.endsWith('.rmc6f'))?.modelSave;
 
     const curveOf = (name) => ({ label: 'A-B', x: [1, 2, 3], y: [0, server.curves.push(name) - 1, 0] });
 
@@ -122,7 +124,7 @@ describe('App: an analysis request that failed on a server folder', () => {
             files: { data: folder('data'), b: folder('b') }, asked: [], curves: [], fail: null, hold: null, isUp: true, isUndrawable: false,
             answer: (kind, dir) => (kind === 'files'
                 ? { files: server.files[dir] }
-                : { ...ANSWERS[kind], of: label(dir), source: `${dir}/box.rmc6f`, ...(kind === 'plot/data' ? { series: [curveOf(label(dir))] } : {}) }),
+                : { ...ANSWERS[kind], of: label(dir), modelSave: label(dir), source: `${dir}/box.rmc6f`, ...(kind === 'plot/data' ? { series: [curveOf(label(dir))] } : {}) }),
         });
         container = document.body.appendChild(document.createElement('div'));
         root = createRoot(container);
@@ -169,6 +171,106 @@ describe('App: an analysis request that failed on a server folder', () => {
         return server.asked.filter((kind) => kind !== 'files' && !kind.startsWith('plot/meta'));
     };
     const failing = (kind, status = 500) => { server.fail = (one) => (one === kind ? status : null); };
+
+    const reload = () => [...inView().querySelectorAll('button')].find((button) => button.textContent === 'Load new model');
+    const context = () => [server.dock.structure?.of, server.dock.pcaSites?.of];
+
+    it.each(['structure', 'pca/sites'])('keeps the previous save out of Copilot while %s is late', async (late) => {
+        await act(async () => server.dock.onOpenChange(true));
+        await open('PCA Ellipsoid');
+        expect(context()).toEqual(['data1', 'data1']);
+        const pending = Promise.withResolvers();
+        server.hold = (kind) => kind === late && pending.promise;
+        server.files.data = folder('data', 2);
+        await load();
+        expect(context()).toEqual(late === 'structure' ? [undefined, 'data2'] : ['data2', undefined]);
+        await act(async () => pending.resolve());
+        expect(context()).toEqual(['data2', 'data2']);
+    });
+
+    it('opening PCA after a save waits for Load and then moves the whole run', async () => {
+        await act(async () => server.dock.onOpenChange(true));
+        server.files.data = folder('data', 2);
+        const previous = server.dock.configKey;
+        server.files.data[0].modified = 1; // same time and size, different inode
+        await open('PCA Ellipsoid');
+        await check();
+        expect(context()).toEqual(['data1', undefined]);
+        expect(server.dock.configKey).toBe(previous);
+        expect(inView().textContent).toContain('RMCProfile saved a new model.');
+        await click(reload());
+        expect(server.dock.configKey).not.toBe(previous);
+        expect(reload()).toBeUndefined();
+        expect(context()).toEqual(['data2', 'data2']);
+    });
+
+    it('a Copilot analysis keeps the save of the question, even after a Load', async () => {
+        await act(async () => server.dock.onOpenChange(true));
+        const tool = server.dock.tools.find(({ name }) => name === 'list_sites');
+        const change = server.dock.tools.find(({ name }) => name === 'set_bond_geometry');
+        server.files.data = folder('data', 2);
+        const ask = () => act(async () => {
+            await expect(tool.run({})).rejects.toThrow('No usable answer from the server');
+        });
+        await ask();
+        expect(container.textContent).toContain('Load new model');
+        await load();
+        await ask();
+        expect(container.textContent).not.toContain('Load new model');
+        await open('Bond Geometry');
+        const approve = vi.fn();
+        await act(async () => {
+            await expect(change.run({ r12_max: 2.8 }, { approve })).rejects.toThrow('another run or configuration is open');
+        });
+        expect(approve).not.toHaveBeenCalled();
+    });
+
+    it.each(['pca/sites', 'pca/kde'])('waits without a notice when %s arrives last on Load', async (late) => {
+        await open('PCA Ellipsoid');
+        expect(inView().textContent).toContain('Volume 2³');
+        const pending = Promise.withResolvers();
+        server.hold = (kind) => kind === late && pending.promise;
+        server.files.data = folder('data', 2);
+        await load();
+        expect(inView().textContent).not.toContain('Volume 2³');
+        expect(reload()).toBeUndefined();
+        await act(async () => pending.resolve());
+        expect(inView().textContent).toContain('Volume 2³');
+        expect(reload()).toBeUndefined();
+    });
+
+    it.each(['raw counts', 'smoothed map'])('withholds directions on a save before the %s', async (part) => {
+        const pending = Promise.withResolvers();
+        server.hold = (kind, params) => kind === 'pca/orientation' && Boolean(params.smoothing) === (part === 'smoothed map') && pending.promise;
+        await open('Displacement Directions');
+        server.files.data = folder('data', 2);
+        await act(async () => pending.resolve());
+        expect(drawn('pca/orientation')).toEqual([]);
+        expect(reload()).toBeDefined();
+        await liveData();
+        expect(reload()).toBeUndefined();
+        expect(drawn('pca/orientation')).toEqual(['data2']);
+    });
+
+    it.each([
+        ['PCA Ellipsoid', 'pca/kde'], ['Atomic Density', 'kde/slice'],
+        ['Bond Geometry', 'structure'], ['Bond Geometry', 'triplets'], ['Dashboard', 'structure'],
+    ])('%s waits for Load if the save changes before %s', async (page, detail) => {
+        const pending = Promise.withResolvers();
+        server.hold = (kind) => kind === detail && pending.promise;
+        await open(page);
+        if (page === 'Dashboard') await loadFolder('b');
+        if (detail === 'triplets') await click(inView().querySelector('button[type=submit]'));
+        const dir = page === 'Dashboard' ? 'b' : 'data';
+        server.files[dir] = folder(dir, 2);
+        await act(async () => pending.resolve());
+        expect(reload()).toBeDefined();
+        if (detail === 'pca/kde') expect(inView().textContent).not.toContain('Volume 2³');
+        if (detail === 'structure') expect(drawn('structure')).toEqual([]);
+        if (detail === 'triplets') expect(inView().querySelector('[aria-label="Triplet result"]').textContent).not.toContain('1.0');
+        await load();
+        expect(reload()).toBeUndefined();
+    });
 
     it.each(CASES)('%s: %s is asked for again at the next check, once, and shows', async (page, kind) => {
         await liveData();
@@ -581,7 +683,10 @@ describe('App: an analysis request that failed on a server folder', () => {
         expect(await everyPage()).toEqual(first);
         if (hasLog) logGrew();
         saveAfterListing(() => {
-            server.files.data = server.files.data.map((file) => (names.some((name) => file.name.endsWith(name)) ? { ...file, modified: 2 } : file));
+            server.files.data = server.files.data.map((file) => {
+                if (!names.some((name) => file.name.endsWith(name))) return file;
+                return file.modelSave ? folder('data', 2)[0] : { ...file, modified: 2 };
+            });
         });
         // One listing, and nothing read again.
         expect(await askedBy(load)).toEqual([]);
@@ -1016,15 +1121,22 @@ describe('App: an analysis request that failed on a server folder', () => {
         }
     );
 
-    it('Bond Geometry: another folder clears the model card at once, a save of the same one keeps it', async () => {
+    it('Bond Geometry keeps the model card until the sites change, and clears it on a folder switch', async () => {
         await liveData();
         await openPage('Bond Geometry');
         expect(drawn('structure')).toEqual(['data1']);
         const held = [];
-        server.hold = (kind) => (kind === 'structure' ? new Promise((resolve) => { held.push(resolve); }) : null);
+        const sites = Promise.withResolvers();
+        server.hold = (kind) => {
+            if (kind === 'pca/sites') return sites.promise;
+            if (kind === 'structure') return new Promise((resolve) => { held.push(resolve); });
+        };
         server.files.data = folder('data', 2);
         await check();
         expect(drawn('structure')).toEqual(['data1']);
+        await act(async () => sites.resolve());
+        expect(drawn('structure')).toEqual([]);
+        expect(reload()).toBeUndefined();
         await act(async () => { held.splice(0).forEach((answer) => answer()); });
         expect(drawn('structure')).toEqual(['data2']);
         await loadFolder('b');

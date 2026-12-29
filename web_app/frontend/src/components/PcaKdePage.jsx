@@ -26,6 +26,7 @@ import {
     buildAxisTriad,
     buildCrystalAxes
 } from './sceneAxes';
+import { matchesSave } from '../modelFile';
 import useSiteCloud from '../useSiteCloud';
 import useLabelIssues from '../useLabelIssues';
 import { crystalOrientationRows, projectVolumeOntoFrame } from '../pcaCrystalFrame';
@@ -496,8 +497,8 @@ const frameAlongCellAxis = (camera, controls, kde, unitCell, axisIndex, aspect =
     placeMainCamera(camera, controls, kde, dir, [up.x, up.y, up.z], aspect);
 };
 
-export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpoch = 0 }) {
-    const [kde, setKde] = useState(null);
+export default function PcaKdePage({ directory, localRun, modelSave, saveNotice, onSitesChange, dataEpoch = 0 }) {
+    const [volume, setVolume] = useState(null);
     const [kdeError, setKdeError] = useState(null);
     const [loadingKde, setLoadingKde] = useState(false);
 
@@ -548,6 +549,7 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
     const {
         sites,
         sitesError,
+        modelChanged,
         loadingSites,
         selectedRef,
         setSelectedRef,
@@ -558,13 +560,16 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
         ready,
         unitCell,
         datasetKey
-    } = useSiteCloud({ directory, localRun, probability, clusterThreshold, dataEpoch, pageRef });
+    } = useSiteCloud({ directory, localRun, modelSave, probability, clusterThreshold, dataEpoch, pageRef });
+
+    const mismatch = !matchesSave(sites?.modelSave, volume);
+    const kde = mismatch ? null : volume;
 
     // --- Load the KDE volume for the selected site. ---------------------------
     useEffect(() => {
         // Not ready (the static build with no run open): nothing to ask.
         // eslint-disable-next-line react-hooks/set-state-in-effect
-        if (selectedRef == null || !ready) { setKde(null); setKdeError(null); return undefined; }
+        if (selectedRef == null || !ready) { setVolume(null); setKdeError(null); return undefined; }
         if (localFile && !rmc6fText) return undefined;
         setLoadingKde(true);
         setKdeError(null);
@@ -584,7 +589,7 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
                     framedDatasetRef.current = datasetKey;
                     framedRefRef.current = null;
                 }
-                setKde(data);
+                setVolume(data);
                 setKdeError(null);
                 setLoadingKde(false);
             },
@@ -595,7 +600,7 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
                 // clustering dropped. That self-heals when the reloaded sites re-pick a
                 // valid site, so keep the current volume and don't surface the transient.
                 if (/Unknown reference number/i.test(error.message || '')) return;
-                setKde(null);
+                setVolume(null);
                 setKdeError(error.message);
             }
         });
@@ -1099,6 +1104,7 @@ export default function PcaKdePage({ directory, localRun, onSitesChange, dataEpo
     return (
         <Page as="div" column ref={pageRef}>
             <PageIssues />
+            {(modelChanged || (sites && mismatch && !loadingSites && !loadingKde)) && saveNotice}
             <ControlsBar>
                 {/* Site & KDE sampling */}
                 <ControlGroup label="Site and sampling">

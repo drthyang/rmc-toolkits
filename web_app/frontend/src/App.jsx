@@ -34,7 +34,7 @@ import { beginListing, listFolder, retryFailedReads } from './serverReads';
 import { SymTolContext, useRunTolerance } from './symTolContext';
 import { isFolded, NO_FOLD } from './cellFold';
 import {
-  Hint, IconButton, IssueScope, IssueStoreProvider, IssueWatcher, PageIssues, Segmented, SegmentedButton
+  Banner, Hint, Pill, IconButton, IssueScope, IssueStoreProvider, IssueWatcher, PageIssues, Segmented, SegmentedButton
 } from './ui';
 import { RetryBoundary } from './ui/Issues';
 import InfoBadge from './ui/InfoBadge';
@@ -185,6 +185,8 @@ function App() {
   // that failed. The Dashboard opens and Loads with them, and App still checks
   // them when a failed Dashboard cannot.
   const [listing, setListing] = useState(null);
+  const [modelSave, setModelSave] = useState();
+  const [toolMismatch, setToolMismatch] = useState(null);
   const modelKey = useMemo(() => ({ runKey, configKey, loadRequest }), [runKey, configKey, loadRequest]);
   const pageKey = useMemo(() => ({ modelKey, localRun, listing }), [modelKey, localRun, listing]);
   // The Dashboard tries again on each new pageKey: it is down while the last one it failed on is this one.
@@ -206,6 +208,8 @@ function App() {
   const copilotRun = useCopilotRun({
     directory: currentDirectory,
     localRun,
+    modelSave,
+    onMismatch: setToolMismatch,
     // Without a Dashboard on screen, what it last published is a closed run's.
     dashboard: firstScreen ? null : dashboardRun,
     view: { toleranceA: symTolState[0], toleranceMaxA: symTolMaxState[0], pcaSites, liveData: watchFiles },
@@ -230,13 +234,14 @@ function App() {
   }), [copilotPlotFiles, copilotRValueFile, copilotSymmetry]);
   const copilotTools = useMemo(() => copilotHostTools({
     engineTools: copilotEngineTools,
+    modelSave,
     elements: copilotElements,
     cards: copilotCards,
     pages: COPILOT_PAGES,
     activePage: () => activePageRef.current,
     history: changeHistory,
     openPage: (page) => copilotOpenPageRef.current?.(page, null),
-  }), [copilotEngineTools, copilotElements, copilotCards, changeHistory]);
+  }), [copilotEngineTools, modelSave, copilotElements, copilotCards, changeHistory]);
   // Only where the dock sits matters here (not its width), so dragging the
   // dock's edge does not re-render the pages.
   const handleCopilotLayout = useCallback((layout) => setCopilotLayout((current) => (
@@ -389,6 +394,7 @@ function App() {
   const tellPages = useCallback((next, files, isLoad = null) => {
     const known = configurationRef.current;
     configurationRef.current = next;
+    setModelSave(files.find((file) => file.path === next.path)?.modelSave);
     if (known.listing !== next.listing) setListing(files);
     if (known.directory !== next.directory) return false;
     const isNew = known.saves !== next.saves || known.path !== next.path;
@@ -443,6 +449,7 @@ function App() {
     else {
       configurationRef.current = { ...known, directory, listing: null };
       setListing(null);
+      if (known.directory !== directory) setModelSave(undefined);
     }
     if (!chosen) {
       // Only the server's own words for a folder that is not there (list_files
@@ -648,12 +655,24 @@ function App() {
     });
   };
 
+  const saveNotice = (
+    <>
+      <span>RMCProfile saved a new model. </span>
+      <Pill tint onClick={() => openServerFolder(currentDirectory)}>Load new model</Pill>
+    </>
+  );
+  const toolChanged = !localRun && !opening && toolMismatch === modelSave;
+  const pageProps = {
+    directory: currentDirectory, localRun, dataEpoch: configEpoch, modelSave,
+    saveNotice: toolChanged || localRun || opening ? null : <Banner tone="caution" role="status">{saveNotice}</Banner>,
+  };
+
   const renderBrowseStatus = () => {
     const current = progress.filter((line) => line.text && !line.dismissed).at(-1);
     // The Demo's line stays while the Demo is open, behind any other.
     const status = browseStatus || (current ? { kind: 'loading', text: current.text }
       : demoActive && demoNotice ? { kind: 'info', text: demoNotice } : null);
-    if (!status) return null;
+    if (!status) return toolChanged ? <div className="ui-status" role="status">{saveNotice}</div> : null;
     const close = () => {
       if (browseStatus) setBrowseStatus(null);
       else if (current?.key === 'picker') setProgress((lines) => lines.filter((line) => line !== current));
@@ -919,9 +938,7 @@ function App() {
             >
               <IssueScope page="dashboard" resetKey={pageKey} onFailure={dashboardFailed} onRetry={retryDashboard}>
                 <Dashboard
-                  dataEpoch={configEpoch}
-                  directory={currentDirectory}
-                  localRun={localRun}
+                  {...pageProps}
                   everyAtom={isFolded(foldCellsState[0])}
                   watchFiles={watchFiles}
                   cardMarks={copilotMarks}
@@ -940,7 +957,7 @@ function App() {
               aria-hidden={activePage !== 'structure'}
             >
               <IssueScope page="structure" resetKey={modelKey}>
-                <StructurePage dataEpoch={configEpoch} directory={currentDirectory} localRun={modelRun} theme="light" />
+                <StructurePage {...pageProps} localRun={modelRun} theme="light" />
               </IssueScope>
             </div>
           )}
@@ -950,7 +967,7 @@ function App() {
               aria-hidden={activePage !== 'ellipsoids'}
             >
               <IssueScope page="ellipsoids" resetKey={modelKey} onFailure={clearSites}>
-                <PcaKdePage dataEpoch={configEpoch} directory={currentDirectory} localRun={localRun} theme="light" onSitesChange={setPcaSites} />
+                <PcaKdePage {...pageProps} theme="light" onSitesChange={setPcaSites} />
               </IssueScope>
             </div>
           )}
@@ -963,9 +980,7 @@ function App() {
                   (shares only the site picker via useSiteCloud). */}
               <IssueScope page="orientation" resetKey={modelKey} onFailure={() => clearPageRequest('orientation')}>
                 <OrientationPage
-                  dataEpoch={configEpoch}
-                  directory={currentDirectory}
-                  localRun={localRun}
+                  {...pageProps}
                   request={pageRequest?.page === 'orientation' ? pageRequest : null}
                 />
               </IssueScope>
@@ -980,9 +995,7 @@ function App() {
                   statistics — the RMCProfile `triplets` workflow. */}
               <IssueScope page="geometry" resetKey={pageKey} onFailure={() => clearPageRequest('geometry')}>
                 <BondGeometryPage
-                  dataEpoch={configEpoch}
-                  directory={currentDirectory}
-                  localRun={localRun}
+                  {...pageProps}
                   request={pageRequest?.page === 'geometry' ? pageRequest : null}
                 />
               </IssueScope>

@@ -153,7 +153,7 @@ web_app/frontend/src/
   ui/                            the UI kit — every shared look: ui.css (ui- classes, loaded once from main.jsx right after index.css) + thin components (Page, Card/CardHeader, ControlsBar/Control/Switch, Segmented, Pill/ToolButton/IconButton/PrimaryButton, Chip, StatRail/Stat/StatCard, Banner/Hint/EmptyState, InfoBadge, SaveMenu, the Problems section: Issues.jsx + issueStore.js); see ui/README.md
   components/
     AutoStogPage.jsx             Auto StoG tab (hidden in the shipped build: `SHOW_AUTO_STOG = false`) — pre-processing, fully client-side in BOTH runtimes and independent of the run folder: page-local S(Q) upload (± stog.inp) → grouped params (fieldsets with ? help) → worker auto-scale (+ rho0 self-consistency estimate when rho0 is empty) → readout + S(Q)/GK/D(r) plots → zip export. Does NOT call /api/scaling/* (those remain for API/CLI use)
-    Dashboard.jsx                all-plots run dashboard; once the Copilot is open (`wantAssistantData`) it publishes its run (`onRunChange`: { files, structure, structurePath, hiddenPlots }) for useCopilotRun; in Flask mode its structure (/api/structure, basis included) is re-read on `dataEpoch`, the latest request's answer applied; while `everyAtom` (a cell repeat is set on the Detected SG card) it reads the model with every atom instead of the sample of 100, and again when that changes; a re-read of the save on screen that fails keeps the model, marked, and one that comes back short is asked for again as a failed read is; in Flask mode, with the Copilot open, it fetches every plot file's /api/plot/data (hidden ones included, the charted χ² log for its run's whole history) through plotDataCache.js and publishes the files with `plotData` / `parseError`, as a picked folder's; an xPDF card draws its G(r) error ribbon (grRibbon.js / GrRibbon.jsx: the band, the σ toggle, the caption whose ? help holds the reproduction residuals and tolerance, a failure also in the Problems section), its data asked for at `plotDataVersion` in Flask mode and attached by attachFtUncertainty on each parse round of a browser-loaded run
+    Dashboard.jsx                all-plots run dashboard; once the Copilot is open (`wantAssistantData`) it publishes its run (`onRunChange`: { files, structure, structurePath, hiddenPlots }) for useCopilotRun; in Flask mode its structure (/api/structure, basis included) is re-read on `dataEpoch`, the latest request's answer applied if its save matches the listing; while `everyAtom` (a cell repeat is set on the Detected SG card) it reads the model with every atom instead of the sample of 100, and again when that changes; a re-read of the save on screen that fails keeps the model, marked, and one that comes back short is asked for again as a failed read is; in Flask mode, with the Copilot open, it fetches every plot file's /api/plot/data (hidden ones included, the charted χ² log for its run's whole history) through plotDataCache.js and publishes the files with `plotData` / `parseError`, as a picked folder's; an xPDF card draws its G(r) error ribbon (grRibbon.js / GrRibbon.jsx: the band, the σ toggle, the caption whose ? help holds the reproduction residuals and tolerance, a failure also in the Problems section), its data asked for at `plotDataVersion` in Flask mode and attached by attachFtUncertainty on each parse round of a browser-loaded run
     ModelSummary.jsx             Model information + Detected SG cards (parse warning, move counters, tolerance ladder; a brick click selects, the `⤓ CIF · <group>` button under the title downloads the selected group's symmetry-averaged CIF)
     InteractivePlot.jsx          browser-native SVG plot renderer (hover, legend, drag-zoom; opt-in angle-axis/step options, legend={false} + actionsTarget to move Save into a card header, and `ribbon` {series, sigma, label}: a ±σ band under one series, inside the y range, in the legend, ± σ in the readout)
     AppFooter.jsx                the footer shared by the workspace pages (kit ui-footer class)
@@ -659,13 +659,13 @@ web_app/frontend/src/
   it as a `dataEpoch` prop in the dependencies of their backend fetches (`useSiteCloud`'s
   `requestPca` and site table, the structure and partials requests). A server save keeps the site
   table visible. Reading a new file in a picked folder clears the table, as does opening
-  another run. This includes the copy App holds for the Copilot.
+  another run. The Copilot takes only the structure and table matching the listing's selected
+  `modelSave` (`matchesSave` in `modelFile.js`).
   Bond Geometry drops its computed distribution (never recomputed unasked).
   Healthy pages stay mounted (docs/algorithms/notation.md
   §3c). The Dashboard takes it too and re-reads its structure (its plots follow its own check, on the
   same Loads and polls): the model card, the
-  Detected SG card and the basis the Copilot's symmetry tools read stay on the configuration its
-  Flask analyses read (`DashboardServerStructure.test.jsx`). The AI Copilot gets the configuration
+  Detected SG card and basis may keep a previous complete read, marked as such (`DashboardServerStructure.test.jsx`). The AI Copilot gets the configuration
   as `configKey` (`configEpoch` here; for a browser-loaded run, static-mode Live Data included,
   its open model's path and its `.rmc6f` files' signature,
   `configurationSignature`): a new one is not a new run, so the conversation stays on screen, but a
@@ -900,8 +900,8 @@ plot-parity tests, so those run in CI.
 - The GaNb₄Se₈ runs and the `data/stog_tests` family (Mn₃Sn, FeCoSn) are gitignored. Their tests —
   Auto StoG real-data detection/enforcement/ρ₀, the PCA/orientation real-data checks, the 5 K
   triplets cross-checks — skip in CI; only the committed demo run and synthetic fixtures run there.
-- With Live Data **off**, a Flask analysis page picks up a newly saved configuration only on its
-  next request (press Load, or switch Live Data on); notation.md §3c.
+- With Live Data **off**, a Flask request that meets a newer save leaves it for **Load new model**
+  or **Load** (notation.md §3c).
 - Flask-mode Live Data sends `/api/files` twice per 3 s tick (the Dashboard's poll and App's
   configuration watcher). Left as is.
 - Maintainer decisions deferred beyond 0.6.0 are listed in [docs/ROADMAP.md](docs/ROADMAP.md)

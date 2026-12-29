@@ -223,6 +223,13 @@ through `useCopilotRun.js` in the app and `openRunFolder.js` in the validation h
 | `pcaSites` | PCA Ellipsoid page's site table (`view.pcaSites`) | `pca_displacements` |
 | `liveData` | Live Data toggle (`view.liveData`) | `live_mode` (boolean) |
 
+**One saved model per question.** For a server folder, App passes the selected listing entry's
+`modelSave` to `useCopilotRun` ([notation.md §3c](notation.md#3c-the-two-runtime-modes)).
+The Dashboard structure and the PCA table arrive independently. Each enters the context only
+when it matches that save, even if a page still shows its previous complete read. A missing
+structure also withholds its symmetry and the tools that need its basis. The identifier stays
+in the app and never enters the model's context. Browser-loaded runs keep their existing snapshot.
+
 **The visibility toggle is asymmetric.** The Dashboard and the run module share the plot list
 (`dashboardPlotFiles`: every file passing `isDashboardPlotFile`, in `compareDashboardPlotFiles`
 order) and the χ² history (`chartedRValueFile`: the r_value logs not in `hiddenPlotPaths`). The
@@ -1502,11 +1509,12 @@ What the loop guarantees:
   the demo).
 - **One run per conversation.** The tools and the context are captured when the question is asked.
   Opening another run (`runKey` = directory + run id) stops the turn and starts a new
-  conversation. In Flask mode a Live Data save mid-question is *not* a new run: a later analysis in
-  that question reads the newer `.rmc6f` (the two symmetry tools keep the basis the question was
-  asked with). A save between questions is a new configuration
-  (`configKey`): the conversation stays, a divider ends it, and the earlier answers are no longer
-  sent as memory (*What "memory" contains*, Step 13).
+  conversation. For a server folder the analysis tools check each result against the save of the
+  question. If the file changed, the tool fails without passing on the new numbers. The two symmetry
+  tools keep the basis captured with the question. The Bond Geometry change tool also checks the
+  page's save before requesting approval. **Load new model** or a Live Data check brings the
+  new configuration (`configKey`). The conversation stays on screen. A divider marks the change
+  and earlier answers are no longer sent as memory (*What "memory" contains*, Step 13).
 
 **The analyses.** Each tool returns `{data, checks}`: a summary built for the model, and verdicts
 computed from the full engine result. A check is `ok`, `note`, `warn` or `fail`; `fail` means "does
@@ -3046,10 +3054,9 @@ before the assistant sees anything, in **both** modes; and the Dashboard visibil
 A code comment in `symmetryContext()` says the block also works from a minimal `{spaceGroup}` object "in
 Flask mode"; that code path exists and is tested, but no caller currently supplies it — in Flask mode
 the run module (`copilotRun.js` `runSymmetry`) builds the full card from `/api/structure`'s basis, as
-for a browser-loaded run, and passes `symmetry = null` only when the structure has no basis (a
-coords-only file). In Flask mode the Dashboard re-reads that structure when App's configuration epoch
-moves, so the symmetry block and the two symmetry tools describe the configuration the Copilot's
-Flask analyses read ([run-dashboard.md](run-dashboard.md), Step 9).
+for a browser-loaded run. It passes `symmetry = null` while there is no matching structure or
+when the structure lacks a basis (a coords-only file). In Flask mode the Dashboard re-reads that
+structure when App's configuration epoch moves ([run-dashboard.md](run-dashboard.md), Step 9).
 
 ---
 

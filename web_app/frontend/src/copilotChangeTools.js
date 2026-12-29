@@ -24,6 +24,7 @@ import {
     BOND_GEOMETRY_LIMITS, changedInputs, describeChange, inputsLine, requestOf, sameInputs, sameRequest, toolInputs
 } from './bondGeometryInputs';
 import { elementProperty } from './copilotTools';
+import { matchesSave } from './modelFile';
 
 export const SET_BOND_GEOMETRY = 'set_bond_geometry';
 // The card the change is about: the page opens on it, and it breathes while the change runs.
@@ -121,7 +122,7 @@ const appliedResult = (after, outcome) => {
  * Undo outlives a rebuilt tool list); `openPage(key)` opens a page when the
  * turn has no card focus to do it; `waits` overrides CHANGE_WAITS (tests).
  */
-export const buildChangeTools = ({ elements = [], history, openPage = null, waits = {} } = {}) => {
+export const buildChangeTools = ({ elements = [], modelSave, history, openPage = null, waits = {} } = {}) => {
     if (!elements.length) return [];
     if (!history || typeof history.record !== 'function') throw new TypeError('buildChangeTools: history must be a change history (createChangeHistory)');
     const wait = { ...CHANGE_WAITS, ...waits };
@@ -177,6 +178,7 @@ export const buildChangeTools = ({ elements = [], history, openPage = null, wait
             }, { timeoutMs: wait.ready, signal });
             const before = controller.state();
             if (before.noRun) throw new Error('no run is open: open a run folder, or load the Demo');
+            if (!matchesSave(modelSave, before)) throw new Error('another run or configuration is open');
             if (before.sitesError) throw new Error(`the Bond Geometry page could not read the run: ${before.sitesError}`);
             if (!before.ready) throw new Error(`the Bond Geometry page had not loaded the run's elements within ${seconds(wait.ready)}`);
             if (before.computing) throw new Error(`the Bond Geometry page was still computing after ${seconds(wait.ready)}`);

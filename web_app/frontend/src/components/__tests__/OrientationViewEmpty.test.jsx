@@ -50,5 +50,7 @@ describe('OrientationView empty state', () => {
         expect(html).not.toContain('Computing…');
         expect(html).not.toContain('is-error');
         expect(html).not.toContain('orient-colorbar-row');
+        // A loaded map withheld while the table catches up still has a selected site.
+        expect(render({ loadedRef: 1, selectedRef: 1 })).not.toContain('No site selected.');
     });
 });
