@@ -341,12 +341,11 @@ const Dashboard = ({
         if (epochRef.current === dataEpoch && maxPointsRef.current === maxPoints) return;
         epochRef.current = dataEpoch;
         maxPointsRef.current = maxPoints;
-        // Not for a folder that opens now: its load reads the model.
-        if (localRun || isStaticMode() || loadedRef.current.directory !== directory) return;
+        if (localRun || isStaticMode()) return;
         // Read for App's listing, which this page may not have yet.
         filesRef.current = listingRef.current ?? filesRef.current;
         loadServerStructure({ silent: true });
-    }, [dataEpoch, maxPoints, localRun, directory, loadServerStructure]);
+    }, [dataEpoch, maxPoints, localRun, loadServerStructure]);
 
     const stopModelRead = useCallback(() => {
         modelReadRef.current?.worker.terminate();

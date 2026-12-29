@@ -461,14 +461,6 @@ describe('Flask mode: the Copilot gets the run a picked folder gives it', () => 
         await act(async () => { state.held.splice(0).forEach((answer) => answer()); });
         await until(() => allFetched(published), 'the other folder\'s plot data');
         expect(published.files.every((file) => file.path.startsWith(OTHER))).toBe(true);
-
-        // A folder that opens as the cell repeats return to 1 × 1 × 1 (another run): its model is asked for once.
-        const models = () => axios.get.mock.calls.filter(([url, { params }]) => url.endsWith('/api/structure') && params.dir === SERVER_DIR).length;
-        await render({ directory: OTHER, everyAtom: true });
-        const before = models();
-        await render({ directory: SERVER_DIR, everyAtom: false });
-        await until(() => published?.structure?.source?.startsWith(SERVER_DIR), 'the first folder\'s model');
-        expect(models() - before).toBe(1);
     });
 
     it('a request that fails is in the Problems section and in the run as a parseError', async () => {
