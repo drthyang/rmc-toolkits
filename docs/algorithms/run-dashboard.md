@@ -2993,7 +2993,8 @@ toward $(n + 1)\pi/Q_\mathrm{max}$.
   ripples can fall; it does not say whether a given peak, shoulder or split is one. The test is
   physical: a ripple moves with $Q_\mathrm{max}$, a real feature stays.
 - **The data's transform is the files' word.** Without a stog input or an Auto StoG provenance a
-  neutron G(r)'s window is assumed none (marked `(assumed)`) — give `window`.
+  neutron G(r)'s window is assumed none (marked `(assumed)`).
+  `check_ripples` ignores `window` unless you also give `qmax`, even if the files give the cutoff.
 - **Established on RMCProfile 6.7.9.1 (the histogram), the user's Mn₃Sn run and 6.9.0-rc.0 (the
   histogram, CONVOLVE's sinc, R_CUTOFF, the X-ray real-space transform).** The X-ray real-space
   model with QMIN > 0 carries a smooth term not identified here.
@@ -4879,10 +4880,13 @@ Problems row, including the refusal of a file that would lose atoms.
   cheaper pass at $\tau$ and can differ from the ladder at a brick midpoint.
 - **A merged brick shows its loosest rung's operation count.** Merging keeps `from` and takes the
   latest `to` and `nSpace` (Step 13).
+- **The CIF uses a tolerance $10^{-6}$ Å above the brick's lower edge.** If the brick is
+  narrower than that, the file can contain the next group's structure under the selected group's name.
 - **Wyckoff letters assume the table's origin.** Letters are read in the standard cell the group is
   named in, for all 230 groups, but no origin shift is searched: a tie between positions of equal
   multiplicity and site symmetry is broken only if the structure's origin is the table's (or an
   equivalent one), and otherwise left without a letter (Step 14).
+  The Copilot can show or drop a Wyckoff letter as the tolerance changes within a single brick.
 - **No origin shift.** The standard cell is found by a change of basis only; the origin stays where
   the `.rmc6f` puts it. Space-group names do not depend on the origin, Wyckoff letters do (Step 14).
   The CIF export (Part C) does shift it: onto ITA's own origin (Step C2b), the equivalent one nearest
@@ -4905,6 +4909,8 @@ Problems row, including the refusal of a file that would lose atoms.
 - **Many sites with different fillings are slow.** When fillings lower the group, a second search can
   take as long as the first. With 672 sites (1000 cells) the card takes 4 to 5 s, about as long
   as with equal fillings, if a few sites differ, and 10 to 12 s if every site lacks a random 0 to 39 atoms.
+  A faulty file with many sites at the same position can also hold up the symmetry search
+  even below the site and operation limits.
 - **Orbits and site symmetries are evaluated at a looser radius than the group.** `siteOrbits` is
   called with the raw $\tau$, not with the `maxResidual` at which the group was accepted (Step 14).
 - **No cell volume, no number density** is reported by this page (see the note after Step 5).

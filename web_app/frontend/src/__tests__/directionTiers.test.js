@@ -105,6 +105,19 @@ describe('the tiers through the tool (analyze_displacement_directions)', () => {
         expect(far.facts.direction.tier === 'finding').toBe(false);
     }, 120000);
 
+    it('a model saved between the two requests: the second answer is of another file and checks nothing', async () => {
+        const { copilot, run } = await loadDemoAssistantRun();
+        // The second request finds a save in which site 17 moves as site 25 does.
+        const { request, asked } = counted((kind, params, options) => copilot.engine(
+            kind, params.frequency ? { ...params, referenceNumber: 25 } : params, options
+        ));
+        const { data, facts } = await buildCopilotTools({ request, structure: run.structure, elements: Object.keys(run.structure.elementCounts).sort() })
+            .find((item) => item.name === 'analyze_displacement_directions').run({ site_ref: 17 });
+        expect(asked).toEqual(['auto', 1]);
+        expect(data).not.toHaveProperty('neighbour');
+        expect(facts.direction).toMatchObject({ tier: 'hint', because: 'unchecked' });
+    }, 120000);
+
     it('a dev split site: dev-jahn-teller\'s F holds on the opposite well at the neighbouring resolution, the same axis', async () => {
         const copilotRun = await loadRun(buildCase(DEV_CASES.find((item) => item.id === 'dev-jahn-teller')));
         const tool = copilotRun.tools.find((item) => item.name === 'analyze_displacement_directions');

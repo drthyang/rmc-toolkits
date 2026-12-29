@@ -1820,6 +1820,8 @@ independently computed in each language — not a shared-golden parity suite.
     both engines pool **every site of every element** into one cloud, so every readout then mixes
     species with different masses and different $\mathbf{U}$. The UI never does this — it always
     sends a `referenceNumber` — but a script or a hand-made HTTP request gets it by default.
+    With just two copies per site, the pooled Bingham test overstates the evidence for anisotropy
+    because it counts the two opposite displacements from each site's mean as independent.
 12. **Reconstructed sites are clusters, not crystallographic sites.** On a file with no
     reference-site/cell columns the browser engine rebuilds "sites" by folding every atom into one
     unit cell and single-linkage-clustering same-element atoms within `clusterThreshold`
@@ -1852,6 +1854,9 @@ independently computed in each language — not a shared-golden parity suite.
     mean (odd-order anharmonicity, unequal well occupation), not "the site is off-centre"; and with
     partial off-centring the peak can point *away* from the displacement. Compare `siteFractional`
     with the ideal position for the coherent part.
+    Even with isotropic motion, a few large displacements can shift the mean enough to give a
+    peak above 3σ on Auto. This happened in simulated sites with 125 or 216 copies when about
+    a quarter had 6 or 10 times the spread of the rest.
 16. **The PCA frame does not superimpose one-sided features across sites** (Step 2, "Axis
     signs"). PC axis signs follow a lab-frame convention, so symmetry-related sites can put the
     same one-sided lobe on opposite poles. Compare asymmetric maps in the crystal frame.
