@@ -181,8 +181,8 @@ const Dashboard = ({
     const structureRequestRef = useRef(0);
     // The last dataEpoch that the structure follows.
     const epochRef = useRef(dataEpoch);
-    // The modelVersion() that the structure on screen was read for; null while it
-    // is not the last one asked for, or was not read whole.
+    // The modelVersion() that the structure on screen was read whole for (the save
+    // on screen), or null. Nothing is left to read for it unless a read failed since.
     const modelVersionRef = useRef(null);
     // The loads of a server folder are numbered in the same way: an answer that
     // arrives after a newer load began, or after another run was opened, is dropped.
@@ -235,7 +235,6 @@ const Dashboard = ({
         const request = structureRequestRef.current;
         const version = modelVersion(filesRef.current);
         const isReread = silent && modelVersionRef.current === version;
-        modelVersionRef.current = null;
         try {
             const structureResponse = await axios.get(`${API_BASE_URL}/api/structure`, {
                 params: { dir: directory || '.', maxPoints: maxPointsRef.current }
@@ -254,8 +253,8 @@ const Dashboard = ({
             return tellApp(structureResponse.data.source);
         } catch (structureErr) {
             if (request !== structureRequestRef.current) return undefined;
-            if (isReread) modelVersionRef.current = version;
-            else setStructure(null);
+            if (!isReread) setStructure(null);
+            modelVersionRef.current = isReread ? version : null;
             const hadModel = Boolean(structureRef.current);
             setStructureStale((stale) => silent && hasModelFile(filesRef.current) && (stale || hadModel));
             failedRef.current = { ...failedRef.current, structure: mayRecover(structureErr) && hasModelFile(filesRef.current) };
@@ -320,7 +319,7 @@ const Dashboard = ({
             setLoading(false);
             await loadTitles(loadedFiles.filter(isDashboardPlotFile), isLatest);
             // Not for a log that only grew: a save made since the listing would show here alone.
-            if (!isLatest() || modelVersionRef.current === modelVersion(loadedFiles)) return;
+            if (!isLatest() || (modelVersionRef.current === modelVersion(loadedFiles) && !failedRef.current.structure)) return;
             const isNew = await loadServerStructure({ silent });
             // A page that is back after a failure: its Load reaches the other pages' reads too.
             if (!givenFiles && isNew === false) retryFailedReads(loadedFiles, true);

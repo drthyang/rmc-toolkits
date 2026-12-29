@@ -385,23 +385,33 @@ describe('Flask mode: the Copilot gets the run a picked folder gives it', () => 
         expect([...plotFileNames.map(callsFor), ...LOGS.map(callsFor)]).toEqual([...plotFileNames.map(() => 1), 1, 0, 0]);
     });
 
+    const fail = () => { state.structures[SERVER_DIR] = null; };
+    const short = () => { state.structures[SERVER_DIR] = { ...serverStructure(SERVER_DIR), parseReport: { declaredAtoms: 1e6, parsedAtoms: 9 } }; };
     it.each([
-        ['fails', () => { state.structures[SERVER_DIR] = null; }],
-        ['comes back short', () => { state.structures[SERVER_DIR] = { ...serverStructure(SERVER_DIR), parseReport: { declaredAtoms: 1e6, parsedAtoms: 9 } }; }]
-    ])('a cell repeat set, and the read of every atom %s: the model stays with its cards, marked, and a Load asks again', async (name, spoil) => {
+        ['fails', fail, null],
+        ['fails, and a log has grown by the next Load', fail, 'log'],
+        ['comes back short', short, null],
+        ['comes back short, and the next Load\'s read fails', short, 'fail']
+    ])('a cell repeat set, and the read of every atom %s: the model stays with its cards, marked, and a Load asks again', async (name, spoil, then) => {
         await render();
         await until(() => published?.structure, 'the model');
         const sample = published.structure;
         const asked = () => axios.get.mock.calls.filter(([url]) => url.endsWith('/api/structure')).length;
         spoil();
         await render({ everyAtom: true });
-        expect(published.structure).toBe(sample);
         const marked = () => [container.querySelector('[data-copilot-card="detected-sg"]') !== null, container.textContent.includes('previous read')];
-        expect(marked()).toEqual([true, true]);
-        // A Load of the same folder, nothing new in it: the model is asked for again, and now it comes whole.
+        expect([published.structure === sample, marked()]).toEqual([true, [true, true]]);
+        let load = 1;
+        if (then === 'fail') {
+            fail();
+            await render({ everyAtom: true, loadRequest: load++ });
+            expect([published.structure === sample, marked()]).toEqual([true, [true, true]]);
+        }
+        // A Load of the same folder, no new save in it: the model is asked for again, and now it comes whole.
         serveFolder();
+        if (then === 'log') state.listings[SERVER_DIR] = listing(SERVER_DIR, { [LOGS[2]]: TIME / 1000 + 60 });
         const before = asked();
-        await render({ everyAtom: true, loadRequest: 1 });
+        await render({ everyAtom: true, loadRequest: load });
         expect(asked() - before).toBe(1);
         expect([published.structure === sample, marked()]).toEqual([false, [true, false]]);
     });
