@@ -143,6 +143,11 @@ describe('a set-up cell folded into the true cell gives the sites of the same bo
         expect(folded.basis.map((site) => site.count)).toEqual([54, 54]);
         expect(folded.fold.farShare).toBeCloseTo(1 / 108, 12);
         expect(folded.basis[0].dispA).toBeCloseTo(3.6 * Math.sqrt(0.2503 * 53) / 54, 6);
+        // Two sites of one part, 0.88 Å apart in a cell of a = 2 Å: along each axis the nearest image is another one
+        // (1.50 Å), which would make them images of one another in different parts, and so one place.
+        const narrow = [[2, 0, 0], [-1, Math.sqrt(3), 0], [0, 0, 5]];
+        const close = boxes([['H', [0.1, 0.1, 0.2]], ['H', [0.61, 0.36, 0.2]]], narrow, [2, 1, 1], { sd: 0, element: (el, m, part) => (part ? null : el) });
+        expect(foldStructure(close.file, [2, 1, 1]).basis.map((site) => site.count)).toEqual([27, 27]);
     });
 
     // A hexagonal cell set up as 2 × 2 × 1; 45 % of two of its sites are vacancies, written with the site
@@ -169,12 +174,17 @@ describe('which atoms are laid together (perovskite or rock salt, 2 × 2 × 2, 2
     // The Na at (¼ ¼ ¼) of rock salt, 2.4 Å from the nearest Na.
     const between = [...SALT, ['Na', [0.25, 0.25, 0.25]]];
 
-    it.each([0.9, 1.5, 2])('a Ti site %s Å off along a in one part is that Ti place, with more motion; O stays pure', (off) => {
+    it.each([0.9, 1.5])('a Ti site %s Å off along a in one part is that Ti place, with more motion; O stays pure', (off) => {
         const folded = fold(PEROVSKITE, 3.9, { shift: (m, part) => (m === 1 && part === 3 ? [off, 0, 0] : [0, 0, 0]) });
         expect(places(folded).sort()).toEqual(['O 1', 'O 1', 'O 1', 'Sr 1', 'Ti 1']);
         // 0.08 Å each way, and one part in eight off by `off`.
         const titanium = folded.basis.find((site) => site.el === 'Ti');
         expect(titanium.dispA).toBeCloseTo(Math.hypot(0.08 * Math.sqrt(3), off * Math.sqrt(7 / 64)), 1);
+    });
+
+    it('a Ti site 2 Å off, more than half the 3.9 Å cell, lies nearer the Ti place of the next cell, which its own part fills: it stays a place', () => {
+        const folded = fold(PEROVSKITE, 3.9, { shift: (m, part) => (m === 1 && part === 3 ? [2, 0, 0] : [0, 0, 0]) });
+        expect(places(folded).sort()).toEqual(['O 1', 'O 1', 'O 1', 'Sr 1', 'Ti 0.125', 'Ti 0.875']);
     });
 
     // A place that only some parts have, `only` of them: [motif entries, their places].
@@ -202,6 +212,13 @@ describe('which atoms are laid together (perovskite or rock salt, 2 × 2 × 2, 2
         ['O and H 0.96 Å apart in the same part only stay two places', ...pair(...hydroxyl, (part) => part === 3), 4, ['H 0.125', 'O 0.125']],
         ['O and H 0.96 Å apart in the same 4 parts stay two places', ...pair(...hydroxyl, (part) => part < 4), 4, ['H 0.5', 'O 0.5']],
         ['two H sites 0.76 Å apart in the same part only stay two places', ...pair(...hydrogens, (part) => part === 3), 4, ['H 0.125', 'H 0.125']],
+        // However far, too, only images in different parts are joined: two places that the same part has stay two.
+        ['Li at two places 4.8 Å apart, in parts 0 to 2 and 0 to 4, stays two places', [...SALT, ...lithium],
+            (el, m, part) => ((m === 8 && part > 2) || (m === 9 && part > 4) ? null : el), 4, ['Li 0.375', 'Li 0.625']],
+        ['Li at two places half a cell apart (a tie between the images), in part 0 and in parts 0 to 3, stays two places', [...SALT, ...lithium],
+            (el, m, part) => ((m === 8 && part > 0) || (m === 9 && part > 3) ? null : el), 4, ['Li 0.125', 'Li 0.5']],
+        ['two H sites 0.76 Å apart, in part 0 and in parts 0 to 4, stay two places', [...SALT, ...hydrogens],
+            (el, m, part) => ((m === 8 && part > 0) || (m === 9 && part > 4) ? null : el), 4, ['H 0.125', 'H 0.625']],
         // The far rule comes last: a swapped K meets its own Na place before the K place 2.4 Å away that has room for it.
         ['K on a Na site in the one part where the K place is empty is a mixed place', potassium,
             (el, m, part) => (part === 0 && m === 8 ? null : part === 0 && m === 0 ? 'K' : el), 3, ['K 0.125 + Na 0.875', 'K 0.875']]
@@ -249,7 +266,7 @@ it('1 × 1 × 1 is the model itself; what cannot be folded says why, or is left 
     const anywhere = () => [0, 1, 2].map(() => (seed = (seed * 16807) % 2147483647) / 2147483647);
     const points = Array.from({ length: 20000 }, () => anywhere()).map(([boxX, boxY, boxZ], k) => ({ element: 'Na', referenceNumber: (k % 2000) + 1, boxX, boxY, boxZ }));
     const scattered = { ...file, latticeVectors: cubic(60), totalAtoms: 20000, points, basis: Array.from({ length: 2000 }, (_, k) => ({ ...file.basis[0], referenceNumber: k + 1, frac: anywhere() })) };
-    expect(foldStructure(scattered, [2, 2, 2]).fold.refused).toBe('too many of its atoms lie far from the places of that cell to lay them all in a few seconds');
+    expect(foldStructure(scattered, [2, 2, 2]).fold.refused).toBe('its atoms cannot be laid on the places of that cell in a few seconds (too many lie far from them, or the cell is very oblique)');
     const noSites = { ...file, basis: [] };
     expect(foldStructure(noSites, [2, 2, 2])).toBe(noSites);
 }, 30000);   // the declined fold runs up to its work limit: about 2 s on a laptop, more on a busy CI machine
@@ -349,6 +366,16 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         expect(ask.request.options.at(-1).label).toBe('All 3 O sites pooled');
         const first = run.props.symmetry.orbits.find((orbit) => orbit.element === 'O').members[0];
         expect(ask.choices[0].apply()).toContain(`site_ref ${folded.basis[first].referenceNumber} `);
+        // An O place whose every site of the file holds mostly another element (Cl in part 0, F and Br in the others):
+        // the question names the site that gives the place most of its O, never one that holds none.
+        const mixed = boxes([['O', [0.2, 0.2, 0.2]], ['O', [0.47, 0.51, 0.72]], ['Ti', [0, 0, 0]]], [[5, 0, 0], [0, 6, 0], [0, 0, 7]], [3, 1, 1], {
+            M: 4,
+            element: (el, m, part, random) => (m ? el : part === 0 ? (random() < 0.4 ? 'Cl' : null) : random() < 0.52 ? ['F', 'Br'][part - 1] : 'O')
+        }).file;
+        const asked = buildClarifier(copilotRun({ ...loaded, structure: mixed, foldCells: [3, 1, 1] }).props).beforeTurn('Displacement directions of O atoms?');
+        const offered = asked.choices.slice(0, -1).map((option) => Number(option.apply().match(/site_ref (\d+) /)[1]));
+        expect(offered).toHaveLength(2);
+        for (const number of offered) expect(mixed.basis.find((site) => site.referenceNumber === number).elementCounts.O).toBeGreaterThan(20);
         // With a sample of the atoms the block says why there is no group; without a fold it is what it was.
         const sample = { ...perovskite, points: perovskite.points.slice(0, 100) };
         expect(buildRunContext(copilotRun({ ...loaded, structure: sample, foldCells: [2, 2, 2] }).props).symmetry)

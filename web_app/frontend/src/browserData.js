@@ -813,20 +813,18 @@ export const structureFromRmc6f = (file, maxPoints = 100) => {
     // Shared line grammar with the Python parser (rmc6f.js ⟷ parsers.py): every
     // accepted line is validated, and what was skipped is reported rather than
     // silently yielding a short (or zero) atom count.
-    const { atoms: parsedAtoms, report } = parseRmc6fAtoms(file.text);
+    const { atoms, report } = parseRmc6fAtoms(file.text);
     const parseWarning = rmc6fParseWarning(report);
     if (!report.hasAtomsSection) throw new Error(`${name} does not contain an Atoms section`);
-    if (!parsedAtoms.length) {
+    if (!atoms.length) {
         throw new Error(`${name}: no atoms could be parsed — ${parseWarning || 'the Atoms section is empty'}`);
     }
     const counts = {};
     const atomIndices = {};
-    const atoms = [];
     const rnAcc = new Map();   // referenceNumber -> { sc:[3], ss:[3] } for the circular-mean centres
-    parsedAtoms.forEach((atom) => {
-        const { referenceNumber, element, coords, cellIndices } = atom;
+    atoms.forEach((atom) => {
+        const { referenceNumber, element, coords } = atom;
         counts[element] = (counts[element] || 0) + 1;
-        atoms.push({ element, referenceNumber, coords, cellIndices });
         // Old coords-only files carry no reference-site column, so there are no
         // per-site accumulators to build; the density view needs only the folded
         // positions below. Skip the average-structure basis for those.
