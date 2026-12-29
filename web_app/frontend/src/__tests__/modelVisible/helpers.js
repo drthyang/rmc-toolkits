@@ -17,7 +17,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-    DASHBOARD_MAX_POINTS, isDashboardPlotFile, loadDemoRun, parseDashboardPlotFile, parseRunSettings
+    isDashboardPlotFile, loadDemoRun, parseDashboardPlotFile, parseRunSettings
 } from '../../browserData';
 import { copilotRun, DEFAULT_VIEW } from '../../copilotRun';
 import { copilotSkills } from '../../copilotSkills';
@@ -110,7 +110,7 @@ export const demoEntries = () => readdirSync(DEMO).sort().map((name) => ({
 /**
  * A browser-loaded run as the Dashboard holds it once everything is parsed,
  * as a LoadedRun (copilotRun.js): its files with each plot file parsed
- * (parseDashboardPlotFile), the structure worker's parse (maxPoints 100), the
+ * (parseDashboardPlotFile), the structure worker's parse, the
  * structure file's path, the parsed .dat as useCopilotRun reads it, an
  * in-thread engine and the ripple source over every file of the run.
  */
@@ -120,7 +120,7 @@ export const dashboardLoadedRun = async (localRun) => {
         await Promise.all(localRun.files.map((file) => (isDashboardPlotFile(file) ? parseDashboardPlotFile(file) : file))),
         localRun.allFiles || localRun.files
     );
-    const structure = await handleStructureMessage({ file: localRun.structureFile, maxPoints: DASHBOARD_MAX_POINTS });
+    const structure = await handleStructureMessage({ file: localRun.structureFile });
     const settings = localRun.settingsFile ? parseRunSettings(await localRun.settingsFile.sourceFile.text()) : null;
     const rmc6fText = await localRun.structureFile.sourceFile.text();
     return {

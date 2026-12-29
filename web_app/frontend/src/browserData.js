@@ -857,7 +857,8 @@ export const structureFromRmc6f = (file, maxPoints = 100) => {
     const basis = averageSites(centres, atoms, supercell, latticeVectors, ({ referenceNumber }) => siteIndex.get(referenceNumber));
 
     const stride = Math.max(1, Math.ceil(atoms.length / maxPoints));
-    const points = atoms.filter((_, index) => index % stride === 0).slice(0, maxPoints).map((atom) => {
+    const sampled = stride === 1 ? atoms : atoms.filter((_, index) => index % stride === 0).slice(0, maxPoints);
+    const points = sampled.map((atom) => {
         // Fold the box coordinate straight into one unit cell. Subtracting the cell
         // index first is equivalent (it only removes an integer before the mod), so
         // this also works for old files that carry no per-atom cell index.
@@ -911,14 +912,6 @@ export const readAndParseLocalPlotFile = async (file) => {
 };
 
 // --- the Dashboard's plot files: one source for the screen and the Copilot ----
-//
-// Which files the Dashboard charts and in what order, its χ² history and the
-// structure's point cap. The Dashboard and the Copilot's run (copilotRun.js)
-// both read them from here, so what the model is told the run holds is what
-// the screen shows.
-
-/** The structure's sampled points, as the Dashboard asks for them (worker and Flask /api/structure). */
-export const DASHBOARD_MAX_POINTS = 100;
 
 export const DASHBOARD_PLOT_ORDER = Object.freeze(['r_value', 'bragg', 'xray_sq', 'neutron_sq', 'exafs_q', 'exafs_r', 'xpdf', 'npdf', 'pdf_partials']);
 

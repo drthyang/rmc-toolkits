@@ -33,7 +33,7 @@ import {
 import { saveCheck, serverConfiguration, withReadModel } from './modelFile';
 import { beginListing, listFolder, retryFailedReads } from './serverReads';
 import { SymTolContext, useRunTolerance } from './symTolContext';
-import { isFolded, NO_FOLD } from './cellFold';
+import { NO_FOLD } from './cellFold';
 import {
   Hint, Pill, IconButton, IssueScope, IssueStoreProvider, IssueWatcher, PageIssues, Segmented, SegmentedButton
 } from './ui';
@@ -939,7 +939,6 @@ function App() {
               <IssueScope page="dashboard" resetKey={pageKey} onFailure={dashboardFailed} onRetry={retryDashboard}>
                 <Dashboard
                   {...pageProps}
-                  everyAtom={isFolded(foldCellsState[0])}
                   watchFiles={watchFiles}
                   cardMarks={copilotMarks}
                   wantAssistantData={copilotOpened}

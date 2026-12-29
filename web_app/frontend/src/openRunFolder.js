@@ -15,7 +15,7 @@
 // it is. They are imported here dynamically, on the first open.
 
 import {
-    DASHBOARD_MAX_POINTS, isDashboardPlotFile, makeRunFromEntries, parseDashboardPlotFile, parseRunSettings
+    isDashboardPlotFile, makeRunFromEntries, parseDashboardPlotFile, parseRunSettings
 } from './browserData';
 import { copilotRun, DEFAULT_VIEW, normalizeView } from './copilotRun';
 import { attachFtUncertainty } from './ftUncertaintyRun';
@@ -24,9 +24,8 @@ import { ripplesSource } from './ripplesRun';
 /**
  * A run folder as a LoadedRun ({ name, files, structure, structurePath,
  * settings, engine }), resolved once every plot file and the structure are
- * parsed (maxPoints 100, as on the Dashboard and in Flask). `entries` are
- * `[{ path: '<folder>/<file>', file: File }]`. Rejects with "No supported
- * RMCProfile files…" or with the .rmc6f's parse error; a plot file that fails
+ * parsed. `entries` are `[{ path: '<folder>/<file>', file: File }]`. Rejects with
+ * "No supported RMCProfile files…" or with the .rmc6f's parse error; a plot file that fails
  * keeps its parseError, as on the Dashboard, and an unreadable .dat gives null.
  */
 export const readRunFolder = async (entries) => {
@@ -41,9 +40,7 @@ export const readRunFolder = async (entries) => {
         await Promise.all(run.files.map((file) => (isDashboardPlotFile(file) ? parseDashboardPlotFile(file) : file))),
         run.allFiles
     );
-    const structure = run.structureFile
-        ? await handleStructureMessage({ file: run.structureFile, maxPoints: DASHBOARD_MAX_POINTS })
-        : null;
+    const structure = run.structureFile ? await handleStructureMessage({ file: run.structureFile }) : null;
     // The PCA worker's own handler in-thread, behind requestAnalysis's
     // interface (pcaKdeWorker's inProcessEngine), the text read once.
     const sourceFile = run.structureFile?.sourceFile;

@@ -85,13 +85,12 @@ const parseSummary = ({ parseReport: report, parseWarning: warning }) => {
 // `stale` (Dashboard Live Data): a re-read came back shorter than the header
 // declares, so the card still shows the previous complete read — flagged by a
 // chip in the heading.
-const ModelSummary = ({ structure, showSymmetry = true, stale = false, options }) => {
+const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
     // Tolerance is shared via context (kept across page switches); fall back to
     // local state if no provider is present.
     // Atoms the parser skipped are listed in the page's Problems section too.
     useIssue('structure-atoms-skipped', structure?.parseWarning, { severity: 'warning', source: 'Atoms skipped' });
-    const localOptions = useState(false);
-    const [open, setOpen] = options ?? localOptions;
+    const [open, setOpen] = useState(false);
     const sharedSymTol = useContext(SymTolContext);
     const localSymTol = useState(0.2);
     const localTolMax = useState(LADDER_TOL_MAX);
@@ -128,7 +127,7 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false, options }
         const kinds = open && selectedBrick ? sharedKinds(folded) : [];
         if (!kinds.length) return null;
         if (!folded.atoms && folded.points?.length !== folded.totalAtoms) {
-            return <CardNote>Comparing shared sites needs every atom, but only a sample is loaded.</CardNote>;
+            return <CardNote>Comparing shared sites needs every atom. Only {folded.points?.length ?? 0} of {folded.totalAtoms} were read.</CardNote>;
         }
         const line = (label, group, brick) => (
             <div className="ui-stat__sub" key={label}>

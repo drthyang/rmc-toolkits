@@ -20,7 +20,7 @@
 //                    Flask directory, the harness's root folder)
 //     files:         as the Dashboard holds them (plotKind from
 //                    detectPlotKind; plotData or parseError once parsed)
-//     structure:     the parsed .rmc6f (structureFromRmc6f, maxPoints 100),
+//     structure:     the parsed .rmc6f (structureFromRmc6f),
 //                    or Flask's /api/structure (the same fields, the
 //                    average-structure basis included), or null
 //     structurePath: the .rmc6f the Model card describes (picks the χ² logs and the partials)

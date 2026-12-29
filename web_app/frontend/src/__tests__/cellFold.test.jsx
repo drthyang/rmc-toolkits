@@ -13,7 +13,7 @@ import axios from 'axios';
 import App from '../App';
 import * as llm from '../llm';
 import { structureFromRmc6f } from '../browserData';
-import { foldStructure, isFolded, NO_FOLD, onlyKind } from '../cellFold';
+import { foldStructure, NO_FOLD, onlyKind } from '../cellFold';
 import Dashboard from '../components/Dashboard';
 import ModelSummary from '../components/ModelSummary';
 import { copilotRun } from '../copilotRun';
@@ -24,6 +24,8 @@ import { IssueScope, IssueStoreProvider } from '../ui';
 import { handleStructureMessage } from '../workers/localStructureWorker';
 import { brickCif } from '../symmetryCif';
 import { describeSymmetry, toleranceLadder } from '../symmetryModel';
+
+vi.mock('../components/PcaKdePage', () => ({ default: () => null }));
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -305,12 +307,12 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         return (
             <IssueStoreProvider>
                 <IssueScope page="page">
-                    <SymTolContext.Provider value={[...tolerance, ...limit, ...cells, stray]}>{children(isFolded(cells[0]))}</SymTolContext.Provider>
+                    <SymTolContext.Provider value={[...tolerance, ...limit, ...cells, stray]}>{children}</SymTolContext.Provider>
                 </IssueScope>
             </IssueStoreProvider>
         );
     };
-    const Card = ({ structure, stray, pick }) => <Shared stray={stray} pick={pick}>{() => <ModelSummary structure={structure} />}</Shared>;
+    const Card = ({ structure, stray, pick }) => <Shared stray={stray} pick={pick}><ModelSummary structure={structure} /></Shared>;
     const mount = async (node) => {
         const host = document.createElement('div');
         const root = createRoot(host);
@@ -487,86 +489,132 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         element: (el, m, part, random) => el === 'Mn' && random() < 0.4 ? 'Va' : el
     });
 
+    it('withholds comparisons if the reader capped the box', async () => {
+        const { host, root } = await mount(<Card structure={structureFromRmc6f(sharedBox)} />);
+        await toggle(host);
+        expect(cardOf(host).textContent).toContain('Only 81 of 162 were read.');
+        expect(comparisons(host)).toEqual([]);
+        await act(async () => root.unmount());
+    });
+
+    const smallBox = boxes([['Fe', [0, 0, 0]], ['Mn', [0.5, 0.5, 0.5]]], cubic(5), NO_FOLD, {
+        M: 4, sd: 0, element: (el, m, part, random) => m && random() < 0.4 ? 'Va' : el
+    });
+
     it.each([
-        ['a.rmc6f', false, false],
-        ['b.rmc6f', false, false],
-        ['b.rmc6f', true, false],
-        ['b.rmc6f', true, true]
-    ])('opening Options after a.rmc6f is replaced by %s (already listed: %s, a incomplete: %s) keeps the displayed save', async (name, alreadyListed, incomplete) => {
+        ['a.rmc6f', 'same name', {}],
+        ['b.rmc6f', 'new name, page switch and repeats', { switchPage: true }],
+        ['b.rmc6f', 'already listed', { listed: true }],
+        ['b.rmc6f', 'already listed, incomplete a', { listed: true, incomplete: true }],
+        ['b.rmc6f', 'deleted a, failed read', { listed: true, incomplete: true, fail: true }],
+        ['b.rmc6f', 'Load in flight', { pending: true }],
+        ['a.rmc6f', 'incomplete a, repeated failures', { incomplete: true, fail: true }]
+    ])('opening Options after a.rmc6f is replaced by %s (%s)', async (name, _, { listed, incomplete, fail, pending, switchPage }) => {
         vi.stubEnv('VITE_STATIC_MODE', 'false');
         onTestFinished(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
         let chat;
         vi.spyOn(llm, 'CopilotChat').mockImplementation(props => { chat = props; return null; });
-        const text = incomplete ? sharedBox.text.slice(0, sharedBox.text.lastIndexOf('\n')) : sharedBox.text;
-        const sample = { ...structureFromRmc6f({ path: 'a.rmc6f', text }), modelSave: 'first' };
+        const { text } = fail ? smallBox : sharedBox;
+        const contents = incomplete ? text.slice(0, text.lastIndexOf('\n')) : text;
+        const first = { ...structureFromRmc6f({ path: 'a.rmc6f', text: contents }, Infinity), modelSave: 'first' };
         const next = { ...perovskite, source: name, modelSave: 'second' };
-        let model = sample;
+        const held = Promise.withResolvers();
         const reads = [];
+        let model = first;
+        let failing = false;
         vi.spyOn(axios, 'get').mockImplementation(async (url, { params }) => {
             if (url.endsWith('/structure')) {
                 reads.push(params.maxPoints);
+                // Bound a runaway retry on a broken build.
+                if (reads.length > 6) return new Promise(() => {});
+                if (failing && !params.maxPoints) throw new Error('Network Error');
+                if (pending && model === next) await held.promise;
                 return { data: model };
             }
-            const models = alreadyListed && model === sample ? [sample, next] : [model];
+            const models = listed && model === first ? [first, next] : [model];
             const files = models.map(({ source, modelSave }) => ({ type: 'file', name: source, path: source, modelSave, size: text.length }));
             return { data: { files } };
         });
         const { host, root } = await mount(<App />);
+        onTestFinished(() => act(async () => root.unmount()));
+        const load = () => act(async () => {
+            host.querySelector('form.path-bar').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        });
         await act(async () => chat.onOpenChange(true));
         const cif = () => host.querySelector('.sym-cif-label').textContent;
-        expect(cif()).toBe('CIF · P6_3/mmc');
-        model = next;
+        const original = fail ? 'CIF · Pm-3m' : 'CIF · P6_3/mmc';
+        expect(cif()).toBe(original);
+        if (fail) expect(first.totalAtoms).toBe(127);
+        // The repeated-failure case keeps the same incomplete file until Load.
+        if (!fail || name !== first.source) model = next;
+        failing = fail;
+        if (pending) {
+            await load();
+            expect(reads.length).toBeGreaterThan(1);
+        }
+        const before = reads.length;
         await toggle(host);
-        expect(host.textContent).toContain('RMCProfile saved a new model.');
-        expect(reads).toEqual([100, undefined]);
-        expect(cardOf(host).textContent).toContain('only a sample is loaded');
-        expect(cif()).toBe('CIF · P6_3/mmc');
-        expect(chat.structure).toBe(sample);
-        await act(async () => [...host.querySelectorAll('button')].find(button => button.textContent === 'Load new model').click());
+        if (pending) {
+            await act(async () => held.resolve());
+            expect(chat.structure?.source).toBe('b.rmc6f');
+        } else {
+            expect(chat.structure?.source).toBe('a.rmc6f');
+            expect(reads).toHaveLength(before);
+            expect(chat.structure).toBe(first);
+            expect(cif()).toBe(original);
+            expect(cardOf(host).textContent).toContain('Only vacancies');
+            expect(host.textContent).not.toContain('RMCProfile saved a new model.');
+            if (switchPage) {
+                for (const page of ['PCA Ellipsoid', 'Dashboard']) {
+                    const tab = [...host.querySelectorAll('.page-tabs button')].find(button => button.textContent === page);
+                    await act(async () => tab.click());
+                }
+                expect(cardOf(host).textContent).toContain('Only vacancies');
+                const axis = fieldsOf(host)[0];
+                await set(axis, '2');
+                await set(axis, '1');
+                expect(cif()).toBe(original);
+            }
+            await toggle(host);
+            expect(reads).toEqual([undefined]);
+            failing = false;
+            model = next;
+            await load();
+        }
         expect(chat.structure).toBe(next);
+        expect(reads).toHaveLength(pending ? before : 2);
+        expect(cif()).toBe('CIF · Pm-3m');
         expect(host.textContent).not.toContain('RMCProfile saved a new model.');
-        await act(async () => root.unmount());
     });
 
-    it.each([false, true])('the Dashboard reads every atom for repeats or a shared site comparison (shared %s)', async (shared) => {
+    it.each([false, true])('one picked-folder read supplies repeats and shared-site comparisons (shared %s)', async (shared) => {
         const { text } = shared ? sharedBox : boxes(SALT, cubic(5.6), [2, 2, 2]);
-        const structureFile = { name: 'box.rmc6f', path: 'run/box.rmc6f', modified: 1, size: text.length, sourceFile: { text: async () => text } };
-        // The structure worker, in this thread: what it is asked for, and its answers held back until `answer`.
-        const asked = [];
-        const held = [];
+        const sourceFile = { text: vi.fn(async () => text) };
+        const structureFile = { name: 'box.rmc6f', path: 'run/box.rmc6f', modified: 1, size: text.length, sourceFile };
         vi.stubGlobal('Worker', class {
-            postMessage(message) {
-                asked.push(message.maxPoints);
-                held.push(() => handleStructureMessage(message).then((result) => this.onmessage({ data: { result } })));
+            async postMessage(message) {
+                const result = await handleStructureMessage(message);
+                this.onmessage({ data: { result } });
             }
 
             terminate() {}
         });
-        const answer = () => act(async () => { await held.pop()(); });
+        onTestFinished(() => vi.unstubAllGlobals());
         const localRun = { name: 'run', runId: 1, files: [], structureFile };
-        const { host, root } = await mount(<Shared>{(everyAtom) => <Dashboard localRun={localRun} everyAtom={everyAtom} />}</Shared>);
-        await answer();
+        const { host, root } = await mount(<Shared><Dashboard localRun={localRun} /></Shared>);
         await toggle(host);
         if (shared) {
-            expect(asked).toEqual([100, undefined]);
-            expect(cardOf(host).textContent).toContain('only a sample is loaded');
-            expect(cardOf(host).textContent).not.toContain('All together');
-            await answer();
             expect(cardOf(host).textContent).toContain('Only vacancies');
-            await toggle(host);
         } else {
-            expect([asked, shown(host)]).toEqual([[100], ['not analysed≥ 9 translations per cell', undefined]]);
-            // A repeat is set: the sample on the page is not folded, and the page reads the model again, whole.
-            await set(fieldsOf(host)[0], '2');
-            expect([asked, shown(host)]).toEqual([[100, undefined], ['not analysedcell not divided', 'only 96 of its 1728 atoms are read']]);
-            await answer();
-            for (const input of fieldsOf(host).slice(1)) await set(input, '2');
-            expect([asked, shown(host)]).toEqual([[100, undefined], ['Fm-3mNo. 225 · m-3m', 'cell 5.6 × 5.6 × 5.6 Å']]);
-            // Back at 1 × 1 × 1 the sample is read again, as before any repeat was set.
+            const original = ['not analysed≥ 9 translations per cell', undefined];
+            expect(shown(host)).toEqual(original);
+            for (const input of fieldsOf(host)) await set(input, '2');
+            expect(shown(host)).toEqual(['Fm-3mNo. 225 · m-3m', 'cell 5.6 × 5.6 × 5.6 Å']);
             for (const input of fieldsOf(host)) await set(input, '1');
+            expect(shown(host)).toEqual(original);
         }
-        expect(asked).toEqual([100, undefined, 100]);
+        await toggle(host);
+        expect(sourceFile.text).toHaveBeenCalledTimes(1);
         await act(async () => root.unmount());
-        vi.unstubAllGlobals();
     });
 });

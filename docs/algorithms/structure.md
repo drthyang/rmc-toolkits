@@ -214,10 +214,8 @@ and position.
   `load_unit_cell_positions(element=)`. The 3-D view and the Slab-In-Cell panel use the same
   filtered memo, so all three panels agree with each other.
 
-**The browser display cap, precisely.** `structureFromRmc6f()` computes
-`stride = max(1, ceil(N_atoms / maxPoints))`, keeps every `stride`-th atom **in file order**, and
-then applies a hard `.slice(0, maxPoints)`; `StructurePage.jsx` passes
-`STRUCTURE_MAX_POINTS = 1_000_000`. Two consequences worth naming:
+**The browser display cap.** Above `STRUCTURE_MAX_POINTS = 1_000_000`, `structureFromRmc6f()`
+keeps every `ceil(N_atoms / maxPoints)`-th atom in file order, up to the cap.
 
 1. The stride is applied to **all** atoms, before any element filter, so above the cap a minority
    element is thinned in the same global proportion (it is not given its own quota).

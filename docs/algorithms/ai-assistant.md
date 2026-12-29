@@ -126,8 +126,7 @@ and send the request to the page's own site.
 in-memory summaries; it never touches `File` objects, file text, or the filesystem. Specifically absent
 from the context object built by `buildRunContext()`:
 
-- the per-atom rows of the `.rmc6f` configuration — no atom coordinates from the `Atoms:` section, and
-  not the sampled point cloud the 3D view uses (`structure.points` is not read);
+- individual atom positions from the `.rmc6f` (`structure.points`);
 - the absolute path of the structure file (`structure.source` is not read) or of any plot file;
 - the raw `.log`, `.csv`, `.dat`, or STOG file contents;
 - the full $\chi$ history (only ≤48 rounded points survive), the full $g(r)$ curves (only ≤2 peaks per
@@ -419,9 +418,8 @@ one; then the block names it (`ladder_max_tolerance_A`).
   displacement or as a mixed or partly empty site, that from a share of 0.01 on places, counts and U
   are less certain, that average positions as far apart as `sites_joined_up_to_A` were laid
   together as one place, and that the other blocks and every tool, `detect_symmetry` and
-  `measure_symmetry_lowering` included, use the file's cell. While the page still holds a sample of
-  the atoms, or where the cell cannot be folded, the block is the "not analysed" one, and its `note`
-  says that the cell is not divided and why.
+  `measure_symmetry_lowering` included, use the file's cell. Above the point limit the block
+  says "not analysed" and its `note` explains why the cell cannot be divided.
   A place's site number (the sites question's `site_ref`) is the file's site that most of the place's
   atoms of its main element come from: a site that holds the element, also where every site of the
   place holds mostly another one.

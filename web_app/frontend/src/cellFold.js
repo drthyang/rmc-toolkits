@@ -8,7 +8,7 @@
 import { averageSites } from './browserData.js';
 import { MAX_SYMMETRY_SITES, conventionalCell } from './symmetryModel.js';
 
-export const sharedSite = site => Object.keys(site.elementCounts ?? {}).length > 1;
+const sharedSite = site => Object.keys(site.elementCounts ?? {}).length > 1;
 export function sharedKinds(model) {
   const kinds = model.basis.filter(sharedSite).flatMap(site => Object.keys(site.elementCounts));
   return [...new Set(kinds)].sort((a, b) => (a === 'Va') - (b === 'Va'));
