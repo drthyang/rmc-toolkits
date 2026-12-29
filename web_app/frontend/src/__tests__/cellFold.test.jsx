@@ -487,13 +487,18 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         element: (el, m, part, random) => el === 'Mn' && random() < 0.4 ? 'Va' : el
     });
 
-    it.each(['a.rmc6f', 'b.rmc6f'])('opening Options after a.rmc6f is saved as %s keeps the displayed save', async (name) => {
+    it.each([
+        ['a.rmc6f', false],
+        ['b.rmc6f', false],
+        ['b.rmc6f', true]
+    ])('opening Options after a.rmc6f is replaced by %s (next save already listed: %s) keeps the displayed save', async (name, alreadyListed) => {
         vi.stubEnv('VITE_STATIC_MODE', 'false');
         onTestFinished(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
         let chat;
         vi.spyOn(llm, 'CopilotChat').mockImplementation(props => { chat = props; return null; });
         const { text } = sharedBox;
         const sample = { ...structureFromRmc6f({ path: 'a.rmc6f', text }), modelSave: 'first' };
+        const next = { ...perovskite, source: name, modelSave: 'second' };
         let model = sample;
         const reads = [];
         vi.spyOn(axios, 'get').mockImplementation(async (url, { params }) => {
@@ -501,20 +506,24 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
                 reads.push(params.maxPoints);
                 return { data: model };
             }
-            const file = { type: 'file', name: model.source, path: model.source, modelSave: model.modelSave, size: text.length };
-            return { data: { files: [file] } };
+            const models = alreadyListed && model === sample ? [sample, next] : [model];
+            const files = models.map(({ source, modelSave }) => ({ type: 'file', name: source, path: source, modelSave, size: text.length }));
+            return { data: { files } };
         });
         const { host, root } = await mount(<App />);
         await act(async () => chat.onOpenChange(true));
         const cif = () => host.querySelector('.sym-cif-label').textContent;
         expect(cif()).toBe('CIF · P6_3/mmc');
-        model = { ...perovskite, source: name, modelSave: 'second' };
+        model = next;
         await toggle(host);
-        expect(reads).toEqual([100, undefined]);
         expect(host.textContent).toContain('RMCProfile saved a new model.');
+        expect(reads).toEqual([100, undefined]);
         expect(cardOf(host).textContent).toContain('only a sample is loaded');
         expect(cif()).toBe('CIF · P6_3/mmc');
         expect(chat.structure).toBe(sample);
+        await act(async () => [...host.querySelectorAll('button')].find(button => button.textContent === 'Load new model').click());
+        expect(chat.structure).toBe(next);
+        expect(host.textContent).not.toContain('RMCProfile saved a new model.');
         await act(async () => root.unmount());
     });
 

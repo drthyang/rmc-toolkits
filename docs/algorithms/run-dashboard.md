@@ -3633,6 +3633,8 @@ refused read of a new save clears the model as before. A picked folder is not as
 Live Data poll that finds the file unchanged, as before this change: the next save of the model
 reads it again, or setting the repeats to 1 × 1 × 1 and back. An answer that will not change (the
 server refuses the request itself) is not asked for again either.
+On a model with shared sites, changing the repeats while *Options* is open does not retry a
+failed full read, so set all three repeats to 1, then close and reopen *Options* to try again.
 
 **Who folds.** The Detected SG card folds the structure it is given (`foldStructure(structure,
 foldCells)`), and the Copilot's run folds the structure the Dashboard publishes (`useCopilotRun`,
@@ -4297,6 +4299,10 @@ a pass at that τ, and in two sweeps of noisy fixture groups at physical density
    places that differ equally. If no kind differs that much by itself, it is left out, and the
    sentence names no numbers.
 3. Classify it (Step 10).
+
+The headline, its CIF and the comparison lines all count a group as reached exactly at its
+starting tolerance (with 1e-9 Å of slack), but the group can still be missing if *Max. tolerance*
+is set exactly at that start.
 
 `maxResidual` is the **worst residual of the operations returned** (0 only when that group is the
 identity alone, whose residual is exactly 0) — shown in the card's tooltip as `fits to <maxResidual>

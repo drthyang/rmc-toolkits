@@ -251,12 +251,12 @@ const Dashboard = ({
             if (request !== structureRequestRef.current) return undefined;
             // A cut-off body arrives as a raw string.
             if (!structureResponse.data?.source) throw new Error('not a structure');
-            // The server can choose another candidate in this listing, but a later save waits for Load.
+            const sameSource = structureRef.current?.source === structureResponse.data.source;
             const file = listed.find((entry) => entry.path === structureResponse.data.source);
             const changed = file ? !matchesSave(file.modelSave, structureResponse.data)
                 : listed.some((entry) => entry.modelSave) || loadRef.current.acceptsSave?.(structureResponse.data) === false;
-            if (changed) return loadRef.current.onMismatch?.();
-            const isKept = silent && structureRef.current?.source === structureResponse.data.source && isIncompleteStructure(structureResponse.data);
+            if (changed || (isReread && !sameSource)) return loadRef.current.onMismatch?.();
+            const isKept = silent && sameSource && isIncompleteStructure(structureResponse.data);
             failedRef.current = { ...failedRef.current, structure: isKept };
             if (!isKept) setStructure(structureResponse.data);
             setStructureStale(isKept);
