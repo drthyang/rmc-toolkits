@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from rmc_toolkits.parsers import read_stog_xy, write_stog_xy
+from rmc_toolkits.ripples import provenance_transform
 from rmc_toolkits.scaling_cli import main
 from rmc_toolkits.transforms import fq_to_sq, g_to_gpdf, gpdf_to_fq
 
@@ -210,7 +211,8 @@ class DataModeTests(CliSyntheticBase):
                     "MINIMUM_DISTANCES :: 2.65 3.2 Angstrom\n"
                 )
                 for qi, si in zip(self.q, self.sq_meas):
-                    handle.write(f"{qi:.6f} {si:.10f}\n")
+                    if qi <= 28.0:
+                        handle.write(f"{qi:.6f} {si:.10f}\n")
             code, out, err = run_cli(
                 [
                     "--data", data, "--qmin", "0.6", "--qmax", "30",
@@ -222,6 +224,8 @@ class DataModeTests(CliSyntheticBase):
             self.assertTrue((out_dir / "sample.sq").exists())
             self.assertTrue((out_dir / "sample_rmc.gr").exists())
             payload = json.loads((out_dir / "sample_provenance.json").read_text())
+            # The data end before the qmax asked for, and the ripple check reads their end.
+            self.assertAlmostEqual(provenance_transform(payload, "sample_rmc.gr")["qMax"], 28.0, delta=0.03)
             config = payload["provenance"]["config"]
             self.assertAlmostEqual(config["rho0"], 0.05)  # NUMBER_DENSITY header
             self.assertAlmostEqual(config["r0"], 2.65)  # MINIMUM_DISTANCES header

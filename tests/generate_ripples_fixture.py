@@ -141,7 +141,7 @@ def synthetic_cases() -> list[dict]:
     provenance = {
         "tool": "rmc-autoscale", "outputs": {"rmc_gr": "/data/autoscale/scale_ft_rmc.gr"},
         "enforcement": {"cutoff": 2.0, "peak_rmin": 2.0, "peak_rmax": 2.0, "source": "auto (first-shell foot)"},
-        "provenance": {"n_q_points": 2500, "config": {"qmin": 0.01, "qmax": 25.0, "lorch": False, "r_cutoff": 0.8}},
+        "provenance": {"n_q_points": 2500, "q_tail_window": [17.5, 25.0], "config": {"qmin": 0.01, "qmax": 25.0, "lorch": False, "r_cutoff": 0.8}},
     }
     q_xray = R.q_grid(DQ, DQ, 2000)
     xray_real = apply_transform(q_xray, R.transform_weights(q_xray, DQ, "rectangle", "none"), gaussian_sine(q_xray), R_GRID)

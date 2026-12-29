@@ -2905,7 +2905,7 @@ not, its ripples are not fitted.
 The Q range, step and window of the function the dataset fits, from the files beside it, in this
 order: the caller's word (`qmax`, `qmin`, `window`: `argument`); an Auto StoG provenance JSON
 (`*_provenance.json` in the folder or its `autoscale/`, `tool` rmc-autoscale) whose outputs name the
-`.dat`'s `FILENAME` (`provenance`: `qmin`, `qmax`, `lorch`, ΔQ from `n_q_points`, its Fourier-filter
+`.dat`'s `FILENAME` (`provenance`: `qmin`, the end of the data from `q_tail_window` (it can lie below the `qmax` asked for), `lorch`, ΔQ from `n_q_points`, its Fourier-filter
 `r_cutoff` and enforcement cutoff, reported in `processing`); a classic stog input (`*.inp`,
 `stog_input.dat`) whose outputs name it (`stog`: line 3, the Lorch flag of line 10, the filter of lines
 14–15, the RMC cutoff of line 22); `CONVOLVE :: Q_c` (`convolve`, the model's stated Q range, window
