@@ -161,18 +161,18 @@ $$\mathbf{u}_i \;=\; \frac{\Delta\mathbf{r}_i}{\lVert \Delta\mathbf{r}_i \rVert}
 \qquad \lVert\mathbf{u}_i\rVert = 1 \ \text{(dimensionless)} .$$
 
 **The amplitude floor.** $\mathbf{u}_i$ is undefined at $\Delta\mathbf{r}_i = \mathbf{0}$ and
-numerically meaningless just above it: an atom sitting 10⁻¹² Å from its site mean has a
-"direction" that is pure round-off from the mean subtraction, not physics. The engine
+meaningless just above it: in a box whose atoms did not move, the "directions" are the rounding of
+the coordinates written in the file (up to about 0.0005 Å for five digits in a 60 Å box). The engine
 therefore always drops points below
 
 ```python
-NEGLIGIBLE_AMPLITUDE = 1e-9   # Angstrom   orientation.py:91
+NEGLIGIBLE_AMPLITUDE = 1e-3   # Angstrom   orientation.py:91
 ```
 
 **User cutoffs.** Two optional, cumulative cuts sharpen a weak pattern:
 
 - `min_amplitude` / `minAmplitude` — an absolute floor in Å. It must be finite (`NaN`/`inf` is
-  rejected, see "Errors" below); a negative value is accepted, has no effect (the $10^{-9}$ floor
+  rejected, see "Errors" below); a negative value is accepted, has no effect (the $10^{-3}$ Å floor
   dominates), and is then hidden by the `max(threshold, 0)` in the reported `amplitudeCutoff`.
 - `min_amplitude_quantile` / `minAmplitudeQuantile` $\in [0, 1)$ — the $q$-quantile of the
   $\{a_i\}$ themselves (NumPy's default linear-interpolation quantile; the JS port
@@ -1553,7 +1553,7 @@ those reconstructed sites do to *this* page's numbers.
 |---|---|---|---|
 | `MIN_FREQUENCY` | 1 | — | $\nu=1$ is the dodecahedron (12 cells, all pentagons) |
 | `MAX_FREQUENCY` | 64 | — | 40 962 cells; 0.25 s (Py) / 0.11 s (JS) to tessellate |
-| `NEGLIGIBLE_AMPLITUDE` | $10^{-9}$ | Å | always-on floor; below it a direction is round-off |
+| `NEGLIGIBLE_AMPLITUDE` | $10^{-3}$ | Å | always-on floor; below it a displacement is the rounding of the file's coordinates |
 | `SMOOTHING_ALPHA` | 0.5 | — | fraction of mass a cell exports per pass |
 | `PEAK_TIE_RTOL` | $10^{-9}$ | — | cells within this relative distance of the maximum enhancement tie; the lowest index is `peakCell` |
 | `ASSIGN_TIE_TOL` | $10^{-12}$ | dot product | cells within this of a direction's best dot product are tied; the lowest index gets it (Step 5 (e)) |
@@ -2183,7 +2183,7 @@ and `targetPerCell` (the 12-per-cell over-binning target). Each takes its engine
 
 > **There is always an amplitude floor, even at `Min |Δr| = 0`.** The engine takes
 > `cutoff = max(threshold, NEGLIGIBLE_AMPLITUDE)` with
-> `NEGLIGIBLE_AMPLITUDE = 1e-9` Å ([`workers/orientation.js:26, 512`](../../web_app/frontend/src/workers/orientation.js))
+> `NEGLIGIBLE_AMPLITUDE = 1e-3` Å ([`workers/orientation.js:26, 512`](../../web_app/frontend/src/workers/orientation.js))
 > and the keep test is **strict**, `amplitude[i] > cutoff`. So an atom sitting exactly on its site
 > mean has no direction and is dropped, at every setting. `usedPoints` is therefore not in general
 > equal to the site's atom count even at the default.
@@ -3090,7 +3090,7 @@ destructure.
 | --- | --- | --- |
 | Relief clamps | 0.3 (low) / 2.2 (high) | `reliefFactors` defaults, `orientationSphere.js:44` |
 | Vertex key rounding | 9 decimals | `vertexKey`, `orientationSphere.js:36` |
-| Negligible amplitude | $10^{-9}$ Å, strict `>` | `NEGLIGIBLE_AMPLITUDE`, `workers/orientation.js:26` |
+| Negligible amplitude | $10^{-3}$ Å, strict `>` | `NEGLIGIBLE_AMPLITUDE`, `workers/orientation.js:26` |
 | Engine frequency bounds | `MIN_FREQUENCY = 1`, `MAX_FREQUENCY = 64` (UI reaches only 2–24) | `workers/orientation.js:24-25` |
 | Auto-frequency cap | `maxFrequency = 24`, `targetPerCell = 12` (a floor on the average occupancy) | `recommendedFrequency`, `workers/orientation.js` |
 | LUT | 5 anchors → 256-entry `Uint8ClampedArray`, index clamped to `[0, 255]`, unknown name → viridis | `colormaps.js:27-57` |

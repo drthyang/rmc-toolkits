@@ -28,7 +28,7 @@ import { displacementCloud, eigenDecomposition } from './pcaKde.js';
 
 export const MIN_FREQUENCY = 1;
 export const MAX_FREQUENCY = 64;
-export const NEGLIGIBLE_AMPLITUDE = 1e-9;
+export const NEGLIGIBLE_AMPLITUDE = 1e-3;
 export const SMOOTHING_ALPHA = 0.5;
 export const DEFAULT_TARGET_PER_CELL = 12;
 // Relative tolerance of the tied-peak rule (lowest index within it of the

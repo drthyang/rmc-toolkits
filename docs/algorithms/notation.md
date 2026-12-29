@@ -571,7 +571,7 @@ is `X_ray_(R)1`.
   [rmc_toolkits/transforms.py](../../rmc_toolkits/transforms.py). Function names are given in both
   languages where both exist (`orientation_histogram` / `orientationHistogram`), Python first.
 - **A constant, a threshold, or a specific branch** is cited with a **line number**:
-  `NEGLIGIBLE_AMPLITUDE = 1e-9` at [orientation.py:91](../../rmc_toolkits/orientation.py),
+  `NEGLIGIBLE_AMPLITUDE = 1e-3` at [orientation.py:91](../../rmc_toolkits/orientation.py),
   `SMOOTHING_ALPHA = 0.5` at [orientation.py:95](../../rmc_toolkits/orientation.py). Line numbers
   appear **only** for those cases, because they are the citations that go stale first — treat a
   line number as a pointer into the source at the time of writing, not as a verified permanent

@@ -12,6 +12,7 @@ import {
     generalModeSigma, independentCellNull, isLongWave, modePolarisation, nullTail, tensorAt, zoneBoundaryPoints, zoneBoundarySigma
 } from '../modulations';
 import { evidenceClears as evidenceClearsOf } from '../clusters';
+import { orientationHistogram } from '../orientation';
 import { siteDisplacementsFromRmc6f } from '../pcaKde';
 import { buildCase, buildConfiguration, DEV_CASES } from '../../../validation/cases';
 import { TOLERANCES } from '../../../validation/scoring';
@@ -146,6 +147,20 @@ describe('the verdict on the validation\'s dev cases (the decisions the tool use
         const built = buildCase(DEV_CASES.find((item) => item.id === id), { partials: false });
         return displacementModulations(siteDisplacementsFromRmc6f(built.rmc6f));
     };
+
+    it('a box whose atoms did not move has no order and no preferred direction: the rounding in the file is not motion', () => {
+        for (const digits of [5, 7, 9, 16]) {
+            const rows = Array.from({ length: 960 }, (_, n) => {
+                const cell = [Math.floor(n / 80), Math.floor(n / 8) % 10, n % 8];
+                return [n + 1, 'O', '[1]', ...cell.map((value, axis) => ((value + [1 / 3, 0.27, 0.1][axis]) / [12, 10, 8][axis]).toFixed(digits)), 1, ...cell].join(' ');
+            });
+            const parsed = siteDisplacementsFromRmc6f(['(Version 6f format configuration file)', 'Number of atoms: 960', 'Supercell dimensions: 12 10 8',
+                'Lattice vectors (Ang):', '61.2 0 0', '0 53 0', '0 0 45.6', 'Atoms:', ...rows].join('\n'));
+            const [{ verdict }] = displacementModulations(parsed).elements;
+            expect(Object.values(verdict).map(({ answer, because }) => [answer, because]), `${digits} digits`).toEqual(Array(4).fill([null, 'no_displacements']));
+            expect(() => orientationHistogram(parsed.sites[0].displacements)).toThrow('no displacement vectors survive the amplitude cutoff');
+        }
+    });
 
     it('independent or randomly split displacements are not order (the earlier rule called them ordered)', () => {
         // Ba at (½, 0, 0) in pure thermal motion, Nb in random two-site

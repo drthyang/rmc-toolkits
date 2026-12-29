@@ -344,14 +344,17 @@ class ModulationVerdictTests(unittest.TestCase):
 
     def test_no_displacements(self):
         sites = _load("independent", supercell=(4, 4, 4))
-        flat = replace(sites, displacements=np.zeros_like(sites.displacements))
-        result = displacement_modulations(flat, "Nb")
-        self.check(result)
-        entry = self.element(result, "Nb")
-        self.assertEqual(entry["sites"], 0)
-        for finding in entry["verdict"].values():
-            self.assertEqual((finding["answer"], finding["because"]), (None, "no_displacements"))
-        self.assertEqual(result["family"], {"zoneBoundaryPoints": 0, "comparedModes": 0, "diffuse": 0, "elements": []})
+        # Not moved at all, and only by the rounding of the file's coordinates.
+        largest = np.linalg.norm(sites.displacements, axis=1).max()
+        for size in (0.0, 5e-4):
+            flat = replace(sites, displacements=sites.displacements * (size / largest))
+            result = displacement_modulations(flat, "Nb")
+            self.check(result)
+            entry = self.element(result, "Nb")
+            self.assertEqual(entry["sites"], 0)
+            for finding in entry["verdict"].values():
+                self.assertEqual((finding["answer"], finding["because"]), (None, "no_displacements"))
+            self.assertEqual(result["family"], {"zoneBoundaryPoints": 0, "comparedModes": 0, "diffuse": 0, "elements": []})
         # An element that does not move is not in the family of the others either.
         still = replace(sites, displacements=np.where(
             (np.asarray(sites.elements)[sites.site_index] == "Nb")[:, None], 0.0, sites.displacements))

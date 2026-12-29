@@ -104,10 +104,9 @@ from .pca_kde import SiteDisplacements, _eigen_decomposition, displacement_cloud
 MIN_FREQUENCY = 1
 MAX_FREQUENCY = 64
 
-# Displacement magnitudes below this (Angstrom) carry no usable direction --
-# the orientation of a ~0 vector is numerical noise, not physics -- so they are
-# dropped even when no explicit cutoff is requested.
-NEGLIGIBLE_AMPLITUDE = 1e-9
+# Below this (Angstrom) a displacement is the file's rounding (five digits, 60 A box:
+# 0.0005 A), not motion: always dropped here; modulations.py leaves such sites out.
+NEGLIGIBLE_AMPLITUDE = 1e-3
 
 # One neighbour-averaging pass moves this fraction of each cell's mass out to
 # its neighbours. 0.5 is a visible but not destructive smoothing step.

@@ -2564,8 +2564,8 @@ superstructure.
   the first three are `{answer, because, decidedBy, nearest}`: `decidedBy` lists the q of the ordered points (or the
   long wave), `nearest` is the miss with the largest σ (null as −∞, the first on a tie).
   `cellDoubling` is null `untestable` when no axis can be halved; `generalOrder` null
-  `no_general_mode` when none of the five strongest modes is general; an element with no
-  displacement gives `no_displacements`. `diffuseOrder` is `{answer, because, evidence}` (below).
+  `no_general_mode` when none of the five strongest modes is general; an element none of
+  whose sites has an rms displacement above `NEGLIGIBLE_AMPLITUDE` (0.001 Å) gives `no_displacements`. `diffuseOrder` is `{answer, because, evidence}` (below).
 - **The payload** carries `family` (the zone-boundary points and compared modes the corrections
   counted, `diffuse` the diffuse tests (one per element), and `elements`, the elements they belong
   to: every element with displacements on sites it fills alone, whatever the call names; for a call without an element the

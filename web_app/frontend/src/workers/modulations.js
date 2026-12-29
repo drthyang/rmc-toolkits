@@ -31,7 +31,7 @@
 // power over the compared modes regressed on the 13 neighbour-cell lags
 // (diffuseOrder): short-range order between cells spread over many q.
 
-import { normalQuantile, regularizedGamma } from './orientation.js';
+import { NEGLIGIBLE_AMPLITUDE, normalQuantile, regularizedGamma } from './orientation.js';
 import { gcd } from '../cifWriter.js';
 import { logGamma } from '../gamma.js';
 import { eigenDecomposition, siteSpecies } from './pcaKde.js';
@@ -308,9 +308,8 @@ export const modePolarisation = (tensor, cell) => {
 
 // A site's total displacement variance tr C (population); 0 for a site that does not move.
 const siteVariance = (u) => {
-    const n = u.length;
-    const mean = [0, 1, 2].map((k) => u.reduce((sum, row) => sum + row[k], 0) / n);
-    return [0, 1, 2].reduce((sum, k) => sum + u.reduce((acc, row) => acc + (row[k] - mean[k]) ** 2, 0) / n, 0);
+    const variance = u.reduce((sum, [x, y, z]) => sum + x * x + y * y + z * z, 0) / u.length;
+    return variance > NEGLIGIBLE_AMPLITUDE ** 2 ? variance : 0;
 };
 
 /** The half-integer points (0/1 flags per axis) an even supercell can hold. */
