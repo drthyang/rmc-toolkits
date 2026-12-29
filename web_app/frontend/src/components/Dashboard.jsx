@@ -235,6 +235,7 @@ const Dashboard = ({
         const request = structureRequestRef.current;
         const version = modelVersion(filesRef.current);
         const isReread = silent && modelVersionRef.current === version;
+        if (!isReread) modelVersionRef.current = null;
         try {
             const structureResponse = await axios.get(`${API_BASE_URL}/api/structure`, {
                 params: { dir: directory || '.', maxPoints: maxPointsRef.current }
@@ -254,7 +255,6 @@ const Dashboard = ({
         } catch (structureErr) {
             if (request !== structureRequestRef.current) return undefined;
             if (!isReread) setStructure(null);
-            modelVersionRef.current = isReread ? version : null;
             const hadModel = Boolean(structureRef.current);
             setStructureStale((stale) => silent && hasModelFile(filesRef.current) && (stale || hadModel));
             failedRef.current = { ...failedRef.current, structure: mayRecover(structureErr) && hasModelFile(filesRef.current) };
