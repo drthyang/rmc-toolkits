@@ -377,7 +377,7 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
             expect(host.querySelector('.sym-cif-label').textContent).toBe('CIF · P6_3/mmc');
         } else {
             expect(lines).toEqual(['All together', 'Only Fe', 'Only vacancies'].map((label, i) =>
-                `${label} · P-6m2 · from ${i ? '0.02' : '0.01'} Å Positions alone fit P6_3/mmc.`));
+                `${label} · P-6m2 · from ${i ? '0.02' : '0.01'} Å · Positions alone fit P6_3/mmc.`));
             expect(before.join(' ')).toContain('Positions alone fit P6_3/mmc.');
         }
         await toggle(host);
