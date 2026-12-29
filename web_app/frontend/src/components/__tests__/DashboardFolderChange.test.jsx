@@ -107,7 +107,7 @@ describe('Dashboard: a server folder that changes', () => {
         listings = [];
         const onServerRead = (dir, files, path) => (path
             ? models.push([dir, fileSignature(files), path])
-            : listings.push([dir, fileSignature(files), state.asked.at(-1)]));
+            : files && listings.push([dir, fileSignature(files), state.asked.at(-1)]));
         globalThis.Worker = class {
             constructor() { state.workers.push(this); }
             postMessage() {}
