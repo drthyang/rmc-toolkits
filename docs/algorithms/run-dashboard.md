@@ -3882,7 +3882,12 @@ when the Cartesian translation mismatch is at most $\varrho_a+\varrho_b+\varrho_
 operation maps every site to within its residual of a compatible site, so the product maps every
 site to within $\varrho_a+\varrho_b$, and two same-rotation operations sending a site to the same
 partner differ by at most the sum of all three. Translations of one rotation are at least $\tau$
-apart (Step 8 dedup), so the nearest one is the only candidate.
+apart (Step 8 dedup), so the nearest one is the only candidate. The nearest one is found by
+`nearestOperation()`: a list of up to 27 translations is searched, a longer one (a supercell declared
+as one cell) is looked up on the cell list of Step 9 (`partnerIndex()`, with a radius of half the mean
+spacing of the longest list), which holds every operation within its radius, so none outside it is
+nearer than one found there; if none is that near, the list is searched after all. Ties go to the lowest
+index either way.
 
 **The walk** (`groupsByThreshold()`). The distinct residuals are visited tight → loose; at each
 threshold $r$ the newly admitted operations are offered, best residual first, to the current group
@@ -4015,12 +4020,18 @@ Three limits. The rung before is not always the largest group that holds: the wa
 set that failed, and where both searches gave a group the larger was chosen before the test. After a
 set that failed, a later rung is compared in size with the last rung that passed, so in a box with
 mixed sites a group that the larger set used to hide can appear (3 new rungs in 400 such cells, all
-above 1.48 Å of a 1.5 Å ladder). A set of more than 384 operations (`EXACT_TEST_MAX_OPS`) is reported
-untested, since the test is quadratic in the operations. The page declines a cell whose estimate is
-larger (`MAX_SYMMETRY_OPS`, the same number), and a group it names has no more operations than that
-estimate, so this is met through the library only (`symmetryObliqueCells.test.js` names a
-6000-operation group in 2 s; tested, it took 2 minutes). `findSpaceGroupOps()` classifies the walk's
-last set without this test.
+above 1.48 Å of a 1.5 Å ladder). A set of more than 384 operations (`MAX_SYMMETRY_OPS`, the page's
+budget) is reported untested, since the test is quadratic in the operations. The page declines a cell
+whose estimate is larger, and a group it names has no more operations than that estimate, so this is
+met through the library only (a noisy 3×3×3 CsCl cell, 1296 operations: 1.1 s, and 2.5 s if it were
+tested). `findSpaceGroupOps()` classifies the walk's last set without this test.
+
+How often: one count over 300 random cells found a larger exact group than the rung in 13.
+And `positionOnlyGroup` is read at the picked tolerance, not for the step: within one step of the bar
+it can be named in the lower part only, where further up the positions' set is not a group. (It
+could differ within a step before the test too, by its other conditions: 49 steps of the 400 mixed
+cells at 1 Å, 4 of them "lower part only"; 47 and 6 now. A second count, of 9,000 mixed cells, gave
+13 with the lower part only.)
 
 Until this test the card and its ladder did not check closure beyond the residuals; only the export
 did. In 800 random cells of one element (2–5 atoms, edges 3.5–5.5 Å; cubic, tetragonal, orthorhombic
@@ -4052,8 +4063,8 @@ noisy Pm structure read `not a group` (6–7 operations with two pure translatio
 a pass at that τ, and in two sweeps of noisy fixture groups at physical density in random cells
 (2065 rungs) one rung of a 1 Å ladder did (a two-orbit Ccc2 from 0.98 Å to the 1 Å end).
 
-**Code**: `symmetry.js` → `composeOps()`, `productTable()`, `growingGroup()`, `closeUnder()`,
-`groupsByThreshold()`, `fillingWalk()`, `exactGroup()`, `isClosedSet()`, `isValidGroup()`.
+**Code**: `symmetry.js` → `composeOps()`, `nearestOperation()`, `productTable()`, `growingGroup()`,
+`closeUnder()`, `groupsByThreshold()`, `fillingWalk()`, `exactGroup()`, `isValidGroup()`.
 
 #### Step 12. The reported space group at the selected tolerance
 
@@ -4275,7 +4286,12 @@ random two-species basis (Node, one pass each): 2000 sites — `describeSymmetry
 ladder ≈ 0.1 s; 4000 sites ≈ 0.4 s + 0.2 s (before 0.6.0: 1.8 s + 5.3 s at 2000 sites, quadratic).
 The closure walk (Step 11) adds $O(n\cdot\text{generators})$ product look-ups per group growth for
 $n$ operations, plus the quadratic elimination only up to 256 operations; a $2\times2\times2$ supercell
-of rocksalt (1536 operations) with noise takes ≈ 0.8 s per pass.
+of rocksalt (1536 operations) with noise takes ≈ 0.8 s per pass. The exact test of a rung (Step 11)
+visits every pair of its operations, up to 384 of them. Measured (Node, median, before → with the
+test): the Demo's bar (96 operations) 35 → 37.5 ms; an F-centred cubic cell (192) 42 → 58 ms; a
+2×2×2 primitive cubic supercell declared as one cell (384: 48 rotations × 8 translations) 49 → 108 ms;
+a triclinic cell tiled 4×6×8 (384: 2 rotations × 192 translations) 455 → 370 ms, faster because the
+product table finds its nearest translation by the same lookup. The headline costs the same again.
 
 Because all of it is synchronous on the main thread, `symmetryModel.js` refuses a basis of more than
 **`MAX_SYMMETRY_SITES` = 2000** sites: `describeSymmetry` returns
@@ -4356,8 +4372,12 @@ $$\hat{\mathbf t}_g = \mathbf s_g + (R_g - I)\,\mathbf o .$$
 
 `defect` $=\max|\mathbf t_g + R_g\mathbf t_h - \mathbf t_{gh} - n(g,h)|$ measures the detected set's
 closure error. A set is not a group when a product's rotation is missing,
-when the defect is $\ge \tfrac14$, or when the exact operations are not all distinct or do not close
-to $10^{-6}$ of a cell (`isClosedSet`). The walk of Step 11 matches products within the residuals
+when the defect is $\ge \tfrac14$, or when the exact operations are not all distinct or do not close.
+Both are tested without a tolerance: $|G|\,\mathbf s_g$ is a vector of integers and two exact
+translations of one rotation differ by $\mathbf s$ alone (the origin term cancels), so "the same
+translation" is $|G|\,\mathbf s_g \equiv |G|\,\mathbf s_h$ and "the product is a member" is
+$|G|(\mathbf s_g + R_g\mathbf s_h) \equiv |G|\,\mathbf s_m$ for a member $m$ of that rotation, modulo
+$|G|$ (a set of codes for each rotation, one look-up for each pair). The walk of Step 11 matches products within the residuals
 only, so each rung is put to this same test before the card names it (`exactGroup` is in
 `symmetry.js` for that; Step 11, "What closed means here"). The export keeps its own refusal ("do
 not form a closed group") as a guard; an untested set of more than 384 operations can still meet it.
@@ -4573,18 +4593,16 @@ Problems row, including the refusal of a file that would lose atoms.
 | widest-brick width | `ModelSummary.jsx` `brickWidth()` | `34 %` | — | remaining `66 %` split evenly |
 | search space | `latticePointOps()` | $3^9=19\,683$ | — | 6960 have $\lvert\det R\rvert=1$ |
 | `MAX_SYMMETRY_SITES` | `symmetryModel.js` | `2000` | sites | larger bases are not analysed (`skipped: true`), and the ladder is empty |
-| `MAX_SYMMETRY_OPS` | `symmetryModel.js` | `384` | operations | lattice rotations × pure translations (`operationEstimate`, at $\max(\tau, \texttt{tolMax})$) above which a structure is not analysed (`skipped: true`) and the ladder is empty; with mixed sites, only if all three pairing rules of Step 11 are above it at $\min(\max(\tau,\texttt{tolMax}), 1.0)$ |
+| `MAX_SYMMETRY_OPS` | `symmetry.js` | `384` | operations | also the largest rung put to the exact test of Step 11 (quadratic). Lattice rotations × pure translations (`operationEstimate`, at $\max(\tau, \texttt{tolMax})$) above which a structure is not analysed (`skipped: true`) and the ladder is empty; with mixed sites, only if all three pairing rules of Step 11 are above it at $\min(\max(\tau,\texttt{tolMax}), 1.0)$ |
 | `MAX_SYMMETRY_WORK` | `symmetryModel.js` | `1e7` | site pairs | at a `tolMax` other than 1.0, the site pairs a search may compare (lattice rotations × those of the pure translations); above it the structure is not analysed and the reason asks for a smaller *Max. tolerance* |
 | `ALPHA` | `siteFillings.js` | `0.0026997960632602` | probability | divided among multi-site orbits with two or more kinds; in the second search, among all pairs of sites |
 | `EXACT_ATOMS` | `siteFillingChance.js` | `100` | atoms | a kind with at most this many atoms can be summed exactly (Step 11) |
 | `SPARSE_ATOMS` | `siteFillingChance.js` | `300` | atoms | the same on many sites, at least 0.6 per atom (Step 11) |
 | `ERROR` | `siteFillingChance.js` | `1e-6` | — | a summed chance this far outside 0 to 1 gives way to the $\chi^2$ tail (Step 11) |
 | `EXPECTED`, `DILUTE` | `siteFillingChance.js` | `5`, `0.1` | atoms per site; share of the copies | with three or more kinds, a kind is summed exactly only below both |
-| `EXACT_TEST_MAX_OPS` | `symmetry.js` | `384` | operations | a rung of more operations is not put to the exact test (quadratic); equals the page's budget `MAX_SYMMETRY_OPS` (`symmetryPerformance.test.js`) |
 | `ELIMINATION_MAX_OPS` | `symmetry.js` | `256` | operations | the quadratic elimination of Step 11 runs only up to this many candidate operations |
 | $\tau_\mathrm{CIF}$ | `symmetryCif.js` `brickTolerance()` | brick `from` $+10^{-6}$ | Å | tolerance of a brick's CIF: orbits, site symmetries and the stabilizer projection (Part C) |
 | closure defect limit | `symmetry.js` `exactGroup()` | `0.25` | cell fractions | a detected set whose products miss by this much is no rung and is not exported |
-| `EXACT_EPS` | `symmetry.js` `exactGroup()` | `1e-6` | cell fractions | the exact operations must be distinct and closed to this, or the set is no rung and nothing is exported |
 | atom-count match | `averageStructure.js` `atomCountErrors()` | exact occupancy `1e-6`; printed: half the last digit (plus a share's own adjustment), at most `0.005` | relative | file against box, per orbit and element; a larger difference refuses the export |
 | translation grid | `averageStructure.js` `niceDenominator()` | divisors of 48, within `1e-6` | cell fractions | the denominators the CIF's operations are put on by the origin shift (Step C2) |
 | ridge | `averageStructure.js` `leastSquaresPoint()` | `1e-10` | — | keeps the point-on-an-element solve well posed along a rotation axis or mirror plane |
