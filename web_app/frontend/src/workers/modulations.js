@@ -31,10 +31,10 @@
 // power over the compared modes regressed on the 13 neighbour-cell lags
 // (diffuseOrder): short-range order between cells spread over many q.
 
-import { NEGLIGIBLE_AMPLITUDE, normalQuantile, regularizedGamma } from './orientation.js';
+import { normalQuantile, regularizedGamma } from './orientation.js';
 import { gcd } from '../cifWriter.js';
 import { logGamma } from '../gamma.js';
-import { eigenDecomposition, siteSpecies } from './pcaKde.js';
+import { eigenDecomposition, siteSpecies, ZERO_SPREAD_VARIANCE } from './pcaKde.js';
 import { evidenceClears, shufflePermutation } from './clusters.js';
 
 export const TOP_MODES = 5;
@@ -309,7 +309,7 @@ export const modePolarisation = (tensor, cell) => {
 // A site's total displacement variance tr C (population); 0 for a site that does not move.
 const siteVariance = (u) => {
     const variance = u.reduce((sum, [x, y, z]) => sum + x * x + y * y + z * z, 0) / u.length;
-    return variance > NEGLIGIBLE_AMPLITUDE ** 2 ? variance : 0;
+    return variance >= ZERO_SPREAD_VARIANCE ? variance : 0;
 };
 
 /** The half-integer points (0/1 flags per axis) an even supercell can hold. */
@@ -915,7 +915,6 @@ const DISTINCT = 3;
 const TAIL = .0013498980316301;
 const TRIALS = 5000;
 const MAX_COUNT = Math.floor(TAIL * TRIALS);
-const MIN_RMS = 1e-4;
 const sumSquares = (rows) => rows.reduce((sum, row) => sum + dot(row, row), 0);
 const scatterOf = ([x, y, z]) => x.map((v, i) => v*v + y[i]**2 + z[i]**2);
 // A sine sampled only at integer multiples of π can be nonzero by rounding.
@@ -1133,7 +1132,7 @@ const occupiedWaves = (site, element, grid, family, linear, unravel, dims, budge
     order.sort((i, j) => keys.get(i).reduce((diff, x, k) => diff || x - keys.get(j)[k], 0));
     const mean = new Float64Array(n).fill(1);
     const motion = removeFit([0,1,2].map((axis) => order.map((i) => site.displacements[i][axis])), span([mean]));
-    if (sumSquares(motion) < n*MIN_RMS**2) return answer;
+    if (sumSquares(motion) < n*ZERO_SPREAD_VARIANCE) return answer;
     const cells = order.map((i) => unravel(linear(site.cells[i])));
     const occupied = Int32Array.from(cells, linear);
     const enough = (groups) => arrangements(groups, n) >= Math.log(family/TAIL) - PERCENTILE_RTOL;
@@ -1166,7 +1165,7 @@ const occupiedWaves = (site, element, grid, family, linear, unravel, dims, budge
     const selected = new Map();
     for (let step = 0; step < 6; step++) {
         const fit = model([...selected.keys()]), residual = removeFit(motion, fit);
-        if (sumSquares(residual) < n*MIN_RMS**2) break;
+        if (sumSquares(residual) < n*ZERO_SPREAD_VARIANCE) break;
         const rows = compare(fit, residual), judged = rows.filter((r) => r.judged);
         const tested = new Set(judged.map((r) => r.mode));
         if (!step) {

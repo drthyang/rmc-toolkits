@@ -94,8 +94,7 @@ import numpy as np
 from scipy.special import gammaincc, ndtri
 
 from rmc_toolkits.clusters import evidence_clears
-from rmc_toolkits.orientation import NEGLIGIBLE_AMPLITUDE
-from rmc_toolkits.pca_kde import SiteDisplacements
+from rmc_toolkits.pca_kde import ZERO_SPREAD_VARIANCE, SiteDisplacements
 from rmc_toolkits.site_waves import SHUFFLE_WORK_LIMIT, ShuffleBudget, occupied_waves
 
 #: How many of the strongest modes to report per element.
@@ -429,7 +428,7 @@ def mode_polarisation(tensor, unit_vectors) -> dict | None:
 def _site_variance(u: np.ndarray) -> float:
     """A site's total displacement variance tr C (population); 0 for a site that does not move."""
     variance = float((u ** 2).sum(axis=1).mean())
-    return variance if variance > NEGLIGIBLE_AMPLITUDE ** 2 else 0.0
+    return variance if variance >= ZERO_SPREAD_VARIANCE else 0.0
 
 
 def zone_boundary_points(supercell: np.ndarray) -> list[tuple[int, int, int]]:

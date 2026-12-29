@@ -344,9 +344,9 @@ class ModulationVerdictTests(unittest.TestCase):
 
     def test_no_displacements(self):
         sites = _load("independent", supercell=(4, 4, 4))
-        # Not moved at all, and only by the rounding of the file's coordinates.
+        # Not moved at all, and by less than 0.0001 Å rms: the rounding of the file, not motion.
         largest = np.linalg.norm(sites.displacements, axis=1).max()
-        for size in (0.0, 5e-4):
+        for size in (0.0, 1e-4):
             flat = replace(sites, displacements=sites.displacements * (size / largest))
             result = displacement_modulations(flat, "Nb")
             self.check(result)

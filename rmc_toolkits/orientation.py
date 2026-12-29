@@ -96,7 +96,7 @@ from scipy.special import gammainc, gammaincc, ndtri
 # Shared with the PCA engine on purpose: the orientation tensor's axes are meant
 # to be compared against a site's PCA axes, so they must use the identical
 # sign/handedness canonicalization or the comparison is meaningless.
-from .pca_kde import SiteDisplacements, _eigen_decomposition, displacement_cloud
+from .pca_kde import ZERO_SPREAD_VARIANCE, SiteDisplacements, _eigen_decomposition, displacement_cloud
 
 # Resolution bounds. nu = 1 is the dodecahedron (12 cells, all pentagons); 64
 # is 40962 cells, far beyond what any RMC configuration can populate and already
@@ -104,9 +104,10 @@ from .pca_kde import SiteDisplacements, _eigen_decomposition, displacement_cloud
 MIN_FREQUENCY = 1
 MAX_FREQUENCY = 64
 
-# Below this (Angstrom) a displacement is the file's rounding (five digits, 60 A box:
-# 0.0005 A), not motion: always dropped here; modulations.py leaves such sites out.
-NEGLIGIBLE_AMPLITUDE = 1e-3
+# Displacement magnitudes below this (Angstrom) carry no usable direction --
+# the orientation of a ~0 vector is numerical noise, not physics -- so they are
+# dropped even when no explicit cutoff is requested.
+NEGLIGIBLE_AMPLITUDE = 1e-9
 
 # One neighbour-averaging pass moves this fraction of each cell's mass out to
 # its neighbours. 0.5 is a visible but not destructive smoothing step.
@@ -953,7 +954,7 @@ def orientation_histogram(
         threshold = max(threshold, float(np.quantile(amplitude, min_amplitude_quantile)))
     keep = amplitude > max(threshold, NEGLIGIBLE_AMPLITUDE)
     used = int(keep.sum())
-    if used < 1:
+    if used < 1 or (amplitude ** 2).mean() < ZERO_SPREAD_VARIANCE:
         raise ValueError("no displacement vectors survive the amplitude cutoff")
 
     directions = vectors[keep] / amplitude[keep, None]

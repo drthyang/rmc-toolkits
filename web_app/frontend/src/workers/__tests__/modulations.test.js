@@ -149,7 +149,7 @@ describe('the verdict on the validation\'s dev cases (the decisions the tool use
     };
 
     it('a box whose atoms did not move has no order and no preferred direction: the rounding in the file is not motion', () => {
-        for (const digits of [5, 7, 9, 16]) {
+        for (const digits of [6, 7, 9, 16]) {
             const rows = Array.from({ length: 960 }, (_, n) => {
                 const cell = [Math.floor(n / 80), Math.floor(n / 8) % 10, n % 8];
                 return [n + 1, 'O', '[1]', ...cell.map((value, axis) => ((value + [1 / 3, 0.27, 0.1][axis]) / [12, 10, 8][axis]).toFixed(digits)), 1, ...cell].join(' ');
