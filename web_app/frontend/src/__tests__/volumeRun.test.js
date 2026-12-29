@@ -61,6 +61,13 @@ describe('a picked folder', () => {
         expect(volumes[0].control.charCodeAt(0)).toBe(0xfeff);
     });
 
+    it('finds a file named with the \\ of Windows', async () => {
+        const run = await pick({ 'deep/a.rmc6f': RMC6F, 'deep/a.dat': control('..\\data\\v.h5'), 'data/v.h5': 'measured', 'data/v_calc.h5': 'fitted' });
+        const { volumes } = await pickedRunVolumes(run);
+        expect(volumes.map(({ name }) => name)).toEqual(['../data/v.h5']);
+        expect(await opened(volumes[0])).toEqual(['measured', 'fitted']);
+    });
+
     it('takes the folder of the model, not the top one, as the place to start from', async () => {
         const run = await pick({
             'deep/a.rmc6f': RMC6F, 'deep/a.dat': control('../data/v.h5'), 'data/v.h5': 'measured', 'data/v_calc.h5': 'fitted',
