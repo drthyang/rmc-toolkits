@@ -23,7 +23,7 @@ const FAR_SHARE = 0.01;
 /** What the card says of a fold: of atoms that may be counted at the next place, and of sites laid together from afar. */
 export const foldNotes = (fold) => [
   fold?.farShare >= FAR_SHARE && `${(100 * fold.farShare).toFixed(1)} % of the atoms lie more than halfway to the next place of their element and may be counted there: places, counts and U are less certain.`,
-  fold?.joinedA > SAME_PLACE_A && `Sites of the file up to ${fold.joinedA.toFixed(1)} Å apart were laid together as one place.`,
+  fold?.joinedA > SAME_PLACE_A && `Average positions up to ${fold.joinedA.toFixed(1)} Å apart were laid together as one place.`,
 ].filter(Boolean);
 
 const wrap = (x) => x - Math.floor(x);

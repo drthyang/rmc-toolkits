@@ -343,7 +343,7 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
     });
 
     const HALFWAY = /[23]\.\d % of the atoms lie more than halfway to the next place of their element and may be counted there: places, counts and U are less certain\./;
-    const JOINED = /Sites of the file up to 1\.5 Å apart were laid together as one place\./;
+    const JOINED = /Average positions up to 1\.5 Å apart were laid together as one place\./;
     it.each([
         ['very broad motion', { M: 4, sd: 0.5 }, [true, false]],
         ['a site laid on its place from 1.5 Å away', { shift: (m, part) => (m === 1 && part === 3 ? [1.5, 0, 0] : [0, 0, 0]) }, [false, true]],

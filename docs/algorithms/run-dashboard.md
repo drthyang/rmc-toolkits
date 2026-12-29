@@ -3503,9 +3503,8 @@ $N_i n_i$, and the basis is made again from the atoms, **atom by atom**:
       own element that has **at least half** of them and still has room. A site that sits 1.5 Å off
       in one of eight parts of a 3.9 Å cell is therefore the same place as in the other seven, and
       its offset becomes displacement. The fold keeps the greatest distance over which this rule
-      joined two sites (`fold.joinedA`, Å; 0 where it joined none), and above 1 Å the card says so:
-      *Sites of the file up to 1.5 Å apart were laid together as one place.* The distance is one
-      between the first places. It mostly ends in the place's $U$, but not where the atoms then go
+      joined two places, from mean to mean (`fold.joinedA`, Å; 0 where it joined none), and above 1 Å the card says so:
+      *Average positions up to 1.5 Å apart were laid together as one place.* It mostly ends in the place's $U$, but not where the atoms then go
       elsewhere (vacancies that all carry another site's number: the note, and a small $U$).
       Two places that each have fewer than half their sites are never joined this way. The
       rule comes last, so an atom of another element on a site meets that site's place (rule 1)
@@ -3528,7 +3527,7 @@ $N_i n_i$, and the basis is made again from the atoms, **atom by atom**:
    A pair is joined when its rule holds for the two places as the rule finds them and again for what
    they have grown into when the pair's turn comes, with the distance then between their means. In
    a file with a number for each atom two stray atoms of two places therefore do not join the places
-   (Li on two half-filled positions 1.7 Å apart, 50 invented boxes: all right at 0.15 Å motion, 48
+   (Li on two positions 1.7 Å apart, each in exactly half of the cells, 50 invented boxes: all right at 0.15 Å motion, 48
    at 0.20 Å).
 2. **The atoms.** Each atom goes to the nearest place where its element occurs, however far. The
    distance is the shortest among the **27 images** around the one nearest along each axis. (In a
@@ -3556,8 +3555,10 @@ $N_i n_i$, and the basis is made again from the atoms, **atom by atom**:
    the share is of all atoms: one place can be off by more. Places are named too, because with a
    site number for each atom strong motion can leave a place split in two, and the number of
    places and the group are then wrong as well (a perovskite set up as 6 × 6 × 6 with 0.30 Å in each
-   direction: 6 places for 5 and Pm for Pm-3m, with the note; 5 places and Pm-3m at 0.15 Å; a
-   body-centred cell as 8 × 8 × 8 with 0.25 Å: 6 places for 2, with the note).
+   direction: 7 places for 5 and P1 for Pm-3m, with the note; 5 places and Pm-3m at 0.15 Å; a
+   body-centred cell as 8 × 8 × 8 with 0.25 Å: 6 places for 2, with the note). A site that sits
+   0.7 Å off in another direction in each part can be split too, also with one site number for each
+   part (three places for one in 16 of 50 invented boxes, with the note).
 
 What this means for a structure that does differ between the parts:
 

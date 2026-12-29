@@ -404,12 +404,12 @@ one; then the block names it (`ladder_max_tolerance_A`).
   (`symmetry.fold.basis`; `symmetrySites` in `runContext.js`, which the sites question of
   `clarify.js` reads too). It holds `file_cell_divided_by` (the three repeats),
   `atoms_past_halfway_share` (the share of atoms farther from their place than halfway to the next
-  place of their element, 2 s.f.), `sites_joined_up_to_A` (the greatest distance, Å, over which sites
-  were laid together as one place however far; 0 where none were) and a `note` saying that every
+  place of their element, 2 s.f.), `sites_joined_up_to_A` (the greatest distance, Å, between average
+  positions that were laid together as one place however far apart; 0 where none were) and a `note` saying that every
   atom was laid on the nearest place of its element, that a pattern between the parts counts as
   displacement or as a mixed or partly empty site, that from a share of 0.01 on places, counts and U
-  are less certain, that sites as far apart as `sites_joined_up_to_A` were laid together with that
-  distance in the place's U, and that the other blocks and every tool, `detect_symmetry` and
+  are less certain, that average positions as far apart as `sites_joined_up_to_A` were laid
+  together as one place, and that the other blocks and every tool, `detect_symmetry` and
   `measure_symmetry_lowering` included, use the file's cell. While the page still holds a sample of
   the atoms, or where the cell cannot be folded, the block is the "not analysed" one, and its `note`
   says that the cell is not divided and why.

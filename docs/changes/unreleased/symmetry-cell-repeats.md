@@ -22,12 +22,13 @@
   another through the face; nor are two positions about half a small cell apart in the same part
   or in parts next to one another.
 - A site that sits off in fewer than half the parts is laid on its place in the others, and the
-  offset is then in that place's U. From 1 Å on the card says so: "Sites of the file up to 1.5 Å
+  offset is then in that place's U. From 1 Å on the card says so: "Average positions up to 1.5 Å
   apart were laid together as one place." Along an axis that repeats,
   next to a part that has the place, this ends at about half the small cell (up to 1.6 Å in a
   3.9 Å cell; from 1.8 Å on the site stays a place of its own beside it). Along an axis that does
   not repeat, or where the neighbouring parts leave the place empty, the site is laid on it at any
-  distance, with the note.
+  distance, with the note. A site that sits off in another direction in every part (0.7 Å) can be
+  split into two or three places instead; the card then says that atoms lie past halfway.
 - A split site of which one position is in fewer than half the parts, never together with the
   other, therefore becomes one place with a large U: with the note when the positions lie more
   than 1 Å apart, without one when they are closer. A site of another element about 0.5 Å from a
