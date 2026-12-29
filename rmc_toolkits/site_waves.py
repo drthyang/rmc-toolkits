@@ -7,10 +7,10 @@ import numpy as np
 from scipy.special import gammaln
 
 from .clusters import shuffle_permutation
+from .pca_kde import ZERO_SPREAD_VARIANCE
 
 TOL = 1e-9
 MAX_SHARE = 1/8 + TOL
-MIN_RMS = 1e-4
 DISTINCT = 3
 TAIL = .0013498980316301
 TRIALS = 5000
@@ -207,7 +207,7 @@ def occupied_waves(cells, offsets, grid, family, long_wave, budget=None):
     # Stable sampling order under row permutations and translations of the cell origin.
     order = np.lexsort((*cells.T, *np.round(offsets.T, 9)))
     motion = (offsets[order] - offsets[order].mean(0)).T
-    if (motion**2).sum() < n * MIN_RMS**2:
+    if (motion**2).sum() < n * ZERO_SPREAD_VARIANCE:
         return answer
     cells = cells[order]
     shape = np.rint(1 / np.min(np.where(grid > 0, grid, 1), axis=0, initial=1)).astype(int)
@@ -253,7 +253,7 @@ def occupied_waves(cells, offsets, grid, family, long_wave, budget=None):
             answer.update(notJudged=int((~judged).sum()), untested=grid[~judged].tolist())
             if not judged.any():
                 return dict(answer, outcome="not_testable")
-        if not judged.any() or (residual**2).sum() < n * MIN_RMS**2:
+        if not judged.any() or (residual**2).sum() < n * ZERO_SPREAD_VARIANCE:
             break
         probability, passed = _passes(residual, fit, TRIALS * family, grid[judged], cells, shape, budget, *test)
         if budget.stopped:

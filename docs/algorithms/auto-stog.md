@@ -1032,7 +1032,9 @@ Most of this is recorded in the provenance JSON that ships with the outputs — 
 differently-shaped provenance documents, and they are not field-comparable.**
 
 **Python.** `scale_pipeline()` builds `result.provenance` =
-`{model, mode, a, b, config, q_tail_window, r_fit_window, n_q_points, n_despiked}`, plus
+`{model, mode, a, b, config, q_tail_window, r_fit_window, n_q_points, n_despiked}`
+(`q_tail_window` ends at the last $Q$ of the data, which can lie below `config.qmax`; the ripple check
+reads it, and a file of a version before this rule holds `config.qmax` there), plus
 `c1_mode_effective` and `level_sweep` (and `r0_detected`/`window_refined` when detection ran) in
 auto mode. `provenance.config` is a **fixed 26-key tuple** of `ScalingConfig` attributes; note it
 omits `r_fit_min`/`r_fit_max`, so an explicit fit-window override is *not* recorded there — only

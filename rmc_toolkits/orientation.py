@@ -105,9 +105,9 @@ MIN_FREQUENCY = 1
 MAX_FREQUENCY = 64
 
 # Displacement magnitudes below this (Angstrom) carry no usable direction --
-# the orientation of a ~0 vector is numerical noise, not physics -- so they are
+# it is the rounding of the file's coordinates, not motion -- so they are
 # dropped even when no explicit cutoff is requested.
-NEGLIGIBLE_AMPLITUDE = 1e-9
+NEGLIGIBLE_AMPLITUDE = 2e-4
 
 # One neighbour-averaging pass moves this fraction of each cell's mass out to
 # its neighbours. 0.5 is a visible but not destructive smoothing step.

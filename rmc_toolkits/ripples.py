@@ -294,12 +294,13 @@ def provenance_transform(payload: dict, data_name: str) -> Optional[dict]:
     names = {str(path).replace("\\", "/").split("/")[-1].lower() for path in outputs.values()}
     if data_name.lower() not in names:
         return None
-    config = (payload.get("provenance") or {}).get("config") or {}
+    provenance = payload.get("provenance") or {}
+    config = provenance.get("config") or {}
     try:
-        q_min, q_max = float(config["qmin"]), float(config["qmax"])
-    except (KeyError, TypeError, ValueError):
+        q_min, q_max = float(config["qmin"]), float(provenance["q_tail_window"][1])  # the end of the data
+    except (IndexError, KeyError, TypeError, ValueError):
         return None
-    n_points = (payload.get("provenance") or {}).get("n_q_points")
+    n_points = provenance.get("n_q_points")
     dq = (q_max - q_min) / (float(n_points) - 1.0) if isinstance(n_points, (int, float)) and n_points > 1 else None
     enforcement = payload.get("enforcement") or None
     return {

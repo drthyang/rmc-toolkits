@@ -109,7 +109,9 @@ class RipplesApiTests(unittest.TestCase):
     def test_an_input_file_outside_the_data_roots_reads_as_absent(self):
         case = next(c for c in committed_cases(self.fixture) if c["name"].startswith("a neutron G(r) from a stog"))
         for name, text in case["files"].items():
-            (self.folder / name).write_text(text, encoding="utf-8")
+            path = self.folder / name
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(text, encoding="utf-8")
         dat = self.folder / "rmc_run.dat"
         dat.write_text(dat.read_text().replace("FILENAME :: scale_ft_rmc.gr", "FILENAME :: /etc/hosts"))
         response = self.get([self.folder / "rmc_run_PDF1.csv"], {})

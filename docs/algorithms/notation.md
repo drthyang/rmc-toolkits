@@ -196,7 +196,7 @@ $\langle b^2\rangle = \langle Z^2\rangle/\langle Z\rangle^2$.
 | $a_i = \lVert\Delta\mathbf r_i\rVert$ | displacement **amplitude** of point $i$ | Å | §13, §14 |
 | $\mathbf u_i = \Delta\mathbf r_i/\lVert\Delta\mathbf r_i\rVert$ | unit direction on $S^2$ | — | §13, §14 |
 | $N_\mathrm{tot}$, $N$ | total points (`totalPoints`) and points surviving the amplitude cut (`usedPoints`) | count | §13 |
-| $t$ | effective amplitude threshold; keep $i \iff a_i > \max(t, 10^{-9}\,\text{Å})$ | Å | §13 |
+| $t$ | effective amplitude threshold; keep $i \iff a_i > \max(t, 2\times10^{-4}\,\text{Å})$ | Å | §13 |
 | $q$ | `min_amplitude_quantile` $\in[0,1)$ (§13 only — not $\mathbf q$ the PCA-frame displacement) | — | §13 |
 | $\mathbf A$ | PCA **rotation** matrix used when `frame='pca'`; rows = the three PCA axes in descending-$\lambda$ order (§13 only — not the unit-cell matrix $\mathsf A$) | — | §13, §14 |
 | $\nu$ | geodesic **frequency** of the tiling; engine range $[1,64]$, UI max 24, UI default 10 | integer | §13, §14 |
@@ -571,7 +571,7 @@ is `X_ray_(R)1`.
   [rmc_toolkits/transforms.py](../../rmc_toolkits/transforms.py). Function names are given in both
   languages where both exist (`orientation_histogram` / `orientationHistogram`), Python first.
 - **A constant, a threshold, or a specific branch** is cited with a **line number**:
-  `NEGLIGIBLE_AMPLITUDE = 1e-9` at [orientation.py:91](../../rmc_toolkits/orientation.py),
+  `NEGLIGIBLE_AMPLITUDE = 2e-4` at [orientation.py](../../rmc_toolkits/orientation.py),
   `SMOOTHING_ALPHA = 0.5` at [orientation.py:95](../../rmc_toolkits/orientation.py). Line numbers
   appear **only** for those cases, because they are the citations that go stale first — treat a
   line number as a pointer into the source at the time of writing, not as a verified permanent

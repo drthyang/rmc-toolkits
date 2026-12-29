@@ -71,14 +71,14 @@ const controlLines = (control) => {
 
 /**
  * The data files of a control file's DIFFUSE_SCATTERING3D blocks, in its order,
- * as it writes them; [] without a control file.
+ * as it writes them, but with / for a Windows \; [] without a control file.
  */
 export const controlVolumes = (control) => {
     const names = [];
     let inBlock = false;
     controlLines(control ?? '').forEach(([keyword, value]) => {
         if (!keyword.startsWith('>')) inBlock = keyword === 'DIFFUSE_SCATTERING3D';
-        else if (inBlock && value && keyword.slice(1).replace(BLANKS, '') === 'FILENAME') names.push(value);
+        else if (inBlock && value && keyword.slice(1).replace(BLANKS, '') === 'FILENAME') names.push(value.replace(/\\/g, '/'));
     });
     return names;
 };
