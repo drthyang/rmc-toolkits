@@ -21,9 +21,9 @@
   small cell (up to 1.7 Å in a 3.9 Å cell), and the offset is then in that place's U; off by more,
   it stays a place of its own beside it.
 - Not told apart: a sparse second place that never shares a part with a fuller one of its element
-  and lies within half a cell of it is laid on that place (a large U, no note); and an atom and a
-  vacancy exchanged between two positions closer than 1 Å, in a file whose sites each hold only one
-  of the two, give two full places on one spot instead of two half-filled ones.
+  and lies within half a cell of it is laid on that place (a large U, no note); and a site of
+  another element about 0.5 Å from a full place, in a file with a site number for each atom, can
+  take an atom of that place, which is then split in two.
 - A cell with more than 2000 average sites is not folded. A division that leaves too many atoms far
   from every place, or a very oblique cell, is declined with that reason after about 2 to 3 s (more
   on a slow machine); this can also meet a right division of a large box with very strong motion.

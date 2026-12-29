@@ -66,11 +66,10 @@ function fold(model, cells) {
   // more than half of SAME_PLACE_A (two positions about half a small cell apart, a tie between the images, are not).
   const images = (p, q) => p.sites.every((s) => q.sites.every((t) => way(laid(s), laid(t)).length < apart(s.frac, t.frac).length - SAME_PLACE_A / 2));
   const few = (p) => p.sites.length < parts / 2;
-  // Images are joined closest first by three rules in turn, a place taking at most one site for each part: within SAME_PLACE_A those
-  // that share an element, then those that share none; last, however far, a place with few sites and one of its element with at least half.
+  // Images are joined closest first by two rules in turn, a place taking at most one site for each part: those within
+  // SAME_PLACE_A, whatever their elements; then, however far, a place with few sites and one of its element with at least half.
   for (const [reach, fits] of [
-    [SAME_PLACE_A, shares],
-    [SAME_PLACE_A, (p, q) => !shares(p, q)],
+    [SAME_PLACE_A, () => true],
     [Infinity, (p, q) => few(p) !== few(q) && shares(p, q)],
   ]) {
     const pairs = [];

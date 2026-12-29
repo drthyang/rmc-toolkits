@@ -3481,7 +3481,7 @@ $N_i n_i$, and the basis is made again from the atoms, **atom by atom**:
 1. **The first places.** Every average site of the file (Step 5) is laid into the small cell,
    $w_i = (n_i\,\texttt{frac}_i) \bmod 1$, with its elements. `frac`, the circular mean, is used and
    not `mean`: where site numbers are wrong, the mean of a site lies between two places. The sites are
-   then joined, the closest pairs first, by three rules in turn. A place takes at most $n_1 n_2 n_3$
+   then joined, the closest pairs first, by two rules in turn. A place takes at most $n_1 n_2 n_3$
    sites, whatever the rule; it is counted in **sites of the file**, not in atoms, so a site that
    every part has is a full place however few atoms it holds.
    Only **images of one another in different parts** are joined, in every rule: two sites of the
@@ -3493,12 +3493,9 @@ $N_i n_i$, and the basis is made again from the atoms, **atom by atom**:
    pair) and however full. Where two positions lie about half a small cell apart, the image in
    another part is no nearer than the one in the same part: such a tie is not taken for an image
    either, and the two stay two places. The test holds for every two sites of two places.
-   1. Images within 1 Å (`SAME_PLACE_A`) that share an element are one place.
-   2. Then images within 1 Å that share no element: another element on a site in some parts gives one
-      mixed place. (One rule for both would be shorter, but with a site number for each atom and
-      an atom of another element 0.5 Å from a full place it split that place in 3 of 100 invented
-      boxes at 0.08 Å motion and in 92 of 100 at 0.15 Å.)
-   3. Last, however far: a place with **fewer than half** its sites joins the nearest place of its
+   1. Images within 1 Å (`SAME_PLACE_A`) are one place, whatever their elements: another element on a
+      site in some parts gives one mixed place.
+   2. Then, however far: a place with **fewer than half** its sites joins the nearest place of its
       own element that has **at least half** of them and still has room. A site that sits 1.5 Å off
       in one of eight parts of a 3.9 Å cell is therefore the same place as in the other seven, and
       its offset becomes displacement. **The limit is half the small cell.** A site displaced by more
@@ -3506,7 +3503,7 @@ $N_i n_i$, and the basis is made again from the atoms, **atom by atom**:
       next cell, which its own part fills already; it stays a place of its own, 0.125 beside 0.875,
       where it can be seen. Two places that each have fewer than half their sites are never joined
       this way. The rule comes last, so an atom of another element on a site meets that site's place
-      (rule 2) before any far place of its own element.
+      (rule 1) before any far place of its own element.
 
    A pair is joined when its rule holds for the two places as the rule finds them and again for what
    they have grown into when the pair's turn comes.
@@ -3557,7 +3554,7 @@ or partly empty site. That is the purpose of the fold, and its limit.
 What the fold does not repair, or cannot tell apart:
 
 - **A sparse second place that never shares a part with a fuller one of its element** is taken for
-  that place displaced (rule 3) when it lies less than about half a cell from it: one place, with a
+  that place displaced (rule 2) when it lies less than about half a cell from it: one place, with a
   large $U$ and no note. In 2 000 invented boxes of four cell shapes (a number for each atom or for
   each part, fillings 0.2 to 0.9, another element mixed in) this happened once, for two Li positions
   1.7 Å apart with 4 and 17 atoms in 32 cells; every other box gave the places, counts and spreads of
@@ -3569,11 +3566,9 @@ What the fold does not repair, or cannot tell apart:
 - **Site numbers of two sites exchanged** in part of the boxes are not repaired, because the first
   places come from the file's sites: they give two partly empty places on one spot, and the CIF is
   refused with its own sentence. Vacancies numbered as another part are repaired (below).
-- **An atom and a vacancy exchanged between two positions closer than 1 Å**, where each site of the
-  file holds only the one or the other (H at the first and Va at the second in one part, the reverse
-  in the next): the two H sites are images within 1 Å and become one H place midway, the two Va
-  sites one Va place on the same spot, both full, with $U$ 0.05 Å² and no note. The same atoms
-  written with the small cell are two half-filled positions.
+- **A site of another element about 0.5 Å from a full place**, in a file with a site number for each
+  atom, can take an atom of that place, which is then split in two. In 100 invented boxes this
+  happened in 3 at 0.08 Å motion, without a note, and in 92 at 0.15 Å, with the card's note.
 
 **Where the atoms come from.** The fold needs every atom in the structure's `points`. The Atomic
 Density page reads them anyway. The Dashboard reads a sample of 100 (`DASHBOARD_MAX_POINTS`), and
@@ -4721,7 +4716,7 @@ Problems row, including the refusal of a file that would lose atoms.
 | `tolMax` | `LADDER_TOL_MAX`; the card's *Max. tolerance* sets 0.05–1.5 | `1.0` | Å | loosest tolerance the ladder explores; also the pass radius of the headline and the CIF, and where the operation budget is judged, so another limit can change a rung below it |
 | `tolMax` | `symmetryLadder()` signature | `1.5` | Å | never used (callers pass `1.0`) |
 | cell repeats | `cellFold.js` `NO_FOLD`, `FOLD_RANGE`; `App.jsx` `useRunTolerance` (reset per run) | `1 × 1 × 1`, each 1–8 | — | how often the true cell repeats along a, b, c in the `.rmc6f` unit cell (Step 6b) |
-| `SAME_PLACE_A` | `cellFold.js` | `1` | Å | sites within it that are images of one another in different parts are one place, first those that share an element, then those that share none; half of it is the margin by which images must be nearer in the small cell than in the file's own |
+| `SAME_PLACE_A` | `cellFold.js` | `1` | Å | sites within it that are images of one another in different parts are one place, whatever their elements; half of it is the margin by which images must be nearer in the small cell than in the file's own |
 | `MAX_FOLD_WORK` | `cellFold.js` | `2e7` | comparisons of an atom with a place, and images of the cell tried | beyond it the fold stops and the cell is not divided (about 2 to 3 s) |
 | `PASSES` | `cellFold.js` | `5` | — | times every atom is laid on its nearest place and the places are averaged again |
 | `FAR_SHARE` | `cellFold.js` | `0.01` | share of atoms | from here on the card names the atoms beyond halfway to the next place of their element |
