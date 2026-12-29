@@ -148,11 +148,13 @@ def synthetic_cases() -> list[dict]:
     partial = g_of(rect_d * 0.4, -0.02)
     return [
         {
-            "name": "a neutron G(r) from a stog input (Lorch, its filter)",
+            "name": "a neutron G(r) from a stog input (Lorch, its filter), another file of that name in autoscale/",
             "files": {
                 f"{STEM}.dat": dat([neutron_block("scale_ft_rmc.gr")]),
                 "scale_ft_rmc.gr": gr_text("stog G(r)", g_lorch),
                 "stog.inp": stog_inp("scale_ft_rmc.gr", qmax=25.0, lorch=True, r_cutoff=1.0),
+                "autoscale/scale_ft_rmc.gr": gr_text("rmc-autoscale 0.8.0: a=1.1 b=-0.2", enforced[:3]),
+                "autoscale/stog_input_provenance.json": json.dumps(provenance, indent=1) + "\n",
                 f"{STEM}_PDF1.csv": pdf_csv(g_lorch),
             },
             "fits": [f"{STEM}_PDF1.csv"],

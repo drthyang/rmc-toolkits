@@ -51,8 +51,14 @@ const readColumns = async (file) => {
 
 /** The data file's own transform and processing, from the files beside it (data_processing). */
 const dataProcessing = async (runFiles, dir, dataName, inputText) => {
+    // A folder that holds another file of this name tells of that file, not of the run's.
+    const folders = [];
+    for (const directory of [dir, joinPath(dir, 'autoscale')]) {
+        const same = (runFiles || []).find((file) => (file.path || file.name) === joinPath(directory, dataName));
+        if (inputText === null || !same || await same.sourceFile.text() === inputText) folders.push(directory);
+    }
     // A provenance first, wherever it is: the stog.inp beside the run holds only the Q range asked for.
-    const inside = [dir, joinPath(dir, 'autoscale')].flatMap((directory) => (runFiles || [])
+    const inside = folders.flatMap((directory) => (runFiles || [])
         .filter((file) => dirname(file.path || file.name) === directory)
         .sort((a, b) => byCodePoint(a.path || a.name, b.path || b.name)));
     const sources = [

@@ -2903,7 +2903,8 @@ not, its ripples are not fitted.
 ### Step 2 — The data's own transform
 
 The Q range, step and window of the function the dataset fits, from the files beside it, in this
-order: the caller's word (`qmax`, `qmin`, `window`: `argument`); an Auto StoG provenance JSON
+order (a folder that holds another file of the `FILENAME`'s name, with other text, is passed over):
+the caller's word (`qmax`, `qmin`, `window`: `argument`); an Auto StoG provenance JSON
 (`*_provenance.json` in the folder or its `autoscale/`, `tool` rmc-autoscale) whose outputs name the
 `.dat`'s `FILENAME` (`provenance`: `qmin`, the end of the data from `q_tail_window` (it can lie below the `qmax` asked for), `lorch`, ΔQ from `n_q_points`, its Fourier-filter
 `r_cutoff` and enforcement cutoff, reported in `processing`); a classic stog input (`*.inp`,
