@@ -166,6 +166,7 @@ def synthetic_cases() -> list[dict]:
                 f"{STEM}.dat": dat([neutron_block("scale_ft_rmc.gr", ["  > FITTED_SCALE"])]),
                 "scale_ft_rmc.gr": gr_text("rmc-autoscale 0.8.0: a=1.1 b=-0.2", enforced),
                 "stog.inp": stog_inp("scale_ft_rmc.gr", qmax=30.0, lorch=False, r_cutoff=0.8),
+                "autoscale/scale_ft_rmc.gr": gr_text("rmc-autoscale 0.8.0: a=1.1 b=-0.2", enforced).replace("\n", "\r\n"),
                 "autoscale/stog_input_provenance.json": json.dumps(provenance, indent=1) + "\n",
                 f"{STEM}_PDF1.csv": pdf_csv(0.8 * enforced + 0.001),
             },

@@ -51,14 +51,15 @@ const readColumns = async (file) => {
 
 /** The data file's own transform and processing, from the files beside it (data_processing). */
 const dataProcessing = async (runFiles, dir, dataName, inputText) => {
-    // A folder that holds another file of this name tells of that file, not of the run's.
-    const folders = [];
-    for (const directory of [dir, joinPath(dir, 'autoscale')]) {
-        const same = (runFiles || []).find((file) => (file.path || file.name) === joinPath(directory, dataName));
-        if (inputText === null || !same || await same.sourceFile.text() === inputText) folders.push(directory);
-    }
+    const lines = (text) => text.replace(/\r\n?/g, '\n');
+    // False for an autoscale/ whose file of this name is another run's.
+    const ofThisData = async (directory) => {
+        const beside = directory === dir || inputText === null ? null : (runFiles || []).find((file) =>
+            (file.path || file.name).toLowerCase() === joinPath(directory, dataName).toLowerCase());
+        return !beside || lines(await beside.sourceFile.text()) === lines(inputText);
+    };
     // A provenance first, wherever it is: the stog.inp beside the run holds only the Q range asked for.
-    const inside = folders.flatMap((directory) => (runFiles || [])
+    const inside = [dir, joinPath(dir, 'autoscale')].flatMap((directory) => (runFiles || [])
         .filter((file) => dirname(file.path || file.name) === directory)
         .sort((a, b) => byCodePoint(a.path || a.name, b.path || b.name)));
     const sources = [
@@ -70,7 +71,7 @@ const dataProcessing = async (runFiles, dir, dataName, inputText) => {
     let transform = null;
     for (const [file, read] of sources) {
         try {
-            const found = read(await file.sourceFile.text());
+            const found = await ofThisData(dirname(file.path || file.name)) ? read(await file.sourceFile.text()) : null;
             if (found !== null) { transform = { ...found, file: file.name }; break; }
         } catch {
             // Not a file of this kind: the next one.

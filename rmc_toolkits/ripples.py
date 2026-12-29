@@ -564,10 +564,13 @@ def data_processing(folder: Path, data_name: str, input_text: Optional[str]) -> 
     """
     from .parsers import read_stog_inp
 
-    # A folder that holds another file of this name tells of that file, not of the run's.
-    folders = [directory for directory in (folder, folder / "autoscale")
-               if input_text is None or not (directory / data_name).is_file()
-               or (directory / data_name).read_text(encoding="utf-8-sig", errors="replace") == input_text]
+    def of_this_data(directory: Path) -> bool:
+        """False for an autoscale/ whose file of this name is another run's."""
+        beside = directory / data_name
+        return (directory == folder or input_text is None or not beside.is_file()
+                or beside.read_text(encoding="utf-8-sig", errors="replace") == input_text)
+
+    folders = (folder, folder / "autoscale")
     # A provenance first, wherever it is: the stog.inp beside the run holds only the Q range asked for.
     sources = [
         *((path, lambda path: provenance_transform(json.loads(path.read_text(encoding="utf-8")), data_name))
@@ -578,7 +581,7 @@ def data_processing(folder: Path, data_name: str, input_text: Optional[str]) -> 
     transform = None
     for path, read in sources:
         try:
-            found = read(path)
+            found = read(path) if of_this_data(path.parent) else None
         except (OSError, ValueError, NotImplementedError, IndexError, AttributeError, TypeError):
             continue
         if found is not None:
