@@ -51,32 +51,23 @@ const readColumns = async (file) => {
 
 /** The data file's own transform and processing, from the files beside it (data_processing). */
 const dataProcessing = async (runFiles, dir, dataName, inputText) => {
+    // A provenance first, wherever it is: the stog.inp beside the run holds only the Q range asked for.
+    const inside = [dir, joinPath(dir, 'autoscale')].flatMap((directory) => (runFiles || [])
+        .filter((file) => dirname(file.path || file.name) === directory)
+        .sort((a, b) => byCodePoint(a.path || a.name, b.path || b.name)));
+    const sources = [
+        ...inside.filter((file) => /_provenance\.json$/.test(file.name))
+            .map((file) => [file, (text) => provenanceTransform(JSON.parse(text), dataName)]),
+        ...inside.filter((file) => /\.inp$/.test(file.name) || file.name === 'stog_input.dat')
+            .map((file) => [file, (text) => stogTransform(readStogInp(text), dataName)])
+    ];
     let transform = null;
-    for (const directory of [dir, joinPath(dir, 'autoscale')]) {
-        if (transform !== null) continue;
-        const inside = (runFiles || []).filter((file) => dirname(file.path || file.name) === directory);
-        const provenance = inside.filter((file) => /_provenance\.json$/.test(file.name))
-            .sort((a, b) => byCodePoint(a.path || a.name, b.path || b.name));
-        for (const file of provenance) {
-            let found = null;
-            try {
-                found = provenanceTransform(JSON.parse(await file.sourceFile.text()), dataName);
-            } catch {
-                found = null;
-            }
+    for (const [file, read] of sources) {
+        try {
+            const found = read(await file.sourceFile.text());
             if (found !== null) { transform = { ...found, file: file.name }; break; }
-        }
-        if (transform !== null) continue;
-        const inputs = inside.filter((file) => /\.inp$/.test(file.name) || file.name === 'stog_input.dat')
-            .sort((a, b) => byCodePoint(a.path || a.name, b.path || b.name));
-        for (const file of inputs) {
-            let found = null;
-            try {
-                found = stogTransform(readStogInp(await file.sourceFile.text()), dataName);
-            } catch {
-                found = null;
-            }
-            if (found !== null) { transform = { ...found, file: file.name }; break; }
+        } catch {
+            // Not a file of this kind: the next one.
         }
     }
     const auto = Boolean(inputText) && autoStogTitle(inputText);

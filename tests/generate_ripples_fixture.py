@@ -141,7 +141,7 @@ def synthetic_cases() -> list[dict]:
     provenance = {
         "tool": "rmc-autoscale", "outputs": {"rmc_gr": "/data/autoscale/scale_ft_rmc.gr"},
         "enforcement": {"cutoff": 2.0, "peak_rmin": 2.0, "peak_rmax": 2.0, "source": "auto (first-shell foot)"},
-        "provenance": {"n_q_points": 2500, "q_tail_window": [17.5, 25.0], "config": {"qmin": 0.01, "qmax": 25.0, "lorch": False, "r_cutoff": 0.8}},
+        "provenance": {"n_q_points": 2500, "q_tail_window": [17.5, 25.0], "config": {"qmin": 0.01, "qmax": 30.0, "lorch": False, "r_cutoff": 0.8}},
     }
     q_xray = R.q_grid(DQ, DQ, 2000)
     xray_real = apply_transform(q_xray, R.transform_weights(q_xray, DQ, "rectangle", "none"), gaussian_sine(q_xray), R_GRID)
@@ -159,10 +159,11 @@ def synthetic_cases() -> list[dict]:
             "calls": [{}],
         },
         {
-            "name": "a neutron G(r) from Auto StoG (provenance in autoscale/, enforced below 2 Å)",
+            "name": "a neutron G(r) from Auto StoG (provenance in autoscale/, enforced below 2 Å; its stog.inp asked for a Q_max beyond the data)",
             "files": {
                 f"{STEM}.dat": dat([neutron_block("scale_ft_rmc.gr", ["  > FITTED_SCALE"])]),
                 "scale_ft_rmc.gr": gr_text("rmc-autoscale 0.8.0: a=1.1 b=-0.2", enforced),
+                "stog.inp": stog_inp("scale_ft_rmc.gr", qmax=30.0, lorch=False, r_cutoff=0.8),
                 "autoscale/stog_input_provenance.json": json.dumps(provenance, indent=1) + "\n",
                 f"{STEM}_PDF1.csv": pdf_csv(0.8 * enforced + 0.001),
             },
