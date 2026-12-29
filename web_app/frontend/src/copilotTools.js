@@ -2352,18 +2352,18 @@ export const buildCopilotTools = ({ request, structure, elements = [], plotFiles
                 else params.element = element;
                 if (frequency != null) params.frequency = frequency;
                 const payload = await request('orientation', params, { signal });
-                // A finding holds at the engine's own (Auto) resolution and at
-                // a neighbouring one, Auto ± 1 (the user's tiers, 2026-10-24):
-                // a second engine call, only for a candidate (≥ 3σ, ≥ 1.2×) —
-                // at the Auto ν it reads ν − 1 (neighbourFrequency), and at
-                // Auto ± 1 (a call the displacement-anisotropy skill asks for)
-                // the Auto ν itself.
+                // A finding holds at the engine's own (Auto) resolution and at a
+                // neighbouring one (the user's tiers, 2026-10-24): a second call, only
+                // for a candidate; from Auto ± 1 (which a skill asks for) it reads Auto.
                 const recommended = payload.recommendedFrequency;
                 const auto = frequency == null || frequency === recommended;
                 const besideAuto = !auto && Number.isFinite(recommended) && Math.abs(payload.frequency - recommended) === 1;
-                const neighbour = (auto || besideAuto) && directionCandidate(payload)
+                const second = (auto || besideAuto) && directionCandidate(payload)
                     ? await request('orientation', { ...params, frequency: auto ? neighbourFrequency(payload.frequency) : recommended }, { signal })
                     : null;
+                // The anisotropy is the same at every ν: another value is of a model saved meanwhile.
+                const isOtherSave = Math.abs(second?.orientationAnisotropy - payload.orientationAnisotropy) > 1e-9;
+                const neighbour = isOtherSave ? null : second;
                 const basis = structure?.basis || [];
                 const pooledSites = referenceNumber != null
                     ? 0
