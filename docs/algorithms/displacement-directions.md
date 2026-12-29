@@ -177,7 +177,7 @@ NEGLIGIBLE_AMPLITUDE = 2e-4   # Angstrom   orientation.py
 - `min_amplitude_quantile` / `minAmplitudeQuantile` $\in [0, 1)$ — the $q$-quantile of the
   $\{a_i\}$ themselves (NumPy's default linear-interpolation quantile; the JS port
   reimplements that exact rule in `quantile`). The quantile is taken over **all $N_{\text{tot}}$
-  amplitudes, before any cut** — including the ones below the $10^{-9}$ Å floor — not over the
+  amplitudes, before any cut** — including the ones below the $2\times10^{-4}$ Å floor — not over the
   survivors.
 
 The effective threshold and keep-mask are
@@ -187,7 +187,7 @@ $$t \;=\;\begin{cases}
 \max\big(\texttt{min\_amplitude},\; Q_q(\{a_i\}_{i=1}^{N_{\text{tot}}})\big) & q > 0
 \end{cases}
 \qquad
-\text{keep } i \iff a_i > \max(t,\; 10^{-9}\,\text{Å}) .$$
+\text{keep } i \iff a_i > \max(t,\; 2\times10^{-4}\,\text{Å}) .$$
 
 The $q = 0$ branch is a genuine short circuit, not a simplification:
 [orientation.py:588](../../rmc_toolkits/orientation.py) and
@@ -233,7 +233,7 @@ in both runtimes; the `parseWarning` of `/api/pca/orientation` and of the worker
 response names the skipped line, and the page shows it —
 [pca-ellipsoid.md](pca-ellipsoid.md), *Non-finite coordinates*.)
 
-The last is unreachable through the ordinary path — every surviving $a_i > 10^{-9}$ Å, so every
+The last is unreachable through the ordinary path — every surviving $a_i > 2\times10^{-4}$ Å, so every
 weight is strictly positive — but it guards a caller who reaches the function directly.
 `goldberg_tiling` / `goldbergTiling` adds `frequency must lie in [1, 64]`. `site_orientation_histogram`
 adds `Unknown reference number …` / `Unknown element …` from the site selection. The Flask route
@@ -767,7 +767,7 @@ Four clamps and guards keep the path total, all mirrored in both engines:
 Together these mean a **zero vector is assigned, not rejected**: all $\lambda = 0$, the first
 face wins the `argmax`, $\boldsymbol{\beta} = \mathbf{0}$, and the leftover-3 rule lands it
 deterministically on `lattice[0][1][1]` (for $\nu \ge 3$). It can only get there through a direct
-`assign_cells` call — the histogram path drops zero vectors at the $10^{-9}$ Å floor.
+`assign_cells` call — the histogram path drops zero vectors at the $2\times10^{-4}$ Å floor.
 
 The seed is only approximate because the gnomonic map is not an isometry: equal planar spacing
 is *not* equal angular spacing, and the distortion grows toward the triangle corners.
@@ -1448,7 +1448,7 @@ the workers themselves). "Frame" is `req` for the request's frame (PCA-rotated w
 |---|---|---|---|---|
 | `frequency`, `cellCount`, `pentagonCount` | int | — | $\nu$, $C = 10\nu^2+2$, always 12 | **no** — the Resolution dropdown prints `ν=n (10n²+2)` from its own constant, client-side; in Auto mode the resolved $\nu$ and $C$ are shown through `recommendedFrequency` (below). `cellCount` is a hover bounds guard and the peak badge's "all $C$ cells" |
 | `totalPoints`, `usedPoints`, `rejectedPoints` | int | — | before / after the amplitude cut | no |
-| `amplitudeCutoff` | Å | — | $\max(t, 0)$ — **excludes** the $10^{-9}$ floor | no |
+| `amplitudeCutoff` | Å | — | $\max(t, 0)$ — **excludes** the $2\times10^{-4}$ floor | no |
 | `weight`, `smoothing`, `frame` | str / int / str | — | echo of the request | `weight`, `smoothing` (footer line) |
 | `pcaAxes` | 3×3, rows | **cart** | PCA axes from the full cloud, *pre*-rotation | only as the fallback reference triad when `frame="cartesian"` **and** the file carries no unit-cell metadata. The PCA frame draws the identity basis; the crystal frame draws a/b/c (OrientationView.jsx:389-399) |
 | `centers` | $(C,3)$ unit vectors | req | cell centre directions | yes (hover) |
@@ -1553,7 +1553,7 @@ those reconstructed sites do to *this* page's numbers.
 |---|---|---|---|
 | `MIN_FREQUENCY` | 1 | — | $\nu=1$ is the dodecahedron (12 cells, all pentagons) |
 | `MAX_FREQUENCY` | 64 | — | 40 962 cells; 0.25 s (Py) / 0.11 s (JS) to tessellate |
-| `NEGLIGIBLE_AMPLITUDE` | $2\times10^{-4}$ | Å | always-on floor: below it a direction is the rounding of the file's coordinates (an rms of $10^{-4}$ Å, the ellipsoid page's `ZERO_SPREAD_VARIANCE`, reaches $\sqrt3$ times that) |
+| `NEGLIGIBLE_AMPLITUDE` | $2\times10^{-4}$ | Å | always-on floor: below it a direction is the rounding of the file's coordinates (an rms of $10^{-4}$ Å, the ellipsoid page's `ZERO_SPREAD_VARIANCE`, reaches about twice that) |
 | `SMOOTHING_ALPHA` | 0.5 | — | fraction of mass a cell exports per pass |
 | `PEAK_TIE_RTOL` | $10^{-9}$ | — | cells within this relative distance of the maximum enhancement tie; the lowest index is `peakCell` |
 | `ASSIGN_TIE_TOL` | $10^{-12}$ | dot product | cells within this of a direction's best dot product are tied; the lowest index gets it (Step 5 (e)) |
@@ -1762,7 +1762,7 @@ independently computed in each language — not a shared-golden parity suite.
    section, Step 3).
 4. **`amplitudeCutoff` under-reports, and a negative `min_amplitude` is accepted.** It is
    `max(threshold, 0)`, so with no cutoff requested it reads 0 even though points below
-   $10^{-9}$ Å were dropped — `usedPoints` can be less than `totalPoints` with
+   $2\times10^{-4}$ Å were dropped — `usedPoints` can be less than `totalPoints` with
    `amplitudeCutoff == 0`. A **negative** `min_amplitude` is likewise accepted, has no effect, and
    is reported as 0. And the quantile is taken over all $N_{\text{tot}}$ amplitudes before any
    cut, not over the survivors — so a repeated quantile cut is not idempotent.
