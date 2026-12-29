@@ -221,12 +221,10 @@ export const provenanceTransform = (payload, dataName) => {
     if (!payload || typeof payload !== 'object' || payload.tool !== 'rmc-autoscale') return null;
     const names = new Set(Object.values(payload.outputs || {}).map((path) => baseName(path).toLowerCase()));
     if (!names.has(dataName.toLowerCase())) return null;
-    const config = (payload.provenance || {}).config || {};
-    const qMin = Number(config.qmin);
-    const qMax = Number(config.qmax);
-    if (config.qmin === undefined || config.qmax === undefined || config.qmin === null || config.qmax === null
-        || !Number.isFinite(qMin) || !Number.isFinite(qMax)) return null;
-    const nPoints = (payload.provenance || {}).n_q_points;
+    const { config = {}, q_tail_window: tail = [], n_q_points: nPoints } = payload.provenance || {};
+    const qMin = Number(config.qmin ?? NaN);
+    const qMax = Number(tail[1] ?? NaN); // the end of the data
+    if (!Number.isFinite(qMin) || !Number.isFinite(qMax)) return null;
     const dq = typeof nPoints === 'number' && nPoints > 1 ? (qMax - qMin) / (nPoints - 1) : null;
     const enforcement = payload.enforcement || null;
     return {
