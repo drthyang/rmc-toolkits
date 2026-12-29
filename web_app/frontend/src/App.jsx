@@ -189,7 +189,7 @@ function App() {
   const [modelSave, setModelSave] = useState();
   const model = useMemo(() => ({ runKey, configKey, acceptsSave: saveCheck(modelSave) }), [runKey, configKey, modelSave]);
   const modelKey = useMemo(() => ({ model, loadRequest }), [model, loadRequest]);
-  const [mismatch, setMismatch] = usePublication(modelKey);
+  const [mismatch, setMismatch] = usePublication(model);
   const onMismatch = useCallback(() => setMismatch(true), [setMismatch]);
   const pageKey = useMemo(() => ({ modelKey, localRun, listing }), [modelKey, localRun, listing]);
   // The Dashboard tries again on each new pageKey: it is down while the last one it failed on is this one.
