@@ -226,7 +226,9 @@ through `useCopilotRun.js` in the app and `openRunFolder.js` in the validation h
 **One saved model per question.** For a server folder, App passes the selected listing entry's
 `modelSave` to `useCopilotRun` ([notation.md §3c](notation.md#3c-the-two-runtime-modes)).
 The Dashboard structure and the PCA table arrive independently. Each enters the context only
-when it matches that save, even if a page still shows its previous complete read. A missing
+when it matches that save, even if a page still shows its previous complete read. Without a
+listing, the structure names the save, or the table if there is no structure. If neither
+has arrived, the analysis tools compare their answers with the first one they receive. A missing
 structure also withholds its symmetry and the tools that need its basis. The identifier stays
 in the app and never enters the model's context. Browser-loaded runs keep their existing snapshot.
 
@@ -1512,7 +1514,9 @@ What the loop guarantees:
   conversation. For a server folder the analysis tools check each result against the save of the
   question. If the file changed, the tool fails without passing on the new numbers. The two symmetry
   tools keep the basis captured with the question. The Bond Geometry change tool also checks the
-  page's save before requesting approval. **Load new model** or a Live Data check brings the
+  page's save before requesting approval. A mismatched site table ends the wait immediately.
+  Both a mismatched analysis and a mismatched table report “a new configuration of the run was saved”.
+  **Load new model** or a Live Data check brings the
   new configuration (`configKey`). The conversation stays on screen. A divider marks the change
   and earlier answers are no longer sent as memory (*What "memory" contains*, Step 13).
 

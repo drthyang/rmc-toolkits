@@ -24,7 +24,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { isStaticMode, parseRunSettings } from './browserData';
-import { matchesSave } from './modelFile';
+import { matchesSave, SAVE_CHANGED } from './modelFile';
 import { requestAnalysis } from './useSiteCloud';
 import { ripplesSource } from './ripplesRun';
 import { flaskRipplesSource } from './ripplesFlask';
@@ -81,12 +81,15 @@ const useRunEngine = ({ directory, localRun, modelSave, onMismatch }) => {
                 signal?.removeEventListener('abort', onAbort);
             }
         };
+        // With no listing or published model, the first answer names the save.
+        let save = modelSave;
         return async (kind, params, { signal } = {}) => {
             if (localFile) return workerRequest(kind, params, signal);
             const answer = await requestAnalysis(kind, params, { directory, signal });
-            if (matchesSave(modelSave, answer)) return answer;
+            save ??= answer?.modelSave;
+            if (matchesSave(save, answer)) return answer;
             onMismatch?.(modelSave);
-            throw new Error('No usable answer from the server');
+            throw new Error(SAVE_CHANGED);
         };
     }, [canRequest, localFile, directory, modelSave, onMismatch]);
 };
@@ -151,7 +154,7 @@ export default function useCopilotRun({
         toleranceA = DEFAULT_VIEW.toleranceA, toleranceMaxA = DEFAULT_VIEW.toleranceMaxA, pcaSites: table, liveData = false, ladder = true
     } = view || {};
 
-    const pcaSites = matchesSave(modelSave, table) ? table : null;
+    const pcaSites = matchesSave(modelSave, structure, table) ? table : null;
     const hiddenPlots = useMemo(() => normalizeView({ hiddenPlots: hiddenInput }).hiddenPlots, [hiddenInput]);
     const normalized = useMemo(
         () => normalizeView({ toleranceA, toleranceMaxA, hiddenPlots, pcaSites, liveData, ladder }),

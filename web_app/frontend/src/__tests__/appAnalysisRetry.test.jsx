@@ -46,7 +46,7 @@ vi.mock('../llm', async (importOriginal) => ({
     CopilotChat: (props) => { server.dock = props; return null; },
 }));
 // What each page draws, as the text of its cards: which save of which folder.
-vi.mock('../components/ModelSummary', () => ({ default: ({ structure }) => (structure ? <i data-has="structure">{structure.of}</i> : null) }));
+vi.mock('../components/ModelSummary', () => ({ default: ({ structure, stale }) => (structure ? <i data-has="structure" data-stale={stale}>{structure.of}</i> : null) }));
 vi.mock('../components/FoldedCellPanel', () => ({ default: ({ sites }) => (sites ? <i data-has="pca/sites">{sites.of}</i> : null) }));
 vi.mock('../components/SiteStructurePanel', () => ({ default: ({ sites }) => (sites ? <i data-has="pca/sites">{sites.of}</i> : null) }));
 vi.mock('../components/OrientationView', async () => {
@@ -188,11 +188,57 @@ describe('App: an analysis request that failed on a server folder', () => {
         expect(context()).toEqual(['data2', 'data2']);
     });
 
+    it('a refused listing leaves the model answers visible without a save notice', async () => {
+        failing('files');
+        await loadFolder('b');
+        // The Dashboard needs the listing before it can ask for anything else.
+        expect(await everyPage()).toEqual({ ...everyPageAt('b1'), Dashboard: [] });
+        expect(problems()[0].textContent).toContain('files failed');
+        expect(container.textContent).not.toContain('Load new model');
+        server.files.b = folder('b', 2);
+        await open('Bond Geometry');
+        await click(inView().querySelector('button[type=submit]'));
+        expect(asked('triplets')).toBe(1);
+        expect(inView().querySelector('[aria-label="Triplet result"]').textContent).not.toContain('1.0');
+    });
+
+    it('without a listing the Copilot compares answers to the first save it reads', async () => {
+        failing('files');
+        await loadFolder('b');
+        await act(async () => server.dock.onOpenChange(true));
+        const tool = server.dock.tools.find(({ name }) => name === 'list_sites');
+        await tool.run({});
+        server.files.b = folder('b', 2);
+        await act(async () => {
+            await expect(tool.run({})).rejects.toThrow('a new configuration of the run was saved');
+        });
+        expect(container.textContent).not.toContain('Load new model');
+    });
+
+    it.each(['Dashboard', 'Atomic Density', 'Bond Geometry'])('%s marks the previous read while the model is being written', async (page) => {
+        await open(page);
+        await liveData();
+        for (const save of [2, 3]) {
+            server.files.data = folder('data', save);
+            const short = { ...server.answer('structure', 'data'), parseReport: { parsedAtoms: 1, declaredAtoms: 2 } };
+            failing('structure', save === 2 ? 409 : { shape: short });
+            await check();
+            expect(drawn('structure')).toEqual(['data1']);
+            expect(inView().querySelector('[data-has="structure"]').dataset.stale).toBe('true');
+            expect(drawn('pca/sites')).not.toContain(label('data'));
+        }
+        server.fail = null;
+        server.files.data = folder('data', 4);
+        await check();
+        expect(drawn('structure')).toEqual(['data4']);
+        expect(inView().querySelector('[data-has="structure"]').dataset.stale).not.toBe('true');
+    });
+
     it('opening PCA after a save waits for Load and then moves the whole run', async () => {
         await act(async () => server.dock.onOpenChange(true));
         server.files.data = folder('data', 2);
         const previous = server.dock.configKey;
-        server.files.data[0].modified = 1; // same time and size, different inode
+        server.files.data[0].modified = 1; // same rounded time and size, different nanoseconds
         await open('PCA Ellipsoid');
         await check();
         expect(context()).toEqual(['data1', undefined]);
@@ -204,15 +250,29 @@ describe('App: an analysis request that failed on a server folder', () => {
         expect(context()).toEqual(['data2', 'data2']);
     });
 
+    it('set_bond_geometry stops before approval as soon as the sites meet another save', async () => {
+        await act(async () => server.dock.onOpenChange(true));
+        const change = server.dock.tools.find(({ name }) => name === 'set_bond_geometry');
+        server.files.data = folder('data', 2);
+        await open('Bond Geometry');
+        const approve = vi.fn();
+        const outcome = change.run({ r12_max: 2.8 }, { approve }).catch((error) => error.message);
+        await settle();
+        expect(await Promise.race([outcome, 'still waiting'])).toBe('a new configuration of the run was saved');
+        expect(approve).not.toHaveBeenCalled();
+    });
+
     it('a Copilot analysis keeps the save of the question, even after a Load', async () => {
         await act(async () => server.dock.onOpenChange(true));
         const tool = server.dock.tools.find(({ name }) => name === 'list_sites');
         const change = server.dock.tools.find(({ name }) => name === 'set_bond_geometry');
         server.files.data = folder('data', 2);
         const ask = () => act(async () => {
-            await expect(tool.run({})).rejects.toThrow('No usable answer from the server');
+            await expect(tool.run({})).rejects.toThrow('a new configuration of the run was saved');
         });
+        await click(container.querySelector('form.path-bar .ui-fieldbar__ghost'));
         await ask();
+        expect(container.textContent).toContain('Could not open the folder picker');
         expect(container.textContent).toContain('Load new model');
         await load();
         await ask();
@@ -252,8 +312,20 @@ describe('App: an analysis request that failed on a server folder', () => {
         expect(drawn('pca/orientation')).toEqual(['data2']);
     });
 
+    it.each(['PCA Ellipsoid', 'Displacement Directions'])('%s withholds details if another save overtakes Load', async (page) => {
+        await open(page);
+        server.files.data = folder('data', 2);
+        saveAfterListing(() => { server.files.data = folder('data', 3); });
+        await load();
+        expect(reload()).toBeDefined();
+        expect(drawn('pca/sites')).toEqual([]);
+        expect(drawn('pca/orientation')).toEqual([]);
+        expect(inView().textContent).not.toContain('Volume 2³');
+    });
+
     it.each([
-        ['PCA Ellipsoid', 'pca/kde'], ['Atomic Density', 'kde/slice'],
+        ['PCA Ellipsoid', 'pca/kde'], ['Atomic Density', 'kde/slice'], ['Atomic Density', 'structure'],
+        ['Displacement Directions', 'pca/sites'], ['PCA Ellipsoid', 'pca/sites'], ['Bond Geometry', 'pca/sites'],
         ['Bond Geometry', 'structure'], ['Bond Geometry', 'triplets'], ['Dashboard', 'structure'],
     ])('%s waits for Load if the save changes before %s', async (page, detail) => {
         const pending = Promise.withResolvers();
@@ -268,7 +340,28 @@ describe('App: an analysis request that failed on a server folder', () => {
         if (detail === 'pca/kde') expect(inView().textContent).not.toContain('Volume 2³');
         if (detail === 'structure') expect(drawn('structure')).toEqual([]);
         if (detail === 'triplets') expect(inView().querySelector('[aria-label="Triplet result"]').textContent).not.toContain('1.0');
-        await load();
+        if (page === 'Bond Geometry' && detail === 'structure') {
+            await click(inView().querySelector('#geom-tab-gr'));
+            expect(inView().textContent).not.toContain('Looking for a partials file');
+            expect(drawn('plot/data')).toEqual([]);
+        }
+        const slow = Promise.withResolvers();
+        server.hold = (kind) => kind === 'structure' && slow.promise;
+        // A flash before effects run disappears again before click() settles.
+        const flashes = [];
+        const observer = new MutationObserver((records) => {
+            for (const record of records) {
+                for (const node of record.addedNodes) {
+                    if (node.textContent?.includes('Load new model')) flashes.push(node.textContent);
+                }
+            }
+        });
+        observer.observe(inView(), { childList: true, subtree: true });
+        await click(reload());
+        expect(reload()).toBeUndefined();
+        await act(async () => slow.resolve());
+        observer.disconnect();
+        expect(flashes).toEqual([]);
         expect(reload()).toBeUndefined();
     });
 

@@ -129,7 +129,8 @@ The glob is **non-recursive** (one directory level). Hits are collected into a d
 resolved `Path`**, so a file matched by several patterns (e.g. `scale_ft.sq` matches both
 `scale_ft.*` and `*.sq`) appears exactly once. Each hit becomes
 `{name, path, type, plotKind, modified, size}` via `_file_payload()`, where `modified` is
-`st_mtime` in **seconds since the epoch (float)** and `size` is bytes. The returned list is sorted
+`st_mtime` in **seconds since the epoch (float)** and `size` is bytes. A readable `.rmc6f` entry
+also carries `modelSave` ([notation.md §3c](notation.md#3c-the-two-runtime-modes)). The returned list is sorted
 by `(item['type'] != 'directory', item['name'].lower())` — **directories first, then
 case-insensitive name**.
 
@@ -1019,7 +1020,7 @@ failures as `parseErrors: [{ name, message }]` beside the unchanged joined `pars
 **The change signal** is a string fingerprint, `fileSignature()` in `browserData.js`:
 
 ```js
-items.map(f => `${f.path}:${f.modified ?? ''}:${f.size ?? ''}:${f.plotKind ?? ''}`).sort().join('|')
+items.map(f => f.modelSave ?? `${f.path}:${f.modified ?? ''}:${f.size ?? ''}:${f.plotKind ?? ''}`).sort().join('|')
 ```
 
 so any added, removed, resized, or re-timestamped file changes it. `WATCH_INTERVAL_MS = 3000`
@@ -1035,7 +1036,8 @@ would show on this page and in the Copilot alone. If other model files are liste
 its way, its answer is shown, but not taken as the read of either listing. The titles and Rwp are read after
 the listing: for a plot file saved in between, a card can show a newer Rwp than its chart until the next
 **Load** or check. One check runs at a time. `silent: true` suppresses the loading spinner and
-preserves the user's hidden-chart selection. Freshness is `st_mtime` (seconds, float) plus byte size.
+preserves the user's hidden-chart selection. Freshness uses byte size and modification time
+(`st_mtime_ns` for models, floating-point seconds for other files).
 The structure alone is also re-read (`loadServerStructure({silent: true})`) when App's configuration
 epoch moves — the `dataEpoch` prop ([notation.md](notation.md) §3c). In the other direction the page
 tells App which model each `/api/structure` answer is of, or that it was refused, and for which listing
@@ -1138,14 +1140,17 @@ one-shot snapshot. In Flask mode Live Data works in any browser because the poll
 file listing.
 
 **Limitations of the change signal.** It has the resolution of the filesystem's mtime as exposed to
-the runtime (milliseconds in the browser, `st_mtime` float seconds from `os.stat`) — a file rewritten
+the runtime (milliseconds for picked files, nanoseconds for Flask models and floating-point
+seconds for other server files) — a file rewritten
 within the same tick to the same byte length would not be noticed. A file whose `stat()` raised
 `OSError` carries `modified = size = null` and can never trigger a refresh (Step 1). And a file that
 is being written when the poll lands may be read half-complete. That is handled explicitly rather
 than hoped to fail loudly: a `.log`'s unterminated last line is dropped and rows are checked against
 the header's column count (Step 4d), and an `.rmc6f` read whose atom lines are still missing
 against its header's `Number of atoms:` keeps the previous complete model summary on screen with a
-*previous read* chip in the Model information heading (Model summary, Part A Step 2). A CSV caught mid-write fails the strict column-count check (4a) and surfaces as a
+*previous read* chip in the Model information heading (Model summary, Part A Step 2).
+The same chip marks a previous structure kept through HTTP 409 during a write.
+A CSV caught mid-write fails the strict column-count check (4a) and surfaces as a
 per-card alert until the next poll. That holds for the Dashboard cards; the backend's parsed-file
 caches (KDE slice, PCA, triplets, scaling) are keyed on a full file signature (`st_mtime_ns`,
 `st_ctime_ns`, `st_size`, `st_ino`) and never keep a parse of a file that changed during the read

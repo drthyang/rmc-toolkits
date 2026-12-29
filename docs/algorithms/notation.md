@@ -469,13 +469,17 @@ that kept its first response (the site table, the slab points) while later reque
 move, a site click) went to a newly saved configuration would mix two configurations in one view.
 
 **How the pages recognise a save.** Flask gives each `.rmc6f` entry in `/api/files`, the structure
-and every model analysis a `modelSave` string. It combines the path with the full `_file_signature`
-(modification and change times in nanoseconds, byte count and inode). The string keeps the integers
-exact in JavaScript. A cached answer carries the signature accepted by `_FileCache.get_signed`,
-including on a retry or cache hit. For `/api/structure` the server checks the signature before
-reading the cell and again after parsing the atoms. A change during that read gives HTTP 409.
+and every model analysis a `modelSave` string combining path, modification time in nanoseconds
+and byte count. The string keeps the integers exact in JavaScript. Changing permissions leaves
+the save alone. A replacement with the same path, time and size also looks identical to the page.
+The server's full `_file_signature` also checks change time and inode. Cached answers derive
+`modelSave` from the signature accepted by `_FileCache.get_signed`, including on a retry or
+cache hit. For `/api/structure` the server checks the full signature before reading the cell and
+again after parsing the atoms. A change during that read gives HTTP 409.
 
-`matchesSave` in `modelFile.js` compares answers with the selected save. Browser workers supply no
+`matchesSave` in `modelFile.js` compares answers with the selected save. If the listing fails
+and no save is known, pages show the answers they can read and check them against each other.
+There is no new-model notice without a selected save. Browser workers supply no
 identifier and keep their usual behaviour. For a server folder, update the frontend and server
 together. A server that omits the field cannot provide this check.
 
@@ -527,12 +531,15 @@ across a save or a Load of the same run, and returns to the card's default when 
 **If the reads cross a save.** During a normal refresh the old site table can stay visible.
 PCA Ellipsoid withholds a volume from a different save. Displacement Directions checks both
 the raw counts and the smoothed map against the table and withholds both if either differs.
-Atomic Density checks its slice against the structure. Bond Geometry keeps the model card
-only while it agrees with the sites and angles. The pages wait quietly while matching answers
-are on their way.
+Atomic Density checks its slice against the structure. Bond Geometry checks the model card,
+sites and angles together. On a 409 during a reread or a short atom count, the Dashboard,
+Atomic Density and Bond Geometry mark the previous complete structure as *previous read*.
+Bond Geometry withholds a newer table while showing that card. The pages wait quietly while
+matching answers are on their way.
 
 If a request finds another save, the page says **RMCProfile saved a new model.** The
-**Load new model** button opens the same folder through `openServerFolder` for all pages.
+**Load new model** button clears the notice and opens the same folder through
+`openServerFolder` for all pages. A new mismatch can raise the notice again.
 With Live Data off the app waits for the user. With Live Data on the next successful check
 that sees the save does this automatically. These checks cover the model. The run's separate
 plot files and logs still follow their own updates.

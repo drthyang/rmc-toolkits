@@ -90,7 +90,7 @@ export default function OrientationPage({ directory, localRun, modelSave, saveNo
         settings: { frequency, weight, frame, minQuantile, smoothing },
         pageRef
     });
-    const mismatch = !matchesSave(sites?.modelSave, loaded.readout, loaded.map);
+    const mismatch = !matchesSave(sites?.modelSave ?? modelSave, loaded.readout, loaded.map);
     const histogram = mismatch ? { ...loaded, readout: null, map: null } : loaded;
     // Auto's label names the ν the engine chose for the site on screen.
     const autoLabel = autoResolutionLabel(histogram.loadedRef === selectedRef ? histogram.readout : null);

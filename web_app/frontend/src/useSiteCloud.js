@@ -138,7 +138,7 @@ export default function useSiteCloud({ directory, localRun, modelSave, probabili
     const current = table?.dataset === dataset ? table : null;
     const sites = current?.sites ?? null;
     const sitesError = current?.error ?? null;
-    const loadingSites = (Boolean(localFile) || !isStaticMode()) && (!current || current.loading);
+    const loadingSites = (Boolean(localFile) || !isStaticMode()) && (!current || current.loading || !matchesSave(modelSave, sites));
 
     // --- Read the raw .rmc6f text once per local file. ------------------------
     useEffect(() => {
@@ -194,7 +194,7 @@ export default function useSiteCloud({ directory, localRun, modelSave, probabili
             pageRef,
             onAnswer: (data) => {
                 if (!matchesSave(modelSave, data)) {
-                    setTable({ dataset, changed: true, loading: false });
+                    setTable({ dataset, supersededSave: modelSave, loading: false });
                     return;
                 }
                 const refs = data.sites.map((site) => site.referenceNumber);
@@ -231,7 +231,7 @@ export default function useSiteCloud({ directory, localRun, modelSave, probabili
     return {
         sites,
         sitesError,
-        modelChanged: current?.changed,
+        modelChanged: Boolean(modelSave && current?.supersededSave === modelSave),
         loadingSites,
         selectedRef,
         setSelectedRef,

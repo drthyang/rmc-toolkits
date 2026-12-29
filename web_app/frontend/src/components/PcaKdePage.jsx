@@ -562,7 +562,7 @@ export default function PcaKdePage({ directory, localRun, modelSave, saveNotice,
         datasetKey
     } = useSiteCloud({ directory, localRun, modelSave, probability, clusterThreshold, dataEpoch, pageRef });
 
-    const mismatch = !matchesSave(sites?.modelSave, volume);
+    const mismatch = !matchesSave(sites?.modelSave ?? modelSave, volume);
     const kde = mismatch ? null : volume;
 
     // --- Load the KDE volume for the selected site. ---------------------------

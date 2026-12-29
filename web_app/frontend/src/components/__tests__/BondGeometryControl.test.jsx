@@ -119,6 +119,7 @@ describe('the Bond Geometry page\'s controller', () => {
         const controller = getBondGeometry();
         expect(controller).not.toBeNull();
         expect(controller.state()).toEqual({
+            modelChanged: false,
             noRun: false,
             ready: true,
             sitesError: null,

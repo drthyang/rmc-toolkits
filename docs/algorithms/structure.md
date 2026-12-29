@@ -1481,8 +1481,8 @@ Both panels use the same per-element palette (`atomColors.js` → `buildElementC
   follows the settings, while a new configuration's structure is being read, since the map may already be
   of the new file, and after an error, since there is no map.
 * **A folder change waits for its structure.** On the Flask path the previous folder's structure stays on
-  screen until the new one is read. No density is requested before then (`structureOwner`), so a map is
-  never drawn on another folder's cell.
+  screen until the new one is read. The density request waits for the structure of the selected
+  folder and save (`structureReady`), including while a previous read is marked stale.
 * **Error handling differs.**
   * *Browser worker.* `self.onmessage` wraps `computeKde` in `try/catch` and posts
     `{ id, error: error.message || 'Browser KDE computation failed' }`; a worker-level failure

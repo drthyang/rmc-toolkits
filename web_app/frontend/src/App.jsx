@@ -205,10 +205,11 @@ function App() {
   // analyses it may run, which compute through the same engines as the pages
   // and change nothing. The view is what is on screen: the shared Detected SG
   // tolerance, the PCA table once that page has computed it, Live Data.
+  const copilotSave = modelSave ?? dashboardRun?.structure?.modelSave ?? pcaSites?.modelSave;
   const copilotRun = useCopilotRun({
     directory: currentDirectory,
     localRun,
-    modelSave,
+    modelSave: copilotSave,
     onMismatch: setToolMismatch,
     // Without a Dashboard on screen, what it last published is a closed run's.
     dashboard: firstScreen ? null : dashboardRun,
@@ -234,14 +235,14 @@ function App() {
   }), [copilotPlotFiles, copilotRValueFile, copilotSymmetry]);
   const copilotTools = useMemo(() => copilotHostTools({
     engineTools: copilotEngineTools,
-    modelSave,
+    modelSave: copilotSave,
     elements: copilotElements,
     cards: copilotCards,
     pages: COPILOT_PAGES,
     activePage: () => activePageRef.current,
     history: changeHistory,
     openPage: (page) => copilotOpenPageRef.current?.(page, null),
-  }), [copilotEngineTools, modelSave, copilotElements, copilotCards, changeHistory]);
+  }), [copilotEngineTools, copilotSave, copilotElements, copilotCards, changeHistory]);
   // Only where the dock sits matters here (not its width), so dragging the
   // dock's edge does not re-render the pages.
   const handleCopilotLayout = useCallback((layout) => setCopilotLayout((current) => (
@@ -661,10 +662,11 @@ function App() {
       <Pill tint onClick={() => openServerFolder(currentDirectory)}>Load new model</Pill>
     </>
   );
-  const toolChanged = !localRun && !opening && toolMismatch === modelSave;
+  const canNotice = modelSave && !localRun && !opening;
+  const toolChanged = canNotice && toolMismatch === modelSave;
   const pageProps = {
     directory: currentDirectory, localRun, dataEpoch: configEpoch, modelSave,
-    saveNotice: toolChanged || localRun || opening ? null : <Banner tone="caution" role="status">{saveNotice}</Banner>,
+    saveNotice: canNotice && !toolChanged && <Banner tone="caution" role="status">{saveNotice}</Banner>,
   };
 
   const renderBrowseStatus = () => {
@@ -701,6 +703,7 @@ function App() {
         >
           &times;
         </IconButton>
+        {toolChanged && saveNotice}
       </div>
     );
   };

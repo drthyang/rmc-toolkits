@@ -658,9 +658,12 @@ web_app/frontend/src/
   ask through `listFolder()` (`serverReads.js`), which drops a listing that a later one overtook. The Atomic Density, Bond Geometry, PCA Ellipsoid and Displacement Directions pages take
   it as a `dataEpoch` prop in the dependencies of their backend fetches (`useSiteCloud`'s
   `requestPca` and site table, the structure and partials requests). A server save keeps the site
-  table visible. Reading a new file in a picked folder clears the table, as does opening
-  another run. The Copilot takes only the structure and table matching the listing's selected
-  `modelSave` (`matchesSave` in `modelFile.js`).
+  table visible during loading. Reading a new file in a picked folder clears the table, as does
+  opening another run. The Copilot checks the structure and table against the listing's selected
+  `modelSave` (path, modification time in nanoseconds and size) or against each other when the
+  listing failed (`matchesSave` in `modelFile.js`). Atomic Density and Bond Geometry share
+  `readServerStructure` in `serverReads.js`. Like the Dashboard they mark the previous model
+  during a write (409 or short atom count). Bond Geometry withholds a conflicting table.
   Bond Geometry drops its computed distribution (never recomputed unasked).
   Healthy pages stay mounted (docs/algorithms/notation.md
   §3c). The Dashboard takes it too and re-reads its structure (its plots follow its own check, on the

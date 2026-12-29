@@ -153,10 +153,10 @@ const Dashboard = ({
     // than a running job takes to write its next log line.
     const modelReadRef = useRef(null);
     const [structureError, setStructureError] = useState(null);
-    // A previously read model is incomplete, unreadable or gone. A failed server
-    // read of a new save clears the summary but still leaves the model choice stale.
+    // A read during a write keeps the previous summary, marked as stale.
+    // Other failures on a new save clear it but leave the model choice stale.
     const [structureStale, setStructureStale] = useState(false);
-    const [modelChanged, setModelChanged] = useState(false);
+    const [supersededVersion, setSupersededVersion] = useState(null);
     const structureRef = useRef(null);
     const [error, setError] = useState(null);
     const [loading, setLoading] = useState(false);
@@ -247,8 +247,9 @@ const Dashboard = ({
             if (!structureResponse.data?.source) throw new Error('not a structure');
             // The server can choose another candidate in this listing, but a later save waits for Load.
             const file = listed.find((entry) => entry.path === structureResponse.data.source);
-            const changed = !matchesSave(file?.modelSave, structureResponse.data);
-            setModelChanged(changed);
+            const changed = file ? !matchesSave(file.modelSave, structureResponse.data)
+                : listed.some((entry) => entry.modelSave);
+            setSupersededVersion(changed ? version : null);
             if (changed) return undefined;
             const isKept = silent && structureRef.current?.source === structureResponse.data.source && isIncompleteStructure(structureResponse.data);
             failedRef.current = { ...failedRef.current, structure: isKept };
@@ -261,8 +262,10 @@ const Dashboard = ({
             return tellApp(structureResponse.data.source);
         } catch (structureErr) {
             if (request !== structureRequestRef.current) return undefined;
-            setModelChanged(false);
-            if (!isReread) setStructure(null);
+            setSupersededVersion(null);
+            const writing = silent && structureErr.response?.status === 409
+                && listed.some((file) => file.path === structureRef.current?.source);
+            if (!isReread && !writing) setStructure(null);
             const hadModel = Boolean(structureRef.current);
             setStructureStale((stale) => silent && hasModelFile(filesRef.current) && (stale || hadModel));
             failedRef.current = { ...failedRef.current, structure: mayRecover(structureErr) && hasModelFile(filesRef.current) };
@@ -310,7 +313,7 @@ const Dashboard = ({
             setHiddenPlotPaths(new Set());
             setStructure(null);
             setStructureStale(false);
-            setModelChanged(false);
+            setSupersededVersion(null);
             setStructureError(null);
             setLoading(true);
         }
@@ -1033,7 +1036,7 @@ const Dashboard = ({
     return (
         <Page wide ref={pageRef}>
             <PageIssues />
-            {modelChanged && saveNotice}
+            {supersededVersion && supersededVersion === modelVersion(listing ?? files) && saveNotice}
 
             <ModelSummary structure={structure} stale={structureStale} />
 

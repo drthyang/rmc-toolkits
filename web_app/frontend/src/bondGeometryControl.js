@@ -10,6 +10,8 @@
 // boxes and click on Compute would. One page, one controller:
 //
 //   controller.state() → {
+//       modelSave,    the selected save, or the table's when there is no listing
+//       modelChanged, the server returned a table for another save
 //       noRun,        the static build with no run open (nothing to compute)
 //       ready,        a run's elements are loaded and the triplet is seeded
 //       sitesError,   why the run's sites could not be read, or null

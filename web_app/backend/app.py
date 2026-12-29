@@ -693,8 +693,9 @@ def _file_signature(path: str | Path, stat=None) -> tuple[int, int, int, int]:
 
 
 def _model_save(path, signature):
-    # Keep nanosecond stamps and inode numbers out of JavaScript floats.
-    return f"{path}:{signature}"
+    # Page identity omits metadata changes. Keep nanoseconds out of JavaScript floats.
+    mtime_ns, _, size, _ = signature
+    return f"{path}:{mtime_ns}:{size}"
 
 
 class SourceChangedError(RuntimeError):
@@ -1292,10 +1293,6 @@ def _model_route(route, respond=_strict_result_response):
                 return jsonify({"error": str(exc)}), 400
             except SourceChangedError as exc:
                 return jsonify({"error": str(exc)}), 409
-            except OverflowError as exc:
-                if route == "/api/kde/slice":
-                    return jsonify({"error": "the kernel overflows for this bw (an extreme bandwidth); use a smaller bw"}), 400
-                return jsonify({"error": str(exc)}), 500
             except Exception as exc:
                 return jsonify({"error": str(exc)}), 500
 
@@ -1328,18 +1325,21 @@ def kde_slice_endpoint(rmc6f_path):
         _require_kde_atoms(rmc6f_path, element)
     cell_lengths = positions.cell_lengths
 
-    result = oriented_kde_slice(
-        positions.fractional_positions,
-        center=z_frac,
-        thickness=dz_frac,
-        normal=normal,
-        u_axis=u_axis,
-        v_axis=v_axis,
-        bw=bw,
-        grid=grid,
-        log=log,
-        n_levels=levels,
-    )
+    try:
+        result = oriented_kde_slice(
+            positions.fractional_positions,
+            center=z_frac,
+            thickness=dz_frac,
+            normal=normal,
+            u_axis=u_axis,
+            v_axis=v_axis,
+            bw=bw,
+            grid=grid,
+            log=log,
+            n_levels=levels,
+        )
+    except OverflowError as exc:
+        raise ValueError("the kernel overflows for this bw (an extreme bandwidth); use a smaller bw") from exc
     result["cellLengths"] = cell_lengths.tolist()
     result["unitVectors"] = positions.unit_vectors.tolist()
     result["orientation"] = orientation

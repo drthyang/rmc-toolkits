@@ -599,7 +599,9 @@ views. Every piece of chrome is the UI kit's (`src/ui`, see its README).
 ### Step 1 — Triplet seeding
 
 The three selects are seeded **once per sites payload**. On a folder change the site table
-is empty until the new one arrives. A server save keeps the table visible. Reading a new
+is empty until the new one arrives. A server save keeps the table visible during loading.
+If the structure read catches a write, the page marks the previous model and withholds a
+table from another save. Reading a new
 file in a picked folder clears it. The page keeps the user's picks when they still apply.
 The seed ranks elements by total atom count from the sites table: ends =
 most abundant (in practice the anion), central = next most abundant — Se–Nb–Se for GaNb₄Se₈. An
@@ -770,7 +772,8 @@ finds it without waiting for another model save. If the page is hidden, the read
 it shows. In both kinds of folder a missing file clears the curve. A file that returns is read
 even if its size and time are the same. An answer for a previous file, model or folder is discarded.
 
-The model card and the partials use the same structure answer, including on a retry. A model
+The model card and the partials use the same structure answer, including on a retry. If
+that answer names another save, the helper stops waiting and leaves the curve empty. A model
 save can fall between App's Live Data check and the Dashboard's. If the Dashboard sees
 the save first, Bond Geometry keeps the curve or the read in progress for the model still open.
 It leaves a new read to App's model change for that check only. If the model stays open, the

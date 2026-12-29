@@ -44,7 +44,7 @@ import {
 import useCopilotViewer from '../useCopilotViewer';
 import './StructurePage.css';
 import { isDisplayed } from './pageVisibility';
-import { readServer, usable } from '../serverReads';
+import { readServer, readServerStructure, STRUCTURE_MAX_POINTS, usable } from '../serverReads';
 import useSceneRenderer from './useSceneRenderer';
 import LostView from './LostView';
 
@@ -68,7 +68,6 @@ const CUBE_EDGES = [
     [4, 5], [4, 6], [5, 7], [6, 7],
     [0, 4], [1, 5], [2, 6], [3, 7]
 ];
-const STRUCTURE_MAX_POINTS = 1000000;
 
 // One short line per reason a slab drew no map (keyed on the payload's
 // messageCode, a kde.py KDE_MESSAGES key); the full payload sentence is the
@@ -336,9 +335,8 @@ const makeSectionEdgeGeometry = (sections) => {
 // re-requests the KDE slice, while the element, slice normal and slab
 // position, KDE settings and 3D camera are kept.
 const StructurePage = ({ directory, localRun, modelSave, saveNotice, theme, dataEpoch = 0 }) => {
-    const [structure, setStructure] = useState(null);
-    const [error, setError] = useState(null);
-    const [loading, setLoading] = useState(false);
+    const [read, setRead] = useState({});
+    const { structure, error, loading, stale } = read;
     const [selectedElement, setSelectedElement] = useState('all');
     const [sliceDirection, setSliceDirection] = useState('c');
     const [normalMenuOpen, setNormalMenuOpen] = useState(false);
@@ -355,8 +353,6 @@ const StructurePage = ({ directory, localRun, modelSave, saveNotice, theme, data
     // Why the KDE worker itself stopped, whatever it was asked; the next
     // request starts a new one.
     const [kdeWorkerError, setKdeWorkerError] = useState(null);
-    // Flask: { directory } the structure on screen was read from.
-    const [structureOwner, setStructureOwner] = useState(null);
     // Bumped whenever a panel's layout size changes, so the 2D slice canvases
     // re-measure and re-draw at the real display resolution (see the ResizeObserver
     // effect). Guards the first-visit race where a panel is measured before layout
@@ -424,21 +420,11 @@ const StructurePage = ({ directory, localRun, modelSave, saveNotice, theme, data
 
         worker.onmessage = (event) => {
             if (event.data.id !== localStructureRequestRef.current) return;
-            setLoading(false);
-            if (event.data.error) {
-                setStructure(null);
-                setError(event.data.error);
-                return;
-            }
-            setStructure(event.data.result);
-            setError(null);
+            const { result, error } = event.data;
+            setRead(error ? { error } : { structure: result });
         };
 
-        worker.onerror = () => {
-            setLoading(false);
-            setStructure(null);
-            setError('Browser structure parser failed');
-        };
+        worker.onerror = () => setRead({ error: 'Browser structure parser failed' });
 
         return () => {
             worker.terminate();
@@ -480,71 +466,31 @@ const StructurePage = ({ directory, localRun, modelSave, saveNotice, theme, data
         setKdeWorkerError(null); // the previous run's worker says nothing about this one
         if (localRun) {
             setKdeResult(null);
-            setStructureOwner(null);
             if (localRun.structure) {
-                setStructure(localRun.structure);
-                setError(null);
-                setLoading(false);
+                setRead({ structure: localRun.structure });
                 return;
             }
-            if (localRun.structureFile) {
-                const worker = localStructureWorkerRef.current;
-                if (!worker) {
-                    setStructure(null);
-                    setError('Browser structure parser is not available');
-                    setLoading(false);
-                    return;
-                }
-                const id = localStructureRequestRef.current + 1;
-                localStructureRequestRef.current = id;
-                setStructure(null);
-                setError(null);
-                setLoading(true);
-                worker.postMessage({
-                    id,
-                    file: localRun.structureFile,
-                    maxPoints: STRUCTURE_MAX_POINTS
-                });
+            if (!localRun.structureFile) {
+                setRead({ error: localRun.structureError || 'No structure data available in this folder' });
                 return;
             }
-            setStructure(null);
-            setError(localRun.structureError || 'No structure data available in this folder');
-            setLoading(false);
+            const worker = localStructureWorkerRef.current;
+            if (!worker) {
+                setRead({ error: 'Browser structure parser is not available' });
+                return;
+            }
+            const id = localStructureRequestRef.current + 1;
+            localStructureRequestRef.current = id;
+            setRead({ loading: true });
+            worker.postMessage({ id, file: localRun.structureFile, maxPoints: STRUCTURE_MAX_POINTS });
             return;
         }
 
-        // Static mode has no Flask backend; structure data comes from a selected
-        // local run. Without one the page shows the no-run hint (noRun), not an error.
         if (isStaticMode()) {
-            setStructure(null);
-            setError(null);
-            setLoading(false);
+            setRead({});
             return;
         }
-
-        // The previous structure stays on screen until the new one arrives, so
-        // a Live Data reload does not blank the page; a response for a
-        // directory or configuration that has since been replaced is dropped.
-        setLoading(true);
-        setError(null);
-        return readServer(() => axios.get(`${API_BASE_URL}/api/structure`, {
-            params: { dir: directory || '.', maxPoints: STRUCTURE_MAX_POINTS }
-        }).then((response) => usable('structure')(response.data)), {
-            pageRef,
-            onAnswer: (data) => {
-                const changed = !matchesSave(modelSave, data);
-                setStructure(changed ? null : data);
-                setStructureOwner({ directory, changed });
-                setError(null);
-                setLoading(false);
-            },
-            onFailure: (err) => {
-                setStructure(null);
-                setStructureOwner(null);
-                setError(err.response?.data?.error || 'No usable answer from the server about the model structure');
-                setLoading(false);
-            }
-        });
+        return readServerStructure(directory, modelSave, pageRef, setRead);
     }, [directory, localRun, modelSave, dataEpoch]);
 
     useEffect(() => {
@@ -782,7 +728,8 @@ const StructurePage = ({ directory, localRun, modelSave, saveNotice, theme, data
     // After a folder change the previous folder's structure stays on screen until
     // the new one is read. The new folder's density waits for it: it must not be
     // drawn on the other cell.
-    const structureReady = isLocalStructure || (structureOwner !== null && structureOwner.directory === directory);
+    const currentRead = read.directory === directory && read.modelSave === modelSave && !loading;
+    const structureReady = isLocalStructure || (currentRead && !stale);
 
     // Fetch a real server-side gaussian_kde slice, or compute a lightweight
     // browser-side density field for uploaded static-mode data.
@@ -1473,7 +1420,7 @@ const StructurePage = ({ directory, localRun, modelSave, saveNotice, theme, data
     return (
         <Page ref={pageRef}>
             <PageIssues />
-            {(structureOwner?.changed || slice !== kde) && saveNotice}
+            {currentRead && (read.changed || (!stale && slice !== kde)) && saveNotice}
 
             {noRun && <Hint>Open a run folder with an <code>.rmc6f</code> file.</Hint>}
 
@@ -1481,7 +1428,7 @@ const StructurePage = ({ directory, localRun, modelSave, saveNotice, theme, data
 
             {structure && (
                 <>
-                    <ModelSummary structure={structure} />
+                    <ModelSummary structure={structure} stale={stale} />
 
                     <ControlsBar variant="dense">
                         <Control label="Element">

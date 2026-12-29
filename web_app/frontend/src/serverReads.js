@@ -13,6 +13,8 @@ import axios from 'axios';
 import API_BASE_URL from './api';
 import { fileSignature, hasModelFile } from './browserData';
 import { isDisplayed, onceDisplayed } from './components/pageVisibility';
+import { matchesSave } from './modelFile';
+import { isIncompleteStructure } from './structureReport';
 import { mayRecover } from './plotDataCache';
 
 export const FIRST_RETRY = Object.freeze({ attempts: 0, pass: 0 });
@@ -142,6 +144,38 @@ export const readServer = (ask, { pageRef, onAnswer, onFailure, waitForPage = fa
         reads.delete(read);
         stopWaiting?.();
     };
+};
+
+export const STRUCTURE_MAX_POINTS = 1000000;
+
+// Atomic Density and Bond Geometry keep the previous complete model during a write.
+// Only the answer to the current request can supply a new model or a save notice.
+export const readServerStructure = (directory, modelSave, pageRef, setRead, onModel) => {
+    setRead((last) => ({ ...last, loading: true, changed: false, error: null }));
+    const ask = () => axios.get(`${API_BASE_URL}/api/structure`, {
+        params: { dir: directory || '.', maxPoints: STRUCTURE_MAX_POINTS }
+    }).then((response) => usable('structure')(response.data));
+    return readServer(ask, {
+        pageRef,
+        onAnswer: (structure) => {
+            const changed = !matchesSave(modelSave, structure);
+            setRead((last) => {
+                if (last.structure?.source === structure.source && isIncompleteStructure(structure)) {
+                    return { directory, modelSave, changed, stale: true, structure: last.structure };
+                }
+                return { directory, modelSave, changed, structure: changed ? null : structure };
+            });
+            onModel?.({ path: structure.source, changed });
+        },
+        onFailure: (error) => {
+            const message = error.response?.data?.error || 'No usable answer from the server about the model structure';
+            setRead((last) => {
+                const stale = last.directory === directory && error.response?.status === 409;
+                return { directory, modelSave, error: message, stale, structure: stale ? last.structure : null };
+            });
+            onModel?.({ path: null, error });
+        }
+    });
 };
 
 /**

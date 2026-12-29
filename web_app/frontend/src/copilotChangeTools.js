@@ -24,7 +24,7 @@ import {
     BOND_GEOMETRY_LIMITS, changedInputs, describeChange, inputsLine, requestOf, sameInputs, sameRequest, toolInputs
 } from './bondGeometryInputs';
 import { elementProperty } from './copilotTools';
-import { matchesSave } from './modelFile';
+import { matchesSave, SAVE_CHANGED } from './modelFile';
 
 export const SET_BOND_GEOMETRY = 'set_bond_geometry';
 // The card the change is about: the page opens on it, and it breathes while the change runs.
@@ -174,6 +174,7 @@ export const buildChangeTools = ({ elements = [], modelSave, history, openPage =
             if (!controller) throw new Error('the Bond Geometry page did not open');
             await waitUntil(() => {
                 const page = controller.state();
+                if (page.modelChanged) throw new Error(SAVE_CHANGED);
                 return page.noRun || Boolean(page.sitesError) || (page.ready && !page.computing);
             }, { timeoutMs: wait.ready, signal });
             const before = controller.state();

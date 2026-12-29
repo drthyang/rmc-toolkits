@@ -119,7 +119,8 @@ class SameSecondRewriteTests(_CacheCase):
             save = self.get_json("/api/files", self.RUN)["files"][0]["modelSave"]
             self.assertIsInstance(save, str)
             self.assertIn(str(self.path), save)
-            for field in backend_app._file_signature(self.path):
+            stat = self.path.stat()
+            for field in (stat.st_mtime_ns, stat.st_size):
                 self.assertIn(str(field), save)
             for route, params in [
                 ("structure", {}), ("pca/sites", {}), ("pca/kde", {"referenceNumber": 1, "grid": 12}),
@@ -131,9 +132,15 @@ class SameSecondRewriteTests(_CacheCase):
 
         write_at(self.path, FULL_TEXT)
         first = read()
+        self.path.chmod(self.path.stat().st_mode ^ 0o100)
+        self.assertEqual(read(), first)
         replacement = self.path.with_suffix(".new")
         write_at(replacement, FULL_TEXT)
         replacement.replace(self.path)
+        self.assertEqual(read(), first)
+        write_at(self.path, PARTIAL_TEXT)
+        self.assertNotEqual(read(), first)
+        write_at(self.path, FULL_TEXT, WHOLE_SECOND_NS + 1)
         self.assertNotEqual(read(), first)
 
     def test_model_route_errors(self):
@@ -142,12 +149,14 @@ class SameSecondRewriteTests(_CacheCase):
                   (backend_app.SourceChangedError, 409), (RuntimeError, 500), (OverflowError, 500)]
         for route in routes:
             for error, status in errors:
+                target = "_find_rmc6f"
                 message = "reason"
                 if route == "kde/slice" and error is OverflowError:
+                    target = "oriented_kde_slice"
                     status = 400
                     message = "the kernel overflows for this bw (an extreme bandwidth); use a smaller bw"
-                with self.subTest(route=route, error=error), patch.object(backend_app, "_find_rmc6f", side_effect=error("reason")):
-                    response = self.client.get("/api/" + route)
+                with self.subTest(route=route, error=error), patch.object(backend_app, target, side_effect=error("reason")):
+                    response = self.client.get("/api/" + route, query_string={"dir": self.PRISTINE})
                     self.assertEqual((response.status_code, response.get_json()), (status, {"error": message}))
 
     def snapshot(self, directory):

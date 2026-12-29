@@ -8,10 +8,13 @@ import { configurationSignature, fileSignature, pickStructureFile } from './brow
 /** Whether two .rmc6f entries are the same save of the same file. */
 export const isSameSave = (a, b) => Boolean(a && b) && fileSignature([a]) === fileSignature([b]);
 
-// Only Flask answers carry a save. Browser workers read the file they were handed.
-export const matchesSave = (save, ...answers) => answers.every((answer) => (
-    answer?.modelSave == null || answer.modelSave === save
-));
+export const SAVE_CHANGED = 'a new configuration of the run was saved';
+
+// Without a listing, compare the answers with each other. Workers have no save.
+export const matchesSave = (save, ...answers) => {
+    const expected = save ?? answers.find((answer) => answer?.modelSave)?.modelSave;
+    return answers.every((answer) => answer?.modelSave == null || answer.modelSave === expected);
+};
 
 // Browser files a page could not read to the end.
 const unread = new WeakSet();
