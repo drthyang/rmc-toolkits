@@ -488,15 +488,16 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
     });
 
     it.each([
-        ['a.rmc6f', false],
-        ['b.rmc6f', false],
-        ['b.rmc6f', true]
-    ])('opening Options after a.rmc6f is replaced by %s (next save already listed: %s) keeps the displayed save', async (name, alreadyListed) => {
+        ['a.rmc6f', false, false],
+        ['b.rmc6f', false, false],
+        ['b.rmc6f', true, false],
+        ['b.rmc6f', true, true]
+    ])('opening Options after a.rmc6f is replaced by %s (already listed: %s, a incomplete: %s) keeps the displayed save', async (name, alreadyListed, incomplete) => {
         vi.stubEnv('VITE_STATIC_MODE', 'false');
         onTestFinished(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
         let chat;
         vi.spyOn(llm, 'CopilotChat').mockImplementation(props => { chat = props; return null; });
-        const { text } = sharedBox;
+        const text = incomplete ? sharedBox.text.slice(0, sharedBox.text.lastIndexOf('\n')) : sharedBox.text;
         const sample = { ...structureFromRmc6f({ path: 'a.rmc6f', text }), modelSave: 'first' };
         const next = { ...perovskite, source: name, modelSave: 'second' };
         let model = sample;

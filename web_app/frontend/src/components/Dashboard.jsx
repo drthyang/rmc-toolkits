@@ -237,9 +237,8 @@ const Dashboard = ({
     // Data) re-read that lands mid-write keeps the previous complete model
     // instead of flashing a short count; a failed re-read of the save on screen
     // (a cell repeat, a retry) keeps it too. Both are marked and asked for again.
-    const loadServerStructure = useCallback(async ({ silent = false } = {}) => {
-        structureRequestRef.current += 1;
-        const request = structureRequestRef.current;
+    const loadServerStructure = useCallback(async ({ silent = false, pointsOnly = false } = {}) => {
+        const request = ++structureRequestRef.current;
         const listed = filesRef.current;
         const version = modelVersion(listed);
         const isReread = silent && modelVersionRef.current === version;
@@ -255,7 +254,7 @@ const Dashboard = ({
             const file = listed.find((entry) => entry.path === structureResponse.data.source);
             const changed = file ? !matchesSave(file.modelSave, structureResponse.data)
                 : listed.some((entry) => entry.modelSave) || loadRef.current.acceptsSave?.(structureResponse.data) === false;
-            if (changed || (isReread && !sameSource)) return loadRef.current.onMismatch?.();
+            if (changed || (structureRef.current && !sameSource && (pointsOnly || isReread))) return loadRef.current.onMismatch?.();
             const isKept = silent && sameSource && isIncompleteStructure(structureResponse.data);
             failedRef.current = { ...failedRef.current, structure: isKept };
             if (!isKept) setStructure(structureResponse.data);
@@ -350,14 +349,15 @@ const Dashboard = ({
     // analysis pages and the Copilot's Flask analyses read. The plots follow the
     // same Loads and polls (checkFolder below).
     useEffect(() => {
-        if (epochRef.current === dataEpoch && maxPointsRef.current === maxPoints) return;
+        const sameEpoch = epochRef.current === dataEpoch;
+        if (sameEpoch && maxPointsRef.current === maxPoints) return;
         epochRef.current = dataEpoch;
         maxPointsRef.current = maxPoints;
         if (localRun || isStaticMode()) return;
         // Read for App's listing, which this page may not have yet.
         if (!loadRef.current.listing && signatureRef.current === null) return;
         filesRef.current = loadRef.current.listing ?? filesRef.current;
-        loadServerStructure({ silent: true });
+        loadServerStructure({ silent: true, pointsOnly: sameEpoch });
     }, [dataEpoch, maxPoints, localRun, loadServerStructure]);
 
     const stopModelRead = useCallback(() => {
