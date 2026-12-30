@@ -2632,7 +2632,7 @@ export const buildCopilotTools = ({ request, structure, elements = [], plotFiles
             cards: () => ['detected-sg'],
             run: async ({ parent_tolerance_A: parentTol = 0.2, tolerance_A: tol = lowerDefault }) => summarizeSymmetryLowering(
                 symmetryShifts(structure, parentTol),
-                describeSymmetry(structure, tol),
+                describeSymmetry(structure, tol, undefined, { fileSites: true }),
                 { tolerance: tol, noiseFloor: floor, unitCell: unitCellVectors(structure.latticeVectors, structure.supercell), structure }
             )
         });

@@ -13,6 +13,5 @@ an unknown Wyckoff letter for Ti. Both now give γ = 120° and Ti at 1b.
 
 A complete group is never searched again in a smaller cell.
 More than 384 candidate operations still give “not analysed”.
-When the smaller cell is used, the Copilot no longer reports individual shifts
-of sites in the larger cell.
+The Copilot keeps the individual sites for direction questions, sampling noise and shifts.
 If a step of the bar is narrower than the rounding of the CIF, the file can contain the next group's structure under the selected group's name.

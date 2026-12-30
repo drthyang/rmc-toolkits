@@ -27,6 +27,7 @@ import { IssueScope, IssueStoreProvider } from '../ui';
 import { handleStructureMessage } from '../workers/localStructureWorker';
 import { brickCif } from '../symmetryCif';
 import { describeSymmetry, toleranceLadder } from '../symmetryModel';
+import * as symbols from '../spaceGroupSymbol';
 
 vi.mock('../components/PcaKdePage', () => ({ default: () => null }));
 
@@ -116,6 +117,46 @@ function expectKnownAnswer(folded, answer) {
 }
 
 describe('the crystal cell of a lower bound', () => {
+    it('searches a half translation once and keeps the first cubic edge for the CIF and tolerance question', () => {
+        const { file } = boxes(PEROVSKITE, cubic(4), [1, 1, 2], { M: 2, sd: 0,
+            shift: (m, part) => [0, 0, m === 1 ? (part ? 0.15 : 0.05) : 0] });
+        const primitive = vi.spyOn(symbols, 'primitiveBasis');
+        const ladder = toleranceLadder(file);
+        expect.soft(primitive).toHaveBeenCalledTimes(1);
+        primitive.mockRestore();
+        expect.soft(ladder.filter(b => b.spaceGroup === 'Pm-3m')).toHaveLength(1);
+        expect.soft(ladder.at(-1).from).toBeCloseTo(0.16, 6);
+        expect.soft(brickCif(file, ladder.at(-1), DATE).text).toContain('holds from 0.160 to 1.000');
+        const { props } = copilotRun({ structure: file, files: [] });
+        const ask = buildClarifier(props).beforeTurn('What is the space group?');
+        expect(ask.request.options.filter(o => o.label === 'Pm-3m')).toHaveLength(1);
+    });
+
+    it('asks about file sites and uses their sampling noise even on a pooled step', () => {
+        const { file } = boxes(PEROVSKITE, [[4, 0, 0], [0, 4, 0], [0, 0, 6]], [2, 1, 1], { M: 4, sd: 0 });
+        for (const site of file.basis) {
+            site.dispA = 0.1;
+            site.covFrac[0][0] = (0.1 / 8) ** 2;
+        }
+        const { props } = copilotRun({ structure: file, files: [] });
+        const ask = buildClarifier(props).beforeTurn;
+        expect.soft(ask('Displacement directions of O atoms?')?.request.options.at(-1).label).toBe('All 6 O sites pooled');
+        expect.soft(ask('Displacement directions of Ti atoms?')?.request.options.at(-1).label).toBe('All 2 Ti sites pooled');
+        expect(buildRunContext(props).symmetry.noise_floor_A).toBe(0.053);
+    });
+
+    it('explains operation counts on a later pooled step and measures alternating shifts before pooling', () => {
+        const { file } = boxes(PEROVSKITE, cubic(4), [1, 1, 2], { M: 2, sd: 0,
+            shift: (m, part) => [0, 0, m === 1 ? (part ? -0.05 : 0.05) : 0] });
+        const { props } = copilotRun({ structure: file, files: [] }, { toleranceA: 0.04 });
+        const context = buildRunContext(props).symmetry;
+        expect(context.primitive_basis_columns).toBeUndefined();
+        expect.soft(context.note).toMatch(/standard cell/);
+        const result = symmetryShifts(file);
+        expect.soft(result.parent?.spaceGroup).toBe('≥ P4/mmm');
+        expect(result.sites?.filter(s => s.element === 'Ti').map(s => Number(s.shift[2].toFixed(5)))).toEqual([0.05, -0.05]);
+    });
+
     it.each([
         ['P', PEROVSKITE, cubic(4), 221, 48],
         ['I', [['Fe', [0, 0, 0]], ['Fe', [0.5, 0.5, 0.5]]], cubic(4), 229, 96],
@@ -466,7 +507,7 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         const folded = foldStructure(model, [2, 1, 1]);
         const result = summarizeSymmetry(describeSymmetry(folded), 0.2, folded);
         expect(result.checks.map(row => row.text)).toContain('Pm-3m (No. 221) holds at 0.2 Å.');
-        expect(symmetryShifts(folded).reason).toMatch(/individual shifts/i);
+        expect(symmetryShifts(folded).sites).toHaveLength(folded.basis.length);
         await act(async () => root.unmount());
     });
 

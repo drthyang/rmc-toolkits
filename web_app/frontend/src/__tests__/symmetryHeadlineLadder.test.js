@@ -17,7 +17,7 @@ import { spaceGroupAtTolerance, symmetryLadder } from '../symmetry.js';
 import { cellRows } from '../symmetryOrbit.js';
 import { describeSymmetry, toleranceLadder } from '../symmetryModel.js';
 import { SPACE_GROUP_FIXTURES, structureFor } from './fixtures/spaceGroups.js';
-import { withNoise, shuffled } from './fixtures/symmetryStructures.js';
+import { withNoise, shuffled, redescribe, STRUCTURES } from './fixtures/symmetryStructures.js';
 import { P6M2_NOISY, PM_NOISY } from './fixtures/headlineLadderCases.js';
 
 const byNumber = new Map(SPACE_GROUP_FIXTURES.map((f) => [f.number, f]));
@@ -34,7 +34,7 @@ function disagreements(st) {
         const mid = (brick.from + brick.to) / 2;
         const headline = card(st, mid);
         const direct = brick.primitive
-            ? spaceGroupAtTolerance(cellRows(st.A, headline.primitive), headline.pooled, mid, 1, headline.pooled[0].count, null, true)
+            ? spaceGroupAtTolerance(cellRows(st.A, headline.primitive), headline.pooled, mid, 1, headline.pooled[0].count, null, { primitive: true })
             : spaceGroupAtTolerance(st.A, st.basis, mid, 1.0);
         if (headline.spaceGroup !== brick.spaceGroup) out.push(`at ${mid.toFixed(3)} Å: card ${headline.spaceGroup}, brick ${brick.spaceGroup}`);
         if (direct.spaceGroup !== headline.spaceGroup || direct.nSpace !== headline.nSpace || direct.maxResidual !== headline.maxResidual) {
@@ -45,6 +45,14 @@ function disagreements(st) {
 }
 
 describe('the headline is the ladder rung at the selected tolerance', () => {
+    it('keeps R3m until a group containing it holds in the doubled perovskite', () => {
+        const doubled = redescribe(STRUCTURES.perovskite(), [[2, 0, 0], [0, 1, 0], [0, 0, 1]]);
+        const st = model(withNoise(doubled, 0.04, 283));
+        const steps = toleranceLadder(st);
+        expect.soft(steps.map(b => b.spaceGroup)).toEqual(['P1', 'Pm', 'R3m', 'P-43m', 'Pm-3m']);
+        expect(describeSymmetry(st, 0.125).spaceGroup).toBe('R3m');
+    });
+
     it('on a noisy P-6m2 structure (ladder P3m1 at 0.15 Å)', () => {
         expect(symmetryLadder(P6M2_NOISY.A, P6M2_NOISY.basis, 1.0).map((b) => b.spaceGroup)).toContain('P3m1');
         expect(disagreements(P6M2_NOISY)).toEqual([]);

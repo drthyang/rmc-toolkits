@@ -54,18 +54,15 @@ import { analyseSymmetry } from './symmetryModel.js';
 import { POINT_GROUP_SYSTEM } from './pointGroups.js';
 import { applySetting, det3i as det, intrinsicRaw, matMul as mul, matVec as mulV } from './spaceGroupSymbol.js';
 import { ZERO3, transpose, add, sub, cyc, cartLength, wrapTidy, cellRows, averageOrbit } from './symmetryOrbit.js';
-import { exactGroup, inv3 } from './symmetry.js';
+import { exactGroup, inv3, isIdentityR as isIdentity } from './symmetry.js';
 import { wyckoffPositions, fitsForm } from './wyckoff.js';
 import { ORIGIN_CHOICE_2, itaGenerators, itaOperations } from './itaOperations.js';
 import { itaOriginShift } from './itaOrigin.js';
 import { occupancyTexts } from './cifWriter.js';
 
-export { wrapTidy, cellRows, averageOrbit };
-
 const I3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 const sub3 = (X, Y) => X.map((row, i) => row.map((v, j) => v - Y[i][j]));
 const rotKey = (R) => R.flat().join(',');
-const isIdentity = (R) => rotKey(R) === '1,0,0,0,1,0,0,0,1';
 
 /* ── 2. origin ───────────────────────────────────────────────────────────── */
 
