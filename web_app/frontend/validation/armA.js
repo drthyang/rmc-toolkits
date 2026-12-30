@@ -31,7 +31,7 @@
 // Each reading is recorded with the value it rests on, so a misleading
 // result can be traced to the page that misled.
 
-import { pointGroupFacts } from '../src/llm/context/pointGroups';
+import { pointGroupFacts } from '../src/pointGroups.js';
 import { clusterElementsOf, extractPeaks, shellCatalogue } from '../src/llm/context/shells';
 import { lowerGroupTolerance, NOISE_FLOOR_MARGIN, symmetryNoiseFloor } from '../src/llm/context/runContext';
 import { describeSymmetry } from '../src/symmetryModel';

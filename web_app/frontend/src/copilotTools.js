@@ -2070,6 +2070,7 @@ const SYMMETRY_SHAPE = {
     'point_group?': 'string|null',
     'point_group_facts?': 'string',
     'n_ops?': 'number|string',
+    'primitive_basis_columns?': [XYZ, XYZ, XYZ],
     'max_residual_A?': 'number|null',
     'position_only_group?': 'string',
     'orbits?': [{ 'filling?': { '*': 'number' }, element: 'string', wyckoff: 'string', site_symmetry: 'string', frac: oneOf(XYZ, 'null') }]

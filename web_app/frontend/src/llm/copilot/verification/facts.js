@@ -68,7 +68,7 @@
 
 import { oneOf } from '../dataShape';
 import { cnMatches } from '../../context/shells';
-import { isPointSubgroup, pointGroupFacts, pointGroupOfSymbol, pointGroupOrder } from '../../context/pointGroups';
+import { isPointSubgroup, pointGroupFacts, pointGroupOfSymbol, pointGroupOrder } from '../../../pointGroups.js';
 import {
     clausesOf, elementPattern, groupsIn, namesElement, namesSymbol, normalizeSymbol, positiveMatches, qVectorsIn, symbolSpelling, symbolTokens, windowsIn
 } from './reading';
@@ -922,7 +922,7 @@ export const FACTS = Object.freeze([
     Object.freeze({
         key: 'groups',
         from: Object.freeze(['detect_symmetry']),
-        // The group and its point group's facts (context/pointGroups.js), its
+        // The group and its point group's facts (pointGroups.js), its
         // operations in the cell and the tolerance it holds at; the run
         // context's ladder adds its groups (the parents flagged, each with its
         // operations and its rank on the ladder).

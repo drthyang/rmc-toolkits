@@ -3934,7 +3934,17 @@ Every other group is named in a **standard setting**, which the RMC cell need no
    resp. $R_{02}=R_{12}=R_{20}=R_{21}=0$; orthorhombic rotations diagonal, cubic ones signed
    permutations), and every element lies along a direction family that may carry its type
    (`elementsFitSetting()`: a tetragonal 4-fold only on [001], cubic 3-folds only on
-   $\langle111\rangle$, …). The element directions alone do not show that a cell is conventional:
+   $\langle111\rangle$, …).
+
+   On trigonal and hexagonal axes, perpendicularity alone also admits $\gamma=60°$.
+   The group must contain the rotation $\mathbf a\mapsto\mathbf b$,
+   $\mathbf b\mapsto-\mathbf a-\mathbf b$, $\mathbf c\mapsto\mathbf c$.
+   It fixes $a=b$ and $\gamma=120°$ in the group-averaged metric. The test uses the
+   rotation part of a screw too. If the axes fail, the search continues in the same
+   order (`spaceGroupSymbol.js:510–514, 995, 1003–1009`). The primitive search
+   (`symmetryModel.js:218–223`) and the export (`averageStructure.js:304–325`) use that setting.
+
+   The element directions alone do not show that a cell is conventional:
    on the primitive cell $((\mathbf a+\mathbf b)/2, \mathbf b, \mathbf c)$ of a C-monoclinic lattice
    the 2-fold still runs along the second basis vector, and on
    $((\mathbf a+\mathbf b+\mathbf c)/2, (-\mathbf a+\mathbf b+\mathbf c)/2, \mathbf c)$ of an I-tetragonal
@@ -3995,6 +4005,15 @@ lattice vector; `symmetryHiddenCentring.test.js`).
 `allLatticeOpsTested()`, `latticeFullyTested()`, `pureTranslations()`, `twoFoldsMeet()`, `transformOps()`;
 `spaceGroupTable.js` →
 `SPACE_GROUPS`, `spaceGroupNumber()`, `pointGroupOfSymbol()`, `canonicalSymbol()`.
+
+At 0.20 Å, all 52 trigonal and hexagonal fixtures doubled along $a$ give the
+usual cell's number and 120° angle. Previously 13 gave 60° (143–145, 147, 168–176).
+For 151, 153, 180 and 181 the axes $(b,a,-c)$ put the nearest equivalent origin
+half a $c$ period from the one retaining the original letters. The anchor changes
+from 3a to 3b. Shifting by $c/2$ restores the direct cell's letters and preserves
+the ITA operations (`averageStructure.test.js:375–410`). In the other 48 groups
+the letters agree directly. In P3 the Ti at $(1/3,2/3,0.1)$ now reads 1b instead
+of `?` both for doubled $a$ and for input already on 60° axes.
 
 **(g) Location-degenerate pairs** (`twoFoldsMeet()`, `resolveLocationPair()`). I222/I2₁2₁2₁
 (Nos. 23/24) and I23/I2₁3 (Nos. 197/199) contain the same element types along the same directions
@@ -4551,6 +4570,7 @@ Python counterpart.
 group holds, so the orbits and site symmetries (`siteOrbits`, Step 14) contain exactly what the
 group needs. A looser value would also merge sites that are merely close, such as the two halves of
 a split site. The $10^{-6}$ is there because Step 14's tests are strict ($<\tau$).
+If a step of the bar is narrower than the rounding of the CIF, the file can contain the next group's structure under the selected group's name.
 `analyseSymmetry(structure, τ_CIF)` (`symmetryModel.js`) returns the group's operations $\{R_g|\mathbf t_g\}$
 in the search cell $A$, the orbits, the Wyckoff letters and the `setting` it was named in (Steps 10–14).
 

@@ -15,7 +15,7 @@ import { labelWarningsOf } from '../../siteLabels';
 // A cycle (heuristics imports seriesStats from here), safe because neither
 // module calls the other while it is being evaluated.
 import { judgeRun } from '../watchdog/heuristics';
-import { describePointGroup } from './pointGroups';
+import { describePointGroup } from '../../pointGroups.js';
 import { roundedFilling } from '../../siteFillingText';
 
 // Rough character budget for the serialized context: ~6.5k chars (~2.6k tokens) leaves even a
@@ -212,7 +212,7 @@ const symmetryContext = (structure, symmetry) => {
         }));
     }
     // What each point group implies (inversion, chirality, polarity), so an
-    // answer never has to recall it (context/pointGroups.js).
+    // answer never has to recall it (pointGroups.js).
     const groups = [symmetry.pointGroup, ...(symmetry.ladder || []).map((brick) => brick.pointGroup)];
     const facts = [...new Set(groups.filter(Boolean))].map(describePointGroup).filter(Boolean);
     if (facts.length) block.point_group_facts = facts;

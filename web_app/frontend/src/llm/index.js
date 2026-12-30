@@ -10,7 +10,7 @@ export { default as WatchdogBadge } from './components/WatchdogBadge';
 export { useWatchdogEnabled } from './settings';
 // What a point group implies (inversion, chirality, polarity), for host tools
 // that report a space group (copilotTools.js detect_symmetry).
-export { describePointGroup, pointGroupFacts } from './context/pointGroups';
+export { describePointGroup, pointGroupFacts } from '../pointGroups.js';
 // The run's one shell reading (context/shells.js): when two coordination
 // numbers agree, the run's shell catalogue, and the one rule for a window
 // that cuts a shell, which the Workbench asks on and compute_bond_angles

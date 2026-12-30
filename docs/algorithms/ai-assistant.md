@@ -411,6 +411,9 @@ one; then the block names it (`ladder_max_tolerance_A`).
   `primitive: true`. Their counts include centring in the standard cell. The answer check leaves
   these counts out of subgroup indices and uses the last step as the ladder's parent.
   `detect_symmetry` reports the same basis and count convention on its own input.
+  Both tools declare the optional three-by-three matrix (`copilotTools.js:2073, 2095`
+  and `llm/copilot/runTools.js:79–83`). The latter also declares the optional
+  `primitive` flag on each ladder step returned by `read_run_data`.
   When the parent uses the smaller cell, `measure_symmetry_lowering` can no longer give
   individual shifts of sites in the larger cell.
 - `tolerance_A` (2 s.f., Å; 3 when the user set the limit) and `max_residual_A` (2 s.f., Å).

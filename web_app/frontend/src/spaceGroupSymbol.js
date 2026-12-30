@@ -212,6 +212,8 @@ export function classifyElement(R, t) {
   return geometry && elementOf(geometry, R, t);
 }
 
+const symmetryElements = ops => ops.map(({ R, t }) => classifyElement(R, t)).filter(Boolean);
+
 // The t-independent part of classifyElement: direction, order, and kind of rotation.
 function elementGeometry(R) {
   const dir = characteristicDirection(R);
@@ -454,11 +456,7 @@ export function coversAllElements(ops, pointGroup) {
   if (!system) return false;
   if (system === 'triclinic') return true;
 
-  const elements = [];
-  for (const { R, t } of ops) {
-    const e = classifyElement(R, t);
-    if (e) elements.push(e);
-  }
+  const elements = symmetryElements(ops);
   let families = SYSTEM_DIRECTIONS[system];
   if (system === 'monoclinic') {
     const unique = elements.find((x) => x.order === 2);
@@ -510,6 +508,10 @@ const BLOCK_ZEROS = {
  * group's Wyckoff letters.
  */
 function conventionalForm(ops, system) {
+  // On hexagonal axes a threefold sends a → b → −a−b, fixing a = b and γ = 120°.
+  if (system === 'trigonal' || system === 'hexagonal') {
+    if (!ops.some(({ R }) => sameMat(R, [[0, -1, 0], [1, -1, 0], [0, 0, 1]]))) return false;
+  }
   const zeros = BLOCK_ZEROS[system];
   return ops.every(({ R }) => {
     if (zeros) return zeros.every(([i, j]) => R[i][j] === 0);
@@ -533,18 +535,13 @@ export function elementsFitSetting(ops, pointGroup) {
   if (!system) return false;
   if (system === 'triclinic') return true;
   if (!conventionalForm(ops, system)) return false;
-  const elements = [];
-  for (const { R, t } of ops) {
-    const e = classifyElement(R, t);
-    if (e) elements.push(e);
-  }
   // The standard monoclinic setting has its unique axis along b. A cell with it along a
   // or c spells the same short symbol (P2_1/c) but is not the setting the Wyckoff tables
   // describe, so it is not accepted here; the axis orders tried next move it to b.
   const families = SYSTEM_DIRECTIONS[system];
   const familyKeys = families.map((family) => new Set(family.map(dirKey)));
   const allows = FAMILY_ALLOWS[system];
-  return elements.every((e) => {
+  return symmetryElements(ops).every((e) => {
     const key = dirKey(e.direction);
     const type = elementType(e);
     return familyKeys.some((keys, i) => keys.has(key) && allows[i].includes(type));

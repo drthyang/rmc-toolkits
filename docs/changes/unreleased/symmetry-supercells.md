@@ -7,7 +7,12 @@ comparisons and Copilot use the same search. The CIF gives the selected numbered
 group in its standard cell, so its cell edges and atom positions can differ from
 those in an earlier export.
 
+The standard trigonal and hexagonal axes now have equal basal edges and γ = 120°.
+In a P3 example, doubling a or supplying a 60° cell used to give γ = 60° and
+an unknown Wyckoff letter for Ti. Both now give γ = 120° and Ti at 1b.
+
 A complete group is never searched again in a smaller cell.
 More than 384 candidate operations still give “not analysed”.
 When the smaller cell is used, the Copilot no longer reports individual shifts
 of sites in the larger cell.
+If a step of the bar is narrower than the rounding of the CIF, the file can contain the next group's structure under the selected group's name.

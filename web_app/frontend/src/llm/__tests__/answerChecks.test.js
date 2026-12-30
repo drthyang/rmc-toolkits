@@ -12,7 +12,7 @@
 import { describe, expect, it } from 'vitest';
 import { toolResult } from '../copilot/tools';
 import { createVerification, FACTS, normalizeSymbol } from '../copilot/verification';
-import { pointGroupFacts } from '../context/pointGroups';
+import { pointGroupFacts } from '../../pointGroups.js';
 
 // The tool that returns a facts object's key (FACTS `from`).
 const producer = (facts) => FACTS.find((row) => row.key in facts)?.from[0] ?? 'some_tool';
