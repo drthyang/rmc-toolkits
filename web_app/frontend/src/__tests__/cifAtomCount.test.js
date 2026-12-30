@@ -35,6 +35,7 @@ function readBack(text) {
     const ops = [...text.matchAll(/^\s*\d+\s+'([^']+)'$/gm)].map((m) => readTriplet(m[1]));
     const lines = text.split('\n');
     const atoms = {};
+    const basis = [];
     for (let i = lines.indexOf('_atom_site_adp_type') + 1; lines[i]?.trim(); i++) {
         const f = lines[i].trim().split(/\s+/);
         const images = [];
@@ -42,12 +43,13 @@ function readBack(text) {
             const y = apply(op, f.slice(4, 7).map(Number));
             if (!images.some((q) => near(q, y, 1e-5))) images.push(y);
         }
+        for (const frac of images) basis.push({ el: f[1], frac });
         atoms[f[1]] = (atoms[f[1]] || 0) + images.length * Number(f[7]);
     }
     // A generic point's images are carried onto each other by a group, and only by a group.
     const generic = ops.map((op) => apply(op, [0.1234567, 0.3141592, 0.7182818]));
     const closed = ops.every((op) => generic.every((y) => generic.some((q) => near(q, apply(op, y), 1e-4))));
-    return { atoms, volume: Number(text.match(/^_cell_volume\s+(\S+)/m)[1]), closed };
+    return { atoms, basis, volume: Number(text.match(/^_cell_volume\s+(\S+)/m)[1]), closed };
 }
 
 /** Atoms per cell of the box, by element, in a cell `ratio` times its unit cell. */
@@ -128,6 +130,38 @@ function boxOf(cell, sites, n = 2) {
 }
 
 const message = (write) => { try { write(); } catch (err) { return err.message; } return ''; };
+
+describe('translation thresholds on the original sites', () => {
+    it.each([
+        [[1, 1, 2], [123, 221], [0, 0.1]],
+        // Pooling y first would admit x at 0.10, but the diagonal misses by 0.14 Å.
+        [[2, 2, 1], [59, 51, 221], [0, 0.04, 0.14]],
+    ])('agrees at and beside each step for repeats %j, including the CIF read back', (dims, groups, edges) => {
+        const sites = [];
+        for (let i = 0; i < 2; i++) for (let j = 0; j < dims[1]; j++) {
+            const dz = (i ? 0.05 : -0.05) + (dims[1] === 1 ? 0 : j ? 0.02 : -0.02);
+            const part = dims[2] === 2 ? [0, 0, i] : [i, j, 0];
+            for (const [el, x, y, z] of [['Sr', 0, 0, 0], ['Ti', 0.5, 0.5, 0.5 + dz / 4],
+                ['O', 0, 0.5, 0.5], ['O', 0.5, 0, 0.5], ['O', 0.5, 0.5, 0]]) {
+                sites.push([el, [x, y, z].map((v, k) => (v + part[k]) / dims[k]), 8]);
+            }
+        }
+        const structure = boxOf(dims.map(n => 4 * n), sites);
+        const ladder = toleranceLadder(structure);
+        expect(ladder.map(b => b.spaceGroupNumber)).toEqual(groups);
+        for (const [i, brick] of ladder.entries()) {
+            expect(brick.from).toBeCloseTo(edges[i], 9);
+            for (const tol of [brick.from, brick.from + 1e-7, brick.to - 1e-7]) {
+                expect(describeSymmetry(structure, tol).spaceGroup).toBe(brick.spaceGroup);
+            }
+            const { text } = brickCif(structure, brick);
+            expect(Number(text.match(/^_space_group_IT_number\s+(\d+)/m)[1])).toBe(groups[i]);
+            const lengths = [...text.matchAll(/^_cell_length_\w\s+(\S+)/gm)].map(m => Number(m[1]));
+            const expanded = readBack(text).basis.map(({ el, frac }) => [el, frac, 8]);
+            expect(describeSymmetry(boxOf(lengths, expanded), brick.from + 1e-6).spaceGroup).toBe(brick.spaceGroup);
+        }
+    });
+});
 
 describe('atoms per cell in the CIF', () => {
     it('refuses to halve a half-filled split site at the default tolerance', () => {

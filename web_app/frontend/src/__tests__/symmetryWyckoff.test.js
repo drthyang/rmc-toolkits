@@ -8,6 +8,7 @@
 import { describe, it, expect } from 'vitest';
 
 import { describeSymmetry } from '../symmetryModel.js';
+import { SPACE_GROUP_FIXTURES, structureFor } from './fixtures/spaceGroups.js';
 import { WYCKOFF_DATA } from '../wyckoffTable.js';
 import { STRUCTURES, AXIS_SETTINGS, redescribe, lacunarSpinel, orbits } from './fixtures/symmetryStructures.js';
 
@@ -60,7 +61,7 @@ describe('letters in the naming cell', () => {
     });
 
     it('withholds letters for a lower bound or an unnamed class', () => {
-        const found = describe0(redescribe(STRUCTURES.perovskite(), [[2, 0, 0], [0, 2, 0], [0, 0, 1]]));
+        const found = describe0(structureFor(SPACE_GROUP_FIXTURES.find(f => f.number === 22)), 0.82);
         expect(found.spaceGroupNumber).toBeNull();
         for (const o of found.orbits) expect(o.wyckoff).toBeNull();
     });

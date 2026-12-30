@@ -85,7 +85,7 @@ import {
 /**
  * The run context's facts for the checks: the watchdog's status and the
  * ladder's groups. The average group and the ladder's top (its rung with the
- * most operations) are the `parent` groups a lowering starts from. Null
+ * most operations, or the last when cells change) are the `parent` groups a lowering starts from. Null
  * without a context.
  */
 export const contextAuditFacts = (context) => {
@@ -96,7 +96,7 @@ export const contextAuditFacts = (context) => {
     // A group's operations in the cell and its place on the ladder (tight →
     // loose), for the subgroup check.
     const counted = (rung) => ({
-        ...(Number.isFinite(rung?.n_ops) ? { n_ops: rung.n_ops } : {}),
+        ...(!rung?.primitive && !rung?.primitive_basis_columns && Number.isFinite(rung?.n_ops) ? { n_ops: rung.n_ops } : {}),
         ...(ladder.includes(rung) ? { rank: ladder.indexOf(rung) } : {})
     });
     if (symmetry?.space_group && symmetry.point_group) {
@@ -105,11 +105,13 @@ export const contextAuditFacts = (context) => {
         const rung = ladder.find((item) => item.sg && normalizeSymbol(item.sg) === normalizeSymbol(symbol));
         if (facts) groups.push({ symbol, ...facts, ...counted(rung ?? symmetry), parent: true });
     }
+    const mixed = ladder.some(rung => rung.primitive);
     const most = Math.max(...ladder.map((rung) => (Number.isFinite(rung.n_ops) ? rung.n_ops : -Infinity)));
     ladder.forEach((rung, index) => {
         const facts = rung.pg ? pointGroupFacts(rung.pg) : null;
-        // Without operation counts, the ladder's two ends.
-        const top = Number.isFinite(most) ? rung.n_ops === most : index === 0 || index === ladder.length - 1;
+        // Counts in different cells cannot determine a subgroup index.
+        const top = mixed ? index === ladder.length - 1
+            : Number.isFinite(most) ? rung.n_ops === most : index === 0 || index === ladder.length - 1;
         if (facts && rung.sg) groups.push({ symbol: rung.sg, ...facts, ...counted(rung), ...(top ? { parent: true } : {}) });
     });
     return {

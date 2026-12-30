@@ -10,6 +10,7 @@
 import { describe, it, expect } from 'vitest';
 
 import { describeSymmetry, orbitLabel } from '../symmetryModel.js';
+import { SPACE_GROUP_FIXTURES, structureFor } from './fixtures/spaceGroups.js';
 import { WYCKOFF_DATA } from '../wyckoffTable.js';
 import { STRUCTURES, AXIS_SETTINGS, redescribe, lacunarSpinel } from './fixtures/symmetryStructures.js';
 
@@ -59,7 +60,7 @@ describe('Wyckoff labels carry the multiplicity of the cell the letter is read i
     });
 
     it('labels an orbit with no letter by its given multiplicity and site symmetry, and gives it no naming-cell multiplicity', () => {
-        const found = describe0(redescribe(STRUCTURES.perovskite(), [[2, 0, 0], [0, 2, 0], [0, 0, 1]]));
+        const found = describe0(structureFor(SPACE_GROUP_FIXTURES.find(f => f.number === 22)), 0.82);
         expect(found.spaceGroupNumber).toBeNull();
         for (const o of found.orbits) {
             expect(o.wyckoffMultiplicity).toBeNull();

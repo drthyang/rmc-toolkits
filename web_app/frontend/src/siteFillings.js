@@ -33,7 +33,7 @@ function siteCounts(site, N) {
   return counts;
 }
 
-function totals(rows) {
+export function totals(rows) {
   const sum = {};
   for (const row of rows) for (const [kind, n] of Object.entries(row)) {
     if (n > 0) sum[kind] = (sum[kind] || 0) + n;
@@ -95,7 +95,7 @@ export function pairRules(basis, N) {
 }
 
 // Orbits that share the chance limit, and those of them that fail.
-function testOrbits(orbits, basis, N) {
+export function testOrbits(orbits, basis, N) {
   const tested = orbits.filter(o => o.length > 1 && o.some(i => hasVariableFilling(basis[i], N)));
   return { tested, failed: tested.filter(o => !fillingsEqual(o.map(i => basis[i]), N, tested.length).equal) };
 }

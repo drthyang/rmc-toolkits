@@ -162,8 +162,8 @@ export const lowerGroupTolerance = (basis) => Number(
     ((symmetryNoiseFloor(basis) ?? FLOOR_WITHOUT_COUNTS_A) * NOISE_FLOOR_MARGIN).toPrecision(2)
 );
 
-/** The average sites the orbits of `symmetry` index: the folded cell's where the card divided the cell, else the file's. */
-export const symmetrySites = (structure, symmetry) => symmetry?.fold?.basis ?? structure?.basis;
+/** The average sites the orbits of `symmetry` index: pooled after any manual division. */
+export const symmetrySites = (structure, symmetry) => symmetry?.pooled ?? symmetry?.fold?.basis ?? structure?.basis;
 
 // The detected-symmetry block: space group, the tolerance ladder (distortion
 // magnitude + symmetry character), and the Wyckoff orbits with per-orbit rms
@@ -188,6 +188,10 @@ const symmetryContext = (structure, symmetry) => {
                 + '(Å, 0: none) were laid together as one place. The other blocks and every tool, detect_symmetry and measure_symmetry_lowering too, use the file\'s cell.'
         };
     }
+    if (symmetry.primitive) {
+        block.primitive_basis_columns = symmetry.primitive;
+        block.note = 'Positions and residuals use pooled sites in this primitive cell. Operation counts on pooled steps use the standard cell.';
+    }
     if (symmetry.positionOnlyGroup) block.position_only_group = symmetry.positionOnlyGroup;
     if (symmetry.pointGroup) block.point_group = symmetry.pointGroup;
     if (Number.isFinite(symmetry.nSpace)) block.n_ops = symmetry.nSpace;
@@ -203,6 +207,7 @@ const symmetryContext = (structure, symmetry) => {
             sg: brick.spaceGroup,
             ...(brick.pointGroup ? { pg: brick.pointGroup } : {}),
             holds_A: [roundSig(brick.from, digits), roundSig(brick.to, digits)],
+            ...(brick.primitive && { primitive: true }),
             n_ops: brick.nSpace
         }));
     }

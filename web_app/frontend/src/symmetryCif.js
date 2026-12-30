@@ -17,7 +17,8 @@ import { sanitizeFilename } from './figureExport.js';
  * symmetries are then exactly what the group needs — a looser value, such as the brick's
  * middle that the card selects, could merge sites that are merely close (a split site).
  */
-export const brickTolerance = (brick) => brick.from + 1e-6;
+export const brickTolerance = (brick) => brick.from
+  + (brick.primitive ? Math.min(1e-6, (brick.to - brick.from) / 2) : 1e-6);
 
 /**
  * The CIF of `structure` (browserData.structureFromRmc6f) in the group of `brick`

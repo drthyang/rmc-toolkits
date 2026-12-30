@@ -48,44 +48,24 @@
 // Fractional coordinates are COLUMN vectors, as in symmetry.js: x' = R·x + t; cell rows
 // A = [a, b, c] (Å). Covariances are fractional (cell fractions²) until the CIF's U_ij.
 
+import { totals } from './siteFillings.js';
 import { byAbundance } from './siteLabel.js';
 import { analyseSymmetry } from './symmetryModel.js';
-import { applySetting, POINT_GROUP_SYSTEM } from './spaceGroupSymbol.js';
+import { POINT_GROUP_SYSTEM } from './pointGroups.js';
+import { applySetting, det3i as det, intrinsicRaw, matMul as mul, matVec as mulV } from './spaceGroupSymbol.js';
+import { ZERO3, transpose, add, sub, cyc, cartLength, wrapTidy, cellRows, averageOrbit } from './symmetryOrbit.js';
 import { exactGroup, inv3 } from './symmetry.js';
 import { wyckoffPositions, fitsForm } from './wyckoff.js';
 import { ORIGIN_CHOICE_2, itaGenerators, itaOperations } from './itaOperations.js';
 import { itaOriginShift } from './itaOrigin.js';
 import { occupancyTexts } from './cifWriter.js';
 
+export { wrapTidy, cellRows, averageOrbit };
+
 const I3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
-const ZERO3 = () => [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-const mul = (X, Y) => X.map((row) => [0, 1, 2].map((j) => row[0] * Y[0][j] + row[1] * Y[1][j] + row[2] * Y[2][j]));
-const mulV = (M, v) => M.map((row) => row[0] * v[0] + row[1] * v[1] + row[2] * v[2]);
-const transpose = (M) => [0, 1, 2].map((i) => [0, 1, 2].map((j) => M[j][i]));
-const add = (u, v) => [u[0] + v[0], u[1] + v[1], u[2] + v[2]];
-const sub = (u, v) => [u[0] - v[0], u[1] - v[1], u[2] - v[2]];
 const sub3 = (X, Y) => X.map((row, i) => row.map((v, j) => v - Y[i][j]));
-const cyc = (x) => x - Math.round(x);
 const rotKey = (R) => R.flat().join(',');
-const intInverse = (R) => inv3(R).map((row) => row.map((v) => Math.round(v)));
 const isIdentity = (R) => rotKey(R) === '1,0,0,0,1,0,0,0,1';
-
-/** x mod 1 in [0, 1), with values within 1e-9 of an integer set to 0. */
-export const wrapTidy = (x) => {
-  const y = x - Math.floor(x);
-  return y < 1e-9 || y > 1 - 1e-9 ? 0 : y;
-};
-
-/** Cartesian length (Å) of a fractional vector d in the cell with rows A. */
-const cartLength = (A, d) => Math.hypot(
-  d[0] * A[0][0] + d[1] * A[1][0] + d[2] * A[2][0],
-  d[0] * A[0][1] + d[1] * A[1][1] + d[2] * A[2][1],
-  d[0] * A[0][2] + d[1] * A[1][2] + d[2] * A[2][2],
-);
-const cycDist = (A, u, v) => cartLength(A, [cyc(u[0] - v[0]), cyc(u[1] - v[1]), cyc(u[2] - v[2])]);
-
-/** Lattice rows of the cell with basis Q (columns, in the fractional basis of A). */
-export const cellRows = (A, Q) => [0, 1, 2].map((i) => [0, 1, 2].map((k) => Q[0][i] * A[0][k] + Q[1][i] * A[1][k] + Q[2][i] * A[2][k]));
 
 /* ── 2. origin ───────────────────────────────────────────────────────────── */
 
@@ -96,21 +76,6 @@ const NICE_DENOMINATORS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 48];
 export function niceDenominator(x) {
   for (const d of NICE_DENOMINATORS) if (Math.abs(cyc(x * d)) < 1e-6) return d;
   return null;
-}
-
-// Order n of a rotation (R^n = I, n ≤ 6) and the intrinsic (screw / glide) part of {R | t}:
-// w = (1/n)·Σ_{k<n} R^k·t, the translation of {R | t}^n shared out over its n steps.
-function intrinsicPart(R, t) {
-  let power = R;
-  let sum = t.slice();
-  let n = 1;
-  while (!isIdentity(power) && n < 6) {
-    const step = mulV(power, t);
-    sum = add(sum, step);
-    power = mul(power, R);
-    n += 1;
-  }
-  return sum.map((v) => v / n);
 }
 
 // Least-squares point f with M_k·f = l_k for every (M, l) in `rows` — a point on a symmetry
@@ -157,7 +122,7 @@ export function chooseOrigin(exact, A, Qinv) {
   const seen = new Set();
   for (const { R, t } of ops) {
     if (isIdentity(R)) continue;
-    const element = { M: sub3(I3, R), l: sub(t, intrinsicPart(R, t)) };
+    const element = { M: sub3(I3, R), l: sub(t, intrinsicRaw(R, t)) };
     candidates.push(leastSquaresPoint([element]).map((v) => -v));
     if (!seen.has(rotKey(R))) { seen.add(rotKey(R)); elements.push(element); }
   }
@@ -171,82 +136,6 @@ export function chooseOrigin(exact, A, Qinv) {
     .find(({ delta }) => onGrid(delta));
   if (!best) return { shift: [0, 0, 0], shiftA: 0, nice: false };
   return { shift: best.delta, shiftA: best.length, nice: true };
-}
-
-/* ── 3. orbit averaging ──────────────────────────────────────────────────── */
-
-/**
- * One orbit's symmetry average, in the given cell. `ops` are exact operations; `sites` the
- * orbit members [{ pos, cov, weight }] — pos the mean position (fractional, any lift), cov
- * its fractional covariance, weight its atom count; member 0 is the representative. `tol`
- * (Å) is the tolerance the group was picked at: an operation that maps the averaged
- * position within it of itself belongs to its site symmetry.
- *
- * @returns {{ x:number[], V:number[][], maxShift:number, rmsShift:number, matched:number }}
- *   x, V — the representative's averaged position (near member 0) and pooled covariance;
- *   maxShift / rmsShift — how far the members' means lie from their symmetrized positions
- *   (Å); matched — members some operation reached (the rest do not contribute).
- */
-export function averageOrbit(ops, sites, A, tol) {
-  const xr = sites[0].pos;
-  const terms = ops.map((g) => {
-    const p = add(mulV(g.R, xr), g.t);
-    let member = 0;
-    let bestLength = Infinity;
-    let bestPoint = null;
-    sites.forEach((site, s) => {
-      const d = [cyc(site.pos[0] - p[0]), cyc(site.pos[1] - p[1]), cyc(site.pos[2] - p[2])];
-      const length = cartLength(A, d);
-      if (length < bestLength) { bestLength = length; member = s; bestPoint = add(p, d); }
-    });
-    const Ri = intInverse(g.R);
-    return { member, Ri, back: mulV(Ri, sub(bestPoint, g.t)) };
-  });
-
-  let weight = 0;
-  const sum = [0, 0, 0];
-  for (const { member, back } of terms) {
-    const w = sites[member].weight;
-    weight += w;
-    for (let q = 0; q < 3; q++) sum[q] += w * back[q];
-  }
-  let x = sum.map((v) => v / weight);
-
-  let V = ZERO3();
-  let maxShift = 0;
-  let sumSq = 0;
-  for (const { member, Ri, back } of terms) {
-    const w = sites[member].weight;
-    const C = mul(mul(Ri, sites[member].cov), transpose(Ri));
-    const d = sub(back, x);
-    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) V[i][j] += w * (C[i][j] + d[i] * d[j]);
-    const shift = cartLength(A, d);
-    maxShift = Math.max(maxShift, shift);
-    sumSq += w * shift * shift;
-  }
-  V = V.map((row) => row.map((v) => v / weight));
-
-  // The stabilizer projection: exact invariance whatever the round-off.
-  const stabilizer = ops.filter((h) => cycDist(A, add(mulV(h.R, x), h.t), x) <= tol);
-  if (stabilizer.length > 1) {
-    const px = [0, 0, 0];
-    let pV = ZERO3();
-    for (const h of stabilizer) {
-      const p = add(mulV(h.R, x), h.t);
-      for (let q = 0; q < 3; q++) px[q] += p[q] + Math.round(x[q] - p[q]);
-      const C = mul(mul(h.R, V), transpose(h.R));
-      pV = pV.map((row, i) => row.map((v, j) => v + C[i][j]));
-    }
-    x = px.map((v) => v / stabilizer.length);
-    V = pV.map((row) => row.map((v) => v / stabilizer.length));
-  }
-  return {
-    x,
-    V,
-    maxShift,
-    rmsShift: Math.sqrt(sumSq / weight),
-    matched: new Set(terms.map((t) => t.member)).size,
-  };
 }
 
 /* ── 4. output ───────────────────────────────────────────────────────────── */
@@ -281,9 +170,6 @@ function orderedOperations(ops, translations) {
       .reduce((m, u) => (u[0] - m[0] || u[1] - m[1] || u[2] - m[2]) < 0 ? u : m);
     if (!reps.has(key)) reps.set(key, { R, t: best });
   }
-  const det = (R) => R[0][0] * (R[1][1] * R[2][2] - R[1][2] * R[2][1])
-    - R[0][1] * (R[1][0] * R[2][2] - R[1][2] * R[2][0])
-    + R[0][2] * (R[1][0] * R[2][1] - R[1][1] * R[2][0]);
   const sorted = [...reps.values()].sort((p, q) => (isIdentity(q.R) - isIdentity(p.R))
     || (det(q.R) - det(p.R)) || (rotKey(p.R) < rotKey(q.R) ? -1 : rotKey(p.R) > rotKey(q.R) ? 1 : 0));
   const centring = translations.map((tau) => tau.map(wrapTidy))
@@ -488,8 +374,7 @@ export function symmetryAveragedStructure(structure, tol, tolMax) {
     const Ueq = (V[0][0] * G[0][0] + V[1][1] * G[1][1] + V[2][2] * G[2][2]
       + 2 * (V[0][1] * G[0][1] + V[0][2] * G[0][2] + V[1][2] * G[1][2])) / 3;
 
-    const counts = {};
-    for (const m of members) for (const [el, c] of Object.entries(m.elementCounts)) counts[el] = (counts[el] || 0) + c;
+    const counts = totals(members.map(m => m.elementCounts));
     const elements = Object.entries(counts)
       .filter(([, c]) => c > 0)
       .sort(byAbundance)
@@ -532,6 +417,9 @@ export function symmetryAveragedStructure(structure, tol, tolMax) {
     ? Object.values(cellCounts).map((v) => Math.round(v))
     : sites.map((site) => site.multiplicity)).reduce(gcd, 0) || 1;
 
+  // Describe the CIF cell and its origin in the input axes, including the primitive step.
+  const shift = add(delta, mulV(Q, shiftOut));
+  const basisChange = sg.primitive ? mul(sg.primitive, Q) : Q;
   return {
     spaceGroup: {
       label: sg.spaceGroup,
@@ -548,12 +436,13 @@ export function symmetryAveragedStructure(structure, tol, tolMax) {
     formula: { counts: Object.fromEntries(Object.entries(cellCounts).map(([el, v]) => [el, v / Z])), Z },
     provenance: {
       ...analysis.fillings,
+      ...(sg.primitive && { primitive: sg.primitive }),
       tol,
       maxResidual: sg.maxResidual,
       nSpace: sg.nSpace,
-      Q,
-      ratio: setting.ratio,
-      originShift: add(delta, mulV(Q, shiftOut)),
+      Q: basisChange,
+      ratio: det(basisChange),
+      originShift: sg.primitive ? mulV(sg.primitive, shift) : shift,
       originShiftA: ita ? ita.totalA : origin.shiftA,
       niceOrigin: origin.nice || !!ita,
       itaOrigin: !!ita,

@@ -281,7 +281,7 @@ describe('symmetry-averaged structure', () => {
     });
 
     it('writes a group with no standard cell (a lower bound) in the .rmc6f cell', () => {
-        // Rocksalt in a 2x1x1 cell: the cubic 3-folds are not lattice rotations of that cell,
+        // Rocksalt in a 2x1x1 cell: the noise still hides some translations at 0.03 Å,
         // so the card reports a lower bound with no number; the export keeps its operations.
         const structure = asStructure(redescribe(STRUCTURES.rocksalt(), [[2, 0, 0], [0, 1, 0], [0, 0, 1]]), { sigma: 0.005 });
         const label = describeSymmetry(structure, 0.03).spaceGroup;
@@ -290,6 +290,18 @@ describe('symmetry-averaged structure', () => {
         expect(model.spaceGroup).toMatchObject({ label, symbol: null, number: null, standard: false });
         expect(model.provenance.ratio).toBe(1);
         expect(model.cell.a).toBeCloseTo(11.28, 9);
+        expectSoundModel(model, structure);
+    });
+
+    it('inversion guard keeps the lower bound and its original cell in the CIF', () => {
+        // At 0.82 Å pooling would turn mmm into -42m, losing inversion.
+        const structure = asStructure(structureFor(SPACE_GROUP_FIXTURES.find(f => f.number === 22)));
+        const label = '≥ Fmmm';
+        expect(describeSymmetry(structure, 0.82).spaceGroup).toBe(label);
+        expect(toleranceLadder(structure).at(-1).spaceGroup).toBe(label);
+        const model = symmetryAveragedStructure(structure, 0.82);
+        expect(model.spaceGroup).toMatchObject({ label, symbol: null, number: null, standard: false });
+        expect(model.provenance).toMatchObject({ ratio: 1, itaOrigin: false, originChoice: null });
         expectSoundModel(model, structure);
     });
 
@@ -395,10 +407,13 @@ describe('ITA origin', () => {
         expectSoundModel(model, structure);
     });
 
-    it('keeps the 1/48-grid origin for a group with no standard cell', () => {
+    it('moves from the grid origin to the standard cell as the translations hold', () => {
         const structure = asStructure(redescribe(STRUCTURES.rocksalt(), [[2, 0, 0], [0, 1, 0], [0, 0, 1]]), { sigma: 0.005 });
-        const model = symmetryAveragedStructure(structure, 0.03);
-        expect(model.provenance).toMatchObject({ itaOrigin: false, originChoice: null });
+        expect(symmetryAveragedStructure(structure, 0.03).provenance).toMatchObject({ itaOrigin: false, originChoice: null });
+        const model = symmetryAveragedStructure(structure, 0.04);
+        expect(model.provenance).toMatchObject({ itaOrigin: true, originChoice: null, nSpace: 192, ratio: 0.5 });
+        expect(model.cell.a).toBeCloseTo(5.64, 9);
+        expect(model.spaceGroup.number).toBe(225);
     });
 });
 

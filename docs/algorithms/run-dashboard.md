@@ -3362,16 +3362,9 @@ Above the finder's 2000-site cap the route sends no rows, only `basisOmitted: { 
 There is **no cell volume and no number density** on this page. `ModelSummary.jsx` computes only
 lengths, angles, counts and site counts; `runContext.js` mirrors the same set.
 
-The only determinant in this subsystem is `det3()` in
-[`symmetry.js`](../../web_app/frontend/src/symmetry.js), and it has exactly two call sites — neither of
-which is a volume:
-
-- `latticePointOps()` — keep only unimodular candidates, $|\det R| = 1$ (Step 7);
-- `classifyRotation()` — split proper ($\det = +1$) from improper / roto-inversion ($\det = -1$)
-  operations, which is what drives the rotation-type table of Step 10(d).
-
-The metric tensor $G$ is likewise built only for the automorphism test; $V = \sqrt{\det G}$ is never
-evaluated.
+The finder uses the shared determinant (`spaceGroupSymbol.js` → `det3i`) to test lattice
+rotations and distinguish proper from improper operations. The CIF export computes the
+volume of its output cell (Part C).
 
 Number density $\rho_0$ (Å⁻³) is computed elsewhere in the app, for a different purpose — the Auto
 StoG scaling pipeline — and never from the `.rmc6f` model. The conversion from a chemical formula and
@@ -3391,6 +3384,8 @@ Part B is pure JavaScript (no React, no I/O) in the following modules under `web
 | Module | Role |
 | --- | --- |
 | [`symmetry.js`](../../web_app/frontend/src/symmetry.js) | lattice rotations, operation search and refinement, closure walk, ladder, point group, orbits (Steps 7–14), the operation estimate |
+| [`symmetryOrbit.js`](../../web_app/frontend/src/symmetryOrbit.js) | site means and covariances shared by the primitive search and CIF |
+| [`pointGroups.js`](../../web_app/frontend/src/pointGroups.js) | point group orders, systems and subgroup test shared with the Copilot |
 | [`siteFillings.js`](../../web_app/frontend/src/siteFillings.js) | element overlap, filling tests and closed subgroup selection (Steps 8, 9, 11, 14) |
 | [`siteFillingChance.js`](../../web_app/frontend/src/siteFillingChance.js) | chance of a difference in filling: exact for few atoms, else χ² (Step 11) |
 | [`gamma.js`](../../web_app/frontend/src/gamma.js) | regularised incomplete gamma function shared with the orientation engine |
@@ -3685,13 +3680,10 @@ subgroup that was left with its own number (rutile on a 60° cell: `Cmmm` No. 65
 on a sheared cell: `P-1` No. 2). Scanning the reduced basis and carrying the matrices back finds
 every lattice rotation of the given cell, whatever its shape.
 
-**What it still excludes.** Any symmetry of the structure that does not map the **declared cell's
-lattice** $\mathbb Z^3$ onto itself: the finder works in the declared cell, and $A$ is divided by $N$
-before the search. When the declared cell is a supercell of the crystal's own translation lattice
-$\mathbb Z^3+T$ (Step 10c) — a perovskite on a $2\times2\times1$ or $\sqrt2\times\sqrt2\times2$ cell,
-rocksalt on a $1\times1\times2$ cell — rotations of $\mathbb Z^3+T$ that do not preserve $\mathbb Z^3$
-(the cubic 3-folds there) are never tested. The naming step detects this and reports the result
-as a lower bound (`≥ <symbol>`, Step 10f).
+**Which rotations can be missed?** The first search tests rotations that preserve the given
+lattice. A cubic threefold can take the long edge of a doubled cell to a short axis without
+taking the short edge back to a lattice vector. Step 10f flags this lower bound. Step 12
+then tests the crystal's own cell where the translations allow it.
 
 **Output**: an array of integer $3\times3$ matrices (row-major), typically 2–48 entries.
 
@@ -3965,7 +3957,7 @@ Every other group is named in a **standard setting**, which the RMC cell need no
    pre-2002 `e`-glide spellings, `spaceGroupTable.js`) **of the detected crystal class**
    (`pointGroupOfSymbol()`) and starts with the cell's centering letter. The number is looked up
    only for an accepted symbol; `Cmca`-style spellings are shown in the current form.
-4. **Lower bound** (`allLatticeOpsTested()`, `latticeFullyTested()`). The finder only tries
+4. **Lower bound** (`allLatticeOpsTested()`, `latticeFullyTested()`). The first search tries
    rotations that map the **given** cell's lattice $\mathbb Z^3$ onto itself (Step 7). When the
    given cell is a supercell of the crystal's own translation lattice $\mathbb Z^3+T$, rotations of
    that lattice which do not preserve $\mathbb Z^3$ were never tested — a perovskite in a
@@ -3974,7 +3966,7 @@ Every other group is named in a **standard setting**, which the RMC cell need no
    successive minima, which in three dimensions always form a basis), lists that lattice's
    rotations with the Step 7 scan at a strain of the group's worst residual (at least
    $10^{-3}$ Å), and requires every one, carried to the given cell ($PRP^{-1}$), to be an integer
-   matrix. If one is not, the result is only a lower bound and is shown as `≥ P4/mmm`
+   matrix. If one is not, the first search returns a lower bound such as `≥ P4/mmm`
    (`lowerBoundLabel()`), with no number and no Wyckoff letters — whatever the branch: a named
    symbol, `P1`/`P-1`, or a crystal class (`≥ 4/mmm class`). Before 0.6.0 only the naming cell's own
    rotations were checked, so rocksalt in a $1\times1\times2$ cell read `I4/mmm` No. 139.
@@ -3996,7 +3988,7 @@ axis, the axial part $\tfrac1n\sum_k R^k\mathbf g$ of every lattice vector $\mat
 lattice vector; `symmetryHiddenCentring.test.js`).
 
 **Code**: `symmetry.js` → `classifyOperations()`, `classifyRotation()`, `pointGroupOf()`,
-`spaceGroupHM()`, `classLabel()`, `lowerBoundLabel()`, `POINT_GROUP_ORDER`; `spaceGroupSymbol.js` →
+`spaceGroupHM()`, `classLabel()`, `lowerBoundLabel()`; `pointGroups.js` → `pointGroupOrder()`; `spaceGroupSymbol.js` →
 `intrinsicTranslation()`, `classifyElement()`, `cosetElements()`, `centeringOfOps()`, `bravaisCentering()`,
 `applySetting()`, `derivedBases()`, `elementsFitSetting()`, `hmSymbolCandidates()`,
 `hmSymbolInStandardSetting()`, `reduceBasis()`, `shortLatticeVectors()`, `primitiveBasis()`,
@@ -4188,7 +4180,7 @@ about it (2 files in the mixed cells).
 
 $$n_\mathrm{space} \;=\; |P|\times \max(n_\mathrm{trans},1),$$
 
-which any closed set satisfies ($|P|$ = tabulated order of the point group, `POINT_GROUP_ORDER`;
+which any closed set satisfies ($|P|$ = tabulated order of the point group, `pointGroupOrder()`;
 $n_\mathrm{trans}$ = distinct pure translations, keyed on a $10^{-3}$ grid **after folding mod 1**, so
 0.9997 and 0 count once). `classifyOperations(ops, A)` names a set only if it passes this; closure
 is tested before, on the rung. A set that fails is labelled `not a group` with no number. A rung
@@ -4206,7 +4198,7 @@ a pass at that τ, and in two sweeps of noisy fixture groups at physical density
 
 #### Step 12. The reported space group at the selected tolerance
 
-`spaceGroupAtTolerance(A, basis, τ, passTol, N)` produces the headline of the Detected SG card:
+`analyseSymmetry` calls `spaceGroupAtTolerance(A, basis, τ, passTol, N)` for each cell it tests.
 
 1. Run one detection pass (Steps 7–9) at $\tau' = \max(\text{passTol}, \tau, 10^{-3})$ Å — its
    lattice strain bound, pairing radius $2\tau'$ and near-duplicate radius $\tau'$.
@@ -4222,16 +4214,33 @@ a pass at that τ, and in two sweeps of noisy fixture groups at physical density
    rest, 3σ divided by the $n(n-1)/2$ pairs of sites of that name and by $g$). An element goes before empty
    places that differ equally. If no kind differs that much by itself, it is left out, and the
    sentence names no numbers.
-3. Classify it (Step 10).
+3. Classify it (Step 10). Only a lower bound (`≥`) starts a second search.
+
+**The crystal's own cell.** After any *Cell repeats* or one-kind selection, `primitiveCell`
+takes the group's pure translations, including the identity. They must close exactly
+(`exactGroup`). Each must permute compatible original sites within the largest translation
+residual plus $10^{-9}$ Å. Each site must have a distinct image for each translation, and
+each orbit must have that many members and pass the same shared 3σ filling test (Step 11).
+
+For $m$ translations, `primitiveBasis` gives columns $P$ in the given cell. There are now
+$mN$ cells with rows $P^T A$. Within each orbit, `averageOrbit` (Step C3) must reach every
+member. It weights means and covariances by atom count, including the spread between
+means. The new site has mean $P^{-1}x$, covariance $P^{-1}VP^{-T}$, summed element counts
+and rms displacement $\sqrt{\mathrm{tr}(A^T V A)}$. The finder runs on these sites at the same
+limit. It admits no further pure translation. Otherwise averaging could hide an error on
+the original sites, such as a diagonal that misses by 0.14 Å when the two axial translations
+miss by 0.10 and 0.04 Å.
+
+The card keeps the bound unless the new group has a number and its point group contains
+the old one (`extendsBound`). This checks point group types, without proving inclusion of
+the full space groups. On success, residuals, orbits and fractions use the pooled sites.
 
 The headline, its CIF and the comparison lines all count a group as reached exactly at its
 starting tolerance (with 1e-9 Å of slack), but the group can still be missing if *Max. tolerance*
 is set exactly at that start.
 
-`maxResidual` is the **worst residual of the operations returned** (0 only when that group is the
-identity alone, whose residual is exactly 0) — shown in the card's tooltip as `fits to <maxResidual>
-Å`. `nSpace` is the number of operations of that group ("Operations"). On an empty basis, or when no
-operation survives — not even the identity: a lattice with a non-finite entry, or a singular one,
+The tooltip gives the largest operation residual (`maxResidual`) in the cell searched.
+On an empty basis, or when no operation survives — not even the identity: a lattice with a non-finite entry, or a singular one,
 rejects every candidate in Step 7 — the result is `undetermined` (`UNDETERMINED`: no number, point
 group `—`, 0 operations, `maxResidual` `NaN`), `describeSymmetry` returns no orbits, and the ladder
 is empty. Before 0.6.0 it was `P1` / No. 1 — a space-group number for a structure never analysed.
@@ -4257,18 +4266,18 @@ their name; for any other group only the written coordinates are the mirror imag
 
 #### Step 13. The tolerance ladder
 
-`symmetryLadder(A, basis, tolMax, latticeTol, N)` builds the coloured brick strip from **one** detection
-pass at the loosest tolerance (`tolMax`; the app passes the card's *Max. tolerance*, **1.0 Å** unless set):
+`symmetryLadder(A, basis, tolMax, latticeTol, N)` builds the coloured brick strip from a detection
+pass in each cell at the loosest tolerance (`tolMax`; the app passes the card's *Max. tolerance*, **1.0 Å** unless set):
 
 1. Walk every distinct residual threshold $r_i$ with the same filling test (Step 11). The group at $r_i$ holds over
    $[r_i, r_{i+1})$; the last one extends to `tolMax`.
-2. Classify each distinct group once.
-3. Consecutive thresholds with the same symbol are **merged**; the merged brick keeps its first
+2. Classify each distinct group once. Within each lower bound, clip the primitive ladder to that
+   interval and apply Step 12's point group test at each step. A successful step carries `primitive: true`.
+3. Within a single search, consecutive thresholds with the same symbol are **merged**; the merged brick keeps its first
    `from` and takes the latest `to` and `nSpace`.
 
 The first threshold is always 0 — the identity maps every site onto itself with residual exactly 0
-— so the first brick starts at 0 without being forced there. Operation counts are non-decreasing
-left → right (Step 11). Each brick carries `{ from, to, spaceGroup, spaceGroupNumber, pointGroup, nSpace }`.
+— so the first brick starts at 0 without being forced there. Operation counts can fall when the cell changes. Each brick carries `{ from, to, spaceGroup, spaceGroupNumber, pointGroup, nSpace }`.
 
 **One-pass caveat.** The ladder's translation dedup radius (Step 8) is `tolMax` for every rung
 (the card's headline shares it, Step 12): distinct translations of one rotation closer than `tolMax` are
@@ -4283,8 +4292,8 @@ one operation at every tolerance.
 
 - For every operation of the reported group and every site $i$: map $\mathbf x_i \to \mathbf y$, find the
   **nearest compatible site** (Step 8) $j$ with $d(\mathbf y,\mathbf x_j) < \tau$, and `union(i, j)`.
-- Group members by root. The orbit's `size` is its multiplicity **in the given cell**; the
-  representative is its **first member in basis order** (i.e. lowest reference number).
+- Group members by root. The orbit's `size` is its multiplicity **in the cell searched**; the
+  representative is its **first member in basis order**.
 - The **site symmetry** is the stabiliser of the representative: the distinct rotation parts $R$ of
   operations with $d(R\mathbf x_\mathrm{rep}+\mathbf t,\ \mathbf x_\mathrm{rep}) < \tau$, fed through the same
   `pointGroupOf()`. It is derived from the operations, not looked up.
@@ -4339,7 +4348,7 @@ Both give fillings with four decimals.
 
 The Wyckoff labels flow into the AI-assistant context
 (`runContext.js` → `symmetryContext()` → `symmetry.sites`, ranked by mean displacement, capped at 12
-sites), where `multiplicity` is the orbit's size in the given cell and `wyckoff` is the
+sites), where `multiplicity` is the orbit's size in the cell searched and `wyckoff` is the
 naming-cell pair `` `${orbit.wyckoffMultiplicity ?? orbit.size}${orbit.wyckoff}` `` — the rule of
 `orbitLabel()`, read from a field of the `symmetry` prop so the `llm/` import boundary holds.
 Before 0.6.0 the context used the given-cell orbit size, so wherever the naming cell is not the given
@@ -4364,12 +4373,16 @@ its primitive cell (`4a`/`4b`). Pinned by `llm/__tests__/runContextWyckoff.test.
   where the smaller share has two significant digits, and get more decimals until the two
   numbers read differently. The card lists up to three mixed or partly empty orbits and counts
   the remainder. Orbits that read the same are one entry. A site of nothing but `Va` is not listed. The help explains the 3σ rule.
-- **Operations**: `symmetry.nSpace`.
+- **Operations** uses the given cell for the first search. A successful primitive search counts
+  each rotation once per centring translation in the standard cell, giving 48, 96 and 192 for
+  cubic P, I and F with point group m-3m. Shading uses that same count. It can get lighter
+  when the cell changes, for example from 144 to 48 operations in a shifted 3 × 3 × 2 cell.
 - **Space group vs. tolerance**: the ladder bricks. Brick **fill** is
-  `color-mix(in srgb, var(--accent) P%, var(--panel-raised))` with
+  `color-mix(in srgb, var(--accent) P%, var(--panel-raised))`, switching to `--accent-strong` above $\lambda=0.5$, with
 
   $$\lambda = \begin{cases} \dfrac{\ln n_\mathrm{space}}{\ln n_\mathrm{space}^{\max}} & n_\mathrm{space}^{\max} > 1\\[6pt] 0 & \mathrm{otherwise}\end{cases}
-  \qquad P = \operatorname{round}\!\left(12 + 74\,\lambda\right)$$
+  \qquad P = \begin{cases}\operatorname{round}(12 + 74\lambda)&\lambda\le0.5\\
+  \operatorname{round}(74 + 24\lambda)&\lambda>0.5\end{cases}$$
 
   where $n_\mathrm{space}^{\max}$ is the largest operation count over all bricks. The guard matters: a
   degenerate ladder with $n_\mathrm{space}^{\max} \le 1$ short-circuits to $\lambda = 0$, hence
@@ -4454,7 +4467,7 @@ comes from the picked tolerance (Step 12). Few atoms can give an uncertain mean.
 #### Where and how often this runs
 
 `ModelSummary.jsx` folds its structure where the cell repeats are set (`foldStructure`, Step 6b; else the structure itself) and computes `describeSymmetry(structure, symTol, tolMax)` and `toleranceLadder(structure, tolMax)`
-in two `useMemo`s — that is **two full detection passes** per structure (the ladder one re-runs only
+in two `useMemo`s, each with its own search and any primitive retries (the ladder one re-runs only
 when the structure or the limit changes; the headline one re-runs on every tolerance change). The open comparison
 adds those two passes per kind. The Copilot runs its own passes on the Dashboard's model
 once opened (`useCopilotRun`).
@@ -4534,12 +4547,12 @@ runs on the main thread on demand (≈ 35 ms on the demo run beyond the finder's
 Python counterpart.
 
 **Tolerance.** The brick's lower edge, $\tau_\mathrm{CIF} = \texttt{from} + 10^{-6}$ Å
-(`brickTolerance()`), not the midpoint the click selects. It is the tightest tolerance at which the
+(`brickTolerance()`). On a primitive step the increment is capped at half the step width. It is the tightest tolerance at which the
 group holds, so the orbits and site symmetries (`siteOrbits`, Step 14) contain exactly what the
 group needs. A looser value would also merge sites that are merely close, such as the two halves of
 a split site. The $10^{-6}$ is there because Step 14's tests are strict ($<\tau$).
 `analyseSymmetry(structure, τ_CIF)` (`symmetryModel.js`) returns the group's operations $\{R_g|\mathbf t_g\}$
-in the `.rmc6f` cell $A$, the orbits, the Wyckoff letters and the `setting` it was named in (Steps 10–14).
+in the search cell $A$, the orbits, the Wyckoff letters and the `setting` it was named in (Steps 10–14).
 
 #### Step C1. Exact operations (`exactGroup`)
 
@@ -4639,7 +4652,7 @@ form one of its images fits to $10^{-6}$. Two positions never share a point, so 
 With no standard cell, or no match, the grid origin of Step C2 stays and the header says the listed
 operations are authoritative.
 
-#### Step C3. Orbit average (`averageOrbit`)
+#### Step C3. Orbit average (`symmetryOrbit.js` → `averageOrbit`)
 
 For each orbit (Step 14) with members $s$ (mean $\mathbf y_s + \boldsymbol\delta$, fractional covariance
 $V_s$, $n_s$ copies), the representative is member 0. Every exact operation $g$ (pure translations
@@ -4662,6 +4675,12 @@ through $A$); a member no operation reaches (`unmatched`, rare, but seen below t
 default 0.2 Å too) does not enter the average, and the file's header says so.
 
 #### Step C4. Output cell, metric, $U_{ij}$, occupancy
+
+When Step 12 replaces a lower bound, the CIF gives the same numbered group as the card.
+Its cell edges and fractional atom positions can differ from those in a file written before
+this change. The header records the primitive basis after any manual division, then gives
+the combined basis change $PQ$ and origin shift in the input axes.
+The reported moves start at the pooled means.
 
 The standard cell is the `setting` the symbol was named in (Step 10f), with columns $Q$ in $A$'s
 fractions. Without one (a crystal class, a `≥` lower bound) the output cell is the `.rmc6f` cell
@@ -4796,7 +4815,7 @@ Problems row, including the refusal of a file that would lose atoms.
 | `ERROR` | `siteFillingChance.js` | `1e-6` | — | a summed chance this far outside 0 to 1 gives way to the $\chi^2$ tail (Step 11) |
 | `EXPECTED`, `DILUTE` | `siteFillingChance.js` | `5`, `0.1` | atoms per site; share of the copies | with three or more kinds, a kind is summed exactly only below both |
 | `ELIMINATION_MAX_OPS` | `symmetry.js` | `256` | operations | the quadratic elimination of Step 11 runs only up to this many candidate operations |
-| $\tau_\mathrm{CIF}$ | `symmetryCif.js` `brickTolerance()` | brick `from` $+10^{-6}$ | Å | tolerance of a brick's CIF: orbits, site symmetries and the stabilizer projection (Part C) |
+| $\tau_\mathrm{CIF}$ | `symmetryCif.js` `brickTolerance()` | brick `from` $+10^{-6}$ | Å | capped at half the width on primitive steps, used for orbits, site symmetries and the stabilizer projection (Part C) |
 | closure defect limit | `symmetry.js` `exactGroup()` | `0.25` | cell fractions | a detected set whose products miss by this much is no rung and is not exported |
 | atom-count match | `averageStructure.js` `atomCountErrors()` | exact occupancy `1e-6`; printed: half the last digit (plus a share's own adjustment), at most `0.005` | relative | file against box, per orbit and element; a larger difference refuses the export |
 | translation grid | `averageStructure.js` `niceDenominator()` | divisors of 48, within `1e-6` | cell fractions | the denominators the CIF's operations are put on by the origin shift (Step C2) |
@@ -4810,19 +4829,15 @@ Problems row, including the refusal of a file that would lose atoms.
 - **This is not spglib, and not FINDSYM.** It is a bounded approximation written for interactive use
   in a browser, with **no external space-group database** (no spglib tables, no WASM); it rests on
   the in-repo tables listed at the top of Part B (`SPACE_GROUPS`, `POINT_GROUP_SYSTEM`,
-  `SYSTEM_DIRECTIONS`, `BRAVAIS`, `STANDARD_CENTERING`, `POINT_GROUP_ORDER`, the Wyckoff table). Use it
+  `SYSTEM_DIRECTIONS`, `BRAVAIS`, `STANDARD_CENTERING`, `pointGroupOrder()`, the Wyckoff table). Use it
   to see *how* symmetry changes with tolerance on a disordered configuration, not to produce a
   published space-group assignment.
 - **A group that cannot be named is shown as its crystal class.** The symbol is built positionally
   and accepted only when it is a tabulated symbol of the detected class and centering (Step 10f);
   otherwise the card shows e.g. `4/mmm class` with no number and no Wyckoff letters.
-- **Supercells of the true cell give a lower bound.** Rotations are found on any basis of the given
-  cell's lattice (Step 7, in a reduced basis), but only those that map that lattice onto itself. A
-  symmetry of the crystal's own translation lattice that does not — the cubic 3-folds of a
-  structure modelled in a $\sqrt2\times\sqrt2\times2$, $2\times2\times1$ or $1\times1\times2$ cell — is never
-  tested, and the result is marked `≥ <symbol>` with no number (Step 10f). The cell handed to the
-  finder is the `.rmc6f` box divided by its declared supercell, so this happens only when that
-  declared cell is itself a supercell.
+- A group already complete in the given cell is never searched again in a smaller cell.
+- More than 384 candidate operations after the pairing rules still give “not analysed”.
+- When the parent uses the smaller cell, the Copilot no longer reports individual shifts of the larger cell's sites.
 - **Lattice strain is measured on the atom scale.** A point operation is admitted when the Cartesian
   displacement it implies for the cell edges, $\varrho_L$ (Step 7), is within $\tau$, and that
   strain is a floor on the operation's residual. A strained cell therefore reads as the lower
@@ -4851,8 +4866,8 @@ Problems row, including the refusal of a file that would lose atoms.
   cheaper pass at $\tau$ and can differ from the ladder at a brick midpoint.
 - **A merged brick shows its loosest rung's operation count.** Merging keeps `from` and takes the
   latest `to` and `nSpace` (Step 13).
-- **The CIF uses a tolerance $10^{-6}$ Å above the brick's lower edge.** If the brick is
-  narrower than that, the file can contain the next group's structure under the selected group's name.
+- **The CIF uses a tolerance $10^{-6}$ Å above the brick's lower edge.** On a primitive step the increment stops at the midpoint. If an ordinary step is
+  narrower than the increment, the file can contain the next group's structure under the selected group's name.
 - **Wyckoff letters assume the table's origin.** Letters are read in the standard cell the group is
   named in, for all 230 groups, but no origin shift is searched: a tie between positions of equal
   multiplicity and site symmetry is broken only if the structure's origin is the table's (or an

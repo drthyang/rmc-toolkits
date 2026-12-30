@@ -31,7 +31,8 @@
 //
 // Fractional coords are COLUMN vectors, matching symmetry.js: x' = R·x + t.
 
-/* ── small integer/matrix helpers (kept local so this module has no imports) ─── */
+import { POINT_GROUP_SYSTEM } from './pointGroups.js';
+export { POINT_GROUP_SYSTEM };
 
 const IDENTITY = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 
@@ -41,14 +42,14 @@ export function det3i(m) {
     + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
 }
 
-function matMul(A, B) {
+export function matMul(A, B) {
   const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++)
     M[i][j] = A[i][0] * B[0][j] + A[i][1] * B[1][j] + A[i][2] * B[2][j];
   return M;
 }
 
-function matVec(R, v) {
+export function matVec(R, v) {
   return [
     R[0][0] * v[0] + R[0][1] * v[1] + R[0][2] * v[2],
     R[1][0] * v[0] + R[1][1] * v[1] + R[1][2] * v[2],
@@ -84,7 +85,7 @@ export function intrinsicTranslation(R, t) {
 // the plane (reflection). Reducing each component mod 1 separately is not a lattice
 // translation along the axis when the axis has components of both signs, so projections
 // onto the axis are taken from this.
-function intrinsicRaw(R, t) {
+export function intrinsicRaw(R, t) {
   const n = rotationOrder(R);
   if (!n) return [0, 0, 0];
   const sum = [0, 0, 0];
@@ -274,18 +275,6 @@ const SYSTEM_DIRECTIONS = {
     [[1, 1, 1], [1, -1, -1], [1, -1, 1], [1, 1, -1]],
     [[1, 1, 0], [1, -1, 0], [0, 1, 1], [0, 1, -1], [1, 0, 1], [1, 0, -1]],
   ],
-};
-
-export const POINT_GROUP_SYSTEM = {
-  '1': 'triclinic', '-1': 'triclinic',
-  '2': 'monoclinic', 'm': 'monoclinic', '2/m': 'monoclinic',
-  '222': 'orthorhombic', 'mm2': 'orthorhombic', 'mmm': 'orthorhombic',
-  '4': 'tetragonal', '-4': 'tetragonal', '4/m': 'tetragonal', '422': 'tetragonal',
-  '4mm': 'tetragonal', '-42m': 'tetragonal', '4/mmm': 'tetragonal',
-  '3': 'trigonal', '-3': 'trigonal', '32': 'trigonal', '3m': 'trigonal', '-3m': 'trigonal',
-  '6': 'hexagonal', '-6': 'hexagonal', '6/m': 'hexagonal', '622': 'hexagonal',
-  '6mm': 'hexagonal', '-6m2': 'hexagonal', '6/mmm': 'hexagonal',
-  '23': 'cubic', 'm-3': 'cubic', '432': 'cubic', '-43m': 'cubic', 'm-3m': 'cubic',
 };
 
 const PLANE_PRIORITY = ['m', 'e', 'a', 'b', 'c', 'n', 'd'];
@@ -581,14 +570,9 @@ const PERMUTATIONS = [
   [[0, 0, 1], [0, -1, 0], [1, 0, 0]],
 ];
 
-/** Determinant and inverse of a real 3×3 matrix. */
-function det3f(m) {
-  return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
-    - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
-    + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
-}
-function inv3f(m) {
-  const d = det3f(m);
+/** Inverse of a real 3×3 matrix. */
+export function inv3f(m) {
+  const d = det3i(m);
   const c = (i, j) => {
     const r0 = i === 0 ? 1 : 0, r1 = i === 2 ? 1 : 2, s0 = j === 0 ? 1 : 0, s1 = j === 2 ? 1 : 2;
     return ((i + j) % 2 ? -1 : 1) * (m[r0][s0] * m[r1][s1] - m[r0][s1] * m[r1][s0]);
@@ -769,7 +753,7 @@ const STANDARD_CENTERING = {
  * @returns {{ ops, translations, letter, Q, Qinv, ratio }|null}  ratio = new/old volume
  */
 export function applySetting(ops, translations, Q) {
-  const d = det3f(Q);
+  const d = det3i(Q);
   if (!(d > 1e-9)) return null;
   for (let c = 0; c < 3; c++) {
     const v = [Q[0][c], Q[1][c], Q[2][c]];
@@ -845,7 +829,7 @@ function derivedBases(ops, translations, pointGroup, A) {
     && Math.abs(u[0] * v[1] - u[1] * v[0]) < 1e-9;
   const columns = (a, b, c) => [[a[0], b[0], c[0]], [a[1], b[1], c[1]], [a[2], b[2], c[2]]];
   const neg = (v) => v.map((x) => -x);
-  const rightHanded = (a, b, c) => (det3f(columns(a, b, c)) > 0 ? columns(a, b, c) : columns(a, b, neg(c)));
+  const rightHanded = (a, b, c) => (det3i(columns(a, b, c)) > 0 ? columns(a, b, c) : columns(a, b, neg(c)));
   // Distinct axis lines of the operations matching `pick`, each as its shortest lattice
   // vector (R·v = sign·v: +1 along a rotation axis, −1 along a rotoinversion axis or a
   // mirror normal).
@@ -873,7 +857,7 @@ function derivedBases(ops, translations, pointGroup, A) {
       if (a && c) {
         for (const a0 of [a, matVec(R4, a).map((x, i) => x + a[i])]) {
           const b0 = matVec(R4, a0);
-          out.push(det3f(columns(a0, b0, c)) > 0 ? columns(a0, b0, c) : columns(a0, neg(b0), c));
+          out.push(det3i(columns(a0, b0, c)) > 0 ? columns(a0, b0, c) : columns(a0, neg(b0), c));
         }
       }
     }
@@ -887,7 +871,7 @@ function derivedBases(ops, translations, pointGroup, A) {
         for (const a0 of [a, neg(a)]) {
           const b1 = matVec(R3, a0);
           const b2 = matVec(R3, b1);
-          out.push(det3f(columns(a0, b1, c)) > 0 ? columns(a0, b1, c) : columns(a0, b2, c));
+          out.push(det3i(columns(a0, b1, c)) > 0 ? columns(a0, b1, c) : columns(a0, b2, c));
         }
       }
     }
@@ -922,7 +906,7 @@ function derivedBases(ops, translations, pointGroup, A) {
             const c = [0, 1, 2].map((i) => p2 * v1[i] + q2 * v2[i]);
             const ac = cart(a), cc = cart(c);
             cells.push({
-              Q: det3f(columns(a, b, c)) > 0 ? columns(a, b, c) : columns(a, neg(b), c),
+              Q: det3i(columns(a, b, c)) > 0 ? columns(a, b, c) : columns(a, neg(b), c),
               size: dot(ac, ac) + dot(cc, cc),
               acute: dot(ac, cc) > 1e-9 ? 1 : 0,
             });
@@ -1037,7 +1021,7 @@ export function hmSymbolInStandardSetting(ops, centering, pointGroup, classOf, {
  * shortest one not parallel to it and the shortest one not coplanar with both always form
  * a basis. Null if they do not have the primitive volume 1/|T| (never expected).
  */
-function primitiveBasis(translations, A) {
+export function primitiveBasis(translations, A) {
   const vectors = shortLatticeVectors(translations, A);
   const cross = (u, v) => [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
   const v1 = vectors[0]?.v;

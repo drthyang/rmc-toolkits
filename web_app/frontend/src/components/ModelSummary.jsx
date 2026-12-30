@@ -304,8 +304,8 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
                             </p>
                             <p>
                                 It runs entirely in your browser — no fitting or external service.
-                                Loosening the tolerance admits more operations, so higher symmetry
-                                appears; the ladder shows which space group holds over each tolerance range, up to the
+                                Loosening the tolerance can reveal higher symmetry. The ladder shows which
+                                space group holds over each tolerance range, up to the
                                 maximum tolerance you set. Towards the distance between neighbouring
                                 atoms, different sites can be taken for one another.
                             </p>
@@ -366,7 +366,7 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
                                 title: symmetry.skipped
                                     ? symmetry.reason
                                     : `Point group ${symmetry.pointGroup}${Number.isFinite(symmetry.maxResidual)
-                                        ? ` · fits to ${symmetry.maxResidual.toFixed(3)} Å`
+                                        ? ` · ${symmetry.primitive ? 'pooled sites fit' : 'fits'} to ${symmetry.maxResidual.toFixed(3)} Å`
                                         : ''}`
                             }}
                         >
@@ -377,7 +377,7 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
                         </Stat>
                         <Stat label="Operations">
                             {symmetry.nSpace}
-                            <span className="ui-stat__sub">symmetry ops</span>
+                            <span className="ui-stat__sub">{symmetry.primitive ? 'per standard cell' : 'symmetry ops'}</span>
                         </Stat>
                         {(ladder.length > 0 || foldedCell) && (
                             <Stat
@@ -400,7 +400,7 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
                                                 className={`sym-brick${active ? ' is-active' : ''}`}
                                                 aria-pressed={active}
                                                 style={{ '--brick-w': brickWidth(i), ...brickStyle(b.nSpace, maxOps) }}
-                                                title={`${b.spaceGroup}${b.spaceGroupNumber ? ` (No. ${b.spaceGroupNumber})` : ''} · holds ${b.from.toFixed(2)}–${b.to.toFixed(2)} Å · ${b.nSpace} ops — click to select`}
+                                                title={`${b.spaceGroup}${b.spaceGroupNumber ? ` (No. ${b.spaceGroupNumber})` : ''} · holds ${b.from.toFixed(2)}–${b.to.toFixed(2)} Å · ${b.nSpace} ops${b.primitive ? ' per standard cell' : ''} — click to select`}
                                                 onClick={() => setSymTol((b.from + b.to) / 2)}
                                             >
                                                 <span className="sym-brick-label">{b.spaceGroup}</span>
@@ -408,7 +408,9 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
                                         );
                                     })}
                                 </div>}
-                                {[foldedCell, ...fillingNotes(symmetry), ...foldNotes(folded.fold)]
+                                {[foldedCell,
+                                    ladder.some(b => b.primitive) && 'Where translations join sites, operations are counted in the standard cell. Shading can change with the cell.',
+                                    ...fillingNotes(symmetry), ...foldNotes(folded.fold)]
                                     .filter(Boolean).map(note => <CardNote key={note}>{note}</CardNote>)}
                             </Stat>
                         )}
