@@ -4,7 +4,7 @@
 import React, { useContext, useMemo, useState } from 'react';
 import { foldNotes, foldStructure, FOLD_RANGE, isFolded, NO_FOLD, onlyKind, sharedKinds } from '../cellFold';
 import { conventionalCell, describeSymmetry, LADDER_TOL_MAX, LADDER_TOL_RANGE, toleranceLadder } from '../symmetryModel';
-import { fillingNotes, fillingHelp, positionsNote } from '../siteFillingText';
+import { fillingNotes, fillingHelp, LADDER_EDGE_DECIMALS, positionsNote } from '../siteFillingText';
 import { brickCif } from '../symmetryCif';
 import { downloadBlob } from '../figureExport';
 import { moveRatios } from '../moveStats';
@@ -393,15 +393,19 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
                                 {ladder.length > 0 && <div className="sym-ladder" role="group" aria-label="Space group vs. tolerance — click to select">
                                     {ladder.map((b, i) => {
                                         const active = b === selectedBrick;
+                                        const digits = b.pooledFit || b.to - b.from < 0.01 ? LADDER_EDGE_DECIMALS : 2;
+                                        const fit = b.pooledFit ? ` · separate pooled fit ${b.pooledFit}` : '';
+                                        const midpoint = (b.from + b.to) / 2;
                                         return (
                                             <button
                                                 key={i}
                                                 type="button"
                                                 className={`sym-brick${active ? ' is-active' : ''}`}
                                                 aria-pressed={active}
+                                                aria-label={fit ? b.spaceGroup + fit : undefined}
                                                 style={{ '--brick-w': brickWidth(i), ...brickStyle(b.nSpace, maxOps) }}
-                                                title={`${b.spaceGroup}${b.spaceGroupNumber ? ` (No. ${b.spaceGroupNumber})` : ''} · holds ${b.from.toFixed(2)}–${b.to.toFixed(2)} Å · ${b.nSpace} ops${b.primitive ? ' per standard cell' : ''} — click to select`}
-                                                onClick={() => setSymTol((b.from + b.to) / 2)}
+                                                title={`${b.spaceGroup}${b.spaceGroupNumber ? ` (No. ${b.spaceGroupNumber})` : ''} · holds ${b.from.toFixed(digits)}–${b.to.toFixed(digits)} Å · ${b.nSpace} ops${b.primitive ? ' per standard cell' : ''}${fit} — click to select`}
+                                                onClick={() => setSymTol(midpoint + 1e-9 < b.to ? midpoint : b.from)}
                                             >
                                                 <span className="sym-brick-label">{b.spaceGroup}</span>
                                             </button>

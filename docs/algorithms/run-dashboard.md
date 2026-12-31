@@ -4217,7 +4217,7 @@ a pass at that τ, and in two sweeps of noisy fixture groups at physical density
 
 #### Step 12. The reported space group at the selected tolerance
 
-`analyseSymmetry` calls `spaceGroupAtTolerance(A, basis, τ, passTol, N)` for each cell it tests.
+`analyseSymmetry` calls `spaceGroupAtTolerance(A, basis, τ, passTol, N)` for the input cell. A retry uses the same walk on the pooled sites.
 
 1. Run one detection pass (Steps 7–9) at $\tau' = \max(\text{passTol}, \tau, 10^{-3})$ Å — its
    lattice strain bound, pairing radius $2\tau'$ and near-duplicate radius $\tau'$.
@@ -4250,13 +4250,22 @@ limit. It admits no further pure translation. Otherwise averaging could hide an 
 the original sites, such as a diagonal that misses by 0.14 Å when the two axial translations
 miss by 0.10 and 0.04 Å.
 
-The card keeps the bound unless the new group has a number and its point group contains
-the old one (`extendsBound`). This checks point group types, without proving inclusion of
-the full space groups. On success, residuals, orbits and fractions use the pooled sites.
+The headline and ladder both use `primitiveRetries`. For each input bound, they keep the
+latest numbered group on this primitive walk whose point group contains the input point
+group (`extendsBound`). A later unnamed or incompatible result cannot displace a compatible
+fit already verified on those sites. Each new input bound requires its own check. This tests
+point group types only. It does not prove inclusion of full space groups.
 
-The headline, its CIF and the comparison lines all count a group as reached exactly at its
-starting tolerance (with 1e-9 Å of slack), but the group can still be missing if *Max. tolerance*
-is set exactly at that start.
+If no step qualifies, the input bound stands. When the two point groups are incomparable,
+`pooledFit` records the separate numbered fit on the pooled positions. For example, the
+noisy doubled perovskite in `symmetryRetries.test.js` (seed 20) still fits R3 on the pooled
+sites at 0.069 Å, while the input cell gives ≥ Pm. Neither a loss of threefold symmetry
+nor a common group containing both operations follows. The CIF then uses the input
+operations and mentions the pooled fit in a comment.
+
+The walk's $10^{-9}$ Å allowance applies at the pass limit too, including the budget estimate,
+strain, seed pairing and final residual. Translation deduplication still uses the exact pass
+radius. The headline, CIF and comparison lines include a step at its starting tolerance.
 
 The tooltip gives the largest operation residual (`maxResidual`) in the cell searched.
 On an empty basis, or when no operation survives — not even the identity: a lattice with a non-finite entry, or a singular one,
@@ -4291,9 +4300,16 @@ pass in each cell at the loosest tolerance (`tolMax`; the app passes the card's 
 1. Walk every distinct residual threshold $r_i$ with the same filling test (Step 11). The group at $r_i$ holds over
    $[r_i, r_{i+1})$; the last one extends to `tolMax`.
 2. Classify each distinct group once. Within each lower bound, clip the primitive ladder to that
-   interval and apply Step 12's point group test at each step. A successful step carries `primitive: true`.
-3. Within a single search, consecutive thresholds with the same symbol are **merged**; the merged brick keeps its first
-   `from` and takes the latest `to` and `nSpace`.
+   interval and apply Step 12's point group test at each step. A rung can group residuals
+   within $10^{-9}$ Å of its first. For clipping, use the later of the rung start and the
+   largest residual of the operations it needs. This applies the input edge's allowance
+   once, even when the pooled fit changes very near the edge. A successful step carries
+   `primitive: true`.
+3. After clipping, merge adjacent intervals only when the symbol, search basis, operation
+   count and independent fit (`pooledFit`, including its absence) all agree. In the seed 20
+   example, ≥ Pmm2 with eight input-cell operations spans two steps. The pooled fit changes
+   from R3 to R3m at about 0.085691 Å. Each step carries its own fit, and the headline
+   tests it at the selected tolerance.
 
 The first threshold is always 0 — the identity maps every site onto itself with residual exactly 0
 — so the first brick starts at 0 without being forced there. Operation counts can fall when the cell changes. Each brick carries `{ from, to, spaceGroup, spaceGroupNumber, pointGroup, nSpace }`.
@@ -4318,9 +4334,8 @@ one operation at every tolerance.
   `pointGroupOf()`. It is derived from the operations, not looked up.
 - Orbits are returned largest-first.
 
-`describeSymmetry` calls `siteOrbits` with the user tolerance $\tau$, which is at least the worst
-residual of the reported group (`maxResidual`), so the orbit and stabiliser tests are at least as
-generous as the group itself.
+`describeSymmetry` calls `siteOrbits` with the user tolerance $\tau$ or the largest residual plus $10^{-9}$ Å,
+whichever is larger, so the strict orbit and stabiliser tests include operations on the boundary.
 
 **Wyckoff letters** (`symmetryModel.js` → `lettersInSetting()`, `wyckoff.js` →
 `assignWyckoffLetters()`). The table (`wyckoffTable.js`) lists the Wyckoff positions of all 230
@@ -4363,7 +4378,11 @@ Full pure real-element orbits omit the field. The optional
 `position_only_group` records the group before a filling-driven lowering, under the conditions of
 Step 12. An orbit's `element` is the most abundant real element of its pooled counts.
 Both give fillings with four decimals.
-`measure_symmetry_lowering` uses the retained parent and notes any such restriction.
+`measure_symmetry_lowering` uses the retained parent on the original file sites and notes
+any such restriction. Both tolerances use that basis, including when the card shows a
+manual fold or a primitive retry. At a translation threshold, the parent orbit includes
+the translated sites before `averageOrbit` computes their common position. Each file
+site keeps its own signed shift from the nearest image of that position.
 
 The Wyckoff labels flow into the AI-assistant context
 (`runContext.js` → `symmetryContext()` → `symmetry.sites`, ranked by mean displacement, capped at 12
@@ -4410,16 +4429,13 @@ its primitive cell (`4a`/`4b`). Pinned by `llm/__tests__/runContextWyckoff.test.
   $\ell$ bricks, the widest rung is pinned at 34 % and the remaining $\ell-1$ rungs share 66 %
   equally, because the full-symmetry rung otherwise occupies almost the whole axis. A single rung
   takes 100 %.
-- Each brick's tooltip reads
-  `<sg> (No. <n>) · holds <from.toFixed(2)>–<to.toFixed(2)> Å · <nSpace> ops`. Note the **two
-  tooltips use different precisions**: the ladder prints 2 decimals, the headline
-  `maxResidual.toFixed(3)` prints 3 — a brick labelled "holds 0.00–0.05 Å" and a headline "fits to
-  0.048 Å" can be the same number at different rounding.
-- Clicking a brick sets $\tau \leftarrow (\texttt{from}+\texttt{to})/2$; the brick is marked active
-  when $\texttt{from} \le \tau < \texttt{to}$ — **a half-open interval, closed at `from` and open at
-  `to`**. In practice this covers
-  every reachable $\tau$: `bricks[0].from` is 0 (the identity's residual) and the last brick's `to` is `tolMax`, the
-  bricks are contiguous, and the highlighted one is the last that starts at or below $\tau$. A pick
+- A brick's tooltip gives its group, range, operation count and any separate pooled fit.
+  The range uses two decimals, or ten for a separate fit or a step narrower than 0.01 Å
+  so that the boundaries remain distinct. The headline residual uses three decimals.
+- Clicking a brick selects its midpoint, or its lower edge if the midpoint falls within
+  the next threshold's $10^{-9}$ Å allowance. The active brick is the last one with
+  $\texttt{from} \le \tau + 10^{-9}$ Å. The bricks are contiguous from 0 (the identity's
+  residual) to `tolMax`, including a possible final step at the limit itself. A pick
   above the limit reads as $\tau = \texttt{tolMax}$, the last brick, and holds again when the limit is raised.
 - **Options** opens a second row with *Max. tolerance*, *Cell repeats* and the shared-site
   results below. It starts closed and names any changed settings when closed. On a phone
@@ -4552,6 +4568,12 @@ supercell of a primitive cubic cell — `describeSymmetry` returns the same `ski
 `pointGroup: '≥ <t> translations per cell'` and a reason naming the supercell, and
 `toleranceLadder` returns no bricks.
 
+Below 1 Å, `chooseRule` uses one identity search per pairing rule to estimate both
+operations and site comparisons. It counts up to the operation cap before checking work.
+Only excess operations can trigger the next pairing rule. Excess work on the chosen rule
+declines the search. Exactly 1 Å retains the operation cap alone. Above 1 Å the rule
+selected at 1 Å is checked separately at the requested limit, with both caps.
+
 ---
 
 ### Part C — The symmetry-averaged CIF of a ladder brick
@@ -4565,12 +4587,14 @@ site-symmetry form of $U$) comes out exact; a free coordinate keeps its measured
 runs on the main thread on demand (≈ 35 ms on the demo run beyond the finder's own pass) and has no
 Python counterpart.
 
-**Tolerance.** The brick's lower edge, $\tau_\mathrm{CIF} = \texttt{from} + 10^{-6}$ Å
-(`brickTolerance()`). On a primitive step the increment is capped at half the step width. It is the tightest tolerance at which the
-group holds, so the orbits and site symmetries (`siteOrbits`, Step 14) contain exactly what the
-group needs. A looser value would also merge sites that are merely close, such as the two halves of
-a split site. The $10^{-6}$ is there because Step 14's tests are strict ($<\tau$).
-If a step of the bar is narrower than the rounding of the CIF, the file can contain the next group's structure under the selected group's name.
+**Tolerance.** For width $w$ in Å, `brickTolerance()` uses the lower edge plus
+$\min(10^{-6}, \max(0,w-10^{-9})/2)$ Å. This keeps even a narrow step clear of the
+next threshold's allowance and uses the edge itself at a zero-width endpoint.
+A looser value can merge close sites such as the halves of a split site. Before writing,
+`brickCif` checks the computed label, operation count, use of the primitive cell and
+independent pooled fit against the selected step. A mismatch stops the export. The CIF
+comment gives the range and orbit tolerance to ten decimals for a separate fit or a
+step narrower than 0.001 Å, and three otherwise.
 `analyseSymmetry(structure, τ_CIF)` (`symmetryModel.js`) returns the group's operations $\{R_g|\mathbf t_g\}$
 in the search cell $A$, the orbits, the Wyckoff letters and the `setting` it was named in (Steps 10–14).
 
@@ -4835,7 +4859,7 @@ Problems row, including the refusal of a file that would lose atoms.
 | `ERROR` | `siteFillingChance.js` | `1e-6` | — | a summed chance this far outside 0 to 1 gives way to the $\chi^2$ tail (Step 11) |
 | `EXPECTED`, `DILUTE` | `siteFillingChance.js` | `5`, `0.1` | atoms per site; share of the copies | with three or more kinds, a kind is summed exactly only below both |
 | `ELIMINATION_MAX_OPS` | `symmetry.js` | `256` | operations | the quadratic elimination of Step 11 runs only up to this many candidate operations |
-| $\tau_\mathrm{CIF}$ | `symmetryCif.js` `brickTolerance()` | brick `from` $+10^{-6}$ | Å | capped at half the width on primitive steps, used for orbits, site symmetries and the stabilizer projection (Part C) |
+| $\tau_\mathrm{CIF}$ | `symmetryCif.js` `brickTolerance()` | brick `from` $+10^{-6}$ | Å | capped on every step to stay clear of the next threshold, used for orbits, site symmetries and the stabilizer projection (Part C) |
 | closure defect limit | `symmetry.js` `exactGroup()` | `0.25` | cell fractions | a detected set whose products miss by this much is no rung and is not exported |
 | atom-count match | `averageStructure.js` `atomCountErrors()` | exact occupancy `1e-6`; printed: half the last digit (plus a share's own adjustment), at most `0.005` | relative | file against box, per orbit and element; a larger difference refuses the export |
 | translation grid | `averageStructure.js` `niceDenominator()` | divisors of 48, within `1e-6` | cell fractions | the denominators the CIF's operations are put on by the origin shift (Step C2) |
@@ -4857,7 +4881,7 @@ Problems row, including the refusal of a file that would lose atoms.
   otherwise the card shows e.g. `4/mmm class` with no number and no Wyckoff letters.
 - A group already complete in the given cell is never searched again in a smaller cell.
 - More than 384 candidate operations after the pairing rules still give “not analysed”.
-- When the parent uses the smaller cell, the Copilot no longer reports individual shifts of the larger cell's sites.
+- For individual shifts the Copilot uses the operations verified on the original file sites at both tolerances. The parent can therefore be a lower bound even when pooling gives a numbered group.
 - **Lattice strain is measured on the atom scale.** A point operation is admitted when the Cartesian
   displacement it implies for the cell edges, $\varrho_L$ (Step 7), is within $\tau$, and that
   strain is a floor on the operation's residual. A strained cell therefore reads as the lower
@@ -4884,10 +4908,8 @@ Problems row, including the refusal of a file that would lose atoms.
   own detection pass at `tolMax` (Step 12), so it is exactly the ladder's group at $\tau$, and every τ change
   reruns that pass. A direct `spaceGroupAtTolerance(A, basis, τ)` call without `passTol` runs a
   cheaper pass at $\tau$ and can differ from the ladder at a brick midpoint.
-- **A merged brick shows its loosest rung's operation count.** Merging keeps `from` and takes the
-  latest `to` and `nSpace` (Step 13).
-- **The CIF uses a tolerance $10^{-6}$ Å above the brick's lower edge.** On a primitive step the increment stops at the midpoint. If an ordinary step is
-  narrower than the increment, the file can contain the next group's structure under the selected group's name.
+- **Operation counts depend on the cell.** Counts on a primitive retry include standard-cell
+  centring. Comparing them directly with an input-cell count cannot establish a subgroup index.
 - **Wyckoff letters assume the table's origin.** Letters are read in the standard cell the group is
   named in, for all 230 groups, but no origin shift is searched: a tie between positions of equal
   multiplicity and site symmetry is broken only if the structure's origin is the table's (or an

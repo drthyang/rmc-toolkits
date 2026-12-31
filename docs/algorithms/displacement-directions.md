@@ -109,16 +109,16 @@ JSON shape up to the small divergences listed under "Parity" below.
 
 **Input.** $\Delta\mathbf{r}_i \in \mathbb{R}^3$, Cartesian ångström, $i = 1 \dots N_{\text{tot}}$
 (`totalPoints`). For a single site, $N_{\text{tot}}$ is the number of supercell copies of that
-site; for an element-pooled cloud it is the sum over that element's sites.
+site. For an element-pooled cloud it counts the atoms of that element across all sites.
 
 **Which cloud.** `site_orientation_histogram` / `siteOrientationHistogram` select it through
-`displacement_cloud` ([pca_kde.py](../../rmc_toolkits/pca_kde.py)) and the matching `else`-chain in
-`siteOrientationHistogram`:
+`displacement_cloud` ([pca_kde.py](../../rmc_toolkits/pca_kde.py)) and the matching `displacementCloud` in
+[workers/pcaKde.js](../../web_app/frontend/src/workers/pcaKde.js).
 
 | Selector | Cloud |
 |---|---|
-| `reference_number` given | that one site's copies |
-| `element` given (not `""`/`"all"`) | every site of that element, pooled |
+| `reference_number` given | all copies of that site, including all species on a mixed site |
+| `element` given (not `""`/`"all"`) | only atoms of that element, including minority atoms on mixed sites |
 | **neither** (or `element` in `{"", "all"}`) | **every site of every element, pooled** |
 
 `displacement_cloud` is the *same* selector the ellipsoid engine uses, and the reason pooling is
@@ -128,9 +128,9 @@ meaningful at all — each site is separately mean-centred before the union is t
 and caveat 2 of the page section), and this engine's *default* selection is the pooled-everything
 row above.
 
-The UI always sends a `referenceNumber`, so the last row is only reachable from a script, a
-hand-made HTTP request, or a direct library call — but it is the *default* of both engines, and
-it mixes species with different masses and different $\mathbf{U}$ into one cloud. That is almost
+The Displacement Directions page always sends a `referenceNumber`. The Copilot can also
+select one element or `all`. The last row is the *default* of both engines and mixes species
+with different masses and different $\mathbf{U}$ into one cloud. That is almost
 never the intended read (caveat 11).
 
 **The reference point is the configuration's own site mean.** `load_site_displacements`
@@ -1812,14 +1812,14 @@ independently computed in each language — not a shared-golden parity suite.
     one RMCProfile configuration; a lobe reflects that configuration's atom placements, which are
     constrained by, not uniquely determined by, the data. Two independent runs on the same data
     should be compared before a discrete-hop claim is made.
-11. **Element pooling mixes sites — and the *default* mixes elements.** `element=` pools every
-    site of that element. Because each site's cloud is separately mean-centred, the pooled cloud
-    is meaningful — but if the sites are symmetry-related with *different orientations*, their
+11. **Element pooling mixes sites — and the *default* mixes elements.** Selecting one
+    element pools its atoms across all sites. Because each site's cloud is separately mean-centred,
+    the pooled cloud is meaningful — but if the sites are symmetry-related with *different orientations*, their
     lobes superimpose into a symmetry-averaged pattern. Per-site is the safer read. Worse, with
     **neither** `reference_number` nor `element` supplied (or with `element` in `{"", "all"}`)
     both engines pool **every site of every element** into one cloud, so every readout then mixes
-    species with different masses and different $\mathbf{U}$. The UI never does this — it always
-    sends a `referenceNumber` — but a script or a hand-made HTTP request gets it by default.
+    species with different masses and different $\mathbf{U}$. The page always sends a
+    `referenceNumber`. The Copilot can request `all` explicitly.
     With just two copies per site, the pooled Bingham test overstates the evidence for anisotropy
     because it counts the two opposite displacements from each site's mean as independent.
 12. **Reconstructed sites are clusters, not crystallographic sites.** On a file with no

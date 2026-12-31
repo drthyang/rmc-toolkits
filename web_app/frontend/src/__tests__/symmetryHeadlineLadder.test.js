@@ -26,8 +26,6 @@ const card = (st, tol) => describeSymmetry(model(st), tol);
 
 // Every brick midpoint: the card's headline (describeSymmetry) names the brick's group, and
 // is the finder's group at that tolerance in the ladder's pass (same operations, same fit).
-// (A brick's operation count is its loosest rung's — merged rungs share a symbol — so the
-// count is compared with the finder, not with the brick.)
 function disagreements(st) {
     const out = [];
     for (const brick of toleranceLadder(model(st))) {
@@ -36,7 +34,9 @@ function disagreements(st) {
         const direct = brick.primitive
             ? spaceGroupAtTolerance(cellRows(st.A, headline.primitive), headline.pooled, mid, 1, headline.pooled[0].count, null, true)
             : spaceGroupAtTolerance(st.A, st.basis, mid, 1.0);
-        if (headline.spaceGroup !== brick.spaceGroup) out.push(`at ${mid.toFixed(3)} Å: card ${headline.spaceGroup}, brick ${brick.spaceGroup}`);
+        if (headline.spaceGroup !== brick.spaceGroup || headline.nSpace !== brick.nSpace) {
+            out.push(`at ${mid.toFixed(3)} Å: card ${headline.spaceGroup} (${headline.nSpace}), brick ${brick.spaceGroup} (${brick.nSpace})`);
+        }
         if (direct.spaceGroup !== headline.spaceGroup || direct.nSpace !== headline.nSpace || direct.maxResidual !== headline.maxResidual) {
             out.push(`at ${mid.toFixed(3)} Å: finder ${direct.spaceGroup} (${direct.nSpace}), card ${headline.spaceGroup} (${headline.nSpace})`);
         }

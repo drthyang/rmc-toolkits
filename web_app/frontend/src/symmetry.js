@@ -293,10 +293,13 @@ export const UNDETERMINED = Object.freeze({
 // the operations of a looser pass below some threshold runs the looser pass and filters.
 // `pointOps` restricts the rotations tried (operationEstimate passes the identity alone);
 // the search stops once `maxOps` operations are found or more than `maxWork` site pairs compared; `allow` is partnerIndex's.
-function detectOperations(A, basis, tol, latticeTol, pointOps = latticeCandidates(A, Math.min(latticeTol, tol)), maxOps = Infinity, allow = null, maxWork = Infinity) {
+function detectOperations(A, basis, tol, latticeTol, { slack = 0, pointOps = latticeCandidates(A, Math.min(latticeTol, tol) + slack),
+  maxOps = Infinity, allow = null, maxWork = Infinity } = {}) {
   const ops = [];
   let maxResidual = 0;
-  const index = partnerIndex(basis, A, 2 * tol, allow);
+  // Keep the walk's inclusive edge even at the pass limit. The radius for
+  // merging near-duplicate translations stays exactly tol.
+  const index = partnerIndex(basis, A, 2 * (tol + slack), allow);
   // The fewest possible seeds, independent of basis order. For pure sites
   // this is the lexicographically first site of the rarest element.
   const lexFrac = (p, q) => wrap01(p.frac[0]) - wrap01(q.frac[0]) || wrap01(p.frac[1]) - wrap01(q.frac[1]) || wrap01(p.frac[2]) - wrap01(q.frac[2]);
@@ -317,7 +320,7 @@ function detectOperations(A, basis, tol, latticeTol, pointOps = latticeCandidate
     for (const cand of index.allowed.get(refAtom)) {
       if (index.work > maxWork) return { ops, maxResidual, work: index.work };
       const seed = [wrap01(cand.frac[0] - Ra0[0]), wrap01(cand.frac[1] - Ra0[1]), wrap01(cand.frac[2] - Ra0[2])];
-      const op = refineOperation(R, seed, basis, index, A, tol);
+      const op = refineOperation(R, seed, basis, index, A, tol + slack);
       if (op) refined.push({ ...op, key: translationKey(op.t) });
     }
     refined.sort((a, b) => a.residual - b.residual || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
@@ -347,17 +350,19 @@ const translationKey = (t) => t.map(v => Math.round(wrap01(v) * 1e6) % 1e6).join
  * unit. Counting stops once rotations × translations exceeds `limit` (then `exceeds` is
  * true and `translations` is a lower bound), so declining a large box stays cheap.
  * `maxWork` bounds the site pairs the whole pass would compare: rotations × those of the
- * identity's own search.
+ * identity's own search. With countFirst, still count translations up to the
+ * operation cap before judging work, so a work cutoff cannot hide an over-budget rule.
  *
  * @returns {{ translations:number, rotations:number, operations:number, exceeds:boolean }}
  */
-export function operationEstimate(A, basis, tol, limit = Infinity, allow = null, maxWork = Infinity) {
+export function operationEstimate(A, basis, tol, limit = Infinity, allow = null, maxWork = Infinity, { countFirst = false } = {}) {
   if (!basis || !basis.length) return { translations: 0, rotations: 0, operations: 0, exceeds: false };
-  const rotations = latticeCandidates(A, tol).length;
+  const rotations = latticeCandidates(A, tol + 1e-9).length;
   if (!rotations) return { translations: 0, rotations: 0, operations: 0, exceeds: false };
   const identity = [{ R: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], strain: 0 }];
   const cap = Number.isFinite(limit) ? Math.floor(limit / rotations) + 1 : Infinity;
-  const { ops: { length: translations }, work } = detectOperations(A, basis, tol, tol, identity, cap, allow, maxWork / rotations);
+  const { ops: { length: translations }, work } = detectOperations(A, basis, tol, tol,
+    { slack: 1e-9, pointOps: identity, maxOps: cap, allow, maxWork: countFirst ? Infinity : maxWork / rotations });
   const operations = translations * rotations;
   return { translations, rotations, operations, exceeds: operations > limit || work * rotations > maxWork };
 }
@@ -724,7 +729,7 @@ function isValidGroup(cls) {
 // orbits, the subgroup that passes the filling rule and whether it is exactly a group. Every
 // rung shares one product table.
 function search(A, basis, limit, pass, latticeTol, N, allow, primitive) {
-  const { ops: candidates } = detectOperations(A, basis, pass, latticeTol, undefined, undefined, allow);
+  const { ops: candidates } = detectOperations(A, basis, pass, latticeTol, { slack: 1e-9, allow });
   // A second translation would need a new test on the original sites.
   const ops = primitive
     ? candidates.filter(g => !isIdentityR(g.R) || cartDist(g.t, [0, 0, 0], A) < 1e-9)
@@ -797,45 +802,63 @@ function fillingWalk(A, basis, limit, pass, latticeTol, N, allow = null, primiti
 // A new name is useful only with a number and all the old kinds of point symmetry.
 export const extendsBound = (bound, group) => group.spaceGroupNumber && isPointSubgroup(bound.pointGroup, group.pointGroup);
 
-/**
- * Symmetry-vs-tolerance ladder in one detection pass per cell. Detect at the loosest
- * tolerance (all candidate ops with their residuals), then threshold: an op is a
- * candidate at tolerance t iff its residual ≤ t, and the rung is the largest exact
- * group found among the candidates (fillingWalk). Distinct thresholds → the rungs,
- * each a group over a tolerance range (merged when the symbol repeats). Counts can change with the cell.
- * The first threshold is 0 (the identity).
- *
- * @returns {{from:number, to:number, spaceGroup:string, spaceGroupNumber:number|null,
- *            pointGroup:string, nSpace:number}[]} bricks, tight→loose.
- */
+// A previously verified primitive rung still fits at a looser tolerance. Keep
+// the last numbered one compatible with THIS bound, using only this retry's
+// translations, sites and filling rule. Never union operations from two cells.
+// If neither point group includes the other, report the independent fit too.
+export function primitiveRetries(cell, bound, limit, pass, latticeTol = pass) {
+  const { A, basis, N, allow, P } = cell;
+  const walk = fillingWalk(A, basis, limit, pass, latticeTol, N, allow, true);
+  const steps = [];
+  for (const [i, rung] of walk.entries()) {
+    if (i && rung.members === walk[i - 1].members) continue;
+    const group = rungGroup(rung, A, basis, N, true);
+    // One rung can batch residuals up to 1e-9 Å above its first. Clip
+    // against the last required operation so the input edge's allowance
+    // cannot admit the whole batch before the headline can verify it.
+    const r = Math.max(rung.r, group.maxResidual);
+    if (extendsBound(bound, group)) {
+      steps.push({ r, group: { ...group, primitive: P } });
+    } else if (!steps.at(-1)?.group.primitive) {
+      const separate = group.spaceGroupNumber && isPointSubgroup(group.pointGroup, bound.pointGroup) === false;
+      steps.push({ r, group: separate ? { ...bound, pooledFit: group.spaceGroup } : bound });
+    }
+  }
+  return steps;
+}
+
+/** Walk the exact groups at the pass limit. A primitive retry is valid only
+ * inside its input bound's interval. Merge after clipping, including across
+ * successive input bounds, retaining changes of basis, count or independent fit. */
 export function symmetryLadder(A, basis, tolMax = 1.5, latticeTol = tolMax, N = 1, allow = null, { primitiveCell, primitive = false } = {}) {
   if (!basis || !basis.length) return [];
   const walk = fillingWalk(A, basis, tolMax, tolMax, latticeTol, N, allow, primitive)
     .filter((step, i, all) => !i || step.members !== all[i - 1].members);
   const bricks = [];
-  for (let i = 0; i < walk.length; i++) {
-    const { r, members, from } = walk[i];
-    const to = i + 1 < walk.length ? walk[i + 1].r : tolMax;  // the last group holds for all looser tol
+  let lastBasis;
+  const append = (start, group) => {
+    const { spaceGroup, spaceGroupNumber, pointGroup, nSpace, pooledFit } = group;
+    const key = group.primitive?.flat().join(',');
+    const last = bricks.at(-1);
+    if (last && lastBasis === key && last.spaceGroup === spaceGroup && last.nSpace === nSpace
+        && last.pooledFit === pooledFit) return;
+    const from = Math.min(start, tolMax);
+    if (last) last.to = from;
+    bricks.push({ from, to: tolMax, spaceGroup, spaceGroupNumber, pointGroup, nSpace,
+      ...(group.primitive && { primitive: true }), ...(pooledFit && { pooledFit }) });
+    lastBasis = key;
+  };
+  for (const [i, { r, members, from }] of walk.entries()) {
     const ops = members.map(k => from.ops[k]);
     const cls = classifyOperations(ops, A, primitive);
-    // Only the interval of this bound warrants the retry. Its translations may fail outside it.
     const cell = cls.spaceGroup.startsWith('≥') && primitiveCell?.(A, basis, N, ops, from.allow, tolMax);
-    if (cell) {
-      const inner = symmetryLadder(cell.A, cell.basis, tolMax, latticeTol, cell.N, cell.allow, { primitive: true });
-      for (const b of inner) {
-        if (b.to <= r + 1e-9 && b !== inner.at(-1)) continue;
-        if (b.from >= to - 1e-9 && i + 1 < walk.length) break;
-        const { spaceGroup, spaceGroupNumber, pointGroup, nSpace } = cls;
-        const chosen = extendsBound(cls, b)
-          ? { ...b, primitive: true }
-          : { spaceGroup, spaceGroupNumber, pointGroup, nSpace };
-        bricks.push({ ...chosen, from: Math.max(r, b.from), to: Math.min(to, b.to) });
-      }
-      if (inner.length) continue;
+    const steps = cell ? primitiveRetries(cell, cls, tolMax, tolMax, latticeTol) : [];
+    append(r, steps.findLast(step => step.r <= r + 1e-9)?.group ?? cls);
+    for (const step of steps) {
+      if (step.r <= r + 1e-9) continue;
+      if (walk[i + 1] && step.r >= walk[i + 1].r - 1e-9) break;
+      append(step.r, step.group);
     }
-    const last = bricks[bricks.length - 1];
-    if (last && !last.primitive && last.spaceGroup === cls.spaceGroup) { last.to = to; last.nSpace = cls.nSpace; continue; }
-    bricks.push({ from: r, to, spaceGroup: cls.spaceGroup, spaceGroupNumber: cls.spaceGroupNumber, pointGroup: cls.pointGroup, nSpace: cls.nSpace });
   }
   return bricks;
 }
@@ -862,7 +885,10 @@ export function spaceGroupAtTolerance(A, basis, tol = 0.2, passTol = tol, N = 1,
   const pass = Math.max(passTol, tol, 1e-3);
   const walk = fillingWalk(A, basis, tol, pass, pass, N, allow, primitive);
   if (!walk.length) return empty;
-  const { members, from, positions } = walk.at(-1);
+  return rungGroup(walk.at(-1), A, basis, N, primitive);
+}
+
+function rungGroup({ members, from, positions }, A, basis, N, primitive) {
   const ops = members.map(k => from.ops[k]);
   const maxResidual = ops.reduce((m, o) => Math.max(m, o.residual), 0);
   const result = { ...classifyOperations(ops, A, primitive), maxResidual, ops };

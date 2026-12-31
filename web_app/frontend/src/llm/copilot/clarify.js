@@ -39,7 +39,7 @@
 // window meets a shell), the rule compute_bond_angles refuses on (approved by
 // the user, 2026-10-19).
 
-import { NOISE_FLOOR_MARGIN, symmetrySites } from '../context/runContext';
+import { NOISE_FLOOR_MARGIN, siteHasElement, symmetrySites, toleranceFormatter } from '../context/runContext';
 import { CN_MATCH_TOLERANCE, cnMatches, shellCatalogue, windowCut } from '../context/shells';
 
 const roundTo = (value, digits = 2) => (Number.isFinite(value) ? Number(value.toFixed(digits)) + 0 : null);
@@ -260,27 +260,54 @@ const windowQuestion = (intent, catalog) => {
 // (c) One site or all, for the displacement directions of a multi-site element.
 const directionQuestion = (intent, run) => {
     const [element] = intent.elements;
-    const orbits = (run.symmetry?.orbits || []).filter((orbit) => orbit.element === element);
     const basis = symmetrySites(run.structure, run.symmetry) || [];
-    const sites = basis.filter((site) => site.el === element);
-    if (sites.length < 2 || !orbits.length) return null;
-    const anisotropic = orbits.filter((orbit) => !CUBIC_SITE.has(String(orbit.site || '').replace(/\./g, '')));
-    if (!anisotropic.length) return null;
-    const representative = (orbit) => basis[orbit.members?.[0]]?.referenceNumber ?? null;
-    const choices = orbits.slice(0, MAX_OPTIONS - 1).map((orbit, index) => {
-        const ref = representative(orbit);
+    const sites = (run.structure?.basis || []).filter(site => siteHasElement(site, element));
+    if (sites.length < 2) return null;
+    const refs = new Map(sites.filter(site => Number.isInteger(site.referenceNumber) && site.referenceNumber > 0)
+        .map(site => [site.referenceNumber, site]));
+    const orbits = run.symmetry?.orbits || [];
+    // An orbit can hold the requested element even when its main species
+    // and the file reference retained for that species are both different.
+    const relevant = orbit => orbit.element === element || orbit.filling?.[element] > 0
+        || orbit.members?.some(i => siteHasElement(basis[i], element));
+    if (!orbits.some(orbit => relevant(orbit) && !CUBIC_SITE.has(String(orbit.site || '').replace(/\./g, '')))) return null;
+    const named = orbits.filter(orbit => orbit.element === element);
+    const pooled = run.symmetry.pooled || run.symmetry.fold;
+    const choices = [];
+    const offered = new Set();
+    for (const orbit of named) {
+        const ref = orbit.members?.map(i => basis[i]?.referenceNumber)
+            .find(n => refs.has(n) && !offered.has(n));
+        if (ref == null) continue;
+        offered.add(ref);
         const name = `${orbit.wyckoffMultiplicity ?? orbit.size}${orbit.wyckoff || ''}`;
-        return choice(
-            orbits.length > 1 ? `One site of the ${name} orbit` : `One ${element} site`,
-            `site ${ref ?? '?'}; its ${orbit.size} sites (site symmetry ${orbit.site}) are equivalent by symmetry`,
-            () => `the user chose one ${element} site: analyse site_ref ${ref} (the ${name} orbit; its sites are equivalent by symmetry). `
-                + 'Do not pool the element.',
-            index === 0
-        );
-    });
+        const mixed = Object.values(refs.get(ref).elementCounts || {}).filter(n => n > 0).length > 1;
+        const detail = pooled
+            ? `file site ${ref} contributes to the ${name} orbit of pooled positions (site symmetry ${orbit.site})`
+            : `site ${ref} of the ${name} orbit (site symmetry ${orbit.site})`;
+        const description = detail + (mixed ? '. The site analysis includes all species at this site' : '');
+        choices.push(choice(
+            named.length > 1 ? `One site of the ${name} orbit` : `One ${element} site`,
+            description,
+            () => `the user chose one ${element} site: analyse site_ref ${ref} (${description}). Do not pool the element.`,
+            choices.length === 0
+        ));
+        if (choices.length === MAX_OPTIONS - 1) break;
+    }
+    // Without a matching representative, offer the actual file references
+    // directly. A pooled position does not identify their individual orbits.
+    if (!choices.length) {
+        for (const ref of refs.keys()) {
+            const detail = `Site ${ref} contains ${element}. The analysis includes all species at this site.`;
+            choices.push(choice(`File site ${ref}`, detail,
+                () => `the user chose file site ${ref}. Analyse site_ref ${ref} only. ${detail}`, choices.length === 0));
+            if (choices.length === MAX_OPTIONS - 1) break;
+        }
+    }
+    if (!choices.length) return null;
     choices.push(choice(`All ${sites.length} ${element} sites pooled`,
-        'their local axes differ, so a direction each site prefers can cancel',
-        () => `the user chose all ${element} sites pooled (element ${element}); say that pooling mixes the sites' local frames.`));
+        `all ${element} atoms across these file sites. Different local axes can hide a preferred direction`,
+        () => `the user chose all ${element} sites pooled (element ${element}). Explain that pooling mixes the sites' local frames.`));
     return asRequest(`Displacement directions of ${element}: one site, or all ${sites.length} pooled?`, choices, 'sites');
 };
 
@@ -293,13 +320,13 @@ const toleranceQuestion = (run, noiseFloor) => {
     const above = ladder.filter((brick) => brick.to > NOISE_FLOOR_MARGIN * floor && brick.from <= 1 && brick.spaceGroup);
     if (above.length < 2) return null;
     const atDefault = above.find((brick) => brick.from <= 0.2 && 0.2 < brick.to) || above.at(-1);
-    const choices = above.slice(-MAX_OPTIONS).reverse().map((brick) => choice(
-        brick.spaceGroup,
-        `holds from ${roundTo(Math.max(brick.from, floor), 3)} to ${roundTo(brick.to, 3)} Å`,
-        () => `the user chose ${brick.spaceGroup}, which holds from ${roundTo(Math.max(brick.from, floor), 3)} to ${roundTo(brick.to, 3)} Å; `
-            + 'report it with that tolerance range.',
-        brick === atDefault
-    ));
+    const edge = toleranceFormatter(run.symmetry, value => roundTo(value, 3));
+    const choices = above.slice(-MAX_OPTIONS).reverse().map((brick) => {
+        const label = brick.spaceGroup + (brick.pooledFit ? ` (separate pooled fit ${brick.pooledFit})` : '');
+        const range = `holds from ${edge(Math.max(brick.from, floor))} to ${edge(brick.to)} Å`;
+        return choice(label, range, () => `the user chose ${label}, which ${range}; report it with that tolerance range.`,
+            brick === atDefault);
+    });
     return asRequest('Which tolerance? Several groups hold above the sampling noise floor.', choices, 'tolerance');
 };
 

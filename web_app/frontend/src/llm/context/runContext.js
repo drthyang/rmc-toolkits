@@ -16,7 +16,7 @@ import { labelWarningsOf } from '../../siteLabels';
 // module calls the other while it is being evaluated.
 import { judgeRun } from '../watchdog/heuristics';
 import { describePointGroup } from '../../pointGroups.js';
-import { roundedFilling } from '../../siteFillingText';
+import { LADDER_EDGE_DECIMALS, pooledFitNote, roundedFilling } from '../../siteFillingText';
 
 // Rough character budget for the serialized context: ~6.5k chars (~2.6k tokens) leaves even a
 // small local model plenty of room for the system prompt, the question, and
@@ -162,8 +162,19 @@ export const lowerGroupTolerance = (basis) => Number(
     ((symmetryNoiseFloor(basis) ?? FLOOR_WITHOUT_COUNTS_A) * NOISE_FLOOR_MARGIN).toPrecision(2)
 );
 
+// Element pooling selects each atom by its own species. The label is only
+// the majority on a mixed site, and is all that older basis rows carry.
+export const siteHasElement = (site, element) => site?.elementCounts
+    ? site.elementCounts[element] > 0
+    : site?.el === element;
+
 /** The average sites the orbits of `symmetry` index: pooled after any manual division. */
 export const symmetrySites = (structure, symmetry) => symmetry?.pooled ?? symmetry?.fold?.basis ?? structure?.basis;
+
+// Keep the selected tolerance and the shared edges of adjacent steps at the
+// same precision in both the context and the tolerance question.
+export const toleranceFormatter = (symmetry, ordinary) => symmetry.pooledFit || symmetry.ladder?.some(b => b.pooledFit)
+    ? value => Number(value.toFixed(LADDER_EDGE_DECIMALS)) : ordinary;
 
 // The detected-symmetry block: space group, the tolerance ladder (distortion
 // magnitude + symmetry character), and the Wyckoff orbits with per-orbit rms
@@ -192,11 +203,13 @@ const symmetryContext = (structure, symmetry) => {
         block.primitive_basis_columns = symmetry.primitive;
         block.note = 'Positions and residuals use pooled sites in this primitive cell. Operation counts on pooled steps use the standard cell.';
     }
+    if (symmetry.pooledFit) block.note = pooledFitNote(symmetry.pooledFit);
     if (symmetry.positionOnlyGroup) block.position_only_group = symmetry.positionOnlyGroup;
     if (symmetry.pointGroup) block.point_group = symmetry.pointGroup;
     if (Number.isFinite(symmetry.nSpace)) block.n_ops = symmetry.nSpace;
     const digits = symmetry.toleranceMaxA ? 3 : 2;   // a limit the user set can lie between two rounded values
-    if (Number.isFinite(symmetry.toleranceA)) block.tolerance_A = roundSig(symmetry.toleranceA, digits);
+    const edge = toleranceFormatter(symmetry, value => roundSig(value, digits));
+    if (Number.isFinite(symmetry.toleranceA)) block.tolerance_A = edge(symmetry.toleranceA);
     if (symmetry.toleranceMaxA) block.ladder_max_tolerance_A = symmetry.toleranceMaxA;
     if (Number.isFinite(symmetry.maxResidual)) block.max_residual_A = roundSig(symmetry.maxResidual, 2);
     // A structure the finder did not analyse (too many sites, over the
@@ -206,10 +219,16 @@ const symmetryContext = (structure, symmetry) => {
         block.ladder = symmetry.ladder.map((brick) => ({
             sg: brick.spaceGroup,
             ...(brick.pointGroup ? { pg: brick.pointGroup } : {}),
-            holds_A: [roundSig(brick.from, digits), roundSig(brick.to, digits)],
+            holds_A: [edge(brick.from), edge(brick.to)],
             ...(brick.primitive && { primitive: true }),
             n_ops: brick.nSpace
         }));
+        const separate = symmetry.ladder.filter(brick => brick.pooledFit)
+            .map(brick => `${brick.spaceGroup} from ${edge(brick.from)} to ${edge(brick.to)} Å with ${brick.pooledFit} on pooled sites`);
+        if (separate.length) {
+            block.note = [block.note, `The ladder includes independent fits of ${separate.join(', ')}. These bounds do not establish symmetry loss.`]
+                .filter(Boolean).join(' ');
+        }
     }
     // What each point group implies (inversion, chirality, polarity), so an
     // answer never has to recall it (pointGroups.js).

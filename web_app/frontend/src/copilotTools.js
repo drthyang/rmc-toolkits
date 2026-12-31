@@ -21,8 +21,8 @@ import { describeSymmetry, orbitLabel } from './symmetryModel';
 import { siteLabel } from './siteLabel';
 import { crystalOrientationRows, invert3, matVec3, transpose3, unitCellVectors } from './pcaCrystalFrame';
 import { cnMatches, describePointGroup, lowerGroupTolerance, methodCheck, pointGroupFacts, shellCatalogue, windowCut } from './llm';
-import { symmetryNoiseFloor } from './llm/context/runContext';
-import { symmetryShifts } from './symmetryShift';
+import { siteHasElement, symmetryNoiseFloor } from './llm/context/runContext';
+import { shiftAnalysis, symmetryShifts } from './symmetryShift';
 import { nearestLowIndex } from './viewer3d';
 import { CLUSTER_BECAUSE, MIN_KIND_COUNT, SPLIT_SITE_KURTOSIS, SPLIT_SITE_SE, isSplitSite } from './workers/clusters';
 import { labelWarningChecks, shortenList } from './llm/copilot/tools';
@@ -2171,7 +2171,7 @@ const LOWERING_SHAPE = oneOf({}, {
  * The coherent shift of a symmetry lowering (symmetryShift.js), for the model:
  * the parent group and the lower group, each site's shift from the parent
  * positions with its crystal direction, against the sampling noise floor
- * (the review's L4, approved 2026-10-14). `lower` is describeSymmetry at
+ * (the review's L4, approved 2026-10-14). `lower` is the input-cell group at
  * `tolerance`; `noiseFloor` the run context's (3√2 × rms/√copies).
  */
 export const summarizeSymmetryLowering = (shifts, lower, { tolerance, noiseFloor = null, unitCell = null, structure = null } = {}) => {
@@ -2180,10 +2180,16 @@ export const summarizeSymmetryLowering = (shifts, lower, { tolerance, noiseFloor
     }
     if (shifts.skipped) return { data: {}, checks: [{ level: 'warn', text: `Not analysed: ${shifts.reason}` }] };
     const floor = Number.isFinite(noiseFloor) ? noiseFloor : null;
-    const parentFacts = pointGroupFacts(shifts.parent.pointGroup);
-    const lowerFacts = lower?.pointGroup ? pointGroupFacts(lower.pointGroup) : null;
+    const bounded = [shifts.parent, lower].some(group => group?.spaceGroup?.startsWith('≥'));
+    const scope = bounded
+        ? `The input cell gives ${shifts.parent.spaceGroup} at ${shifts.parent.tolerance} Å`
+            + (lower ? ` and ${lower.spaceGroup} at ${tolerance} Å` : '')
+            + '. ≥ marks a lower bound. Shifts use only the parent operations verified on the individual file sites.'
+        : '';
+    const parentFacts = bounded ? null : pointGroupFacts(shifts.parent.pointGroup);
+    const lowerFacts = !bounded && lower?.pointGroup ? pointGroupFacts(lower.pointGroup) : null;
     const data = {
-        note: 'shift_A = the site mean\'s distance from the position the parent group puts it at, measured with the parent '
+        note: (scope ? scope + ' ' : '') + 'shift_A = the site mean\'s distance from the position the parent group puts it at, measured with the parent '
             + 'placed on the majority of the atoms (the origin a lowering leaves free is fixed by the geometric median of all '
             + 'shifts); a shift every copy of a site shares, which the displacement analyses cannot show; direction_uvw is a '
             + 'direct-lattice direction (±); se_A the sampling error of the site mean along it',
@@ -2202,6 +2208,7 @@ export const summarizeSymmetryLowering = (shifts, lower, { tolerance, noiseFloor
     };
     if (lowerFacts) data.lower.point_group_facts = describePointGroup(lower.pointGroup);
     const checks = labelWarningChecks(structure);
+    if (scope) checks.push({ level: 'note', text: scope });
     const limited = loweringNote(shifts.parent);
     if (limited) checks.push({ level: 'note', text: limited });
     if (!shifts.sites.length) {
@@ -2245,12 +2252,13 @@ export const summarizeSymmetryLowering = (shifts, lower, { tolerance, noiseFloor
         checks.push({
             level: 'ok',
             text: `No site is shifted from the ${shifts.parent.spaceGroup} positions above the ${round(floor, 2)} Å noise floor `
-                + `(largest ${roundFixed(Math.max(...shifts.sites.map((s) => s.length)), 3)} Å): no coherent lowering of the average structure.`
+                + `(largest ${roundFixed(Math.max(...shifts.sites.map((s) => s.length)), 3)} Å)`
+                + (bounded ? '.' : ': no coherent lowering of the average structure.')
         });
     } else {
         checks.push({ level: 'note', text: 'No noise floor for this structure: compare the shifts with their se_A.' });
     }
-    if (sameGroup && moved.length) {
+    if (!bounded && sameGroup && moved.length) {
         checks.push({ level: 'note', text: `The lower tolerance still gives ${lower.spaceGroup}: the shifts lie within it.` });
     }
     const facts = {
@@ -2370,7 +2378,7 @@ export const buildCopilotTools = ({ request, structure, elements = [], plotFiles
                 const basis = structure?.basis || [];
                 const pooledSites = referenceNumber != null
                     ? 0
-                    : (element === 'all' ? basis.length : basis.filter((site) => site.el === element).length);
+                    : (element === 'all' ? basis.length : basis.filter(site => siteHasElement(site, element)).length);
                 return summarizeOrientation(payload, unitCellFrom(payload), { pooledSites, neighbour, auto: auto || besideAuto });
             }
         });
@@ -2632,7 +2640,7 @@ export const buildCopilotTools = ({ request, structure, elements = [], plotFiles
             cards: () => ['detected-sg'],
             run: async ({ parent_tolerance_A: parentTol = 0.2, tolerance_A: tol = lowerDefault }) => summarizeSymmetryLowering(
                 symmetryShifts(structure, parentTol),
-                describeSymmetry(structure, tol),
+                shiftAnalysis(structure, tol)?.sg,
                 { tolerance: tol, noiseFloor: floor, unitCell: unitCellVectors(structure.latticeVectors, structure.supercell), structure }
             )
         });

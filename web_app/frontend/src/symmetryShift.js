@@ -68,19 +68,30 @@ export function geometricMedian(points, { iterations = 200, tolerance = 1e-12 } 
   return y;
 }
 
+// Both ends of the comparison need the original sites. A folded place's
+// reference number identifies just one contributor to its mean.
+export function shiftAnalysis(structure, tol) {
+  if (structure?.fold && !structure.fold.refused) {
+    return { skipped: true, reason: 'This folded model cannot supply individual shifts for the original file sites.' };
+  }
+  return analyseSymmetry(structure, tol, undefined, { inputCellOnly: true });
+}
+
 /**
  * The shift of every basis site from the parent group's positions at `parentTol` (Å):
- *   { parent: { spaceGroup, pointGroup, tolerance }, sites: [{ basisIndex, orbit, element,
+ *   { parent: { basis, spaceGroup, pointGroup, tolerance }, sites: [{ basisIndex, orbit, element,
  *     referenceNumber, shift (Cartesian Å, origin removed), length, standardError }], origin }
- * or null without a basis, or the finder's 'not analysed' description (skipped: true).
+ * or null without a basis, or a skipped result with a reason for a fold or finder refusal.
  * `standardError` is the sampling error (Å) of the site's mean along its shift.
  */
 export function symmetryShifts(structure, parentTol = 0.2) {
-  const analysis = analyseSymmetry(structure, parentTol);
+  const analysis = shiftAnalysis(structure, parentTol);
   if (!analysis || analysis.skipped) return analysis;
   const { A, sg, basis, found } = analysis;
-  if (sg.primitive) return { skipped: true, reason: 'The parent pools sites in a primitive cell. Individual shifts are unavailable.' };
-  const parent = { ...analysis.fillings, spaceGroup: sg.spaceGroup, spaceGroupNumber: sg.spaceGroupNumber ?? null, pointGroup: sg.pointGroup, tolerance: parentTol };
+  const parent = {
+    ...analysis.fillings, basis: 'input', tolerance: parentTol,
+    spaceGroup: sg.spaceGroup, spaceGroupNumber: sg.spaceGroupNumber ?? null, pointGroup: sg.pointGroup,
+  };
   if (!sg.ops?.length || !found.length) return { parent, sites: [], origin: [0, 0, 0] };
   const raw = [];
   found.forEach((orbit, orbitIndex) => {

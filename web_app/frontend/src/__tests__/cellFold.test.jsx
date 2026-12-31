@@ -547,7 +547,7 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         expect(context.symmetry.noise_floor_A).toBeLessThan(buildRunContext(copilotRun(loaded).props).symmetry.noise_floor_A);
         // The sites question offers a site of the file that lies on the folded place.
         const ask = buildClarifier(run.props).beforeTurn('Displacement directions of O atoms?');
-        expect(ask.request.options.at(-1).label).toBe('All 3 O sites pooled');
+        expect(ask.request.options.at(-1).label).toBe('All 24 O sites pooled');
         const first = run.props.symmetry.orbits.find((orbit) => orbit.element === 'O').members[0];
         expect(ask.choices[0].apply()).toContain(`site_ref ${folded.basis[first].referenceNumber} `);
         // An O place whose every site of the file holds mostly another element (Cl in part 0, F and Br in the others):

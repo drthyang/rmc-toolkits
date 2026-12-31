@@ -10,7 +10,7 @@
 // choice 2 and ':H' for hexagonal R axes, describes the file by itself; otherwise the origin
 // is the .rmc6f model's moved onto the 1/48 grid, and the listed operations are authoritative.
 
-import { fillingNotes } from './siteFillingText.js';
+import { fillingNotes, LADDER_EDGE_DECIMALS } from './siteFillingText.js';
 
 const DIGITS = { xyz: 6, cell: 5, angle: 4, U: 5, occupancy: 4 };
 
@@ -159,10 +159,11 @@ export function writeCif(model, { dataName = 'rmc_average', date = null, tolRang
     comment(`Primitive cell after any manual division: ${basisText(p.primitive)}.`);
     comment('Residuals and moves refer to pooled sites. The CIF basis and origin below use the input axes.');
   }
-  const range = tolRange ? `holds from ${fixed(tolRange[0], 3)} to ${fixed(tolRange[1], 3)} A on the tolerance ladder; ` : '';
+  const digits = p.pooledFit || (tolRange && tolRange[1] - tolRange[0] < 0.001) ? LADDER_EDGE_DECIMALS : 3;
+  const range = tolRange ? `holds from ${fixed(tolRange[0], digits)} to ${fixed(tolRange[1], digits)} A on the tolerance ladder; ` : '';
   const residual = Number.isFinite(p.maxResidual) ? `, worst residual ${fixed(p.maxResidual, 3)} A` : '';
   comment(`Space group: ${spaceGroup.label}${spaceGroup.number ? ` (No. ${spaceGroup.number})` : ''}; ${range}`
-    + `orbits taken at ${fixed(p.tol, 3)} A.`);
+    + `orbits taken at ${fixed(p.tol, digits)} A.`);
   comment(`  ${p.nSpace} operation${p.nSpace === 1 ? '' : 's'} in the ${p.primitive ? 'standard' : '.rmc6f unit'} cell${residual}.`);
   for (const note of fillingNotes(p, { ascii: true })) comment(note);
   comment(spaceGroup.standard

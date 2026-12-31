@@ -8,7 +8,7 @@
 // returns a space-group description + tolerance ladder for the UI.
 
 import {
-  exactGroup, extendsBound, imageFinder, isIdentityR, inv3, spaceGroupAtTolerance,
+  exactGroup, primitiveRetries, imageFinder, isIdentityR, inv3, spaceGroupAtTolerance,
   symmetryLadder, siteOrbits, operationEstimate, MAX_SYMMETRY_OPS,
 } from './symmetry.js';
 import { orbitElement, orbitIndices, testOrbits, totals, orbitFilling, pairRules, withSiteCounts } from './siteFillings.js';
@@ -68,12 +68,16 @@ const MAX_SYMMETRY_WORK = 1e7;
  * the rule stays the one of LADDER_TOL_MAX, so a box is declined rather than searched by a looser rule.
  */
 function chooseRule(A, basis, tol, N) {
-  const estimate = (at, allow, maxWork) => operationEstimate(A, basis, Math.max(at, 1e-3), MAX_SYMMETRY_OPS, allow, maxWork);
+  const estimate = (at, allow, maxWork, options) =>
+    operationEstimate(A, basis, Math.max(at, 1e-3), MAX_SYMMETRY_OPS, allow, maxWork, options);
   let budget;
   for (const allow of pairRules(basis, N)) {
-    budget = estimate(Math.min(tol, LADDER_TOL_MAX), allow);
-    if (budget.exceeds) continue;
-    if (tol !== LADDER_TOL_MAX) budget = estimate(tol, allow, MAX_SYMMETRY_WORK);
+    // Only the operation cap can change the pairing rule. Below the default
+    // the same identity search supplies the work estimate for that rule.
+    budget = estimate(Math.min(tol, LADDER_TOL_MAX), allow,
+      tol < LADDER_TOL_MAX ? MAX_SYMMETRY_WORK : Infinity, { countFirst: true });
+    if (budget.operations > MAX_SYMMETRY_OPS) continue;
+    if (tol > LADDER_TOL_MAX) budget = estimate(tol, allow, MAX_SYMMETRY_WORK);
     return budget.exceeds ? { budget } : { allow };
   }
   return { budget };
@@ -171,6 +175,8 @@ function lettersInSetting(sg, found, basis, A, tol) {
  * The finder's full result at a cartesian tolerance `tol` (Å) on a ladder up to `tolMax`, for callers that need more
  * than the card's summary (the symmetry-averaged CIF export, averageStructure.js):
  *   { A, sg, basis, N, found, positions, fillings }
+ * With inputCellOnly, keep the original sites and the operations verified
+ * on them for measuring individual shifts, even if the group is a bound.
  * N = unit cells in the box, basis includes full counts for legacy rows.
  * fillings holds the pooled mixed-site shares and any position-only group.
  * A = the search cell (rows, Å); sg = spaceGroupAtTolerance's group (an exact one:
@@ -182,7 +188,7 @@ function lettersInSetting(sg, found, basis, A, tol) {
  * when the structure is too large (its basis, or a server folder's `basisOmitted` count,
  * holds more than MAX_SYMMETRY_SITES sites) or over the operation budget.
  */
-export function analyseSymmetry(structure, tol = 0.2, tolMax = LADDER_TOL_MAX) {
+export function analyseSymmetry(structure, tol = 0.2, tolMax = LADDER_TOL_MAX, { inputCellOnly = false } = {}) {
   const loosest = Math.max(tol, tolMax);
   // The cell repeats ask for a cell that could not be made (cellFold.js): no group of the file's cell under them.
   if (structure?.fold?.refused) return notAnalysed('cell not divided', `The cell is not divided: ${structure.fold.refused}.`);
@@ -215,18 +221,19 @@ export function analyseSymmetry(structure, tol = 0.2, tolMax = LADDER_TOL_MAX) {
   // Detected in the ladder's own pass (pairing and near-duplicate radii of `tolMax`),
   // then walked to tol: the headline is then exactly the ladder's group at tol.
   let sg = spaceGroupAtTolerance(A, basis, tol, loosest, N, allow);
-  const cell = sg.spaceGroup.startsWith('≥') && primitiveCell(A, basis, N, sg.ops, sg.allow, loosest);
+  const cell = !inputCellOnly && sg.spaceGroup.startsWith('≥') && primitiveCell(A, basis, N, sg.ops, sg.allow, loosest);
   if (cell) {
-    const inner = spaceGroupAtTolerance(cell.A, cell.basis, tol, loosest, cell.N, cell.allow, true);
-    if (extendsBound(sg, inner)) {
-      ({ A, basis, N } = cell);
-      sg = { ...inner, primitive: cell.P };
-    }
+    sg = primitiveRetries(cell, sg, tol, loosest).at(-1)?.group ?? sg;
+    if (sg.primitive) ({ A, basis, N } = cell);
   }
   // No operation at all (a broken lattice): no orbits either — not one orbit per site.
-  const found = sg.ops.length ? siteOrbits(A, basis, sg.ops, tol, sg.allow) : [];
+  // The nearest-image test is strict. Include each admitted operation even
+  // at the exact onset of a rung or a zero-width endpoint at the limit.
+  const radius = Math.max(tol, sg.maxResidual + 1e-9);
+  const found = sg.ops.length ? siteOrbits(A, basis, sg.ops, radius, sg.allow) : [];
   const positions = lettersInSetting(sg, found, basis, A, tol);
   const fillings = {};
+  if (sg.pooledFit) fillings.pooledFit = sg.pooledFit;
   const mixed = [];
   for (const orbit of found) {
     const filling = orbitFilling(orbit.index.map(i => basis[i]), N);

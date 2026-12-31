@@ -44,9 +44,16 @@ export function loweringNote({ positionOnlyGroup, fillingDifference }) {
 export const roundedFilling = filling => Object.fromEntries(
   Object.entries(filling).map(([kind, share]) => [kind, Number(share.toFixed(4))]));
 
+export const pooledFitNote = group => `The pooled sites fit ${group}. No single group was verified for both fits. The input-cell bound does not establish a loss of symmetry.`;
+
+// Report a boundary more closely than the walk's 1e-9 Å allowance when
+// distinguishing separate fits or steps too narrow for ordinary rounding.
+export const LADDER_EDGE_DECIMALS = 10;
+
 export function fillingNotes(summary, { ascii = false } = {}) {
   const lowered = loweringNote(summary);
   const notes = lowered ? [lowered] : [];
+  if (summary.pooledFit) notes.push(pooledFitNote(summary.pooledFit));
   const sites = summary.mixedFillings;
   if (sites?.length) {
     // Reference numbers are arbitrary. Keep the same examples in a renumbered CIF.
