@@ -740,7 +740,7 @@ function search(A, basis, limit, pass, latticeTol, N, allow, primitive) {
   const images = k => cache[k] ??= find(ops[k]);
   const options = { basis, N, product: table.product, keys: ops.map(opKey), identity: walk[0].members[0], images };
   return {
-    ops, walk, allow,
+    ops, walk, allow, retries: new Map(),
     orbits: members => orbitIndices(basis.length, members, images),
     judge: once(members => fillingSubgroup(members, options)),
     exact: once(members => !!exactGroup(members.map(k => ops[k]), A)),
@@ -794,83 +794,83 @@ function fillingWalk(A, basis, limit, pass, latticeTol, N, allow = null, primiti
   return out;
 }
 
-// A new name is useful only with a number and all the old kinds of point symmetry.
-export const extendsBound = (bound, group) => group.spaceGroupNumber && isPointSubgroup(bound.pointGroup, group.pointGroup);
-
-/**
- * Symmetry-vs-tolerance ladder in one detection pass per cell. Detect at the loosest
- * tolerance (all candidate ops with their residuals), then threshold: an op is a
- * candidate at tolerance t iff its residual ≤ t, and the rung is the largest exact
- * group found among the candidates (fillingWalk). Distinct thresholds → the rungs,
- * each a group over a tolerance range (merged when the symbol repeats). Counts can change with the cell.
- * The first threshold is 0 (the identity).
- *
- * @returns {{from:number, to:number, spaceGroup:string, spaceGroupNumber:number|null,
- *            pointGroup:string, nSpace:number}[]} bricks, tight→loose.
- */
-export function symmetryLadder(A, basis, tolMax = 1.5, latticeTol = tolMax, N = 1, allow = null, { primitiveCell, primitive = false } = {}) {
-  if (!basis || !basis.length) return [];
-  const walk = fillingWalk(A, basis, tolMax, tolMax, latticeTol, N, allow, primitive)
-    .filter((step, i, all) => !i || step.members !== all[i - 1].members);
-  const bricks = [];
-  for (let i = 0; i < walk.length; i++) {
-    const { r, members, from } = walk[i];
-    const to = i + 1 < walk.length ? walk[i + 1].r : tolMax;  // the last group holds for all looser tol
-    const ops = members.map(k => from.ops[k]);
-    const cls = classifyOperations(ops, A, primitive);
-    // Only the interval of this bound warrants the retry. Its translations may fail outside it.
-    const cell = cls.spaceGroup.startsWith('≥') && primitiveCell?.(A, basis, N, ops, from.allow, tolMax);
-    if (cell) {
-      const inner = symmetryLadder(cell.A, cell.basis, tolMax, latticeTol, cell.N, cell.allow, { primitive: true });
-      for (const b of inner) {
-        if (b.to <= r + 1e-9 && b !== inner.at(-1)) continue;
-        if (b.from >= to - 1e-9 && i + 1 < walk.length) break;
-        const { spaceGroup, spaceGroupNumber, pointGroup, nSpace } = cls;
-        const chosen = extendsBound(cls, b)
-          ? { ...b, primitive: true }
-          : { spaceGroup, spaceGroupNumber, pointGroup, nSpace };
-        bricks.push({ ...chosen, from: Math.max(r, b.from), to: Math.min(to, b.to) });
-      }
-      if (inner.length) continue;
+// Keep the operations behind every threshold, including changes of filling evidence
+// inside one brick. A retry belongs to one set of translations and one pairing rule.
+function steps(cell, limit, pass, latticeTol, primitiveCell) {
+  const { A, basis, N, allow, primitive } = cell;
+  if (!basis?.length) return [];
+  const walk = fillingWalk(A, basis, limit, pass, latticeTol, N, allow, primitive);
+  const out = [];
+  let group;
+  for (const [i, rung] of walk.entries()) {
+    const { r, members, from } = rung;
+    if (members !== walk[i - 1]?.members) {
+      const ops = members.map(k => from.ops[k]);
+      group = { ...classifyOperations(ops, A, primitive), ops };
     }
-    const last = bricks[bricks.length - 1];
-    if (last && !last.primitive && last.spaceGroup === cls.spaceGroup) { last.to = to; last.nSpace = cls.nSpace; continue; }
-    bricks.push({ from: r, to, spaceGroup: cls.spaceGroup, spaceGroupNumber: cls.spaceGroupNumber, pointGroup: cls.pointGroup, nSpace: cls.nSpace });
+    const outer = { r, group, cell, rung };
+    let inner = [];
+    if (primitiveCell && group.spaceGroup.startsWith('≥')) {
+      const key = members.filter(k => isIdentityR(from.ops[k].R)).sort().join();
+      if (!from.retries.has(key)) {
+        const small = primitiveCell(A, basis, N, group.ops, from.allow, pass);
+        from.retries.set(key, small ? steps(small, limit, pass, latticeTol) : []);
+      }
+      inner = from.retries.get(key);
+    }
+    // Intersect the two walks. At the left edge take the last inner group already reached.
+    const end = walk[i + 1]?.r ?? Infinity;
+    const start = inner.findLastIndex(s => s.r <= r + 1e-9);
+    for (const step of start < 0 ? [outer] : inner.slice(start)) {
+      if (step.r >= end - 1e-9) break;
+      const use = step !== outer && step.group.spaceGroupNumber && isPointSubgroup(group.pointGroup, step.group.pointGroup);
+      const chosen = use ? step : outer;
+      const last = out.at(-1);
+      const keep = primitiveCell && last
+        && !isPointSubgroup(last.group.pointGroup, chosen.group.pointGroup);
+      out.push({ ...(keep ? last : chosen), r: Math.max(r, step.r), outer });
+    }
+  }
+  return out;
+}
+
+/** Contiguous bricks, tight to loose. Retain the first edge and the last operation count. */
+export function symmetryLadder(A, basis, tolMax = 1.5, latticeTol = tolMax, N = 1, allow = null, { primitiveCell } = {}) {
+  const bricks = [];
+  let previous;
+  for (const { r, group, cell } of steps({ A, basis, N, allow }, tolMax, tolMax, latticeTol, primitiveCell)) {
+    const { spaceGroup, spaceGroupNumber, pointGroup, nSpace } = group;
+    const last = bricks.at(-1);
+    if (previous === cell && last.spaceGroup === spaceGroup) {
+      last.nSpace = nSpace;
+      continue;
+    }
+    if (last) last.to = r;
+    bricks.push({ from: r, to: tolMax, spaceGroup, spaceGroupNumber, pointGroup, nSpace, ...(cell.P && { primitive: true }) });
+    previous = cell;
   }
   return bricks;
 }
 
-/**
- * The space group holding at cartesian tolerance `tol` (Å), with its operations: the
- * largest exact group found among the operations of one detection pass at `passTol` ≥ `tol`
- * whose residual is ≤ `tol` (fillingWalk). `maxResidual` is the worst residual of
- * the operations returned.
- *
- * A pass pairs each seed within 2·passTol while refining it and merges translations of one
- * rotation closer than passTol (detectOperations), so which operations it keeps depends on
- * passTol. With passTol = the ladder's tolMax (what describeSymmetry passes: the card's
- * limit) the pass IS the ladder's, and the result is exactly the ladder's group at `tol`.
- * The default, a pass at `tol` alone, is cheaper but can differ from the ladder where a
- * seed refines to another least-squares optimum or near-duplicates are merged differently.
- *
- * @returns {{ centering, pointGroup, spaceGroup, spaceGroupNumber, nSpace, nPoint,
- *             maxResidual, ops:{R,t,residual}[], allow?, positionOnlyGroup?, fillingDifference? }}
- */
-export function spaceGroupAtTolerance(A, basis, tol = 0.2, passTol = tol, N = 1, allow = null, primitive = false) {
-  const empty = { ...UNDETERMINED, maxResidual: Number.NaN, ops: [] };
-  if (!basis || !basis.length) return empty;
+// The same walk up to tol. Use the ladder's limit for passTol: it controls seed
+// pairing and near-duplicate removal, so a standalone pass at tol can differ.
+export function spaceGroupAtTolerance(A, basis, tol = 0.2, passTol = tol, N = 1, allow = null, { primitive, primitiveCell } = {}) {
   const pass = Math.max(passTol, tol, 1e-3);
-  const walk = fillingWalk(A, basis, tol, pass, pass, N, allow, primitive);
-  if (!walk.length) return empty;
-  const { members, from, positions } = walk.at(-1);
-  const ops = members.map(k => from.ops[k]);
-  const maxResidual = ops.reduce((m, o) => Math.max(m, o.residual), 0);
-  const result = { ...classifyOperations(ops, A, primitive), maxResidual, ops };
+  const step = steps({ A, basis, N, allow, primitive }, tol, pass, pass, primitiveCell).at(-1);
+  if (!step) return { ...UNDETERMINED, maxResidual: Number.NaN, ops: [] };
+  const { group, cell, rung: { members, from, positions } } = step;
+  const maxResidual = Math.max(...group.ops.map(o => o.residual));
+  const result = { ...group, maxResidual };
+  if (cell.P) {
+    result.cell = cell;
+    result.primitive = cell.P;
+    result.fileOrbits = siteOrbits(A, basis, step.outer.group.ops, tol, step.outer.rung.from.allow);
+  }
   if (from.allow) result.allow = from.allow;
   if (positions) {
     const { from: first, members: joined } = positions;
-    const difference = namedDifference(first.orbits(joined), from.orbits(members), basis, N);
-    const group = difference && first.exact(joined) && classifyOperations(joined.map(k => first.ops[k]), A);
+    const difference = namedDifference(first.orbits(joined), from.orbits(members), cell.basis, cell.N);
+    const group = difference && first.exact(joined) && classifyOperations(joined.map(k => first.ops[k]), cell.A);
     // A set that is not a group, a lower bound or a bare crystal class is no group that positions "fit".
     if (group?.spaceGroupNumber) {
       result.positionOnlyGroup = group.spaceGroup;

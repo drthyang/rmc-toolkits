@@ -76,10 +76,9 @@ export function geometricMedian(points, { iterations = 200, tolerance = 1e-12 } 
  * `standardError` is the sampling error (Å) of the site's mean along its shift.
  */
 export function symmetryShifts(structure, parentTol = 0.2) {
-  const analysis = analyseSymmetry(structure, parentTol);
+  const analysis = analyseSymmetry(structure, parentTol, undefined, { fileSites: true });
   if (!analysis || analysis.skipped) return analysis;
   const { A, sg, basis, found } = analysis;
-  if (sg.primitive) return { skipped: true, reason: 'The parent pools sites in a primitive cell. Individual shifts are unavailable.' };
   const parent = { ...analysis.fillings, spaceGroup: sg.spaceGroup, spaceGroupNumber: sg.spaceGroupNumber ?? null, pointGroup: sg.pointGroup, tolerance: parentTol };
   if (!sg.ops?.length || !found.length) return { parent, sites: [], origin: [0, 0, 0] };
   const raw = [];

@@ -32,7 +32,6 @@
 // Fractional coords are COLUMN vectors, matching symmetry.js: x' = R·x + t.
 
 import { POINT_GROUP_SYSTEM } from './pointGroups.js';
-export { POINT_GROUP_SYSTEM };
 
 const IDENTITY = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 

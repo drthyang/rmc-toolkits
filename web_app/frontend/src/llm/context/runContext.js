@@ -162,8 +162,8 @@ export const lowerGroupTolerance = (basis) => Number(
     ((symmetryNoiseFloor(basis) ?? FLOOR_WITHOUT_COUNTS_A) * NOISE_FLOOR_MARGIN).toPrecision(2)
 );
 
-/** The average sites the orbits of `symmetry` index: pooled after any manual division. */
-export const symmetrySites = (structure, symmetry) => symmetry?.pooled ?? symmetry?.fold?.basis ?? structure?.basis;
+/** File sites after any manual division, before the symmetry search joins them. */
+export const symmetrySites = (structure, symmetry) => symmetry?.fold?.basis ?? structure?.basis;
 
 // The detected-symmetry block: space group, the tolerance ladder (distortion
 // magnitude + symmetry character), and the Wyckoff orbits with per-orbit rms
@@ -188,9 +188,9 @@ const symmetryContext = (structure, symmetry) => {
                 + '(Å, 0: none) were laid together as one place. The other blocks and every tool, detect_symmetry and measure_symmetry_lowering too, use the file\'s cell.'
         };
     }
-    if (symmetry.primitive) {
-        block.primitive_basis_columns = symmetry.primitive;
-        block.note = 'Positions and residuals use pooled sites in this primitive cell. Operation counts on pooled steps use the standard cell.';
+    if (symmetry.primitive) block.primitive_basis_columns = symmetry.primitive;
+    if (symmetry.primitive || symmetry.ladder?.some(b => b.primitive)) {
+        block.note = 'On primitive steps, positions and residuals use pooled sites and operations are counted in the standard cell.';
     }
     if (symmetry.positionOnlyGroup) block.position_only_group = symmetry.positionOnlyGroup;
     if (symmetry.pointGroup) block.point_group = symmetry.pointGroup;
@@ -237,7 +237,7 @@ const symmetryContext = (structure, symmetry) => {
             if (orbit.site) site.site_sym = orbit.site;
             if (Array.isArray(orbit.rep)) site.frac = orbit.rep.map((value) => roundSig(value, 3));
             const disps = (orbit.members || [])
-                .map((index) => basis?.[index]?.dispA)
+                .map((index) => (symmetry.pooled ?? basis)?.[index]?.dispA)
                 .filter(Number.isFinite);
             if (disps.length) {
                 site.mean_disp_A = roundSig(disps.reduce((sum, value) => sum + value, 0) / disps.length, 2);

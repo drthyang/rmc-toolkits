@@ -260,13 +260,13 @@ const windowQuestion = (intent, catalog) => {
 // (c) One site or all, for the displacement directions of a multi-site element.
 const directionQuestion = (intent, run) => {
     const [element] = intent.elements;
-    const orbits = (run.symmetry?.orbits || []).filter((orbit) => orbit.element === element);
+    const orbits = (run.symmetry?.fileOrbits ?? run.symmetry?.orbits ?? []).filter((orbit) => orbit.element === element);
     const basis = symmetrySites(run.structure, run.symmetry) || [];
     const sites = basis.filter((site) => site.el === element);
     if (sites.length < 2 || !orbits.length) return null;
     const anisotropic = orbits.filter((orbit) => !CUBIC_SITE.has(String(orbit.site || '').replace(/\./g, '')));
     if (!anisotropic.length) return null;
-    const representative = (orbit) => basis[orbit.members?.[0]]?.referenceNumber ?? null;
+    const representative = (orbit) => basis[(orbit.members ?? orbit.index)?.[0]]?.referenceNumber ?? null;
     const choices = orbits.slice(0, MAX_OPTIONS - 1).map((orbit, index) => {
         const ref = representative(orbit);
         const name = `${orbit.wyckoffMultiplicity ?? orbit.size}${orbit.wyckoff || ''}`;

@@ -3941,8 +3941,7 @@ Every other group is named in a **standard setting**, which the RMC cell need no
    $\mathbf b\mapsto-\mathbf a-\mathbf b$, $\mathbf c\mapsto\mathbf c$.
    It fixes $a=b$ and $\gamma=120°$ in the group-averaged metric. The test uses the
    rotation part of a screw too. If the axes fail, the search continues in the same
-   order (`spaceGroupSymbol.js:510–514, 995, 1003–1009`). The primitive search
-   (`symmetryModel.js:218–223`) and the export (`averageStructure.js:304–325`) use that setting.
+   order. The primitive search and the export use that setting.
 
    The element directions alone do not show that a cell is conventional:
    on the primitive cell $((\mathbf a+\mathbf b)/2, \mathbf b, \mathbf c)$ of a C-monoclinic lattice
@@ -4251,8 +4250,9 @@ the original sites, such as a diagonal that misses by 0.14 Å when the two axial
 miss by 0.10 and 0.04 Å.
 
 The card keeps the bound unless the new group has a number and its point group contains
-the old one (`extendsBound`). This checks point group types, without proving inclusion of
+the old one. This checks point group types, without proving inclusion of
 the full space groups. On success, residuals, orbits and fractions use the pooled sites.
+Testing rotations on the averaged sites of the crystal’s own cell can reveal a group at a tighter tolerance.
 
 The headline, its CIF and the comparison lines all count a group as reached exactly at its
 starting tolerance (with 1e-9 Å of slack), but the group can still be missing if *Max. tolerance*
@@ -4290,10 +4290,11 @@ pass in each cell at the loosest tolerance (`tolMax`; the app passes the card's 
 
 1. Walk every distinct residual threshold $r_i$ with the same filling test (Step 11). The group at $r_i$ holds over
    $[r_i, r_{i+1})$; the last one extends to `tolMax`.
-2. Classify each distinct group once. Within each lower bound, clip the primitive ladder to that
-   interval and apply Step 12's point group test at each step. A successful step carries `primitive: true`.
-3. Within a single search, consecutive thresholds with the same symbol are **merged**; the merged brick keeps its first
-   `from` and takes the latest `to` and `nSpace`.
+2. The bar, headline and CIF use the same `steps` walk. For each pairing rule, search each
+   set of translations once and clip its steps to the interval of each lower bound. A successful
+   step carries `primitive: true`. Keep the preceding group if a change would lose point symmetry.
+3. Merge neighbours with the same symbol in the same cell. Keep the first `from` and the
+   latest `to` and `nSpace`. The headline counts the operations at the selected tolerance.
 
 The first threshold is always 0 — the identity maps every site onto itself with residual exactly 0
 — so the first brick starts at 0 without being forced there. Operation counts can fall when the cell changes. Each brick carries `{ from, to, spaceGroup, spaceGroupNumber, pointGroup, nSpace }`.
@@ -4856,8 +4857,9 @@ Problems row, including the refusal of a file that would lose atoms.
   and accepted only when it is a tabulated symbol of the detected class and centering (Step 10f);
   otherwise the card shows e.g. `4/mmm class` with no number and no Wyckoff letters.
 - A group already complete in the given cell is never searched again in a smaller cell.
+  With noisy positions, a larger cell can need a looser tolerance than the usual cell before both show the same group. At 0.15 Å, 60 of 60 perovskite boxes agreed with 0.02 Å random shifts, but only 19 of 60 with 0.04 Å.
 - More than 384 candidate operations after the pairing rules still give “not analysed”.
-- When the parent uses the smaller cell, the Copilot no longer reports individual shifts of the larger cell's sites.
+- The Copilot measures individual shifts before automatically pooling sites.
 - **Lattice strain is measured on the atom scale.** A point operation is admitted when the Cartesian
   displacement it implies for the cell edges, $\varrho_L$ (Step 7), is within $\tau$, and that
   strain is a floor on the operation's residual. A strained cell therefore reads as the lower

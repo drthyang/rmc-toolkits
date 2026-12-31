@@ -8,7 +8,7 @@
 // returns a space-group description + tolerance ladder for the UI.
 
 import {
-  exactGroup, extendsBound, imageFinder, isIdentityR, inv3, spaceGroupAtTolerance,
+  exactGroup, imageFinder, isIdentityR, inv3, spaceGroupAtTolerance,
   symmetryLadder, siteOrbits, operationEstimate, MAX_SYMMETRY_OPS,
 } from './symmetry.js';
 import { orbitElement, orbitIndices, testOrbits, totals, orbitFilling, pairRules, withSiteCounts } from './siteFillings.js';
@@ -110,14 +110,12 @@ function primitiveCell(A, basis, N, ops, allow, limit) {
     const cart = mul(mul(transpose(A), V), A);
     const dispA = Math.sqrt(Math.max(0, cart[0][0] + cart[1][1] + cart[2][2]));
     const el = orbitElement(sites);
-    // Keep a real file site for the Copilot's displacement direction question.
-    const { referenceNumber } = sites.reduce((a, b) => (b.elementCounts[el] || 0) > (a.elementCounts[el] || 0) ? b : a);
-    rows.push({ el, referenceNumber, dispA, frac: mean.map(wrapTidy), mean, covFrac, elementCounts, count });
+    rows.push({ el, dispA, frac: mean.map(wrapTidy), mean, covFrac, elementCounts, count });
   }
   const cell = cellRows(A, P);
   const copies = N * group.length;
   const rule = chooseRule(cell, rows, limit, copies);
-  return rule.budget ? null : { A: cell, basis: rows, N: copies, allow: rule.allow, P };
+  return rule.budget ? null : { A: cell, basis: rows, N: copies, allow: rule.allow, P, primitive: true };
 }
 
 /** Conventional unit cell A_conv (rows, Å) = supercell lattice / supercell dims. */
@@ -182,7 +180,7 @@ function lettersInSetting(sg, found, basis, A, tol) {
  * when the structure is too large (its basis, or a server folder's `basisOmitted` count,
  * holds more than MAX_SYMMETRY_SITES sites) or over the operation budget.
  */
-export function analyseSymmetry(structure, tol = 0.2, tolMax = LADDER_TOL_MAX) {
+export function analyseSymmetry(structure, tol = 0.2, tolMax = LADDER_TOL_MAX, { fileSites } = {}) {
   const loosest = Math.max(tol, tolMax);
   // The cell repeats ask for a cell that could not be made (cellFold.js): no group of the file's cell under them.
   if (structure?.fold?.refused) return notAnalysed('cell not divided', `The cell is not divided: ${structure.fold.refused}.`);
@@ -212,17 +210,8 @@ export function analyseSymmetry(structure, tol = 0.2, tolMax = LADDER_TOL_MAX) {
       + `"Supercell dimensions"), or ${loosest} Å is too loose for atoms this close. ` + 'With its lattice rotations that is more than '
       + `${MAX_SYMMETRY_OPS} candidate operations, too many to analyse on the page.`);
   }
-  // Detected in the ladder's own pass (pairing and near-duplicate radii of `tolMax`),
-  // then walked to tol: the headline is then exactly the ladder's group at tol.
-  let sg = spaceGroupAtTolerance(A, basis, tol, loosest, N, allow);
-  const cell = sg.spaceGroup.startsWith('≥') && primitiveCell(A, basis, N, sg.ops, sg.allow, loosest);
-  if (cell) {
-    const inner = spaceGroupAtTolerance(cell.A, cell.basis, tol, loosest, cell.N, cell.allow, true);
-    if (extendsBound(sg, inner)) {
-      ({ A, basis, N } = cell);
-      sg = { ...inner, primitive: cell.P };
-    }
-  }
+  const sg = spaceGroupAtTolerance(A, basis, tol, loosest, N, allow, fileSites ? {} : { primitiveCell });
+  if (sg.cell) ({ A, basis, N } = sg.cell);
   // No operation at all (a broken lattice): no orbits either — not one orbit per site.
   const found = sg.ops.length ? siteOrbits(A, basis, sg.ops, tol, sg.allow) : [];
   const positions = lettersInSetting(sg, found, basis, A, tol);
@@ -254,8 +243,8 @@ export function analyseSymmetry(structure, tol = 0.2, tolMax = LADDER_TOL_MAX) {
  * standard cell the group is named in and `wyckoffMultiplicity` the multiplicity there
  * (they can differ from `size`: label a position with the pair, as orbitLabel does).
  */
-export function describeSymmetry(structure, tol = 0.2, tolMax = LADDER_TOL_MAX) {
-  const analysis = analyseSymmetry(structure, tol, tolMax);
+export function describeSymmetry(structure, tol = 0.2, tolMax = LADDER_TOL_MAX, options) {
+  const analysis = analyseSymmetry(structure, tol, tolMax, options);
   if (!analysis || analysis.skipped) return analysis;
   const { sg, found, positions } = analysis;
   const orbits = found.map((o, i) => ({
@@ -275,7 +264,7 @@ export function describeSymmetry(structure, tol = 0.2, tolMax = LADDER_TOL_MAX) 
   }));
   return {
     ...analysis.fillings,
-    ...(sg.primitive && { primitive: sg.primitive, pooled: analysis.basis }),
+    ...(sg.primitive && { primitive: sg.primitive, pooled: analysis.basis, fileOrbits: sg.fileOrbits }),
     spaceGroup: sg.spaceGroup,
     spaceGroupNumber: sg.spaceGroupNumber,
     pointGroup: sg.pointGroup,
