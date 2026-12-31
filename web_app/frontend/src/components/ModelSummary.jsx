@@ -157,7 +157,7 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
     const resolveIssue = useResolveIssue();
     const downloadCif = (brick) => {
         try {
-            const { filename, text } = brickCif(folded, brick, { tolMax });
+            const { filename, text } = brickCif(folded, brick, { tol: symTol, tolMax });
             downloadBlob(new Blob([text], { type: 'chemical/x-cif' }), filename);
             if (resolveIssue) resolveIssue('symmetry-cif');
         } catch (err) {
@@ -400,7 +400,7 @@ const ModelSummary = ({ structure, showSymmetry = true, stale = false }) => {
                                                 className={`sym-brick${active ? ' is-active' : ''}`}
                                                 aria-pressed={active}
                                                 style={{ '--brick-w': brickWidth(i), ...brickStyle(b.nSpace, maxOps) }}
-                                                title={`${b.spaceGroup}${b.spaceGroupNumber ? ` (No. ${b.spaceGroupNumber})` : ''} · holds ${b.from.toFixed(2)}–${b.to.toFixed(2)} Å · ${b.nSpace} ops${b.primitive ? ' per standard cell' : ''} — click to select`}
+                                                title={`${b.spaceGroup}${b.spaceGroupNumber ? ` (No. ${b.spaceGroupNumber})` : ''} · holds ${b.from.toFixed(2)}–${b.to.toFixed(2)} Å · ${b.nSpace} ops${b.primitive ? ' at the end of the range' : ''} — click to select`}
                                                 onClick={() => setSymTol((b.from + b.to) / 2)}
                                             >
                                                 <span className="sym-brick-label">{b.spaceGroup}</span>

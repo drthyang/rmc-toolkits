@@ -407,13 +407,11 @@ one; then the block names it (`ladder_max_tolerance_A`).
 - `point_group` and `n_ops` give the point group and operation count.
 - When verified translations resolve a lower bound, `primitive_basis_columns` gives the primitive
   axes in the input cell after any manual division. Orbit fractions, displacements and residuals use
-  pooled sites. Any such step adds a note about operation counts. The ladder marks these steps with
-  `primitive: true`. Their counts include centring in the standard cell. The answer check leaves
-  these counts out of subgroup indices and uses the last step as the ladder's parent.
-  `detect_symmetry` reports the same basis and count convention on its own input.
-  Both tools declare the optional three-by-three matrix (`copilotTools.js:2073, 2095`
-  and `llm/copilot/runTools.js:79–83`). The latter also declares the optional
-  `primitive` flag on each ladder step returned by `read_run_data`.
+  pooled sites and counts include centring in the standard cell. `detect_symmetry` uses the
+  same convention on its own input. The ladder merges adjacent equal symbols and shows the
+  last count. If any part used pooled sites, `read_run_data` marks the range `primitive: true`.
+  The answer check omits that range's count from subgroup indices and treats the last
+  range as the ladder's parent.
   The noise floor and direction questions use the sites after any manual division.
   `measure_symmetry_lowering` uses the file sites for both groups, so alternating shifts remain visible.
 - `tolerance_A` (2 s.f., Å; 3 when the user set the limit) and `max_residual_A` (2 s.f., Å).
@@ -444,7 +442,7 @@ one; then the block names it (`ladder_max_tolerance_A`).
   432, the only ones a chiral structure can have) or achiral; polar or not (1, 2, m, mm2, 4, 4mm,
   3, 3m, 6, 6mm). The demo: `-43m: cubic; no inversion centre; achiral (not a Sohncke group);
   non-polar`.
-- `ladder` — a list of rungs `{sg, pg, holds_A: [from, to], n_ops}`: the space group (and its point group) the average sites
+- `ladder` — a list of rungs `{sg, pg, holds_A: [from, to], n_ops, primitive?}`: the space group (and its point group) the average sites
   satisfy over each Cartesian tolerance interval in Å, each an exact group, tested as its CIF is
   (run-dashboard.md, Part B Step 11), so the tolerance question offers no group whose file is refused as not closed. **Emitted only when the ladder has more than one
   rung** (`symmetry.ladder.length > 1`); a structure whose ladder collapses to a single rung gets no
@@ -1666,15 +1664,13 @@ has converged" is a claim; "To check whether the run has converged" is not). "Co
   (t- / k-, translationengleiche / klassengleiche) subgroup of G", "G is a supergroup of H", "G has H
   as a subgroup", or a step of a lowering ("lowers G to H", "from G to H", "G → H", only a connector
   and at most a lowering verb between the two symbols, in a sentence that says lower, reduce, descend
-  or break down) — that does not hold. Where the run knows both groups (the context's ladder: each
-  rung's point group, operations in the cell and rank tight → loose; `detect_symmetry`'s facts: its
-  point group and operations), H is a subgroup of G when it is tighter on the ladder, with fewer
-  operations of the cell, which G's count divides (the ladder's rungs are nested:
-  `groupsByThreshold` only adds operations as the tolerance grows); the index is $|G|/|H|$ in the
+  or break down) — that does not hold. With comparable counts the check requires H to have fewer
+  operations, its count to divide G's and its point group to fit inside G's. Where both ranks
+  are known, H must be tighter on the ladder. The index is $|G|/|H|$ in the
   cell; the type is t when the translations per cell (operations over the point group's order) stay,
   k when the point group stays, else neither (a general subgroup, never maximal). The Demo's
   P-42₁m in F-43m: index 96/8 = 12, the translations 4 → 1 per cell and the point group -43m → -42m
-  (3 × 4): neither t nor k. Where the run knows one group or none (a published phase), only the point
+  (3 × 4): neither t nor k. Without comparable counts, only the point
   groups are read (`pointGroupOfSymbol`, the 32 groups' subgroup diagram, `isPointSubgroup`): H's
   point group must be one of G's subgroups ("F-43m → P4/mmm" is not: 4/mmm has the inversion -43m
   lacks), a k-subgroup keeps it, a t-subgroup lowers it by its index ("I-42m, t3 of F-43m" holds). The

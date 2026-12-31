@@ -33,7 +33,7 @@ function disagreements(st) {
     for (const brick of toleranceLadder(model(st))) {
         const mid = (brick.from + brick.to) / 2;
         const headline = card(st, mid);
-        const direct = brick.primitive
+        const direct = headline.primitive
             ? spaceGroupAtTolerance(cellRows(st.A, headline.primitive), headline.pooled, mid, 1, headline.pooled[0].count, null, { primitive: true })
             : spaceGroupAtTolerance(st.A, st.basis, mid, 1.0);
         if (headline.spaceGroup !== brick.spaceGroup) out.push(`at ${mid.toFixed(3)} Å: card ${headline.spaceGroup}, brick ${brick.spaceGroup}`);
@@ -45,12 +45,12 @@ function disagreements(st) {
 }
 
 describe('the headline is the ladder rung at the selected tolerance', () => {
-    it('keeps R3m until a group containing it holds in the doubled perovskite', () => {
+    it('keeps the doubled perovskite’s mm2 bound where 3m cannot contain it', () => {
         const doubled = redescribe(STRUCTURES.perovskite(), [[2, 0, 0], [0, 1, 0], [0, 0, 1]]);
         const st = model(withNoise(doubled, 0.04, 283));
         const steps = toleranceLadder(st);
-        expect.soft(steps.map(b => b.spaceGroup)).toEqual(['P1', 'Pm', 'R3m', 'P-43m', 'Pm-3m']);
-        expect(describeSymmetry(st, 0.125).spaceGroup).toBe('R3m');
+        expect.soft(steps.map(b => b.spaceGroup)).toEqual(['P1', 'Pm', 'R3m', '≥ Pmm2', 'P-43m', 'Pm-3m']);
+        expect(describeSymmetry(st, 0.125).spaceGroup).toBe('≥ Pmm2');
     });
 
     it('on a noisy P-6m2 structure (ladder P3m1 at 0.15 Å)', () => {

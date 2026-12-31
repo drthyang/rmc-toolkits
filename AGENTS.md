@@ -97,7 +97,7 @@ web_app/frontend/src/
   cifWriter.js                   CIF 1.1 text of that structure (ASCII; H–M spelling, symop triplets, atom_site + aniso loops, provenance header: an "average-structure model of an RMC configuration", never refined — the local-symmetry interview, 2026-10-24)
   itaOperations.js               the 230 groups' operations in their ITA standard settings (Wyckoff table's: origin choice 2, hexagonal R, monoclinic b / cell choice 1) as compact generators + itaOperations() closure; pinned to spglib (itaOperations.test.js ← tests/generate_ita_operations_fixture.py); the symmetry tests' fixture reads it too
   itaOrigin.js                   itaOriginShift: the shift onto ITA's origin by exact congruence solving (unimodular diagonalForm), the equivalent origin nearest the .rmc6f one, none along a polar axis
-  symmetryCif.js                 ladder brick → CIF: brickTolerance (the brick's lower edge) + filename; what ModelSummary's CIF button calls
+  symmetryCif.js                 ladder brick → CIF: brickTolerance (the lower edge in the selected cell) + filename; what ModelSummary's CIF button calls
   symmetryShift.js               the coherent shift of a symmetry lowering (the Copilot's measure_symmetry_lowering): each average site's distance from the parent group's positions (averageOrbit), the free origin fixed by the geometric median of the shifts
   siteLabel.js                   siteSpecies (majority, ties by code point, only browserData.js excludes Va, used by workers/pcaKde.js and re-exported by workers/distortion.js), mixed-occupancy site label (composition) shared by the PCA Ellipsoid and Displacement Directions pages
   colormaps.js                   colormap LUTs for the KDE canvas
@@ -502,7 +502,7 @@ web_app/frontend/src/
   CLAIMS (distorted polyhedra: `polyhedral_distortion` where the run offers it, else
   `analyze_clusters`; EVIDENCE_RULES says so), and `anyOf` asking for the first analysis the turn
   offers; for local-symmetry: the groups row's subgroup check (a group–subgroup relation against the
-  ladder's nested groups — index |G|/|H| in the cell, t / k from the translations per cell and the
+  ladder's comparable counts — index |G|/|H| in the cell, t / k from the translations per cell and the
   point group — or the point groups alone, `pointGroups.js` `isPointSubgroup` /
   `pointGroupOfSymbol`) and the modulation row's cell-doubling check (a doubling the box, the
   context's supercell, is odd along, or along axes no ordered zone-boundary point doubles).
@@ -685,8 +685,10 @@ web_app/frontend/src/
   questions and sampling noise. On primitive steps the displayed orbits index `symmetry.pooled`
   and `fileOrbits` retains the original site indices.
 - **A brick's CIF is averaged, not idealized** (`averageStructure.js`, docs: run-dashboard.md Part C).
-  It is computed at the brick's lower edge (`brickTolerance` = `from` + 1e-6 Å, never the midpoint
-  the click selects, which would merge merely-close sites), from the per-site `mean` / `covFrac` /
+  Equal neighbours share one brick across cell changes. The bar shows the last count and
+  `primitive` marks any use of pooled sites. The headline uses the selected tolerance.
+  `brickCif` uses the lower edge in the selected cell plus 1e-6 Å, capped at half the
+  interval for a primitive search. It reads the per-site `mean` / `covFrac` /
   `count` / `elementCounts` that `structureFromRmc6f` adds to each basis site (in Flask mode
   `/api/structure`'s `basis`, the same rows from `structure_basis.py`). The operations are
   made exact by the 2-cocycle average, the origin is put on the 1/48 grid, and then, for a named
@@ -709,9 +711,9 @@ web_app/frontend/src/
   back with its own expander. The count uses the occupancies as printed (`cifWriter.js`
   `occupancyTexts`: four decimals; a site with an element below 0.01 prints more, and never a total
   above 1 unless the true one is). The check does not prove the structure right; never say it does.
-- **What the Detected SG card's number rests on.** A reported operation set is closed only within its
-  operations' residuals (`productTable`). At loose tolerances in a small cell (seen from about
-  0.5 Å) it may not be a true group, even under a symbol; only the CIF export checks this exactly.
+- **What the Detected SG card's number rests on.** The finder and CIF both check closure
+  with `exactGroup`. At each tolerance only a lower bound permits a primitive search.
+  A numbered result must contain the bound's point group to replace it.
   A symbol or ITA number is accepted only when it belongs to the detected class and
   centring in a standard setting. Otherwise the card shows the crystal class, a "≥" lower bound,
   "undetermined" or "not analysed" (number null, no Wyckoff letters). Wyckoff labels are

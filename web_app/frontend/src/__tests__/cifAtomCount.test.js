@@ -10,11 +10,15 @@
 import { describe, expect, it } from 'vitest';
 
 import { structureFromRmc6f } from '../browserData.js';
+import { copilotRun } from '../copilotRun.js';
+import { buildRunContext } from '../llm/context/runContext.js';
+import { contextAuditFacts } from '../llm/copilot/verification/facts.js';
+import { buildClarifier } from '../llm/copilot/clarify.js';
 import { brickCif } from '../symmetryCif.js';
 import { describeSymmetry, toleranceLadder } from '../symmetryModel.js';
 import { exactGroup } from '../symmetry.js';
 import { itaOperations } from '../itaOperations.js';
-import { demoStructure, hexagonalCell } from './fixtures/symmetryStructures.js';
+import { demoStructure, hexagonalCell, redescribe, STRUCTURES, withNoise } from './fixtures/symmetryStructures.js';
 
 const near = (u, v, eps) => u.every((c, i) => Math.abs(c - v[i] - Math.round(c - v[i])) < eps);
 
@@ -64,7 +68,7 @@ const boxAtoms = (structure, ratio) => {
 
 const exportAt = (structure, tol) => {
     const brick = toleranceLadder(structure).find((b) => tol >= b.from && tol < b.to);
-    return { group: brick.spaceGroup, write: () => brickCif(structure, brick, { date: null }).text };
+    return { group: brick.spaceGroup, write: () => brickCif(structure, brick, { tol, date: null }).text };
 };
 
 function expectSameAtoms(structure, text) {
@@ -361,16 +365,78 @@ describe('the advice in a refusal', () => {
     });
 });
 
-describe('operations that are not a group', () => {
-    // Loose rungs in small cells whose products match within the residuals only. The finder
-    // tests a rung as the CIF does, so the last exact group stays: [cell, sites, max. tolerance,
-    // the ladder, the tolerance its last group holds from, cells along each edge of the box].
-    // The export keeps its own refusal ("do not form a closed group") as a guard. No row reaches
-    // it: the export takes a structure and searches it itself, and that search now hands it
-    // only sets that passed. What
-    // exactGroup refuses is tested on sets, below and in averageStructure.test.js.
+describe('closed groups across the tolerance ladder', () => {
+    // P1 holds across a change of cell at 0.105 Å.
+    const mixedCell = [[12, 12, 6], [
+        ['Ti', [0.997807, 0.9996665, 0.9948158], 64], ['O', [0.0730158, 0.1788084, 0.2406205], 64],
+        ['Ba', [0.3725483, 0.2157695, 0.3714201], 64], ['Ti', [0.0016391, 0.5017015, 0.9934532], 64],
+        ['O', [0.0715629, 0.6794063, 0.24639], 64], ['Ba', [0.3745578, 0.7119503, 0.3683679], 64],
+        ['Ti', [0.5040099, 0.9993187, 0.0067838], 64], ['O', [0.5723947, 0.1790065, 0.2451765], 64],
+        ['Ba', [0.8728934, 0.2130755, 0.3657036], 64], ['Ti', [0.4970532, 0.49644, 0.9978036], 64],
+        ['O', [0.5711525, 0.6756033, 0.2436244], 64], ['Ba', [0.875747, 0.718383, 0.3705133], 64],
+    ]];
+    it('offers P1 once and keeps its two counts out of subgroup indices', () => {
+        const structure = boxOf(...mixedCell, 4);
+        const [brick] = toleranceLadder(structure);
+        expect(brick).toMatchObject({ spaceGroup: 'P1', from: 0, nSpace: 1, primitive: true });
+        expect(brick.to).toBeCloseTo(0.487476, 5);
+        for (const [toleranceA, nSpace, pooled, range] of [[0.1, 2, false, '0.000 to 0.105'], [0.2, 1, true, '0.105 to 0.487']]) {
+            const { props } = copilotRun({ structure, files: [] }, { toleranceA });
+            expect(props.symmetry).toMatchObject({ spaceGroup: 'P1', nSpace });
+            expect(!!props.symmetry.primitive).toBe(pooled);
+            const options = buildClarifier(props).beforeTurn('What is the space group?').request.options;
+            expect(options.filter(o => o.label === 'P1')).toHaveLength(1);
+            const { groups } = contextAuditFacts(buildRunContext(props));
+            expect(groups.filter(g => g.symbol === 'P1').map(g => g.n_ops)).toEqual([undefined, undefined]);
+            const cif = exportAt(structure, toleranceA).write();
+            expect(cif).toContain(`holds from ${range}`);
+            expect(cif.includes('Primitive cell after')).toBe(pooled);
+            expectSameAtoms(structure, cif);
+        }
+    });
+
+    it('exports the complete P4/nmm cell when it follows a pooled P4/nmm step', () => {
+        const doubled = redescribe(STRUCTURES.rocksalt(), [[1, 0, 0], [0, 1, 0], [0, 0, 2]]);
+        const { A, basis } = withNoise(doubled, 0.04, 93);
+        const structure = boxOf(A, basis.map(s => [s.el, s.frac, 1]), 1);
+        const brick = toleranceLadder(structure).find(b => b.spaceGroup === 'P4/nmm');
+        expect(brick).toMatchObject({ primitive: true, nSpace: 64 });
+        expect(brick.from).toBeCloseTo(0.168869, 5);
+        expect(readBack(exportAt(structure, 0.18).write()).volume).toBeCloseTo(179.406, 3);
+        expect(readBack(exportAt(structure, 0.2).write()).volume).toBeCloseTo(89.703, 3);
+    });
+
+    // [cell, average sites, limit, groups, last group's start, cells per edge, optional headline]
     const C = (...fracs) => fracs.map((frac) => ['C', frac, 8]);
     it.each([
+        // Noisy average sites from doubled cells, including a bound or a complete group after a primitive step.
+        [[5, 5, 10], [
+            ['Na', [0.9957833, 0.9979083, 0.0000339], 64], ['Na', [0.0032781, 0.4928087, 0.2489561], 64],
+            ['Na', [0.5043962, 0.000899, 0.2461319], 64], ['Na', [0.5022279, 0.4960072, 0.999379], 64],
+            ['Cl', [0.501451, 0.5053909, 0.2478806], 64], ['Cl', [0.5076935, 0.0057742, 0.998615], 64],
+            ['Cl', [0.0029216, 0.5005033, 0.9977275], 64], ['Cl', [0.9936725, 0.9931287, 0.248551], 64],
+            ['Na', [0.994077, 0.0033159, 0.5006631], 64], ['Na', [0.998069, 0.4962072, 0.7520072], 64],
+            ['Na', [0.5068912, 0.9948364, 0.7486732], 64], ['Na', [0.5077319, 0.4982174, 0.5003844], 64],
+            ['Cl', [0.499458, 0.5079094, 0.7530004], 64], ['Cl', [0.5033825, 0.0073237, 0.5037999], 64],
+            ['Cl', [0.9944793, 0.4979564, 0.5014893], 64], ['Cl', [0.9946167, 0.9998752, 0.7473912], 64],
+        ], 1, ['P1', 'Cmm2', 'P4_2nm', '≥ P-1', 'P4_2/mnm', 'Cmcm', 'Fm-3m'], 0.115, 4, [0.071, '≥ P-1', null, 4]],
+        [[5, 5, 10], [
+            ['Zn', [0.9915666, 0.9958167, 0.0000679], 64], ['Zn', [0.0065563, 0.4856174, 0.2479123], 64],
+            ['Zn', [0.5087924, 0.001798, 0.2422639], 64], ['Zn', [0.5044559, 0.4920144, 0.998758], 64],
+            ['S', [0.2529021, 0.2607819, 0.1207612], 64], ['S', [0.2653871, 0.7615484, 0.37223], 64],
+            ['S', [0.7558433, 0.2510067, 0.3704551], 64], ['S', [0.7373451, 0.7362574, 0.1221021], 64],
+            ['Zn', [0.9881541, 0.0066319, 0.5013262], 64], ['Zn', [0.996138, 0.4924143, 0.7540145], 64],
+            ['Zn', [0.5137824, 0.9896728, 0.7473464], 64], ['Zn', [0.5154637, 0.4964347, 0.5007688], 64],
+            ['S', [0.2489159, 0.2658189, 0.6310008], 64], ['S', [0.2567651, 0.7646474, 0.8825999], 64],
+            ['S', [0.7389586, 0.2459128, 0.8779786], 64], ['S', [0.7392334, 0.7497504, 0.6197823], 64],
+        ], 1, ['P1', 'Cm', 'R3m', 'Pmn2_1', '≥ C222_1', 'F-43m'], 0.222, 4, [0.2, '≥ C222_1', null, 16]],
+        [[4, 4, 8], [
+            ['Cu', [0.9875, 0.9775, 0.995], 64], ['Cu', [0.02, 0.51, 0.2525], 64],
+            ['Cu', [0.5125, 0.02, 0.25125], 64], ['Cu', [0.48, 0.4975, 0.99375], 64],
+            ['Cu', [0.9975, 0, 0.5075], 64], ['Cu', [0.9875, 0.52, 0.74875], 64],
+            ['Cu', [0.5125, 0.01, 0.74], 64], ['Cu', [0.48, 0.5125, 0.5075], 64],
+        ], 1, ['P1', 'P-1', 'P4_2/mnm', 'P2_1/m', 'Pmmn', 'Fm-3m'], 0.251, 4, [0.2, 'Pmmn', 59, 32]],
+        [...mixedCell, 1, ['P1', 'Cm'], 0.487, 4],
         // Two Na and two O per cell. From 0.70 Å the set was "not a group".
         [[5.17, 6.59, 6.38], [['Na', [0.5, 0.391, 0.5], 8], ['Na', [0.5, 0.609, 0.5], 8], ['O', [0.5, 0.603, 0.5], 8],
             ['O', [0.5, 0.397, 0.5], 8]], 1, ['Pmmm'], 0],
@@ -386,8 +452,12 @@ describe('operations that are not a group', () => {
         // More operations than the estimate the page goes by (384): 576 from 0.724 Å, "not a group".
         [[9, 9, 9], C(...[[0, 0, 0], [0.72, 0.95, 0.15]].flatMap((p) => [0, 1, 2, 3, 4, 5, 6, 7]
             .map((c) => p.map((v, q) => (v + ((c >> q) & 1)) / 2)))), 1, ['P-1', 'P2/m', 'Cmmm'], 0.471],
-    ])('a rung is a group whose CIF closes: %#', (cell, sites, tolMax, groups, lastFrom, n = 2) => {
+    ])('a rung is a group whose CIF closes: %#', (cell, sites, tolMax, groups, lastFrom, n = 2, headline) => {
         const structure = boxOf(cell, sites, n);
+        if (headline) {
+            const [tol, spaceGroup, spaceGroupNumber, nSpace] = headline;
+            expect(describeSymmetry(structure, tol, tolMax)).toMatchObject({ spaceGroup, spaceGroupNumber, nSpace });
+        }
         const ladder = toleranceLadder(structure, tolMax);
         expect(ladder.map((brick) => brick.spaceGroup)).toEqual(groups);
         expect(ladder.at(-1).from).toBeCloseTo(lastFrom, 3);

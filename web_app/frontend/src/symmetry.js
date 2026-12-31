@@ -35,6 +35,7 @@
 
 import { fillingKey, fillingSubgroup, forbidsPairs, namedDifference, orbitElement, orbitIndices, pairRules, sharesElement, siteElements } from './siteFillings.js';
 import { isPointSubgroup, pointGroupOrder } from './pointGroups.js';
+import { cartLength, cyc, transpose } from './symmetryOrbit.js';
 import { det3i as det3, inv3f as inv3, matVec as applyR, matMul as mul3 } from './spaceGroupSymbol.js';
 import { hmSymbolInStandardSetting, centeringOfOps, latticeFullyTested, reduceBasis } from './spaceGroupSymbol.js';
 import { spaceGroupNumber, canonicalSymbol, pointGroupOfSymbol } from './spaceGroupTable.js';
@@ -42,25 +43,14 @@ import { spaceGroupNumber, canonicalSymbol, pointGroupOfSymbol } from './spaceGr
 export { det3, inv3 };
 
 const wrap01 = (x) => x - Math.floor(x);
-const nearestInt = (x) => x - Math.round(x);
 /** Metric tensor G = A·Aᵀ (A rows = lattice vectors, cartesian). */
 export function metricTensor(A) {
-  const G = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++)
-    G[i][j] = A[i][0] * A[j][0] + A[i][1] * A[j][1] + A[i][2] * A[j][2];
-  return G;
+  return mul3(A, transpose(A));
 }
 
 // Rᵀ · G · R for a 3×3 integer R and symmetric G.
 function conjugate(R, G) {
-  // M = Rᵀ G R.  (Rᵀ)_{ij} = R_{ji}
-  const GR = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++)
-    GR[i][j] = G[i][0] * R[0][j] + G[i][1] * R[1][j] + G[i][2] * R[2][j];
-  const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++)
-    M[i][j] = R[0][i] * GR[0][j] + R[1][i] * GR[1][j] + R[2][i] * GR[2][j];
-  return M;
+  return mul3(transpose(R), mul3(G, R));
 }
 
 /**
@@ -137,11 +127,8 @@ function cartDist(fa, fb, A) {
 
 // Minimum-image fractional offset (component-wise nearest integer) and its Cartesian length.
 function offset(from, to, A) {
-  const d = [nearestInt(to[0] - from[0]), nearestInt(to[1] - from[1]), nearestInt(to[2] - from[2])];
-  const c0 = d[0] * A[0][0] + d[1] * A[1][0] + d[2] * A[2][0];
-  const c1 = d[0] * A[0][1] + d[1] * A[1][1] + d[2] * A[2][1];
-  const c2 = d[0] * A[0][2] + d[1] * A[1][2] + d[2] * A[2][2];
-  return { d, dist: Math.hypot(c0, c1, c2) };
+  const d = [cyc(to[0] - from[0]), cyc(to[1] - from[1]), cyc(to[2] - from[2])];
+  return { d, dist: cartLength(A, d) };
 }
 
 /**
@@ -741,6 +728,10 @@ function search(A, basis, limit, pass, latticeTol, N, allow, primitive) {
   const options = { basis, N, product: table.product, keys: ops.map(opKey), identity: walk[0].members[0], images };
   return {
     ops, walk, allow, retries: new Map(),
+    classify: once(members => {
+      const selected = members.map(k => ops[k]);
+      return { ...classifyOperations(selected, A, primitive), ops: selected };
+    }),
     orbits: members => orbitIndices(basis.length, members, images),
     judge: once(members => fillingSubgroup(members, options)),
     exact: once(members => !!exactGroup(members.map(k => ops[k]), A)),
@@ -801,13 +792,9 @@ function steps(cell, limit, pass, latticeTol, primitiveCell) {
   if (!basis?.length) return [];
   const walk = fillingWalk(A, basis, limit, pass, latticeTol, N, allow, primitive);
   const out = [];
-  let group;
   for (const [i, rung] of walk.entries()) {
     const { r, members, from } = rung;
-    if (members !== walk[i - 1]?.members) {
-      const ops = members.map(k => from.ops[k]);
-      group = { ...classifyOperations(ops, A, primitive), ops };
-    }
+    const group = from.classify(members);
     const outer = { r, group, cell, rung };
     let inner = [];
     if (primitiveCell && group.spaceGroup.startsWith('≥')) {
@@ -824,11 +811,7 @@ function steps(cell, limit, pass, latticeTol, primitiveCell) {
     for (const step of start < 0 ? [outer] : inner.slice(start)) {
       if (step.r >= end - 1e-9) break;
       const use = step !== outer && step.group.spaceGroupNumber && isPointSubgroup(group.pointGroup, step.group.pointGroup);
-      const chosen = use ? step : outer;
-      const last = out.at(-1);
-      const keep = primitiveCell && last
-        && !isPointSubgroup(last.group.pointGroup, chosen.group.pointGroup);
-      out.push({ ...(keep ? last : chosen), r: Math.max(r, step.r), outer });
+      out.push({ ...(use ? step : outer), r: Math.max(r, step.r), outer });
     }
   }
   return out;
@@ -837,17 +820,21 @@ function steps(cell, limit, pass, latticeTol, primitiveCell) {
 /** Contiguous bricks, tight to loose. Retain the first edge and the last operation count. */
 export function symmetryLadder(A, basis, tolMax = 1.5, latticeTol = tolMax, N = 1, allow = null, { primitiveCell } = {}) {
   const bricks = [];
+  let brick;
   let previous;
   for (const { r, group, cell } of steps({ A, basis, N, allow }, tolMax, tolMax, latticeTol, primitiveCell)) {
     const { spaceGroup, spaceGroupNumber, pointGroup, nSpace } = group;
-    const last = bricks.at(-1);
-    if (previous === cell && last.spaceGroup === spaceGroup) {
-      last.nSpace = nSpace;
-      continue;
+    if (brick?.spaceGroup !== spaceGroup) {
+      if (brick) brick.to = r;
+      brick = { from: r, to: tolMax, spaceGroup, spaceGroupNumber, pointGroup };
+      bricks.push(brick);
+    } else if (previous !== cell) {
+      brick.parts ??= [{ from: brick.from, primitive: !!previous.P }];
+      brick.parts.push({ from: r, primitive: !!cell.P });
     }
-    if (last) last.to = r;
-    bricks.push({ from: r, to: tolMax, spaceGroup, spaceGroupNumber, pointGroup, nSpace, ...(cell.P && { primitive: true }) });
     previous = cell;
+    brick.nSpace = nSpace;
+    if (cell.P) brick.primitive = true;
   }
   return bricks;
 }
@@ -870,7 +857,7 @@ export function spaceGroupAtTolerance(A, basis, tol = 0.2, passTol = tol, N = 1,
   if (positions) {
     const { from: first, members: joined } = positions;
     const difference = namedDifference(first.orbits(joined), from.orbits(members), cell.basis, cell.N);
-    const group = difference && first.exact(joined) && classifyOperations(joined.map(k => first.ops[k]), cell.A);
+    const group = difference && first.exact(joined) && first.classify(joined);
     // A set that is not a group, a lower bound or a bare crystal class is no group that positions "fit".
     if (group?.spaceGroupNumber) {
       result.positionOnlyGroup = group.spaceGroup;

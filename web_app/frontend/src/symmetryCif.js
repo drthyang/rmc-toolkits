@@ -12,7 +12,7 @@ import { writeCif } from './cifWriter.js';
 import { sanitizeFilename } from './figureExport.js';
 
 /**
- * The tolerance (Å) a brick's CIF is computed at: its lower edge, the tightest tolerance at
+ * The tolerance (Å) for the CIF is the lower edge in the selected cell, the tightest tolerance at
  * which the group holds (plus 1e-6 Å, as the finder's orbit test is strict). Orbits and site
  * symmetries are then exactly what the group needs — a looser value, such as the brick's
  * middle that the card selects, could merge sites that are merely close (a split site).
@@ -26,7 +26,11 @@ export const brickTolerance = (brick) => brick.from
  * to export.
  * @returns {{ filename:string, text:string }}
  */
-export function brickCif(structure, brick, { tolMax, date = new Date().toISOString().slice(0, 10) } = {}) {
+export function brickCif(structure, brick, { tol = brick.from, tolMax, date = new Date().toISOString().slice(0, 10) } = {}) {
+  if (brick.parts) {
+    const i = brick.parts.findLastIndex(part => part.from <= tol + 1e-9);
+    brick = { ...brick, ...brick.parts[i], to: brick.parts[i + 1]?.from ?? brick.to };
+  }
   const model = symmetryAveragedStructure(structure, brickTolerance(brick), tolMax);
   const stem = (structure.source?.split('/').pop() || 'structure').replace(/\.rmc6f$/i, '');
   const name = sanitizeFilename(`${stem}_${brick.spaceGroup}`);

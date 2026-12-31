@@ -190,7 +190,7 @@ const symmetryContext = (structure, symmetry) => {
     }
     if (symmetry.primitive) block.primitive_basis_columns = symmetry.primitive;
     if (symmetry.primitive || symmetry.ladder?.some(b => b.primitive)) {
-        block.note = 'On primitive steps, positions and residuals use pooled sites and operations are counted in the standard cell.';
+        block.note = 'With primitive axes, positions and residuals use pooled sites and counts use the standard cell. A primitive flag can cover part of a range. Each range shows its last count.';
     }
     if (symmetry.positionOnlyGroup) block.position_only_group = symmetry.positionOnlyGroup;
     if (symmetry.pointGroup) block.point_group = symmetry.pointGroup;
