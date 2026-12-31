@@ -19,6 +19,7 @@ In a noisy cell the point-group order can fall as tolerance increases.
 With noisy positions a larger cell can need a looser tolerance than the usual cell before both show the same group. At 0.15 Å, 60 of 60 perovskite boxes agreed with 0.02 Å random shifts, but only 18 of 60 with 0.04 Å.
 More than 384 candidate operations still give “not analysed”.
 The Copilot keeps the individual sites for direction questions, sampling noise and shifts.
-When averaging gives the atoms higher symmetry, the CIF header names it if known.
+The CIF header names higher symmetry found after averaging at 0.0005 Å, so a
+4 × 4 × 4.0007 Å cell gets no line for cubic symmetry.
 The selected group, cell and operations stay the same. This applies to single cells too.
 If a step of the bar is narrower than the rounding of the CIF, the file can contain the next group's structure under the selected group's name.

@@ -12,10 +12,8 @@ import { writeCif } from './cifWriter.js';
 import { sanitizeFilename } from './figureExport.js';
 
 /**
- * The tolerance (Å) for the CIF is the lower edge in the selected cell, the tightest tolerance at
- * which the group holds (plus 1e-6 Å, as the finder's orbit test is strict). Orbits and site
- * symmetries are then exactly what the group needs — a looser value, such as the brick's
- * middle that the card selects, could merge sites that are merely close (a split site).
+ * Stay near the lower edge to avoid merging split sites. Keep the offset because
+ * the CIF records this tolerance, and cap it inside narrow primitive steps.
  */
 export const brickTolerance = (brick) => brick.from
   + (brick.primitive ? Math.min(1e-6, (brick.to - brick.from) / 2) : 1e-6);

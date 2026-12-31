@@ -88,7 +88,7 @@ function primitiveCell(A, basis, N, ops, allow, limit) {
   if (!P) return null;
   // Each translation must permute the original sites. Each site needs a different
   // image for every translation, including itself for the identity.
-  const radius = Math.max(...translations.map(g => g.residual)) + 1e-9;
+  const radius = Math.max(...translations.map(g => g.residual));
   const images = group.map(imageFinder(A, basis, radius, allow));
   if (images.some(row => new Set(row).size !== basis.length)) return null;
   if (basis.some((_, i) => new Set(images.map(row => row[i])).size !== group.length)) return null;

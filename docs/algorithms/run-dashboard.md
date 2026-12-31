@@ -3791,10 +3791,10 @@ difference is only visible at exactly the tolerance, so it is worth stating per 
 | --- | --- | --- |
 | operation acceptance (Step 9) | `if (!m \|\| !(m.worst <= tol)) return null` | **non-strict**: $\varrho = \tau$ is accepted |
 | translation dedup (Step 8) | `cartDist(u, t, A) < tol` | strict |
-| orbit union + stabiliser (Step 14) | `bestD = tol; if (d < bestD)`, `cartDist(...) < tol` | strict |
+| orbit union + stabiliser (Step 14) | `d <= residualLimit(tol)` | same as the residual threshold |
 | Wyckoff coordinate form (Step 14) | `Math.abs(fitted - p[i]) > tol` rejects | **non-strict**: a deviation of exactly `tolFrac` fits |
 | translation snap (Step 10c) | `<= tol` with `tol = 0.02` | non-strict |
-| residual threshold filters (Steps 12–13) | `o.residual <= r + 1e-9` | non-strict, with $10^{-9}$ slack |
+| residual threshold filters (Steps 12–13) | `o.residual <= residualLimit(r)` | inclusive, with $10^{-9}$ Å slack |
 
 `findSpaceGroupOps` returns `{ ops: [{R, t, residual}], order = ops.length, maxResidual }` merged
 with the classification of Step 10. (`maxResidual` here is the max over *accepted* ops.)
@@ -4308,17 +4308,15 @@ one operation at every tolerance.
 (disjoint-set with path halving):
 
 - For every operation of the reported group and every site $i$: map $\mathbf x_i \to \mathbf y$, find the
-  **nearest compatible site** (Step 8) $j$ with $d(\mathbf y,\mathbf x_j) < \tau$, and `union(i, j)`.
+  **nearest compatible site** (Step 8) $j$ with $d(\mathbf y,\mathbf x_j) \le \tau + 10^{-9}$ Å, and `union(i, j)`.
 - Group members by root. The orbit's `size` is its multiplicity **in the cell searched**; the
   representative is its **first member in basis order**.
 - The **site symmetry** is the stabiliser of the representative: the distinct rotation parts $R$ of
-  operations with $d(R\mathbf x_\mathrm{rep}+\mathbf t,\ \mathbf x_\mathrm{rep}) < \tau$, fed through the same
+  operations with $d(R\mathbf x_\mathrm{rep}+\mathbf t,\ \mathbf x_\mathrm{rep}) \le \tau + 10^{-9}$ Å, fed through the same
   `pointGroupOf()`. It is derived from the operations, not looked up.
 - Orbits are returned largest-first.
 
-`describeSymmetry` calls `siteOrbits` with the user tolerance $\tau$, which is at least the worst
-residual of the reported group (`maxResidual`), so the orbit and stabiliser tests are at least as
-generous as the group itself.
+The same allowance applies to accepted operations in the original and primitive cells.
 
 **Wyckoff letters** (`symmetryModel.js` → `lettersInSetting()`, `wyckoff.js` →
 `assignWyckoffLetters()`). The table (`wyckoffTable.js`) lists the Wyckoff positions of all 230
@@ -4566,8 +4564,8 @@ Python counterpart.
 **Tolerance.** When a symbol spans cells, `brickCif` takes the part containing the card's
 selected tolerance. The header gives that part's range. Within that cell the CIF uses
 $\tau_\mathrm{CIF} = \texttt{from} + 10^{-6}$ Å (`brickTolerance()`), with the increment
-capped at half the part's width for a primitive search. Step 14 uses a strict test ($<\tau$).
-Using a looser tolerance could merge the two halves of a split site.
+capped at half the part's width for a primitive search. The header records this tolerance.
+Using the middle of the step could merge the two halves of a split site.
 If a step of the bar is narrower than the rounding of the CIF, the file can contain the next group's structure under the selected group's name.
 `analyseSymmetry(structure, τ_CIF)` (`symmetryModel.js`) returns the group's operations $\{R_g|\mathbf t_g\}$
 in the search cell $A$, the orbits, the Wyckoff letters and the `setting` it was named in (Steps 10–14).
@@ -4750,7 +4748,7 @@ site each atom is on, or $U_{ij}$ are right.
 **Higher symmetry after averaging.** Only on export, `symmetryAveragedStructure` runs
 `analyseSymmetry` on the distinct images of each site in the averaged cell (Cholesky
 factor of $G$). Sites must have the same elements and printed occupancies to pair.
-The 0.0005 Å tolerance exceeds rounding in ordinary cells but resolves small shifts.
+The header checks for higher symmetry at 0.0005 Å, so a 4 × 4 × 4.0007 Å cell gets no line for cubic symmetry.
 The header reports a larger point-group order or more pure translations in the same
 volume. If the search reduces the cell, multiply its translation count by the number
 of primitive cells in the CIF cell. A different symbol alone or a skipped search adds
@@ -4826,7 +4824,7 @@ Problems row, including the refusal of a file that would lose atoms.
 | lattice-completeness strain | `spaceGroupHM()` → `allLatticeOpsTested()` | the group's worst residual, at least `1e-3` | Å | strain up to which a rotation of the translation lattice counts in the lower-bound check (Step 10f) |
 | translation-key granularity | `classifyOperations()` | `1e-3` | cell fractions | rounding used to count distinct pure translations (no fold of 1000 → 0) |
 | Wyckoff coordinate tolerance | `assignWyckoffLetters()` (from `describeSymmetry`) | $\tau/\overline{a'}$ | cell fractions | per-component fit to a tabulated coordinate form, in the naming cell |
-| threshold epsilon | `symmetryLadder`, `spaceGroupAtTolerance` | `1e-9` | Å | float-safety slack on `residual ≤ r` |
+| threshold epsilon | `residualLimit` | `1e-9` | Å | allowance for residuals, orbit pairing and site symmetry |
 | $\tau$ floor (detection) | `spaceGroupAtTolerance()` | `1e-3` | Å | `Math.max(tol, 1e-3)` for the full detection pass |
 | resultant floor | `structureFromRmc6f()` | `1e-6` | dimensionless | floor on $\bar R$ inside $\sqrt{-2\ln\bar R}$ |
 | `MAX_STRUCTURE_POINTS` | `app.py`, `localStructureWorker.js` | `1_000_000` | atoms | default and maximum size of `points` |
@@ -4927,8 +4925,7 @@ Problems row, including the refusal of a file that would lose atoms.
   as with equal fillings, if a few sites differ, and 10 to 12 s if every site lacks a random 0 to 39 atoms.
   A faulty file with many sites at the same position can also hold up the symmetry search
   even below the site and operation limits.
-- **Orbits and site symmetries are evaluated at a looser radius than the group.** `siteOrbits` is
-  called with the raw $\tau$, not with the `maxResidual` at which the group was accepted (Step 14).
+- **Orbits and site symmetries** use the selected tolerance with the same allowance as the group (Step 14).
 - **No cell volume, no number density** is reported by this page (see the note after Step 5).
 - **A server folder and a picked folder give the same card.** Through 0.7.0 Flask/server-directory
   mode had no Detected SG card, because `/api/structure` returned no basis; it now returns the basis

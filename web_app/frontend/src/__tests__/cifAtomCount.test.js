@@ -15,7 +15,7 @@ import { buildRunContext } from '../llm/context/runContext.js';
 import { contextAuditFacts } from '../llm/copilot/verification/facts.js';
 import { buildClarifier } from '../llm/copilot/clarify.js';
 import { brickCif } from '../symmetryCif.js';
-import { describeSymmetry, toleranceLadder } from '../symmetryModel.js';
+import { describeSymmetry, orbitLabel, toleranceLadder } from '../symmetryModel.js';
 import { exactGroup } from '../symmetry.js';
 import { itaOperations } from '../itaOperations.js';
 import { demoStructure, hexagonalCell, redescribe, STRUCTURES, withNoise } from './fixtures/symmetryStructures.js';
@@ -426,7 +426,16 @@ describe('closed groups across the tolerance ladder', () => {
 
     // [cell, average sites, limit, groups, last group's start, cells per edge, optional headline]
     const C = (...fracs) => fracs.map((frac) => ['C', frac, 8]);
+    const perovskite = (srX, oxygenX, oxygenZ) => [0, 0.5].flatMap(z => [
+        ['Sr', [srX, 0, z], 8], ['Ti', [(srX + 0.5) % 1, 0.5, z + 0.25], 8],
+        ['O', [0, 0.5, z + oxygenZ], 8], ['O', [oxygenX, 0, z + 0.25], 8], ['O', [0.5, 0.5, z], 8],
+    ]);
     it.each([
+        // The operation joining the oxygen pair just reaches the selected tolerance or the ladder limit.
+        [[4, 4, 8], perovskite(0.99375, 0.575, 0.25), 1, ['Pmm2', 'P-4m2', 'Pm-3m'], 0.5, 2,
+            [0.2, 'P-4m2', 115, 8, ['1b', '2g']]],
+        [[4, 4, 8], perovskite(0, 0.5, 0.26875), 0.09, ['Pmm2', 'P-4m2'], 0.09, 2,
+            [0.09, 'P-4m2', 115, 8, ['1b', '2g']]],
         // Noisy average sites from doubled cells, including a bound or a complete group after a primitive step.
         [[5, 5, 10], [
             ['Na', [0.9957833, 0.9979083, 0.0000339], 64], ['Na', [0.0032781, 0.4928087, 0.2489561], 64],
@@ -473,8 +482,10 @@ describe('closed groups across the tolerance ladder', () => {
     ])('a rung is a group whose CIF closes: %#', (cell, sites, tolMax, groups, lastFrom, n = 2, headline) => {
         const structure = boxOf(cell, sites, n);
         if (headline) {
-            const [tol, spaceGroup, spaceGroupNumber, nSpace] = headline;
-            expect(describeSymmetry(structure, tol, tolMax)).toMatchObject({ spaceGroup, spaceGroupNumber, nSpace });
+            const [tol, spaceGroup, spaceGroupNumber, nSpace, oxygen] = headline;
+            const card = describeSymmetry(structure, tol, tolMax);
+            expect(card).toMatchObject({ spaceGroup, spaceGroupNumber, nSpace });
+            if (oxygen) expect.soft(card.orbits.filter(o => o.element === 'O').map(orbitLabel).sort()).toEqual(oxygen);
         }
         const ladder = toleranceLadder(structure, tolMax);
         expect(ladder.map((brick) => brick.spaceGroup)).toEqual(groups);

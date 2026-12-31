@@ -518,7 +518,7 @@ describe('site selection before the wave test', () => {
             for (const row of sharedSites.slice(finished)) expect(row).toMatchObject({ outcome: 'too_long', pAnyWave: null, waves: [] });
         }
         expect(displacementModulations(parsed, 'Ni', { workLimit: 20*unit }).sharedSites).toEqual(expected.slice(1));
-    }, 60000);
+    });
     it('returns the Fourier result when the first shuffle costs too much', () => {
         const parsed = siteDisplacementsFromRmc6f(text('second_site'));
         const limited = displacementModulations(parsed, null, { workLimit: 1 });
