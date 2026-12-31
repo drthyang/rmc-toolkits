@@ -3791,7 +3791,7 @@ difference is only visible at exactly the tolerance, so it is worth stating per 
 | --- | --- | --- |
 | operation acceptance (Step 9) | `if (!m \|\| !(m.worst <= tol)) return null` | **non-strict**: $\varrho = \tau$ is accepted |
 | translation dedup (Step 8) | `cartDist(u, t, A) < tol` | strict |
-| orbit union + stabiliser (Step 14) | `d <= residualLimit(tol)` | same as the residual threshold |
+| orbit union + stabiliser (Step 14) | `d < tol`, or up to the largest accepted residual if that reaches `tol` | strict, except for sites that an accepted operation joins at exactly the tolerance |
 | Wyckoff coordinate form (Step 14) | `Math.abs(fitted - p[i]) > tol` rejects | **non-strict**: a deviation of exactly `tolFrac` fits |
 | translation snap (Step 10c) | `<= tol` with `tol = 0.02` | non-strict |
 | residual threshold filters (Steps 12–13) | `o.residual <= residualLimit(r)` | inclusive, with $10^{-9}$ Å slack |
@@ -4308,15 +4308,16 @@ one operation at every tolerance.
 (disjoint-set with path halving):
 
 - For every operation of the reported group and every site $i$: map $\mathbf x_i \to \mathbf y$, find the
-  **nearest compatible site** (Step 8) $j$ with $d(\mathbf y,\mathbf x_j) \le \tau + 10^{-9}$ Å, and `union(i, j)`.
+  **nearest compatible site** (Step 8) $j$ with $d(\mathbf y,\mathbf x_j) < \tau$ (at exactly $\tau$: see below), and `union(i, j)`.
 - Group members by root. The orbit's `size` is its multiplicity **in the cell searched**; the
   representative is its **first member in basis order**.
 - The **site symmetry** is the stabiliser of the representative: the distinct rotation parts $R$ of
-  operations with $d(R\mathbf x_\mathrm{rep}+\mathbf t,\ \mathbf x_\mathrm{rep}) \le \tau + 10^{-9}$ Å, fed through the same
+  operations with $d(R\mathbf x_\mathrm{rep}+\mathbf t,\ \mathbf x_\mathrm{rep}) < \tau$ (likewise), fed through the same
   `pointGroupOf()`. It is derived from the operations, not looked up.
 - Orbits are returned largest-first.
 
-The same allowance applies to accepted operations in the original and primitive cells.
+The $10^{-9}$ Å counts only when an accepted operation's residual reaches $\tau$; otherwise both tests are strict,
+so two halves of a split site at exactly that distance stay apart. This holds in the original and primitive cells.
 
 **Wyckoff letters** (`symmetryModel.js` → `lettersInSetting()`, `wyckoff.js` →
 `assignWyckoffLetters()`). The table (`wyckoffTable.js`) lists the Wyckoff positions of all 230
@@ -4925,7 +4926,7 @@ Problems row, including the refusal of a file that would lose atoms.
   as with equal fillings, if a few sites differ, and 10 to 12 s if every site lacks a random 0 to 39 atoms.
   A faulty file with many sites at the same position can also hold up the symmetry search
   even below the site and operation limits.
-- **Orbits and site symmetries** use the selected tolerance with the same allowance as the group (Step 14).
+- **Orbits and site symmetries** use the selected tolerance. A site at exactly that distance joins only if an accepted operation reaches it (Step 14).
 - **No cell volume, no number density** is reported by this page (see the note after Step 5).
 - **A server folder and a picked folder give the same card.** Through 0.7.0 Flask/server-directory
   mode had no Detected SG card, because `/api/structure` returned no basis; it now returns the basis

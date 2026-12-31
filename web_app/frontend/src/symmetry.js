@@ -996,7 +996,9 @@ export function imageFinder(A, basis, tol, allow = null) {
  *   orbits, largest first.
  */
 export function siteOrbits(A, basis, ops, tol = 0.1, allow = null) {
-  const images = imageFinder(A, basis, tol, allow);
+  // A site at exactly tol joins only if an accepted operation reaches that far.
+  const reach = Math.max(tol - 2e-9, ...ops.map(o => o.residual ?? 0));
+  const images = imageFinder(A, basis, reach, allow);
   return orbitIndices(basis.length, ops, images)
     .map(index => {
       const rep = basis[index[0]];
@@ -1004,7 +1006,7 @@ export function siteOrbits(A, basis, ops, tol = 0.1, allow = null) {
       const stab = new Map();
       for (const { R, t } of ops) {
         const img = applyR(R, rep.frac).map((v, d) => wrap01(v + t[d]));
-        if (cartDist(img, rep.frac, A) <= residualLimit(tol)) stab.set(rotKey(R), R);
+        if (cartDist(img, rep.frac, A) <= residualLimit(reach)) stab.set(rotKey(R), R);
       }
       const site = pointGroupOf([...stab.values()]);
       return { index, element: orbitElement(index.map(i => basis[i])), size: index.length, site, rep: rep.frac };

@@ -413,6 +413,13 @@ describe('closed groups across the tolerance ladder', () => {
         }
     });
 
+    it('keeps two halves of a split site apart at exactly their distance', () => {
+        const structure = boxOf([4.5, 4.5, 4], [['Pb', [0.5, 0.5, 0.475], 4], ['Pb', [0.5, 0.5, 0.525], 4], ['Ti', [0, 0, 0], 8]], 2);
+        const { spaceGroup, orbits } = describeSymmetry(structure, 0.2);
+        expect(spaceGroup).toBe('P4/mmm');
+        expect(orbits.filter(o => o.element === 'Pb').map(o => [orbitLabel(o), o.site])).toEqual([['2h', '4mm']]);
+    });
+
     it('exports the complete P4/nmm cell when it follows a pooled P4/nmm step', () => {
         const doubled = redescribe(STRUCTURES.rocksalt(), [[1, 0, 0], [0, 1, 0], [0, 0, 2]]);
         const { A, basis } = withNoise(doubled, 0.04, 93);
