@@ -4856,6 +4856,7 @@ Problems row, including the refusal of a file that would lose atoms.
 - A group already complete in the given cell is never searched again in a smaller cell.
   With noisy positions, a larger cell can need a looser tolerance than the usual cell before both show the same group. At 0.15 Å, 60 of 60 perovskite boxes agreed with 0.02 Å random shifts, but only 18 of 60 with 0.04 Å.
 - In a noisy cell the bar can show a lower point-group order at a looser tolerance.
+- Averaging over a group can give the atoms a higher symmetry than the group's name, so another program can read a higher group from the CIF. This is not limited to folded cells.
 - More than 384 candidate operations after the pairing rules still give “not analysed”.
 - The Copilot measures individual shifts before automatically pooling sites.
 - **Lattice strain is measured on the atom scale.** A point operation is admitted when the Cartesian
