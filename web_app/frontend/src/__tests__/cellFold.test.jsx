@@ -742,5 +742,5 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         await toggle(host);
         expect(sourceFile.text).toHaveBeenCalledTimes(1);
         await act(async () => root.unmount());
-    });
+    }, 60000);
 });

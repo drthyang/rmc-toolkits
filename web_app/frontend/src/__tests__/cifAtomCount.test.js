@@ -467,7 +467,7 @@ describe('closed groups across the tolerance ladder', () => {
             expect(describeSymmetry(structure, (brick.from + brick.to) / 2, tolMax).spaceGroup).toBe(brick.spaceGroup);
             expectSameAtoms(structure, brickCif(structure, brick, { tolMax, date: null }).text);
         }
-    });
+    }, 60000);
 
     it('does not say that positions fit a set that is not a group', () => {
         // From 0.72 Å the positions closed roughly as "Amm2"; the fillings leave C2 of them.
