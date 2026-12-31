@@ -4854,7 +4854,7 @@ Problems row, including the refusal of a file that would lose atoms.
   and accepted only when it is a tabulated symbol of the detected class and centering (Step 10f);
   otherwise the card shows e.g. `4/mmm class` with no number and no Wyckoff letters.
 - A group already complete in the given cell is never searched again in a smaller cell.
-  With noisy positions, a larger cell can need a looser tolerance than the usual cell before both show the same group. At 0.15 Å, 60 of 60 perovskite boxes agreed with 0.02 Å random shifts, but only 19 of 60 with 0.04 Å.
+  With noisy positions, a larger cell can need a looser tolerance than the usual cell before both show the same group. At 0.15 Å, 60 of 60 perovskite boxes agreed with 0.02 Å random shifts, but only 18 of 60 with 0.04 Å.
 - In a noisy cell the bar can show a lower point-group order at a looser tolerance.
 - More than 384 candidate operations after the pairing rules still give “not analysed”.
 - The Copilot measures individual shifts before automatically pooling sites.
