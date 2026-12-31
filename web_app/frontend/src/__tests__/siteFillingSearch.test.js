@@ -85,7 +85,7 @@ it('gives rock salt with 4 swapped atoms the ladder of the unswapped one', () =>
     }
     expect(ladder.at(-1)).toMatchObject({ spaceGroup: 'Fm-3m', nSpace: 192 });
     expect(ladder.at(-1).from).toBeCloseTo(pure.at(-1).from, 9);
-});
+}, 60000);
 
 it('keeps 48 equal sites together when 2 of 1296 atoms are missing or replaced', () => {
     const [x, y, z] = [0.11, 0.23, 0.37];

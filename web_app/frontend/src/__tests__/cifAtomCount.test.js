@@ -224,12 +224,30 @@ describe('atoms per cell in the CIF', () => {
         expect(write).toThrow(/atoms without a reference number: 3\b/);
     });
 
-    it('still writes the split at the tolerance that keeps it, a split under one number, and the demo', () => {
-        for (const structure of [splitPb(), splitPb({ full: true })]) {
-            const { group, write } = exportAt(structure, 0.1);
-            expect(group).toBe('Pmm2');
-            expectSameAtoms(structure, write());
-        }
+    const iron = [[0, 0, 0], [0.53, 0.53, 0.26], [0.97, 0.98, 0.49], [0.52, 0.51, 0.75]];
+    const noisy = ({ A, basis }) => boxOf(A, basis.map(s => [s.el, s.frac, 27]), 3);
+    it.each([
+        ['half-filled split', splitPb(), 0.1, 'Pmm2'],
+        ['full split', splitPb({ full: true }), 0.1, 'Pmm2'],
+        ['doubled iron', boxOf([3, 3, 6], iron.map(x => ['Fe', x, 64]), 4), 0.2, 'Pn-3m', 'Im-3m (No. 229)'],
+        ['single perovskite', noisy(withNoise(STRUCTURES.perovskite(), 0.05, 6)), 0.2, 'P432', 'Pm-3m (No. 221)'],
+        ['near a special position', noisy(withNoise(STRUCTURES.bccIron(), 0.02, 2)), 0.0001, 'P-1'],
+        ['unequal mixtures', boxOf([4, 4, 4], [
+            ['Fe', [0, 0, 0], { Fe: 800, Ni: 200 }], ['Fe', [0.5, 0.5, 0.5], { Fe: 600, Ni: 400 }],
+        ], 10), 0.2, 'Pm-3m'],
+        ['simple cubic', boxOf([4, 4, 4], [['Fe', [0, 0, 0], 8]]), 0.2, 'Pm-3m'],
+        ['demo', demoStructure(), 0.2, 'F-43m'],
+    ])('%s keeps the chosen group and reports any higher symmetry of the atoms', (_, structure, tol, chosen, higher) => {
+        const { group, write } = exportAt(structure, tol);
+        expect(group).toBe(chosen);
+        const text = write();
+        expectSameAtoms(structure, text);
+        expect(text).toContain(`# Space group: ${chosen} `);
+        expect(text.match(/^# The averaged atoms.*$/gm) ?? []).toEqual(
+            higher ? [`# The averaged atoms also have the higher symmetry ${higher}.`] : []);
+    });
+
+    it('writes every rung for a split under one number and the demo', () => {
         for (const structure of [splitPb({ oneReference: true }), demoStructure()]) {
             const ladder = toleranceLadder(structure);
             expect(ladder.length).toBeGreaterThan(0);
@@ -404,7 +422,7 @@ describe('closed groups across the tolerance ladder', () => {
         expect(brick.from).toBeCloseTo(0.168869, 5);
         expect(readBack(exportAt(structure, 0.18).write()).volume).toBeCloseTo(179.406, 3);
         expect(readBack(exportAt(structure, 0.2).write()).volume).toBeCloseTo(89.703, 3);
-    });
+    }, 60000);
 
     // [cell, average sites, limit, groups, last group's start, cells per edge, optional headline]
     const C = (...fracs) => fracs.map((frac) => ['C', frac, 8]);

@@ -164,6 +164,9 @@ export function writeCif(model, { dataName = 'rmc_average', date = null, tolRang
   comment(`Space group: ${spaceGroup.label}${spaceGroup.number ? ` (No. ${spaceGroup.number})` : ''}; ${range}`
     + `orbits taken at ${fixed(p.tol, 3)} A.`);
   comment(`  ${p.nSpace} operation${p.nSpace === 1 ? '' : 's'} in the ${p.primitive ? 'standard' : '.rmc6f unit'} cell${residual}.`);
+  if (p.higher) comment(p.higher.number
+    ? `The averaged atoms also have the higher symmetry ${p.higher.symbol} (No. ${p.higher.number}).`
+    : 'The averaged atoms also have a higher symmetry than this group.');
   for (const note of fillingNotes(p, { ascii: true })) comment(note);
   comment(spaceGroup.standard
     ? `Cell: the standard cell the group is named in: ${basisText(p.Q)} (a, b, c: the .rmc6f unit cell).`

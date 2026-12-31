@@ -702,6 +702,8 @@ web_app/frontend/src/
   exact where the group fixes them and measured elsewhere. U is the pooled second moment about the
   symmetrized position (÷ N, unlike the PCA page's n − 1), so it includes any distortion the group
   averages away. The symmetry elements sit where the finder's least-squares translations put them.
+  Export alone rechecks the expanded sites with their printed occupancies at 0.0005 Å.
+  Higher symmetry goes in a header comment only. The selected group, cell and operations stay.
   `averageStructure.test.js` pins exactness and faithfulness for every case; keep it passing when
   touching the finder's operations, orbits or `setting`.
   Two things refuse the export with a message in the page's Problems section: operations that are

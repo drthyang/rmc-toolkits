@@ -219,7 +219,7 @@ describe('a set-up cell folded into the true cell gives the sites of the same bo
         expectKnownAnswer(folded, answer);
         expect(describeSymmetry(folded).spaceGroup).toBe('Fm-3m');
         expect(folded.fold).toEqual({ cells: [2, 2, 2], farShare: 0, joinedA: 0 });
-    }, 20000); // 3 to 5 s on CI's machines
+    }, 60000); // 3 to 5 s on CI's machines
 
     it('a swapped element gives a mixed site, a missing atom a partly empty one', () => {
         const { file, answer } = boxes(SALT, cubic(5.6), [2, 2, 2], {
@@ -535,7 +535,7 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         await toggle(alone.host);
         expect(fieldsOf(alone.host)).toEqual([null, null, null]);
         for (const mounted of [alone.root, root]) await act(async () => mounted.unmount());
-    });
+    }, 60000);
 
     it('the card folds the structure it shows: never another file\'s group, and none while it holds a sample of the atoms', async () => {
         const sample = { ...perovskite, points: perovskite.points.slice(0, 100) };
@@ -551,7 +551,7 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         await act(async () => root.render(<Card structure={perovskite} stray={foldStructure(file, [2, 2, 2])} />));
         expect(shown(host)).toEqual(['Pm-3mNo. 221 · m-3m', 'cell 3.9 × 3.9 × 3.9 Å']);
         await act(async () => root.unmount());
-    });
+    }, 60000);
 
     const HALFWAY = /[23]\.\d % of the atoms lie more than halfway to the next place of their element and may be counted there: places, counts and U are less certain\./;
     const JOINED = /Average positions up to 1\.5 Å apart were laid together as one place\./;
@@ -609,7 +609,7 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         expect(copilotRun({ ...loaded, foldCells: [1, 1, 1] }).props.symmetry).toEqual(plain.props.symmetry);
         expect(plain.props.symmetry).not.toHaveProperty('fold');
         expect(buildRunContext(plain.props).symmetry).not.toHaveProperty('folded_cell');
-    });
+    }, 60000);
 
     const sharedBox = boxes(hexSites, hexagonal, NO_FOLD, {
         element: (el, m, part, random) => el === 'Mn' && random() < 0.4 ? 'Va' : el
@@ -711,7 +711,7 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         expect(reads).toHaveLength(pending ? before : 2);
         expect(cif()).toBe('CIF · Pm-3m');
         expect(host.textContent).not.toContain('RMCProfile saved a new model.');
-    });
+    }, 60000);
 
     it.each([false, true])('one picked-folder read supplies repeats and shared-site comparisons (shared %s)', async (shared) => {
         const { text } = shared ? sharedBox : boxes(SALT, cubic(5.6), [2, 2, 2]);

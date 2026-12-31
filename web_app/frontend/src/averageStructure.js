@@ -58,7 +58,7 @@ import { exactGroup, inv3, isIdentityR as isIdentity } from './symmetry.js';
 import { wyckoffPositions, fitsForm } from './wyckoff.js';
 import { ORIGIN_CHOICE_2, itaGenerators, itaOperations } from './itaOperations.js';
 import { itaOriginShift } from './itaOrigin.js';
-import { occupancyTexts } from './cifWriter.js';
+import { gcd, occupancyTexts } from './cifWriter.js';
 
 const I3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 const sub3 = (X, Y) => X.map((row, i) => row.map((v, j) => v - Y[i][j]));
@@ -143,15 +143,12 @@ export function cellParameters(G) {
   const b = Math.sqrt(G[1][1]);
   const c = Math.sqrt(G[2][2]);
   const angle = (x) => (Math.acos(Math.max(-1, Math.min(1, x))) * 180) / Math.PI;
-  const det = G[0][0] * (G[1][1] * G[2][2] - G[1][2] * G[2][1])
-    - G[0][1] * (G[1][0] * G[2][2] - G[1][2] * G[2][0])
-    + G[0][2] * (G[1][0] * G[2][1] - G[1][1] * G[2][0]);
   return {
     a, b, c,
     alpha: angle(G[1][2] / (b * c)),
     beta: angle(G[0][2] / (a * c)),
     gamma: angle(G[0][1] / (a * b)),
-    volume: Math.sqrt(Math.max(det, 0)),
+    volume: Math.sqrt(Math.max(det(G), 0)),
   };
 }
 
@@ -200,8 +197,6 @@ function pickRepresentative(images, spaceGroupNumber, letter) {
   });
 }
 
-const gcd = (a, b) => (b ? gcd(b, a % b) : a);
-
 // On ITA's origin a Wyckoff position is read straight from the table: the one row of the
 // orbit's multiplicity whose coordinate form some image fits exactly (two positions never
 // share a point, so at most one fits).
@@ -227,11 +222,10 @@ const differenceText = (element, file, box) => {
  * (occupancyTexts), the amount of that adjustment, and never by more than half a percent
  * (three significant digits). Each site is compared by itself, so a loss on one cannot hide a
  * gain on another, of the same element or not.
- * `written` holds { elements:{element, occupancy}[], multiplicity, boxAtoms: Record<string, number> }.
+ * `written` holds { elements:{element, occupancy}[], multiplicity, boxAtoms: Record<string, number>, printed }.
  */
 function atomCountErrors(written) {
-  return written.flatMap(({ elements, multiplicity, boxAtoms }) => {
-    const printed = occupancyTexts(elements);
+  return written.flatMap(({ elements, multiplicity, boxAtoms, printed }) => {
     return elements.flatMap(({ element, occupancy }, i) => {
       const box = boxAtoms[element];
       const exact = multiplicity * occupancy;
@@ -341,6 +335,7 @@ export function symmetryAveragedStructure(structure, tol, tolMax) {
   let shiftWeight = 0;
   let unmatched = 0;
   const written = [];
+  const expanded = [];
   const sites = found.map((orbit, i) => {
     const members = orbit.index.map((k) => {
       const b = basis[k];
@@ -377,7 +372,10 @@ export function symmetryAveragedStructure(structure, tol, tolMax) {
       .sort(byAbundance)
       .map(([element, c]) => ({ element, occupancy: c / (members.length * nCells) }));
     const boxAtoms = Object.fromEntries(Object.entries(counts).map(([el, c]) => [el, (c / nCells) * setting.ratio]));
-    written.push({ elements, multiplicity: images.length, boxAtoms });
+    const printed = occupancyTexts(elements);
+    written.push({ elements, multiplicity: images.length, boxAtoms, printed });
+    const el = JSON.stringify(elements.map(({ element }, j) => [element, Number(printed[j].text)]).sort());
+    for (const { x } of images) expanded.push({ el, frac: x });
     return {
       element: elements[0]?.element ?? orbit.element,
       elements,
@@ -414,6 +412,17 @@ export function symmetryAveragedStructure(structure, tol, tolMax) {
     ? Object.values(cellCounts).map((v) => Math.round(v))
     : sites.map((site) => site.multiplicity)).reduce(gcd, 0) || 1;
 
+  // Recheck the atoms in the averaged metric (Cholesky rows). N counts primitive copies if reduced.
+  const cell = cellParameters(G);
+  const bx = G[0][1] / cell.a;
+  const by = Math.sqrt(G[1][1] - bx * bx);
+  const cx = G[0][2] / cell.a;
+  const cy = (G[1][2] - bx * cx) / by;
+  const latticeVectors = [[cell.a, 0, 0], [bx, by, 0], [cx, cy, 1 / aStar[2]]];
+  const checkTol = 0.0005;
+  const check = analyseSymmetry({ latticeVectors, supercell: [1, 1, 1], basis: expanded }, checkTol, checkTol);
+  const higher = check?.sg && (check.sg.nPoint > rotations.length || check.N * check.sg.nTrans > setting.translations.length);
+
   // Describe the CIF cell and its origin in the input axes, including the primitive step.
   const shift = add(delta, mulV(Q, shiftOut));
   const basisChange = sg.primitive ? mul(sg.primitive, Q) : Q;
@@ -427,12 +436,13 @@ export function symmetryAveragedStructure(structure, tol, tolMax) {
       centring: setting.letter,
       standard,
     },
-    cell: cellParameters(G),
+    cell,
     operations: outOps,
     sites,
     formula: { counts: Object.fromEntries(Object.entries(cellCounts).map(([el, v]) => [el, v / Z])), Z },
     provenance: {
       ...analysis.fillings,
+      ...(higher && { higher: { symbol: check.sg.spaceGroup, number: check.sg.spaceGroupNumber } }),
       ...(sg.primitive && { primitive: sg.primitive }),
       tol,
       maxResidual: sg.maxResidual,

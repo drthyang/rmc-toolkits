@@ -4560,7 +4560,7 @@ The card's CIF button downloads the selected brick's structure as a CIF (`symmet
 one cell and **averaged, not idealized**. Each site's arithmetic mean over its box copies (Step 5) is
 averaged over the orbit of the picked group. What the group fixes (special positions, the
 site-symmetry form of $U$) comes out exact; a free coordinate keeps its measured value. The export
-runs on the main thread on demand (≈ 35 ms on the demo run beyond the finder's own pass) and has no
+runs on the main thread on demand and has no
 Python counterpart.
 
 **Tolerance.** When a symbol spans cells, `brickCif` takes the part containing the card's
@@ -4747,6 +4747,15 @@ the first brick can be written (`refusalAdvice`).
 The check is about the number of atoms only. Equal counts do not show that the coordinates, the
 site each atom is on, or $U_{ij}$ are right.
 
+**Higher symmetry after averaging.** Only on export, `symmetryAveragedStructure` runs
+`analyseSymmetry` on the distinct images of each site in the averaged cell (Cholesky
+factor of $G$). Sites must have the same elements and printed occupancies to pair.
+The 0.0005 Å tolerance exceeds rounding in ordinary cells but resolves small shifts.
+The header reports a larger point-group order or more pure translations in the same
+volume. If the search reduces the cell, multiply its translation count by the number
+of primitive cells in the CIF cell. A different symbol alone or a skipped search adds
+nothing. The comment gives the higher symbol and number when available.
+
 #### Step C5. The file (`writeCif`)
 
 CIF 1.1, ASCII only (Å, ×, ≥ are spelled out). The file calls itself an "average-structure model of an
@@ -4856,7 +4865,7 @@ Problems row, including the refusal of a file that would lose atoms.
 - A group already complete in the given cell is never searched again in a smaller cell.
   With noisy positions, a larger cell can need a looser tolerance than the usual cell before both show the same group. At 0.15 Å, 60 of 60 perovskite boxes agreed with 0.02 Å random shifts, but only 18 of 60 with 0.04 Å.
 - In a noisy cell the bar can show a lower point-group order at a looser tolerance.
-- Averaging over a group can give the atoms a higher symmetry than the group's name, so another program can read a higher group from the CIF. This is not limited to folded cells.
+- Averaging can give the atoms higher symmetry in any cell. The CIF header names it when detected and keeps the selected group and its operations.
 - More than 384 candidate operations after the pairing rules still give “not analysed”.
 - The Copilot measures individual shifts before automatically pooling sites.
 - **Lattice strain is measured on the atom scale.** A point operation is admitted when the Cartesian
