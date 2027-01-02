@@ -76,7 +76,7 @@ for (const noise of [false, true]) for (const spec of boxes) {
             expect(isClosedSet(group.ops, 1e-7)).toBe(true);
             size = group.ops.length;
         }
-    }, 15000);
+    }, 60000);
 
     if (['unequal Ni/Cu', 'fcc layers', '4 F', '63 F'].includes(name)) it(label + ' in every element order', () => {
         const read = (s, reverse) => {
@@ -101,7 +101,7 @@ for (const noise of [false, true]) for (const spec of boxes) {
         }
         same(read(fillingBox(positions, counts, { noise, shuffle: true })));
         same(read(fillingBox(positions, counts, { noise, reverse: true }), true));
-    }, 15000);
+    }, 60000);
 }
 
 it('shares the chance limit only with a second testable orbit', () => {

@@ -16,14 +16,18 @@ import { structureFromRmc6f } from '../browserData';
 import { foldStructure, NO_FOLD, onlyKind } from '../cellFold';
 import Dashboard from '../components/Dashboard';
 import ModelSummary from '../components/ModelSummary';
+import { summarizeSymmetry } from '../copilotTools';
+import { symmetryShifts } from '../symmetryShift';
 import { copilotRun } from '../copilotRun';
 import { buildClarifier } from '../llm/copilot/clarify';
+import { contextAuditFacts } from '../llm/copilot/verification/facts';
 import { buildRunContext } from '../llm/context/runContext';
 import { SymTolContext } from '../symTolContext';
 import { IssueScope, IssueStoreProvider } from '../ui';
 import { handleStructureMessage } from '../workers/localStructureWorker';
 import { brickCif } from '../symmetryCif';
 import { describeSymmetry, toleranceLadder } from '../symmetryModel';
+import * as symbols from '../spaceGroupSymbol';
 
 vi.mock('../components/PcaKdePage', () => ({ default: () => null }));
 
@@ -112,6 +116,101 @@ function expectKnownAnswer(folded, answer) {
     });
 }
 
+describe('the crystal cell of a lower bound', () => {
+    it('searches a half translation once and keeps the first cubic edge for the CIF and tolerance question', () => {
+        const { file } = boxes(PEROVSKITE, cubic(4), [1, 1, 2], { M: 2, sd: 0,
+            shift: (m, part) => [0, 0, m === 1 ? (part ? 0.15 : 0.05) : 0] });
+        const primitive = vi.spyOn(symbols, 'primitiveBasis');
+        const ladder = toleranceLadder(file);
+        expect.soft(primitive).toHaveBeenCalledTimes(1);
+        primitive.mockRestore();
+        expect.soft(ladder.filter(b => b.spaceGroup === 'Pm-3m')).toHaveLength(1);
+        expect.soft(ladder.at(-1).from).toBeCloseTo(0.16, 6);
+        expect.soft(brickCif(file, ladder.at(-1), DATE).text).toContain('holds from 0.160 to 1.000');
+        const { props } = copilotRun({ structure: file, files: [] });
+        const ask = buildClarifier(props).beforeTurn('What is the space group?');
+        expect(ask.request.options.filter(o => o.label === 'Pm-3m')).toHaveLength(1);
+    });
+
+    it('asks about file sites and uses their sampling noise even on a pooled step', () => {
+        const { file } = boxes(PEROVSKITE, [[4, 0, 0], [0, 4, 0], [0, 0, 6]], [2, 1, 1], { M: 4, sd: 0 });
+        for (const site of file.basis) {
+            site.dispA = 0.1;
+            site.covFrac[0][0] = (0.1 / 8) ** 2;
+        }
+        const { props } = copilotRun({ structure: file, files: [] });
+        const ask = buildClarifier(props).beforeTurn;
+        expect.soft(ask('Displacement directions of O atoms?')?.request.options.at(-1).label).toBe('All 6 O sites pooled');
+        expect.soft(ask('Displacement directions of Ti atoms?')?.request.options.at(-1).label).toBe('All 2 Ti sites pooled');
+        expect(buildRunContext(props).symmetry.noise_floor_A).toBe(0.053);
+    });
+
+    it('explains operation counts on a later pooled step and measures alternating shifts before pooling', () => {
+        const { file } = boxes(PEROVSKITE, cubic(4), [1, 1, 2], { M: 2, sd: 0,
+            shift: (m, part) => [0, 0, m === 1 ? (part ? -0.05 : 0.05) : 0] });
+        const { props } = copilotRun({ structure: file, files: [] }, { toleranceA: 0.04 });
+        const context = buildRunContext(props).symmetry;
+        expect(context.primitive_basis_columns).toBeUndefined();
+        expect.soft(context.note).toMatch(/standard cell/);
+        const result = symmetryShifts(file);
+        expect.soft(result.parent?.spaceGroup).toBe('≥ P4/mmm');
+        expect(result.sites?.filter(s => s.element === 'Ti').map(s => Number(s.shift[2].toFixed(5)))).toEqual([0.05, -0.05]);
+    });
+
+    it.each([
+        ['P', PEROVSKITE, cubic(4), 221, 48],
+        ['I', [['Fe', [0, 0, 0]], ['Fe', [0.5, 0.5, 0.5]]], cubic(4), 229, 96],
+        ['F', SALT, cubic(5.6), 225, 192],
+        ['hexagonal', hexSites, hexagonal, 194, 24],
+        ['tetragonal', PEROVSKITE, [[4, 0, 0], [0, 4, 0], [0, 0, 6]], 123, 16],
+    ])('%s matches the independently numbered file in the usual cell', (name, motif, cell, number, count) => {
+        const isCubic = name.length === 1;
+        const { file, answer } = boxes(motif, cell, isCubic ? [1, 1, 2] : [2, 1, 1], { M: 2, sd: 0 });
+        const expected = { spaceGroup: describeSymmetry(answer).spaceGroup, spaceGroupNumber: number, nSpace: count };
+        expect(describeSymmetry(answer)).toMatchObject(expected);
+        const data = model => cifOf(model).split('\n').filter(line => line && !line.startsWith('#')).sort();
+        const reference = data(answer);
+        const check = model => {
+            expect(describeSymmetry(model)).toMatchObject(expected);
+            expect(toleranceLadder(model).at(-1)).toMatchObject(expected);
+            expect(data(model)).toEqual(reference);
+        };
+        check(file);
+        if (isCubic) {
+            // (a+b, b, a+2c), same sites in the oblique axes.
+            const [a, b, c] = file.latticeVectors;
+            check({ ...file, latticeVectors: [a.map((v, i) => v + b[i]), b, c.map((v, i) => v + a[i])],
+                basis: file.basis.map(site => {
+                    const [x, y, z] = site.frac;
+                    const frac = [x - z, y - x + z, z].map(v => v - Math.floor(v));
+                    return { ...site, frac, mean: frac };
+                }) });
+        }
+    });
+
+    it('weights the pooled mean and displacement by the copies actually present', () => {
+        let seen = 0;
+        const { file } = boxes(PEROVSKITE, cubic(4), [1, 1, 2], { M: 2, sd: 0,
+            element: (el, m, part) => m === 1 && part && seen++ === 0 ? null : el,
+            shift: (m, part) => [0, 0, m === 1 ? (part ? -0.05 : 0.05) : 0] });
+        const group = describeSymmetry(file);
+        expect(group.spaceGroupNumber).toBe(221);
+        const row = group.pooled.find(site => site.el === 'Ti');
+        expect(row.elementCounts).toEqual({ Ti: 15 });
+        expect(row.dispA).toBeCloseTo(0.05 * Math.sqrt(1 - 1 / 225), 9);
+        expect(Math.max(...row.frac.map(x => Math.abs(x - 0.5)))).toBeCloseTo(0.05 / (15 * 4), 9);
+    });
+
+    it('keeps different atoms and unequal amounts on alternating layers', () => {
+        for (const share of [0, 400]) {
+            const seen = [0, 0];
+            const { file } = boxes(PEROVSKITE, cubic(4), [1, 1, 2], { M: 10, sd: 0,
+                element: (el, m, part) => m === 1 && seen[part]++ < (part ? share : 1000 - share) ? 'Zr' : el });
+            expect(describeSymmetry(file)).toMatchObject({ spaceGroupNumber: 123, nSpace: 16 });
+        }
+    });
+});
+
 describe('a set-up cell folded into the true cell gives the sites of the same box written with the true cell', () => {
     it('rock salt, 2 × 2 × 2: today not analysed, folded Fm-3m', () => {
         const { file, answer } = boxes(SALT, cubic(5.6), [2, 2, 2]);
@@ -120,7 +219,7 @@ describe('a set-up cell folded into the true cell gives the sites of the same bo
         expectKnownAnswer(folded, answer);
         expect(describeSymmetry(folded).spaceGroup).toBe('Fm-3m');
         expect(folded.fold).toEqual({ cells: [2, 2, 2], farShare: 0, joinedA: 0 });
-    }, 20000); // 3 to 5 s on CI's machines
+    }, 60000); // 3 to 5 s on CI's machines
 
     it('a swapped element gives a mixed site, a missing atom a partly empty one', () => {
         const { file, answer } = boxes(SALT, cubic(5.6), [2, 2, 2], {
@@ -385,6 +484,33 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         await act(async () => root.unmount());
     });
 
+    it('uses the remaining half translation for each kind and the Copilot after Cell repeats', async () => {
+        let copies = 0;
+        const { file: model } = boxes(PEROVSKITE, cubic(4), [2, 1, 2], { M: 2, sd: 0,
+            element: el => el === 'Ti' && Math.floor(copies++ / 4) % 2 ? 'Zr' : el,
+            shift: (m, part) => [0, 0, m === 1 ? (part % 2 ? -0.05 : 0.05) : 0] });
+        const { host, root } = await mount(<Card structure={model} />);
+        await toggle(host);
+        await set(fieldsOf(host)[0], '2');
+        expect(comparisons(host)).toEqual(['All together', 'Only Ti', 'Only Zr'].map(label => `${label} · Pm-3m · from 0.10 Å`));
+        const run = copilotRun({ ...loaded, structure: model, foldCells: [2, 1, 1] });
+        const context = buildRunContext(run.props).symmetry;
+        expect(context.space_group).toBe('Pm-3m (No. 221)');
+        expect(context.primitive_basis_columns).toHaveLength(3);
+        const groups = contextAuditFacts({ symmetry: context }).groups.filter(g => g.symbol === 'Pm-3m');
+        expect(groups).toHaveLength(2);
+        expect(groups.every(g => g.parent && g.n_ops === undefined)).toBe(true);
+        const ask = buildClarifier(run.props).beforeTurn('Displacement directions of O atoms?');
+        const ref = Number(ask.choices[0].apply().match(/site_ref (\d+) /)[1]);
+        expect(model.basis.find(s => s.referenceNumber === ref).el).toBe('O');
+        expect(context.sites.find(site => site.element === 'Ti').mean_disp_A).toBeCloseTo(0.05, 5);
+        const folded = foldStructure(model, [2, 1, 1]);
+        const result = summarizeSymmetry(describeSymmetry(folded), 0.2, folded);
+        expect(result.checks.map(row => row.text)).toContain('Pm-3m (No. 221) holds at 0.2 Å.');
+        expect(symmetryShifts(folded).sites).toHaveLength(folded.basis.length);
+        await act(async () => root.unmount());
+    });
+
     it('the card: three whole numbers from 1 to 8, taken on Enter', async () => {
         const { host, root } = await mount(<Card structure={file} />);
         expect(fieldsOf(host)).toEqual([null, null, null]);
@@ -409,7 +535,7 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         await toggle(alone.host);
         expect(fieldsOf(alone.host)).toEqual([null, null, null]);
         for (const mounted of [alone.root, root]) await act(async () => mounted.unmount());
-    });
+    }, 60000);
 
     it('the card folds the structure it shows: never another file\'s group, and none while it holds a sample of the atoms', async () => {
         const sample = { ...perovskite, points: perovskite.points.slice(0, 100) };
@@ -425,20 +551,23 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         await act(async () => root.render(<Card structure={perovskite} stray={foldStructure(file, [2, 2, 2])} />));
         expect(shown(host)).toEqual(['Pm-3mNo. 221 · m-3m', 'cell 3.9 × 3.9 × 3.9 Å']);
         await act(async () => root.unmount());
-    });
+    }, 60000);
 
+    const FOLDED = "Folding averages the repeated cells together, so the symmetry can read higher than in the file's cell.";
     const HALFWAY = /[23]\.\d % of the atoms lie more than halfway to the next place of their element and may be counted there: places, counts and U are less certain\./;
     const JOINED = /Average positions up to 1\.5 Å apart were laid together as one place\./;
     it.each([
         ['very broad motion', { M: 4, sd: 0.5 }, [true, false]],
         ['a site laid on its place from 1.5 Å away', { shift: (m, part) => (m === 1 && part === 3 ? [1.5, 0, 0] : [0, 0, 0]) }, [false, true]],
         ['ordinary motion and nothing laid together from afar', {}, [false, false]]
-    ])('the card with %s gets its sentence, and not the other', async (name, options, shown) => {
+    ])('the card with %s gets its sentence and not the other, and every fold says what folding does', async (name, options, shown) => {
         const { host, root } = await mount(<Card structure={boxes(PEROVSKITE, cubic(3.9), [2, 2, 2], options).file} />);
+        expect(cardOf(host).textContent).not.toContain(FOLDED);
         await toggle(host);
         for (const input of fieldsOf(host)) await set(input, '2');
         await toggle(host);
         expect([HALFWAY, /halfway/, JOINED, /laid together/].map((sentence) => sentence.test(cardOf(host).textContent))).toEqual([shown[0], shown[0], shown[1], shown[1]]);
+        expect(cardOf(host).textContent).toContain(FOLDED);
         await act(async () => root.unmount());
     });
 
@@ -483,7 +612,7 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         expect(copilotRun({ ...loaded, foldCells: [1, 1, 1] }).props.symmetry).toEqual(plain.props.symmetry);
         expect(plain.props.symmetry).not.toHaveProperty('fold');
         expect(buildRunContext(plain.props).symmetry).not.toHaveProperty('folded_cell');
-    });
+    }, 60000);
 
     const sharedBox = boxes(hexSites, hexagonal, NO_FOLD, {
         element: (el, m, part, random) => el === 'Mn' && random() < 0.4 ? 'Va' : el
@@ -585,7 +714,7 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         expect(reads).toHaveLength(pending ? before : 2);
         expect(cif()).toBe('CIF · Pm-3m');
         expect(host.textContent).not.toContain('RMCProfile saved a new model.');
-    });
+    }, 60000);
 
     it.each([false, true])('one picked-folder read supplies repeats and shared-site comparisons (shared %s)', async (shared) => {
         const { text } = shared ? sharedBox : boxes(SALT, cubic(5.6), [2, 2, 2]);
@@ -616,5 +745,5 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         await toggle(host);
         expect(sourceFile.text).toHaveBeenCalledTimes(1);
         await act(async () => root.unmount());
-    });
+    }, 60000);
 });

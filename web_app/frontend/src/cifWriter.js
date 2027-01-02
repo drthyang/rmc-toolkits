@@ -155,11 +155,18 @@ export function writeCif(model, { dataName = 'rmc_average', date = null, tolRang
   comment(`Source: ${source} (${atoms}${p.sites} reference sites${box}).`);
   // A folded structure (cellFold.js): the lines below name the smaller cell.
   if (p.fold) comment(`  Its unit cell was divided by ${p.fold.cells.join(' x ')} first, atom by atom: sites, supercell and ".rmc6f unit cell" here are the smaller cell's.`);
+  if (p.primitive) {
+    comment(`Primitive cell after any manual division: ${basisText(p.primitive)}.`);
+    comment('Residuals and moves refer to pooled sites. The CIF basis and origin below use the input axes.');
+  }
   const range = tolRange ? `holds from ${fixed(tolRange[0], 3)} to ${fixed(tolRange[1], 3)} A on the tolerance ladder; ` : '';
   const residual = Number.isFinite(p.maxResidual) ? `, worst residual ${fixed(p.maxResidual, 3)} A` : '';
   comment(`Space group: ${spaceGroup.label}${spaceGroup.number ? ` (No. ${spaceGroup.number})` : ''}; ${range}`
     + `orbits taken at ${fixed(p.tol, 3)} A.`);
-  comment(`  ${p.nSpace} operation${p.nSpace === 1 ? '' : 's'} in the .rmc6f unit cell${residual}.`);
+  comment(`  ${p.nSpace} operation${p.nSpace === 1 ? '' : 's'} in the ${p.primitive ? 'standard' : '.rmc6f unit'} cell${residual}.`);
+  if (p.higher) comment(p.higher.number
+    ? `The averaged atoms also have the higher symmetry ${p.higher.symbol} (No. ${p.higher.number}).`
+    : 'The averaged atoms also have a higher symmetry than this group.');
   for (const note of fillingNotes(p, { ascii: true })) comment(note);
   comment(spaceGroup.standard
     ? `Cell: the standard cell the group is named in: ${basisText(p.Q)} (a, b, c: the .rmc6f unit cell).`

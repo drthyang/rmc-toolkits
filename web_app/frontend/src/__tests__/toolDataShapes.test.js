@@ -37,7 +37,7 @@ import waveBoxes from './fixtures/modulations_fixture.json';
 import clusterBoxes from './fixtures/clusters_fixture.json';
 import { buildCopilotTools } from '../copilotTools';
 import { bcc, fillingBox } from './fixtures/fillingBox';
-import { describeSymmetry } from '../symmetryModel';
+import { describeSymmetry, toleranceLadder } from '../symmetryModel';
 import { inProcessEngine } from '../workers/pcaKdeWorker';
 import { buildCase, DEV_CASES } from '../../validation/cases';
 import { loadRun } from '../../validation/runFolder';
@@ -50,7 +50,6 @@ const NOT_REACHED = {
         non_finite_steps: 'the χ² histories here (the Demo\'s, dev-fit-unconverged\'s) are finite'
     },
     read_run_data: {
-        'symmetry.note': 'only a structure the finder did not analyse',
         'symmetry.sites_omitted': 'no run has more than 12 orbits',
         'pca_displacements.sites[].degenerate': 'no degenerate site',
         'pca_displacements.sites[].zero_spread': 'no zero-spread site',
@@ -257,10 +256,14 @@ describe('every live tool\'s data fits its declared dataShape', () => {
             const tools = await runTools(run);
             results.set(run.name, { tools, calls: await exercise(tools, run.props.structure) });
         }
-        // Exercise the optional orbit fields on an actual filling-limited group.
-        const structure = fillingBox(bcc, [{ Cu: 125 }, { Cu: 50 }]);
-        const tools = [...buildRunTools({ structure, symmetry: describeSymmetry(structure) }), ...buildCopilotTools({ structure })];
-        results.set('fillings', { tools, calls: await exercise(tools, structure) });
+        // Filling-limited orbits and a doubled c axis whose translation holds at 0.2 Å.
+        const doubled = fillingBox([[0, 0, 0], [0, 0, 0.51]], [{ Cu: 125 }, { Cu: 125 }]);
+        doubled.latticeVectors[2][2] *= 2;
+        for (const [name, structure] of [['fillings', fillingBox(bcc, [{ Cu: 125 }, { Cu: 50 }])], ['doubled', doubled]]) {
+            const symmetry = { ...describeSymmetry(structure), ladder: toleranceLadder(structure) };
+            const tools = [...buildRunTools({ structure, symmetry }), ...buildCopilotTools({ structure })];
+            results.set(name, { tools, calls: await exercise(tools, structure) });
+        }
         const clusters = [];
         for (const [name, element] of [['third-place', 'Mo'], ['partial-network', 'Mo'], ['strays', 'Cu'], ['exchanged-ends', 'Mo']]) {
             const request = inProcessEngine(clusterBoxes.cases.find((box) => box.name === name).text);
@@ -290,7 +293,7 @@ describe('every live tool\'s data fits its declared dataShape', () => {
         results.set('conversation', { tools: [...new Set(conversation.map((entry) => entry.tool))], calls: conversation });
     }, 120000);
 
-    it.each([...RUNS, 'fillings', 'conversation', 'clusters', 'waves'])('%s: every result fits its tool\'s dataShape', (name) => {
+    it.each([...RUNS, 'fillings', 'doubled', 'conversation', 'clusters', 'waves'])('%s: every result fits its tool\'s dataShape', (name) => {
         const { calls } = results.get(name);
         expect(calls.length).toBeGreaterThan(0);
         const problems = calls.flatMap(({ tool, args, data, error }) => {

@@ -26,56 +26,31 @@
 //      the screw/glide part of each t, and checked against the 230-group table of
 //      spaceGroupTable.js. What cannot be named reliably is reported as its crystal class.
 //
-// What this still does NOT do, and FINDSYM does: no origin shift, no search in the
-// primitive cell of the crystal's own translation lattice (rotations that do not map the
-// GIVEN cell's lattice onto itself — the cubic 3-folds of a 2×2×1 supercell — are never
-// tested; see spaceGroupHM's lower-bound flag), and no idealized structure output.
+//   5. For a lower bound, the card retries in the primitive cell of the verified
+//      translations. It keeps the bound if the new point group loses the old one.
+// What this still does NOT do: shift the origin for the card or retry a complete
+// group in a smaller cell. The CIF export separately chooses an origin and averages sites.
 //
 // Fractional coords are COLUMN vectors here: x' = R·x + t. Lattice rows: A = [a1,a2,a3].
 
 import { fillingKey, fillingSubgroup, forbidsPairs, namedDifference, orbitElement, orbitIndices, pairRules, sharesElement, siteElements } from './siteFillings.js';
+import { isPointSubgroup, pointGroupOrder } from './pointGroups.js';
+import { cartLength, cyc, transpose } from './symmetryOrbit.js';
+import { det3i as det3, inv3f as inv3, matVec as applyR, matMul as mul3 } from './spaceGroupSymbol.js';
 import { hmSymbolInStandardSetting, centeringOfOps, latticeFullyTested, reduceBasis } from './spaceGroupSymbol.js';
 import { spaceGroupNumber, canonicalSymbol, pointGroupOfSymbol } from './spaceGroupTable.js';
 
-/** Determinant of a 3×3 matrix (rows). */
-export function det3(m) {
-  return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
-    - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
-    + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
-}
+export { det3, inv3 };
 
 const wrap01 = (x) => x - Math.floor(x);
-const nearestInt = (x) => x - Math.round(x);
-const mul3 = (X, Y) => X.map((row) => [0, 1, 2].map((j) => row[0] * Y[0][j] + row[1] * Y[1][j] + row[2] * Y[2][j]));
-
 /** Metric tensor G = A·Aᵀ (A rows = lattice vectors, cartesian). */
 export function metricTensor(A) {
-  const G = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++)
-    G[i][j] = A[i][0] * A[j][0] + A[i][1] * A[j][1] + A[i][2] * A[j][2];
-  return G;
+  return mul3(A, transpose(A));
 }
 
 // Rᵀ · G · R for a 3×3 integer R and symmetric G.
 function conjugate(R, G) {
-  // M = Rᵀ G R.  (Rᵀ)_{ij} = R_{ji}
-  const GR = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++)
-    GR[i][j] = G[i][0] * R[0][j] + G[i][1] * R[1][j] + G[i][2] * R[2][j];
-  const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++)
-    M[i][j] = R[0][i] * GR[0][j] + R[1][i] * GR[1][j] + R[2][i] * GR[2][j];
-  return M;
-}
-
-/** Inverse of a 3×3 matrix (NaN/Infinity entries for a singular one). */
-export function inv3(m) {
-  const d = det3(m);
-  const c = (i, j) => {
-    const r0 = i === 0 ? 1 : 0, r1 = i === 2 ? 1 : 2, s0 = j === 0 ? 1 : 0, s1 = j === 2 ? 1 : 2;
-    return ((i + j) % 2 ? -1 : 1) * (m[r0][s0] * m[r1][s1] - m[r0][s1] * m[r1][s0]);
-  };
-  return [[c(0, 0) / d, c(1, 0) / d, c(2, 0) / d], [c(0, 1) / d, c(1, 1) / d, c(2, 1) / d], [c(0, 2) / d, c(1, 2) / d, c(2, 2) / d]];
+  return mul3(transpose(R), mul3(G, R));
 }
 
 /**
@@ -145,33 +120,15 @@ export function latticePointOps(A, tol = 0.01) {
   return latticeCandidates(A, tol).map(c => c.R);
 }
 
-// Apply R (integer) to a fractional column vector.
-function applyR(R, x) {
-  return [
-    R[0][0] * x[0] + R[0][1] * x[1] + R[0][2] * x[2],
-    R[1][0] * x[0] + R[1][1] * x[1] + R[1][2] * x[2],
-    R[2][0] * x[0] + R[2][1] * x[1] + R[2][2] * x[2],
-  ];
-}
-
 // Cartesian distance between two fractional points (minimal image), rows A.
 function cartDist(fa, fb, A) {
-  const d = [nearestInt(fa[0] - fb[0]), nearestInt(fa[1] - fb[1]), nearestInt(fa[2] - fb[2])];
-  const c = [
-    d[0] * A[0][0] + d[1] * A[1][0] + d[2] * A[2][0],
-    d[0] * A[0][1] + d[1] * A[1][1] + d[2] * A[2][1],
-    d[0] * A[0][2] + d[1] * A[1][2] + d[2] * A[2][2],
-  ];
-  return Math.hypot(c[0], c[1], c[2]);
+  return offset(fb, fa, A).dist;
 }
 
 // Minimum-image fractional offset (component-wise nearest integer) and its Cartesian length.
 function offset(from, to, A) {
-  const d = [nearestInt(to[0] - from[0]), nearestInt(to[1] - from[1]), nearestInt(to[2] - from[2])];
-  const c0 = d[0] * A[0][0] + d[1] * A[1][0] + d[2] * A[2][0];
-  const c1 = d[0] * A[0][1] + d[1] * A[1][1] + d[2] * A[2][1];
-  const c2 = d[0] * A[0][2] + d[1] * A[1][2] + d[2] * A[2][2];
-  return { d, dist: Math.hypot(c0, c1, c2) };
+  const d = [cyc(to[0] - from[0]), cyc(to[1] - from[1]), cyc(to[2] - from[2])];
+  return { d, dist: cartLength(A, d) };
 }
 
 /**
@@ -560,6 +517,8 @@ function closeUnder(product, n, ops, alive, keys) {
   return live;
 }
 
+const residualLimit = tol => tol + 1e-9;
+
 /**
  * Walk the distinct residual thresholds ≤ `limit`, tight → loose, and return the closed
  * set holding at each: a group as far as the residuals tell, and a rung only if it is one
@@ -575,7 +534,7 @@ function closeUnder(product, n, ops, alive, keys) {
  */
 function groupsByThreshold(ops, A, limit, table = productTable(ops, A)) {
   const n = ops.length;
-  const order = ops.map((_, k) => k).filter(k => ops[k].residual <= limit + 1e-9);
+  const order = ops.map((_, k) => k).filter(k => ops[k].residual <= residualLimit(limit));
   if (!order.length) return [];
   const keys = ops.map(opKey);
   order.sort((a, b) => ops[a].residual - ops[b].residual || (keys[a] < keys[b] ? -1 : keys[a] > keys[b] ? 1 : 0));
@@ -614,7 +573,7 @@ function groupsByThreshold(ops, A, limit, table = productTable(ops, A)) {
   let i = 0;
   while (i < order.length) {
     const r = ops[order[i]].residual;
-    while (i < order.length && ops[order[i]].residual <= r + 1e-9) {
+    while (i < order.length && ops[order[i]].residual <= residualLimit(r)) {
       const k = order[i++];
       alive[k] = 1;
       if (!group.inH[k]) pending.push(k);
@@ -703,7 +662,7 @@ export function exactGroup(ops, A) {
   };
 }
 
-const isIdentityR = (R) => R[0][0] === 1 && R[1][1] === 1 && R[2][2] === 1
+export const isIdentityR = (R) => R[0][0] === 1 && R[1][1] === 1 && R[2][2] === 1
   && R[0][1] === 0 && R[0][2] === 0 && R[1][0] === 0 && R[1][2] === 0 && R[2][0] === 0 && R[2][1] === 0;
 
 /**
@@ -717,7 +676,7 @@ const isIdentityR = (R) => R[0][0] === 1 && R[1][1] === 1 && R[2][2] === 1
  * `setting` is the standard cell the symbol belongs to (null when there is none, or when
  * Wyckoff positions cannot be placed — see spaceGroupHM).
  */
-export function classifyOperations(ops, A = null) {
+export function classifyOperations(ops, A = null, primitive = false) {
   const rotMap = new Map();
   const transSeen = new Set();          // distinct pure (identity-rotation) translations
   for (const { R, t } of ops) {
@@ -734,16 +693,11 @@ export function classifyOperations(ops, A = null) {
   // Lattice symmetries that hold at least as well as the group's own operations.
   const groupResidual = ops.reduce((m, o) => (o.residual > m ? o.residual : m), 0);
   const sg = isValidGroup(base) ? spaceGroupHM(centering, pointGroup, ops, A, Math.max(groupResidual, 1e-3)) : { symbol: 'not a group', number: null, setting: null };
+  // The primitive search has one operation per rotation. Count every centring copy in the named cell.
+  if (primitive && sg.setting) base.nSpace *= sg.setting.translations.length;
   return { ...base, spaceGroup: sg.symbol, spaceGroupNumber: sg.number, setting: sg.setting ?? null };
 }
 
-const POINT_GROUP_ORDER = {
-  '1': 1, '-1': 2, '2': 2, 'm': 2, '2/m': 4, '222': 4, 'mm2': 4, 'mmm': 8,
-  '4': 4, '-4': 4, '4/m': 8, '422': 8, '4mm': 8, '-42m': 8, '4/mmm': 16,
-  '3': 3, '-3': 6, '32': 6, '3m': 6, '-3m': 12, '6': 6, '-6': 6, '6/m': 12,
-  '622': 12, '6mm': 12, '-6m2': 12, '6/mmm': 24,
-  '23': 12, 'm-3': 24, '432': 24, '-43m': 24, 'm-3m': 48,
-};
 // Cheap pre-filter for a group (closure itself is tested in fillingWalk): the op
 // count equals point-group order × the actual number of pure translations, as it must for
 // any closed set (a tiled supercell has extra translations, so they are counted rather
@@ -751,27 +705,33 @@ const POINT_GROUP_ORDER = {
 // centering (R3m or I2/a in an F-cubic cell), which is only a matter of which cell names
 // it (spaceGroupHM).
 function isValidGroup(cls) {
-  const pg = POINT_GROUP_ORDER[cls.pointGroup] || 0;
+  const pg = pointGroupOrder(cls.pointGroup) || 0;
   return pg !== 0 && cls.nSpace === pg * (cls.nTrans || 1);
 }
 
 // One search with one pairing rule: its operations, its walk up to `limit`, and per set the
 // orbits, the subgroup that passes the filling rule and whether it is exactly a group. Every
 // rung shares one product table.
-function search(A, basis, limit, pass, latticeTol, N, allow) {
-  const { ops } = detectOperations(A, basis, pass, latticeTol, undefined, undefined, allow);
+function search(A, basis, limit, pass, latticeTol, N, allow, primitive) {
+  const { ops: candidates } = detectOperations(A, basis, pass, latticeTol, undefined, undefined, allow);
+  // A second translation would need a new test on the original sites.
+  const ops = primitive
+    ? candidates.filter(g => !isIdentityR(g.R) || cartDist(g.t, [0, 0, 0], A) < 1e-9)
+    : candidates;
   const table = productTable(ops, A);
   const walk = groupsByThreshold(ops, A, limit, table);
   if (!walk.length) return null;
-  // Every operation already has a partner for each site. Include the
-  // residual boundary even when the orbit radius is normally strict.
-  const find = imageFinder(A, basis, Math.max(...ops.map(o => o.residual)) + 1e-8, allow);
+  const find = imageFinder(A, basis, Math.max(...ops.map(o => o.residual)), allow);
   const cache = [];
   const once = (f, seen = new Map()) => members => { if (!seen.has(members)) seen.set(members, f(members)); return seen.get(members); };
   const images = k => cache[k] ??= find(ops[k]);
   const options = { basis, N, product: table.product, keys: ops.map(opKey), identity: walk[0].members[0], images };
   return {
-    ops, walk, allow,
+    ops, walk, allow, retries: new Map(),
+    classify: once(members => {
+      const selected = members.map(k => ops[k]);
+      return { ...classifyOperations(selected, A, primitive), ops: selected };
+    }),
     orbits: members => orbitIndices(basis.length, members, images),
     judge: once(members => fillingSubgroup(members, options)),
     exact: once(members => !!exactGroup(members.map(k => ops[k]), A)),
@@ -789,8 +749,8 @@ function search(A, basis, limit, pass, latticeTol, N, allow) {
  * `positions` is the failed position set and its search; it is unknown when the first search
  * already had a rule.
  */
-function fillingWalk(A, basis, limit, pass, latticeTol, N, allow = null) {
-  const first = search(A, basis, limit, pass, latticeTol, N, allow);
+function fillingWalk(A, basis, limit, pass, latticeTol, N, allow = null, primitive = false) {
+  const first = search(A, basis, limit, pass, latticeTol, N, allow, primitive);
   if (!first) return [];
   const rules = pairRules(basis, N);
   const rungs = first.walk.map(({ r, members }) => {
@@ -802,13 +762,13 @@ function fillingWalk(A, basis, limit, pass, latticeTol, N, allow = null) {
   let out = rungs;
   // If the rule leaves out no pair, the second search would repeat the first.
   const second = start >= 0 && !allow && forbidsPairs(basis, rules[1])
-    ? search(A, basis, limit, pass, latticeTol, N, rules[1]) : null;
+    ? search(A, basis, limit, pass, latticeTol, N, rules[1], primitive) : null;
   if (second) {
-    const at = (list, r) => list.findLast(rung => rung.r <= r + 1e-9);
+    const at = (list, r) => list.findLast(rung => rung.r <= residualLimit(r));
     const from = rungs[start].r;
     const levels = [...rungs.slice(start), ...second.walk.filter(rung => rung.r > from)].map(rung => rung.r).sort((a, b) => a - b);
     out = rungs.slice(0, start);
-    for (const r of levels.filter((r, i) => !i || r > levels[i - 1] + 1e-9)) {
+    for (const r of levels.filter((r, i) => !i || r > residualLimit(levels[i - 1]))) {
       const mine = at(rungs, r);
       const { members, rejected } = second.judge(at(second.walk, r).members);
       const better = members.length - mine.members.length || (mine.rejected ? 1 : 0) - (rejected ? 1 : 0);
@@ -825,67 +785,79 @@ function fillingWalk(A, basis, limit, pass, latticeTol, N, allow = null) {
   return out;
 }
 
-/**
- * Symmetry-vs-tolerance ladder in ONE detection pass. Detect at the loosest
- * tolerance (all candidate ops with their residuals), then threshold: an op is a
- * candidate at tolerance t iff its residual ≤ t, and the rung is the largest exact
- * group found among the candidates (fillingWalk). Distinct thresholds → the rungs,
- * each a group over a tolerance range (merged when the symbol repeats). Monotonic:
- * looser tol ⇒ equal or more operations. The first threshold is 0 (the identity).
- *
- * @returns {{from:number, to:number, spaceGroup:string, spaceGroupNumber:number|null,
- *            pointGroup:string, nSpace:number}[]} bricks, tight→loose.
- */
-export function symmetryLadder(A, basis, tolMax = 1.5, latticeTol = tolMax, N = 1, allow = null) {
-  if (!basis || !basis.length) return [];
-  const walk = fillingWalk(A, basis, tolMax, tolMax, latticeTol, N, allow);
-  const bricks = [];
-  let lastMembers = null, cls = null;
-  for (let i = 0; i < walk.length; i++) {
-    const { r, members, from } = walk[i];
-    const to = i + 1 < walk.length ? walk[i + 1].r : tolMax;  // the last group holds for all looser tol
-    if (members !== lastMembers) {
-      cls = classifyOperations(members.map(k => from.ops[k]), A);
-      lastMembers = members;
+// Keep the operations behind every threshold, including changes of filling evidence
+// inside one brick. A retry belongs to one set of translations and one pairing rule.
+function steps(cell, limit, pass, latticeTol, primitiveCell) {
+  const { A, basis, N, allow, primitive } = cell;
+  if (!basis?.length) return [];
+  const walk = fillingWalk(A, basis, limit, pass, latticeTol, N, allow, primitive);
+  const out = [];
+  for (const [i, rung] of walk.entries()) {
+    const { r, members, from } = rung;
+    const group = from.classify(members);
+    const outer = { r, group, cell, rung };
+    let inner = [];
+    if (primitiveCell && group.spaceGroup.startsWith('≥')) {
+      const key = members.filter(k => isIdentityR(from.ops[k].R)).sort().join();
+      if (!from.retries.has(key)) {
+        const small = primitiveCell(A, basis, N, group.ops, from.allow, pass);
+        from.retries.set(key, small ? steps(small, limit, pass, latticeTol) : []);
+      }
+      inner = from.retries.get(key);
     }
-    const last = bricks[bricks.length - 1];
-    if (last && last.spaceGroup === cls.spaceGroup) { last.to = to; last.nSpace = cls.nSpace; continue; }
-    bricks.push({ from: r, to, spaceGroup: cls.spaceGroup, spaceGroupNumber: cls.spaceGroupNumber, pointGroup: cls.pointGroup, nSpace: cls.nSpace });
+    // Intersect the two walks. At the left edge take the last inner group already reached.
+    const end = walk[i + 1]?.r ?? Infinity;
+    const start = inner.findLastIndex(s => s.r <= residualLimit(r));
+    for (const step of start < 0 ? [outer] : inner.slice(start)) {
+      if (step.r >= end - 1e-9) break;
+      const use = step !== outer && step.group.spaceGroupNumber && isPointSubgroup(group.pointGroup, step.group.pointGroup);
+      out.push({ ...(use ? step : outer), r: Math.max(r, step.r), outer });
+    }
+  }
+  return out;
+}
+
+/** Contiguous bricks, tight to loose. Retain the first edge and the last operation count. */
+export function symmetryLadder(A, basis, tolMax = 1.5, latticeTol = tolMax, N = 1, allow = null, { primitiveCell } = {}) {
+  const bricks = [];
+  let brick;
+  let previous;
+  for (const { r, group, cell } of steps({ A, basis, N, allow }, tolMax, tolMax, latticeTol, primitiveCell)) {
+    const { spaceGroup, spaceGroupNumber, pointGroup, nSpace } = group;
+    if (brick?.spaceGroup !== spaceGroup) {
+      if (brick) brick.to = r;
+      brick = { from: r, to: tolMax, spaceGroup, spaceGroupNumber, pointGroup };
+      bricks.push(brick);
+    } else if (previous !== cell) {
+      brick.parts ??= [{ from: brick.from, primitive: !!previous.P }];
+      brick.parts.push({ from: r, primitive: !!cell.P });
+    }
+    previous = cell;
+    brick.nSpace = nSpace;
+    if (cell.P) brick.primitive = true;
   }
   return bricks;
 }
 
-/**
- * The space group holding at cartesian tolerance `tol` (Å), with its operations: the
- * largest exact group found among the operations of one detection pass at `passTol` ≥ `tol`
- * whose residual is ≤ `tol` (fillingWalk). `maxResidual` is the worst residual of
- * the operations returned.
- *
- * A pass pairs each seed within 2·passTol while refining it and merges translations of one
- * rotation closer than passTol (detectOperations), so which operations it keeps depends on
- * passTol. With passTol = the ladder's tolMax (what describeSymmetry passes: the card's
- * limit) the pass IS the ladder's, and the result is exactly the ladder's group at `tol`.
- * The default, a pass at `tol` alone, is cheaper but can differ from the ladder where a
- * seed refines to another least-squares optimum or near-duplicates are merged differently.
- *
- * @returns {{ centering, pointGroup, spaceGroup, spaceGroupNumber, nSpace, nPoint,
- *             maxResidual, ops:{R,t,residual}[], allow?, positionOnlyGroup?, fillingDifference? }}
- */
-export function spaceGroupAtTolerance(A, basis, tol = 0.2, passTol = tol, N = 1, allow = null) {
-  const empty = { ...UNDETERMINED, maxResidual: Number.NaN, ops: [] };
-  if (!basis || !basis.length) return empty;
+// The same walk up to tol. Use the ladder's limit for passTol: it controls seed
+// pairing and near-duplicate removal, so a standalone pass at tol can differ.
+export function spaceGroupAtTolerance(A, basis, tol = 0.2, passTol = tol, N = 1, allow = null, { primitive, primitiveCell } = {}) {
   const pass = Math.max(passTol, tol, 1e-3);
-  const walk = fillingWalk(A, basis, tol, pass, pass, N, allow);
-  if (!walk.length) return empty;
-  const { members, from, positions } = walk.at(-1);
-  const ops = members.map(k => from.ops[k]);
-  const maxResidual = ops.reduce((m, o) => Math.max(m, o.residual), 0);
-  const result = { ...classifyOperations(ops, A), maxResidual, ops };
+  const step = steps({ A, basis, N, allow, primitive }, tol, pass, pass, primitiveCell).at(-1);
+  if (!step) return { ...UNDETERMINED, maxResidual: Number.NaN, ops: [] };
+  const { group, cell, rung: { members, from, positions } } = step;
+  const maxResidual = Math.max(...group.ops.map(o => o.residual));
+  const result = { ...group, maxResidual };
+  if (cell.P) {
+    result.cell = cell;
+    result.primitive = cell.P;
+    result.fileOrbits = siteOrbits(A, basis, step.outer.group.ops, tol, step.outer.rung.from.allow);
+  }
   if (from.allow) result.allow = from.allow;
   if (positions) {
     const { from: first, members: joined } = positions;
-    const difference = namedDifference(first.orbits(joined), from.orbits(members), basis, N);
-    const group = difference && first.exact(joined) && classifyOperations(joined.map(k => first.ops[k]), A);
+    const difference = namedDifference(first.orbits(joined), from.orbits(members), cell.basis, cell.N);
+    const group = difference && first.exact(joined) && first.classify(joined);
     // A set that is not a group, a lower bound or a bare crystal class is no group that positions "fit".
     if (group?.spaceGroupNumber) {
       result.positionOnlyGroup = group.spaceGroup;
@@ -995,19 +967,19 @@ export function spaceGroupHM(centering, pointGroup, ops, A = null, latticeTol = 
   return { symbol, number: spaceGroupNumber(found.symbol), standard: true, setting: found.setting };
 }
 
-// Reuse the very same closest compatible partner for ranking, testing and
-// reporting. An unmatched site contributes no union (strict orbit radius).
-function imageFinder(A, basis, tol, allow = null) {
+// Keep the nearest compatible partner, including the boundary accepted by the group.
+export function imageFinder(A, basis, tol, allow = null) {
   const sites = basis.map((s, i) => ({ ...s, i }));
-  const index = partnerIndex(sites, A, tol, allow);
+  const radius = residualLimit(tol);
+  const index = partnerIndex(sites, A, radius, allow);
   return ({ R, t }) => sites.map((s, i) => {
     const img = applyR(R, s.frac).map((v, d) => wrap01(v + t[d]));
-    let best = i, bestD = tol;
+    let best = i, bestD = Infinity;
     for (const other of index.near(s, img)) {
       const d = cartDist(img, other.frac, A);
       if (d < bestD) { bestD = d; best = other.i; }
     }
-    return best;
+    return bestD <= radius ? best : i;
   });
 }
 
@@ -1024,18 +996,20 @@ function imageFinder(A, basis, tol, allow = null) {
  *   orbits, largest first.
  */
 export function siteOrbits(A, basis, ops, tol = 0.1, allow = null) {
-  const images = imageFinder(A, basis, tol, allow);
+  // A site at exactly tol joins only if an accepted operation reaches that far.
+  const reach = Math.max(tol - 2e-9, ...ops.map(o => o.residual ?? 0));
+  const images = imageFinder(A, basis, reach, allow);
   return orbitIndices(basis.length, ops, images)
     .map(index => {
       const rep = basis[index[0]];
       // Site symmetry = rotation parts of the ops that FIX the representative point.
-      const stab = []; const seen = new Set();
+      const stab = new Map();
       for (const { R, t } of ops) {
-        const img = applyR(R, rep.frac);
-        img[0] = wrap01(img[0] + t[0]); img[1] = wrap01(img[1] + t[1]); img[2] = wrap01(img[2] + t[2]);
-        if (cartDist(img, rep.frac, A) < tol) { const k = R.flat().join(','); if (!seen.has(k)) { seen.add(k); stab.push(R); } }
+        const img = applyR(R, rep.frac).map((v, d) => wrap01(v + t[d]));
+        if (cartDist(img, rep.frac, A) <= residualLimit(reach)) stab.set(rotKey(R), R);
       }
-      return { index, element: orbitElement(index.map(i => basis[i])), size: index.length, site: pointGroupOf(stab), rep: rep.frac };
+      const site = pointGroupOf([...stab.values()]);
+      return { index, element: orbitElement(index.map(i => basis[i])), size: index.length, site, rep: rep.frac };
     })
     .sort((a, b) => b.size - a.size);
 }

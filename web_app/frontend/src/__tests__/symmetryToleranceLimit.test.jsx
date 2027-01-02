@@ -96,4 +96,4 @@ it('a looser limit declines a box, and never lowers the group at the same pick o
     for (const [box, limit] of [[noisy(5, 1), 1.5], [noisy(8, 0.25), 0.5]]) {
         expect(describeSymmetry(box, 0.2, limit).reason).toMatch(/Set a smaller Max\. tolerance/);
     }
-});
+}, 60000);

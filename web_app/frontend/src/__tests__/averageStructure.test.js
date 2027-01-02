@@ -15,13 +15,14 @@ import { describe, expect, it } from 'vitest';
 
 import { structureFromRmc6f } from '../browserData.js';
 import { describeSymmetry, toleranceLadder } from '../symmetryModel.js';
-import { cellRows, niceDenominator, symmetryAveragedStructure, wrapTidy } from '../averageStructure.js';
+import { cellRows, wrapTidy } from '../symmetryOrbit.js';
+import { niceDenominator, symmetryAveragedStructure } from '../averageStructure.js';
 import { exactGroup, inv3 } from '../symmetry.js';
 import { wyckoffPositions, fitsForm } from '../wyckoff.js';
 import { itaOperations } from '../itaOperations.js';
 import { SPACE_GROUP_FIXTURES, structureFor } from './fixtures/spaceGroups.js';
 import {
-    STRUCTURES, lacunarSpinel, redescribe, closureDefects, demoStructure, orbits,
+    STRUCTURES, at, hexagonalCell, lacunarSpinel, redescribe, closureDefects, demoStructure, orbits,
 } from './fixtures/symmetryStructures.js';
 
 const SUPER = 4;
@@ -281,7 +282,7 @@ describe('symmetry-averaged structure', () => {
     });
 
     it('writes a group with no standard cell (a lower bound) in the .rmc6f cell', () => {
-        // Rocksalt in a 2x1x1 cell: the cubic 3-folds are not lattice rotations of that cell,
+        // Rocksalt in a 2x1x1 cell: the noise still hides some translations at 0.03 Å,
         // so the card reports a lower bound with no number; the export keeps its operations.
         const structure = asStructure(redescribe(STRUCTURES.rocksalt(), [[2, 0, 0], [0, 1, 0], [0, 0, 1]]), { sigma: 0.005 });
         const label = describeSymmetry(structure, 0.03).spaceGroup;
@@ -290,6 +291,18 @@ describe('symmetry-averaged structure', () => {
         expect(model.spaceGroup).toMatchObject({ label, symbol: null, number: null, standard: false });
         expect(model.provenance.ratio).toBe(1);
         expect(model.cell.a).toBeCloseTo(11.28, 9);
+        expectSoundModel(model, structure);
+    });
+
+    it('inversion guard keeps the lower bound and its original cell in the CIF', () => {
+        // At 0.82 Å pooling would turn mmm into -42m, losing inversion.
+        const structure = asStructure(structureFor(SPACE_GROUP_FIXTURES.find(f => f.number === 22)));
+        const label = '≥ Fmmm';
+        expect(describeSymmetry(structure, 0.82).spaceGroup).toBe(label);
+        expect(toleranceLadder(structure).at(-1).spaceGroup).toBe(label);
+        const model = symmetryAveragedStructure(structure, 0.82);
+        expect(model.spaceGroup).toMatchObject({ label, symbol: null, number: null, standard: false });
+        expect(model.provenance).toMatchObject({ ratio: 1, itaOrigin: false, originChoice: null });
         expectSoundModel(model, structure);
     });
 
@@ -360,6 +373,43 @@ const sameOperations = (a, b) => a.length === b.length && a.every((o) => b.some(
     && o.t.every((v, i) => Math.abs(cyc(v - q.t[i])) < 1e-9)));
 
 describe('ITA origin', () => {
+    const doubleA = [[2, 0, 0], [0, 1, 0], [0, 0, 1]];
+    const hexGroups = SPACE_GROUP_FIXTURES.filter(f => ['trigonal', 'hexagonal'].includes(f.system));
+    it.each(hexGroups)('$symbol doubled along a keeps the standard axes and letters', f => {
+        const base = structureFor(f);
+        const direct = symmetryAveragedStructure(asStructure(base), 0.2);
+        const model = symmetryAveragedStructure(asStructure(redescribe(base, doubleA)), 0.2);
+        expect(model.spaceGroup.number).toBe(f.number);
+        expect(model.cell.a).toBeCloseTo(model.cell.b, 9);
+        expect(model.cell.gamma).toBeCloseTo(120, 9);
+        expect(sameOperations(model.operations, itaOperations(f.number))).toBe(true);
+        // On (b,a,−c) the nearest ITA origin differs from the letter-preserving
+        // one by c/2 in these four groups. Check both assignments on that origin.
+        const half = [151, 153, 180, 181].includes(f.number);
+        for (const site of model.sites) {
+            const usual = direct.sites.find(s => s.element === site.element);
+            expect(site.multiplicity).toBe(usual.multiplicity);
+            expect(site.wyckoff).toBe(half && usual.wyckoff === 'a' ? 'b' : usual.wyckoff);
+            const { form } = wyckoffPositions(f.number).find(row => row.letter === usual.wyckoff);
+            const [x, y, z] = site.x;
+            expect(images(model.operations, [x, y, half ? z + 0.5 : z]).some(p => fitsForm(form, p, 1e-7))).toBe(true);
+        }
+    });
+
+    it.each([
+        ['doubled a', doubleA],
+        ['60° input', [[1, 0, 0], [1, 1, 0], [0, 0, 1]]],
+    ])('P3 with %s places Ti on the off-origin threefold axis', (_, axes) => {
+        const basis = [at('Ti', 1 / 3, 2 / 3, 0.1), at('O', 0.13, 0.31, 0.33),
+            at('O', -0.31, -0.18, 0.33), at('O', 0.18, -0.13, 0.33)];
+        const structure = asStructure(redescribe({ A: hexagonalCell(8, 10), basis }, axes));
+        const model = symmetryAveragedStructure(structure, 0.2);
+        expect(model.spaceGroup.symbol).toBe('P3');
+        expect(model.cell.gamma).toBeCloseTo(120, 9);
+        expect(model.sites.find(s => s.element === 'Ti')).toMatchObject({ multiplicity: 1, wyckoff: 'b' });
+        expectSoundModel(model, structure);
+    });
+
     it('writes every one of the 230 groups on ITA\'s origin, with its operations and Wyckoff letters', { timeout: 120000 }, () => {
         // Each fixture group as a noisy model on a random origin (cells doubled so the ladder's
         // 1 Å pass stays within the operation budget for the dense cubic orbits).
@@ -395,10 +445,13 @@ describe('ITA origin', () => {
         expectSoundModel(model, structure);
     });
 
-    it('keeps the 1/48-grid origin for a group with no standard cell', () => {
+    it('moves from the grid origin to the standard cell as the translations hold', () => {
         const structure = asStructure(redescribe(STRUCTURES.rocksalt(), [[2, 0, 0], [0, 1, 0], [0, 0, 1]]), { sigma: 0.005 });
-        const model = symmetryAveragedStructure(structure, 0.03);
-        expect(model.provenance).toMatchObject({ itaOrigin: false, originChoice: null });
+        expect(symmetryAveragedStructure(structure, 0.03).provenance).toMatchObject({ itaOrigin: false, originChoice: null });
+        const model = symmetryAveragedStructure(structure, 0.04);
+        expect(model.provenance).toMatchObject({ itaOrigin: true, originChoice: null, nSpace: 192, ratio: 0.5 });
+        expect(model.cell.a).toBeCloseTo(5.64, 9);
+        expect(model.spaceGroup.number).toBe(225);
     });
 });
 

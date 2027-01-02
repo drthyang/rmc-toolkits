@@ -16,34 +16,33 @@
 const CENTROSYMMETRIC = new Set(['-1', '2/m', 'mmm', '4/m', '4/mmm', '-3', '-3m', '6/m', '6/mmm', 'm-3', 'm-3m']);
 const SOHNCKE = new Set(['1', '2', '222', '4', '422', '3', '32', '6', '622', '23', '432']);
 const POLAR = new Set(['1', '2', 'm', 'mm2', '4', '4mm', '3', '3m', '6', '6mm']);
-const SYSTEMS = [
-    ['triclinic', ['1', '-1']],
-    ['monoclinic', ['2', 'm', '2/m']],
-    ['orthorhombic', ['222', 'mm2', 'mmm']],
-    ['tetragonal', ['4', '-4', '4/m', '422', '4mm', '-42m', '4/mmm']],
-    ['trigonal', ['3', '-3', '32', '3m', '-3m']],
-    ['hexagonal', ['6', '-6', '6/m', '622', '6mm', '-6m2', '6/mmm']],
-    ['cubic', ['23', 'm-3', '432', '-43m', 'm-3m']]
-];
-const SYSTEM_OF = new Map(SYSTEMS.flatMap(([system, groups]) => groups.map((group) => [group, system])));
+export const POINT_GROUP_SYSTEM = {
+  '1': 'triclinic', '-1': 'triclinic',
+  '2': 'monoclinic', 'm': 'monoclinic', '2/m': 'monoclinic',
+  '222': 'orthorhombic', 'mm2': 'orthorhombic', 'mmm': 'orthorhombic',
+  '4': 'tetragonal', '-4': 'tetragonal', '4/m': 'tetragonal', '422': 'tetragonal',
+  '4mm': 'tetragonal', '-42m': 'tetragonal', '4/mmm': 'tetragonal',
+  '3': 'trigonal', '-3': 'trigonal', '32': 'trigonal', '3m': 'trigonal', '-3m': 'trigonal',
+  '6': 'hexagonal', '-6': 'hexagonal', '6/m': 'hexagonal', '622': 'hexagonal',
+  '6mm': 'hexagonal', '-6m2': 'hexagonal', '6/mmm': 'hexagonal',
+  '23': 'cubic', 'm-3': 'cubic', '432': 'cubic', '-43m': 'cubic', 'm-3m': 'cubic',
+};
 
 /** The point group's facts, or null for a symbol the table does not hold. */
 export const pointGroupFacts = (pointGroup) => {
     const key = String(pointGroup ?? '').trim();
-    if (!SYSTEM_OF.has(key)) return null;
+    if (!Object.hasOwn(POINT_GROUP_SYSTEM, key)) return null;
     return {
         point_group: key,
         centrosymmetric: CENTROSYMMETRIC.has(key),
         sohncke: SOHNCKE.has(key),
         polar: POLAR.has(key),
-        crystal_system: SYSTEM_OF.get(key)
+        crystal_system: POINT_GROUP_SYSTEM[key]
     };
 };
 
 // --- orders and subgroups (the local-symmetry interview, 2026-10-24) -----------------
 
-// Each point group's order (symmetry.js POINT_GROUP_ORDER; duplicated: this
-// module may not import the host).
 const ORDER = {
     1: 1, '-1': 2, 2: 2, m: 2, '2/m': 4, 222: 4, mm2: 4, mmm: 8,
     4: 4, '-4': 4, '4/m': 8, 422: 8, '4mm': 8, '-42m': 8, '4/mmm': 16,

@@ -68,7 +68,7 @@
 
 import { oneOf } from '../dataShape';
 import { cnMatches } from '../../context/shells';
-import { isPointSubgroup, pointGroupFacts, pointGroupOfSymbol, pointGroupOrder } from '../../context/pointGroups';
+import { isPointSubgroup, pointGroupFacts, pointGroupOfSymbol, pointGroupOrder } from '../../../pointGroups.js';
 import {
     clausesOf, elementPattern, groupsIn, namesElement, namesSymbol, normalizeSymbol, positiveMatches, qVectorsIn, symbolSpelling, symbolTokens, windowsIn
 } from './reading';
@@ -85,7 +85,7 @@ import {
 /**
  * The run context's facts for the checks: the watchdog's status and the
  * ladder's groups. The average group and the ladder's top (its rung with the
- * most operations) are the `parent` groups a lowering starts from. Null
+ * most operations, or the last when cells change) are the `parent` groups a lowering starts from. Null
  * without a context.
  */
 export const contextAuditFacts = (context) => {
@@ -96,7 +96,7 @@ export const contextAuditFacts = (context) => {
     // A group's operations in the cell and its place on the ladder (tight →
     // loose), for the subgroup check.
     const counted = (rung) => ({
-        ...(Number.isFinite(rung?.n_ops) ? { n_ops: rung.n_ops } : {}),
+        ...(!rung?.primitive && !rung?.primitive_basis_columns && Number.isFinite(rung?.n_ops) ? { n_ops: rung.n_ops } : {}),
         ...(ladder.includes(rung) ? { rank: ladder.indexOf(rung) } : {})
     });
     if (symmetry?.space_group && symmetry.point_group) {
@@ -105,11 +105,13 @@ export const contextAuditFacts = (context) => {
         const rung = ladder.find((item) => item.sg && normalizeSymbol(item.sg) === normalizeSymbol(symbol));
         if (facts) groups.push({ symbol, ...facts, ...counted(rung ?? symmetry), parent: true });
     }
+    const mixed = ladder.some(rung => rung.primitive);
     const most = Math.max(...ladder.map((rung) => (Number.isFinite(rung.n_ops) ? rung.n_ops : -Infinity)));
     ladder.forEach((rung, index) => {
         const facts = rung.pg ? pointGroupFacts(rung.pg) : null;
-        // Without operation counts, the ladder's two ends.
-        const top = Number.isFinite(most) ? rung.n_ops === most : index === 0 || index === ladder.length - 1;
+        // Counts in different cells cannot determine a subgroup index.
+        const top = mixed ? index === ladder.length - 1
+            : Number.isFinite(most) ? rung.n_ops === most : index === 0 || index === ladder.length - 1;
         if (facts && rung.sg) groups.push({ symbol: rung.sg, ...facts, ...counted(rung), ...(top ? { parent: true } : {}) });
     });
     return {
@@ -217,11 +219,9 @@ const symmetryRules = (reading, facts, context) => {
 // asserts — "H is a (maximal) (t-/k-) subgroup of G", "G is a supergroup of
 // H", "G has H as a subgroup", or a lowering from G to H ("lowers G to H",
 // "from G to H", "G → H" in a clause that says lower, reduce, descend or
-// break down) — is read against the run's own groups where it knows both:
-// the ladder's rungs are nested (each holds every operation of the tighter
-// ones, symmetry.js groupsByThreshold), so H is a subgroup of G when it is
-// tighter on the ladder with fewer operations of the cell, which G's count
-// divides; the index is |G|/|H| in the same cell, and the type is t
+// break down) — is checked against the run where counts are comparable.
+// H must be tighter with fewer operations, and its count must divide G's.
+// The index is |G|/|H| in the same cell, and the type is t
 // (translationengleiche) when the translations per cell (operations over the
 // point group's order) stay, k (klassengleiche) when the point group stays,
 // else neither (a general subgroup, which is never maximal). A group the run
@@ -319,7 +319,7 @@ const subgroupRule = (reading, facts, context) => {
                 const says = `${sub.symbol} as a subgroup of ${parent.symbol}`;
                 const finding = (text2) => [{ rule: 'subgroup', text: `The answer has ${says}, but ${text2}` }];
                 if (Number.isFinite(sub.n_ops) && Number.isFinite(parent.n_ops)) {
-                    // Both the run's: the ladder's nesting, its operations in the cell.
+                    // Both counts refer to the same cell.
                     const ladderOrder = Number.isFinite(sub.rank) && Number.isFinite(parent.rank) ? sub.rank < parent.rank : true;
                     const holds = sub.n_ops < parent.n_ops && parent.n_ops % sub.n_ops === 0 && ladderOrder && isPointSubgroup(pgSub, pgParent) !== false;
                     if (!holds) {
@@ -340,7 +340,7 @@ const subgroupRule = (reading, facts, context) => {
                     if (claimsMaximal && type === 'general') return finding(`${how}, and a subgroup that is neither t nor k is never maximal (it lies below an intermediate group).`);
                     continue;
                 }
-                // A group the run does not know: its point group.
+                // With no comparable counts, check the point groups.
                 const contained = isPointSubgroup(pgSub, pgParent);
                 if (contained === false) {
                     return finding(`${sub.symbol}'s point group, ${pgSub}, is not a subgroup of ${parent.symbol}'s, ${pgParent}: no subgroup of ${parent.symbol} has it.`);
@@ -920,7 +920,7 @@ export const FACTS = Object.freeze([
     Object.freeze({
         key: 'groups',
         from: Object.freeze(['detect_symmetry']),
-        // The group and its point group's facts (context/pointGroups.js), its
+        // The group and its point group's facts (pointGroups.js), its
         // operations in the cell and the tolerance it holds at; the run
         // context's ladder adds its groups (the parents flagged, each with its
         // operations and its rank on the ladder).

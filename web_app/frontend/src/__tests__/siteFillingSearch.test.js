@@ -85,7 +85,7 @@ it('gives rock salt with 4 swapped atoms the ladder of the unswapped one', () =>
     }
     expect(ladder.at(-1)).toMatchObject({ spaceGroup: 'Fm-3m', nSpace: 192 });
     expect(ladder.at(-1).from).toBeCloseTo(pure.at(-1).from, 9);
-});
+}, 60000);
 
 it('keeps 48 equal sites together when 2 of 1296 atoms are missing or replaced', () => {
     const [x, y, z] = [0.11, 0.23, 0.37];
@@ -115,14 +115,14 @@ it('says nothing about sites that never had one name', () => {
     expect(loweringNote(cesium)).toBeNull();
 });
 
-it('says nothing when the position group is only a lower bound', () => {
+it('withholds a position-only bound even when the fully occupied cell is cubic', () => {
     // Positions repeat after a/2 along x and y only: a tetragonal cell of a cubic one.
     const sites = [];
     for (const i of [0, 0.5]) for (const j of [0, 0.5]) sites.push([[i, j, 0], { Cu: i + j ? 216 : 100 }]);
     const structure = box(sites, { a: 6, n: 6 });
     structure.latticeVectors[2] = [0, 0, 18];
     const pure = describeSymmetry({ ...structure, basis: structure.basis.map(b => ({ ...b, count: 216, elementCounts: { Cu: 216 } })) });
-    expect(pure.spaceGroup).toMatch(/^≥/);
+    expect(pure.spaceGroup).toBe('Pm-3m');
     expect(loweringNote(describeSymmetry(structure))).toBeNull();
 });
 

@@ -83,6 +83,8 @@ web_app/frontend/src/
   plotDomain.js                  one-pass axis domains, null-tolerant hover search (nearestFiniteIndex), plot payload checks
   plotDataCache.js               Flask mode's /api/plot/data, one request per file and version (refreshKey), shared by InteractivePlot and the run the Dashboard publishes for the Copilot; masked points (JSON null) back to NaN; a failure is not kept
   symmetry.js                    browser-only space-group finder: strain-tested lattice rotations, least-squares-refined operations, closure walk whose rungs are exact groups (exactGroup, the CIF export's test too), tolerance ladder, orbits
+  pointGroups.js                 crystal systems, point group facts, orders and subgroups (isPointSubgroup), pointGroupOfSymbol, shared with the Copilot
+  symmetryOrbit.js               cell transforms and averageOrbit, shared by the primitive search, CIF and site shifts
   spaceGroupSymbol.js / spaceGroupTable.js   H-M symbol, standard-setting search, centring from the full translation lattice, 230-group table
   wyckoff.js / wyckoffTable.js   Wyckoff letters (1731 ITA positions) read in the naming cell
   siteFillings.js                real-element partners (Va-only sites pair together), orbitIndices, fillingsEqual (homogeneity test combining Va and missing copies, 3σ shared across testable orbits), pairRules (which sites a search may pair), forbidsPairs (whether a rule leaves out any pair), namedDifference (whether the note is shown, and the kind and two shares it names), fillingSubgroup (closed extensions on the position walk's product table). symmetry.js fillingWalk applies it once per distinct group for both ladder and headline, with a second search without clearly unequal pairs from the first failing group on
@@ -91,11 +93,11 @@ web_app/frontend/src/
   siteFillingText.js             all filling notes and templates for the card, help, CIF and Copilot, including the detect_symmetry description and method anchor
   symmetryModel.js               structure → finder glue, unit-cell count, pooled orbit fillings and optional position-only group, 2000-site cap (`MAX_SYMMETRY_SITES`; a server folder's `basisOmitted` count gives the same 'not analysed' description) and 384-operation budget, orbitLabel(); analyseSymmetry() exposes the operations, orbits and naming cell
   siteLabels.js / useLabelIssues.js   the browser's copy of site_labels.py (`labelWarnings`), and the hook that lists them in a page's Problems section ("Atom labels")
-  averageStructure.js            symmetry-averaged structure of a picked group (no Python counterpart): the exact operations of symmetry.js exactGroup (2-cocycle average), chooseOrigin (smallest shift putting the operations on the 1/48 grid), averageOrbit (orbit-averaged mean + pooled covariance, stabilizer-projected), symmetryAveragedStructure (standard cell, point-group-averaged metric, U_ij, occupancies); refuses a set that is not an exact closed group (exactGroup) and a file whose atoms per cell differ from the box's on any orbit or element (atomCountErrors)
+  averageStructure.js            symmetry-averaged structure of a picked group (no Python counterpart): the exact operations of symmetry.js exactGroup (2-cocycle average), chooseOrigin (smallest shift putting the operations on the 1/48 grid), symmetryAveragedStructure (standard cell, point-group-averaged metric, U_ij, occupancies); refuses a set that is not an exact closed group (exactGroup) and a file whose atoms per cell differ from the box's on any orbit or element (atomCountErrors)
   cifWriter.js                   CIF 1.1 text of that structure (ASCII; H–M spelling, symop triplets, atom_site + aniso loops, provenance header: an "average-structure model of an RMC configuration", never refined — the local-symmetry interview, 2026-10-24)
   itaOperations.js               the 230 groups' operations in their ITA standard settings (Wyckoff table's: origin choice 2, hexagonal R, monoclinic b / cell choice 1) as compact generators + itaOperations() closure; pinned to spglib (itaOperations.test.js ← tests/generate_ita_operations_fixture.py); the symmetry tests' fixture reads it too
   itaOrigin.js                   itaOriginShift: the shift onto ITA's origin by exact congruence solving (unimodular diagonalForm), the equivalent origin nearest the .rmc6f one, none along a polar axis
-  symmetryCif.js                 ladder brick → CIF: brickTolerance (the brick's lower edge) + filename; what ModelSummary's CIF button calls
+  symmetryCif.js                 ladder brick → CIF: brickTolerance (the lower edge in the selected cell) + filename; what ModelSummary's CIF button calls
   symmetryShift.js               the coherent shift of a symmetry lowering (the Copilot's measure_symmetry_lowering): each average site's distance from the parent group's positions (averageOrbit), the free origin fixed by the geometric median of the shifts
   siteLabel.js                   siteSpecies (majority, ties by code point, only browserData.js excludes Va, used by workers/pcaKde.js and re-exported by workers/distortion.js), mixed-occupancy site label (composition) shared by the PCA Ellipsoid and Displacement Directions pages
   colormaps.js                   colormap LUTs for the KDE canvas
@@ -135,7 +137,7 @@ web_app/frontend/src/
   api.js                         frontend API base URL config (VITE_API_BASE_URL)
   uiScale.js                     root type size / 15px (2K / 4K scale) for code that draws in CSS px: canvas text, the 'fit' plot viewBox
   llm/                           experimental AI Copilot (it replaced the chat-only AI Assistant) — local LLM (Ollama/LM Studio) or cloud (OpenAI/Gemini/Anthropic) that runs the analyses itself; see its README
-    context/                     dashboard state → compact LLM context JSON (symmetry + per-site displacements, pair correlations, char budget); pointGroups.js: what a point group implies (inversion centre, Sohncke, polar, crystal system), exported for the host's detect_symmetry, each point group's order and subgroups (the 32 groups' diagram, `isPointSubgroup`) and the point group of a space-group symbol however written (`pointGroupOfSymbol`), for the subgroup check; shells.js: the run's one shell reading (`shellCatalogue(run)` → `{ elements, pairs, shell(centre, partner), window(centre, partner, [lo, hi]) }`, memoised per partials data + structure + run settings; frozen Shells: window, peaks in shell, CN both ways, the first peak alone, a joined shell's split (its parts' CN, share and mean distance; long − short ± its sampling error), the 0.2 Å cuts, separation, the constraint pile-up (constraint-limited above `CONSTRAINT_LIMIT_FRACTION`, 5 % of the peak); `cnMatches`; the one cut rule, `windowCut(reading, counts)` — the CN margin (`cnMarginCut`) where a window meets a shell, the counts (`countsCut`) only where there is none to compare — which the clarifier asks on and compute_bond_angles refuses on; `averageStructureBonds` / `averageShellCheck`: the average structure's first shell for a pair (site-mean distances from the shortest to 0.5 Å beyond it), against which find_gr_peaks cross-checks its window, warning past the first peak's FWHM (the coordination-shells interview, 2026-10-24); docs/algorithms/ai-assistant.md Step 9) — the context, find_gr_peaks, the clarifier, the verification (its gate's finite clusters, `clusterElementsOf` / `CLUSTER_CN_MAX`, and the centres of polyhedra no finite cluster holds, `networkCentresOf` / `POLYHEDRON_COUNTS`, which "no order" asks polyhedral_distortion on where offered; its answer checks, `cnMatches`), compute_bond_angles and arm A+ read it
+    context/                     dashboard state → compact LLM context JSON (symmetry + per-site displacements, pair correlations, char budget); shells.js: the run's one shell reading (`shellCatalogue(run)` → `{ elements, pairs, shell(centre, partner), window(centre, partner, [lo, hi]) }`, memoised per partials data + structure + run settings; frozen Shells: window, peaks in shell, CN both ways, the first peak alone, a joined shell's split (its parts' CN, share and mean distance; long − short ± its sampling error), the 0.2 Å cuts, separation, the constraint pile-up (constraint-limited above `CONSTRAINT_LIMIT_FRACTION`, 5 % of the peak); `cnMatches`; the one cut rule, `windowCut(reading, counts)` — the CN margin (`cnMarginCut`) where a window meets a shell, the counts (`countsCut`) only where there is none to compare — which the clarifier asks on and compute_bond_angles refuses on; `averageStructureBonds` / `averageShellCheck`: the average structure's first shell for a pair (site-mean distances from the shortest to 0.5 Å beyond it), against which find_gr_peaks cross-checks its window, warning past the first peak's FWHM (the coordination-shells interview, 2026-10-24); docs/algorithms/ai-assistant.md Step 9) — the context, find_gr_peaks, the clarifier, the verification (its gate's finite clusters, `clusterElementsOf` / `CLUSTER_CN_MAX`, and the centres of polyhedra no finite cluster holds, `networkCentresOf` / `POLYHEDRON_COUNTS`, which "no order" asks polyhedral_distortion on where offered; its answer checks, `cnMatches`), compute_bond_angles and arm A+ read it
     provider/client.js           OpenAI-compatible client (models, SSE streaming incl. reasoning and tool-call fragments with extra_content, HTTP status and parsed error body on errors (httpError), connection hints)
     provider/contextGuard.js     the context guard: planCopilotChat decides each request before it is sent (the model port calls it in prepare; the plan goes into the request as sent) and streamCopilotChat(request, { plan }) sends it; never sends a request the model would cut — Ollama (detected by /api/version) through its native /api/chat (ollama.js, NDJSON) with num_ctx sized from a conservative prompt estimate + num_predict inside it; refuses a turn the model's maximum, or LM Studio's loaded context (/api/v0/models), cannot hold; cloud and other servers unchanged
     provider/model.js            the model port, the seam between a turn and whatever answers it: prepare(intent) → sent, stream(sent), a bare function = stream with prepare the identity (asModelPort); providerModel(settings, { session }) its production adapter, where every provider quirk lives: prepare (async) detects the server, puts tool_choice in its form (toolChoiceForm / TOOL_CHOICE_FORMS: body, omitted, tools_withheld — Ollama has no tool_choice, so its final request goes without tools) and adds the guard's plan (`sent.plan`), or throws ContextLimitError before anything is sent; stream sends under the plan and raises ToolsUnsupportedError from the provider's response (isToolsUnsupported: Ollama's and OpenAI's shapes, the text pattern as its one fallback); the 'warmer' retry at ANTI_REPEAT_TEMPERATURE 0.6 or above; two settings only when given: `temperature: null` sends no temperature at all, the retry included, and `maxTokens` caps each reply (max_tokens; on Ollama a ceiling on numPredict) — validation/models.js sets both for Claude Sonnet 5.5 (protocol 2026-10-24.6); the dock gives `temperature: null` to a model that takes none (useCopilot.js copilotModel; provider/sampling.js) and never a reply cap; `sent` never holds the API key; validation/spend.js meteredModel decorates a port
@@ -500,7 +502,7 @@ web_app/frontend/src/
   CLAIMS (distorted polyhedra: `polyhedral_distortion` where the run offers it, else
   `analyze_clusters`; EVIDENCE_RULES says so), and `anyOf` asking for the first analysis the turn
   offers; for local-symmetry: the groups row's subgroup check (a group–subgroup relation against the
-  ladder's nested groups — index |G|/|H| in the cell, t / k from the translations per cell and the
+  ladder's comparable counts — index |G|/|H| in the cell, t / k from the translations per cell and the
   point group — or the point groups alone, `pointGroups.js` `isPointSubgroup` /
   `pointGroupOfSymbol`) and the modulation row's cell-doubling check (a doubling the box, the
   context's supercell, is odd along, or along axes no ordered zone-boundary point doubles).
@@ -679,11 +681,14 @@ web_app/frontend/src/
   `DEFAULT_VIEW.toleranceA` when another run opens (`runKey`), so one run's pick never sets the
   next run's card or Copilot context (`__tests__/appStateLifecycle.test.jsx`). The card's cell
   repeats (`cellFold.js`) live in the same state and return to 1 × 1 × 1; the card and the Copilot
-  fold the structure the page shows (App reads none itself), and with a folded group the orbits'
-  `members` index `symmetry.fold.basis`, never `structure.basis` (`symmetrySites`).
+  fold the structure the page shows (App reads none itself), and `symmetrySites` reads the folded sites for
+  questions and sampling noise. On primitive steps the displayed orbits index `symmetry.pooled`
+  and `fileOrbits` retains the original site indices.
 - **A brick's CIF is averaged, not idealized** (`averageStructure.js`, docs: run-dashboard.md Part C).
-  It is computed at the brick's lower edge (`brickTolerance` = `from` + 1e-6 Å, never the midpoint
-  the click selects, which would merge merely-close sites), from the per-site `mean` / `covFrac` /
+  Equal neighbours share one brick across cell changes. The bar shows the last count and
+  `primitive` marks any use of pooled sites. The headline uses the selected tolerance.
+  `brickCif` uses the lower edge in the selected cell plus 1e-6 Å, capped at half the
+  interval for a primitive search. It reads the per-site `mean` / `covFrac` /
   `count` / `elementCounts` that `structureFromRmc6f` adds to each basis site (in Flask mode
   `/api/structure`'s `basis`, the same rows from `structure_basis.py`). The operations are
   made exact by the 2-cocycle average, the origin is put on the 1/48 grid, and then, for a named
@@ -697,6 +702,8 @@ web_app/frontend/src/
   exact where the group fixes them and measured elsewhere. U is the pooled second moment about the
   symmetrized position (÷ N, unlike the PCA page's n − 1), so it includes any distortion the group
   averages away. The symmetry elements sit where the finder's least-squares translations put them.
+  Export alone rechecks the expanded sites with their printed occupancies at 0.0005 Å.
+  Higher symmetry goes in a header comment only. The selected group, cell and operations stay.
   `averageStructure.test.js` pins exactness and faithfulness for every case; keep it passing when
   touching the finder's operations, orbits or `setting`.
   Two things refuse the export with a message in the page's Problems section: operations that are
@@ -706,9 +713,9 @@ web_app/frontend/src/
   back with its own expander. The count uses the occupancies as printed (`cifWriter.js`
   `occupancyTexts`: four decimals; a site with an element below 0.01 prints more, and never a total
   above 1 unless the true one is). The check does not prove the structure right; never say it does.
-- **What the Detected SG card's number rests on.** A reported operation set is closed only within its
-  operations' residuals (`productTable`). At loose tolerances in a small cell (seen from about
-  0.5 Å) it may not be a true group, even under a symbol; only the CIF export checks this exactly.
+- **What the Detected SG card's number rests on.** The finder and CIF both check closure
+  with `exactGroup`. At each tolerance only a lower bound permits a primitive search.
+  A numbered result must contain the bound's point group to replace it.
   A symbol or ITA number is accepted only when it belongs to the detected class and
   centring in a standard setting. Otherwise the card shows the crystal class, a "≥" lower bound,
   "undetermined" or "not analysed" (number null, no Wyckoff letters). Wyckoff labels are
@@ -782,7 +789,8 @@ web_app/frontend/src/
   states to its own `llm-*` classes) — never a bare `.is-*` rule. Adding a variant or component: `src/ui/README.md`.
 - **`src/llm/` import boundary**: the AI Copilot module receives run data **only as props**
   (`runName`, `plotFiles`, `rValueFile`, `structure`, `symmetry`, `runSettings`, `pcaSites`,
-  `liveData`) and must not import from the rest of the app. The host builds those props in one
+  `liveData`). Shared pure modules include `pointGroups.js`, `siteLabels.js` and `siteFillingText.js`.
+  Keep host UI and run access outside the module. The host builds those props in one
   module, the run as the Copilot sees it (`copilotRun.js`, with its browser adapter
   `useCopilotRun.js` and its in-process adapter `openRunFolder.js`, which the validation harness
   uses), and App passes `copilotRun.props` whole; add a run prop there, not in App or the

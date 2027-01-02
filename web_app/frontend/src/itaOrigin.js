@@ -23,10 +23,10 @@
 
 import { itaGenerators, itaOperations } from './itaOperations.js';
 import { parseCoordinateForm } from './wyckoff.js';
+import { cartLength, cyc } from './symmetryOrbit.js';
+import { det3i, matVec as mulV } from './spaceGroupSymbol.js';
 
-const cyc = (x) => x - Math.round(x);
 const rotKey = (R) => R.flat().join(',');
-const mulV = (M, v) => M.map((row) => row[0] * v[0] + row[1] * v[1] + row[2] * v[2]);
 const sameMod1 = (u, v) => Math.abs(cyc(u[0] - v[0])) < 1e-6 && Math.abs(cyc(u[1] - v[1])) < 1e-6 && Math.abs(cyc(u[2] - v[2])) < 1e-6;
 
 /**
@@ -75,13 +75,6 @@ export function diagonalForm(M) {
   }
   return { D, U, V, rank };
 }
-
-// Cartesian length of a fractional vector in the cell with rows A.
-const cartLength = (A, d) => Math.hypot(
-  d[0] * A[0][0] + d[1] * A[1][0] + d[2] * A[2][0],
-  d[0] * A[0][1] + d[1] * A[1][1] + d[2] * A[2][1],
-  d[0] * A[0][2] + d[1] * A[1][2] + d[2] * A[2][2],
-);
 
 // The shortest representative of v modulo the lattice and centring, then with its component
 // along the directions every rotation fixes (a polar axis) removed in the cell's metric.
@@ -136,9 +129,7 @@ function fixedDirections(rotations) {
     const gram = trial.map((u) => trial.map((x) => u[0] * x[0] + u[1] * x[1] + u[2] * x[2]));
     const det = trial.length === 1 ? gram[0][0]
       : trial.length === 2 ? gram[0][0] * gram[1][1] - gram[0][1] * gram[1][0]
-        : gram[0][0] * (gram[1][1] * gram[2][2] - gram[1][2] * gram[2][1])
-          - gram[0][1] * (gram[1][0] * gram[2][2] - gram[1][2] * gram[2][0])
-          + gram[0][2] * (gram[1][0] * gram[2][1] - gram[1][1] * gram[2][0]);
+        : det3i(gram);
     if (det > 1e-9) basis.push(v);
   }
   return basis;
@@ -187,10 +178,7 @@ export function itaOriginShift(ops, number, A, offset = [0, 0, 0]) {
 
   // ITA's generators: with the shared centring they generate its group, so matching them
   // matches the group (every candidate is still checked against all operations).
-  const genOps = spec.generators.map((text) => {
-    const { R, t } = parseCoordinateForm(text);
-    return { R, tau: t };
-  });
+  const genOps = spec.generators.map(parseCoordinateForm);
   if (!genOps.length) {
     // P1: every shift matches; keep the structure where it is.
     const total = shortest(offset, centring, fixedBasis, A);
@@ -205,7 +193,7 @@ export function itaOriginShift(ops, number, A, offset = [0, 0, 0]) {
   const choose = (g, picks) => {
     if (g === genOps.length) {
       const rhs = [];
-      genOps.forEach(({ R, tau }, k) => {
+      genOps.forEach(({ R, t: tau }, k) => {
         const t = ours.get(rotKey(R))[0];
         for (let i = 0; i < 3; i++) rhs.push(tau[i] - t[i] + picks[k][i]);
       });

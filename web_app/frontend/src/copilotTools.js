@@ -2070,6 +2070,7 @@ const SYMMETRY_SHAPE = {
     'point_group?': 'string|null',
     'point_group_facts?': 'string',
     'n_ops?': 'number|string',
+    'primitive_basis_columns?': [XYZ, XYZ, XYZ],
     'max_residual_A?': 'number|null',
     'position_only_group?': 'string',
     'orbits?': [{ 'filling?': { '*': 'number' }, element: 'string', wyckoff: 'string', site_symmetry: 'string', frac: oneOf(XYZ, 'null') }]
@@ -2091,6 +2092,7 @@ export const summarizeSymmetry = (described, tolerance, structure = null) => {
         point_group: described.pointGroup,
         ...(facts ? { point_group_facts: describePointGroup(described.pointGroup) } : {}),
         n_ops: described.nSpace,
+        ...(described.primitive && { primitive_basis_columns: described.primitive }),
         max_residual_A: round(described.maxResidual, 2),
         orbits: (described.orbits || []).map((orbit) => ({
             element: orbit.element,
@@ -2110,6 +2112,7 @@ export const summarizeSymmetry = (described, tolerance, structure = null) => {
     } else {
         checks.push({ level: 'ok', text: `${described.spaceGroup}${described.spaceGroupNumber ? ` (No. ${described.spaceGroupNumber})` : ''} holds at ${tolerance} Å.` });
     }
+    if (described.primitive) checks.push({ level: 'note', text: 'Operations are counted in the standard cell. Fractions and residuals describe pooled sites in the primitive cell.' });
     for (const text of fillingNotes(described)) checks.push({ level: 'note', text });
     // Where to read inversion, chirality and polarity from is method (llm
     // copilot/method.js): arm C's method 'off' sends the point group's facts alone.
@@ -2125,7 +2128,7 @@ export const summarizeSymmetry = (described, tolerance, structure = null) => {
     const result = { data, checks };
     if (facts && !String(described.spaceGroup).startsWith('≥') && described.spaceGroup !== 'undetermined') {
         result.facts = {
-            groups: [{ symbol: described.spaceGroup, ...facts, ...(Number.isFinite(described.nSpace) ? { n_ops: described.nSpace } : {}), tolerance_A: tolerance }]
+            groups: [{ symbol: described.spaceGroup, ...facts, ...(!described.primitive && Number.isFinite(described.nSpace) ? { n_ops: described.nSpace } : {}), tolerance_A: tolerance }]
         };
     }
     return result;
@@ -2629,7 +2632,7 @@ export const buildCopilotTools = ({ request, structure, elements = [], plotFiles
             cards: () => ['detected-sg'],
             run: async ({ parent_tolerance_A: parentTol = 0.2, tolerance_A: tol = lowerDefault }) => summarizeSymmetryLowering(
                 symmetryShifts(structure, parentTol),
-                describeSymmetry(structure, tol),
+                describeSymmetry(structure, tol, undefined, { fileSites: true }),
                 { tolerance: tol, noiseFloor: floor, unitCell: unitCellVectors(structure.latticeVectors, structure.supercell), structure }
             )
         });

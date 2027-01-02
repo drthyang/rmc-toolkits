@@ -899,7 +899,7 @@ isAnalysis(step)           // the one definition of an analysis
   "achieved" nearly always.
 
 **Facts the model reads.** `detect_symmetry` and the context's ladder state each point group's
-facts (`context/pointGroups.js`: crystal system, inversion centre, Sohncke class, polarity), so the
+facts (`../pointGroups.js`: crystal system, inversion centre, Sohncke class, polarity), so the
 model need not recall them (the spot check called P-42₁m chiral). `compute_bond_angles` returns the
 10° histogram sin θ-corrected as well (1 for random directions: raw counts deplete 180°;
 always from 1° bins, whatever `bin_width` the page is given), and for a whole shell

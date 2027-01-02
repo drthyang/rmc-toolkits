@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Tsung-Han Yang
 
-// What a point group implies (context/pointGroups.js), and what the
+// What a point group implies (pointGroups.js), and what the
 // group–subgroup check reads from a symbol (the local-symmetry interview,
 // 2026-10-24): each point group's order, the subgroups of each (the 32 groups'
 // subgroup diagram), and the point group of a space-group symbol however it
 // is written — checked against the app's own table of the 230 groups.
 
 import { describe, expect, it } from 'vitest';
-import { isPointSubgroup, pointGroupFacts, pointGroupOfSymbol, pointGroupOrder } from '../context/pointGroups';
+import { isPointSubgroup, pointGroupFacts, pointGroupOfSymbol, pointGroupOrder } from '../../pointGroups.js';
 import { SPACE_GROUPS } from '../../spaceGroupTable';
 
 const ALL = ['1', '-1', '2', 'm', '2/m', '222', 'mm2', 'mmm', '4', '-4', '4/m', '422', '4mm', '-42m', '4/mmm', '3', '-3', '32', '3m', '-3m',

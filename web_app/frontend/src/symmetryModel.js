@@ -7,8 +7,13 @@
 // pure symmetry finder (symmetry.js): builds the conventional cell + basis and
 // returns a space-group description + tolerance ladder for the UI.
 
-import { spaceGroupAtTolerance, symmetryLadder, siteOrbits, operationEstimate, MAX_SYMMETRY_OPS } from './symmetry.js';
-import { orbitFilling, pairRules, withSiteCounts } from './siteFillings.js';
+import {
+  exactGroup, imageFinder, isIdentityR, inv3, spaceGroupAtTolerance,
+  symmetryLadder, siteOrbits, operationEstimate, MAX_SYMMETRY_OPS,
+} from './symmetry.js';
+import { orbitElement, orbitIndices, testOrbits, totals, orbitFilling, pairRules, withSiteCounts } from './siteFillings.js';
+import { primitiveBasis, matMul as mul, matVec as mulV } from './spaceGroupSymbol.js';
+import { averageOrbit, cellRows, transpose, wrapTidy, ZERO3 } from './symmetryOrbit.js';
 import { assignWyckoffLetters } from './wyckoff.js';
 
 /**
@@ -74,6 +79,45 @@ function chooseRule(A, basis, tol, N) {
   return { budget };
 }
 
+// An ordinary finder input. N is the cell count, without assuming axial repeats.
+function primitiveCell(A, basis, N, ops, allow, limit) {
+  const translations = ops.filter(g => isIdentityR(g.R));
+  const group = exactGroup(translations, A)?.ops;
+  if (!group || group.length < 2) return null;
+  const P = primitiveBasis(group.map(g => g.t.map(wrapTidy)), A);
+  if (!P) return null;
+  // Each translation must permute the original sites. Each site needs a different
+  // image for every translation, including itself for the identity.
+  const radius = Math.max(...translations.map(g => g.residual));
+  const images = group.map(imageFinder(A, basis, radius, allow));
+  if (images.some(row => new Set(row).size !== basis.length)) return null;
+  if (basis.some((_, i) => new Set(images.map(row => row[i])).size !== group.length)) return null;
+  const orbits = orbitIndices(basis.length, images, row => row);
+  if (testOrbits(orbits, basis, N).failed.length) return null;
+
+  const K = inv3(P);
+  const rows = [];
+  for (const orbit of orbits) {
+    if (orbit.length !== group.length) return null;
+    const sites = orbit.map(i => basis[i]);
+    const parts = sites.map(s => ({ pos: s.mean ?? s.frac, cov: s.covFrac ?? ZERO3(), weight: s.count }));
+    const { x, V, matched } = averageOrbit(group, parts, A, 0);
+    if (matched !== group.length) return null;
+    const mean = mulV(K, x);
+    const covFrac = mul(mul(K, V), transpose(K));
+    const elementCounts = totals(sites.map(s => s.elementCounts));
+    const count = sites.reduce((n, s) => n + s.count, 0);
+    const cart = mul(mul(transpose(A), V), A);
+    const dispA = Math.sqrt(Math.max(0, cart[0][0] + cart[1][1] + cart[2][2]));
+    const el = orbitElement(sites);
+    rows.push({ el, dispA, frac: mean.map(wrapTidy), mean, covFrac, elementCounts, count });
+  }
+  const cell = cellRows(A, P);
+  const copies = N * group.length;
+  const rule = chooseRule(cell, rows, limit, copies);
+  return rule.budget ? null : { A: cell, basis: rows, N: copies, allow: rule.allow, P, primitive: true };
+}
+
 /** Conventional unit cell A_conv (rows, Å) = supercell lattice / supercell dims. */
 export function conventionalCell(structure) {
   const { latticeVectors, supercell } = structure;
@@ -101,7 +145,7 @@ function lettersInSetting(sg, found, basis, A, tol) {
   const none = { letter: null, multiplicity: null };
   if (!sg.spaceGroupNumber || !setting) return found.map(() => none);
   const { Q, Qinv, translations, ratio } = setting;
-  const As = [0, 1, 2].map((i) => [0, 1, 2].map((k) => Q[0][i] * A[0][k] + Q[1][i] * A[1][k] + Q[2][i] * A[2][k]));
+  const As = cellRows(A, Q);
   const moved = [];
   const orbits = found.map((o) => {
     const size = o.size * ratio;
@@ -127,16 +171,16 @@ function lettersInSetting(sg, found, basis, A, tol) {
  *   { A, sg, basis, N, found, positions, fillings }
  * N = unit cells in the box, basis includes full counts for legacy rows.
  * fillings holds the pooled mixed-site shares and any position-only group.
- * A = the conventional cell (rows, Å); sg = spaceGroupAtTolerance's group (an exact one:
+ * A = the search cell (rows, Å); sg = spaceGroupAtTolerance's group (an exact one:
  * symmetry.js exactGroup) with its operations
  * {R, t, residual} in A's fractional basis and the standard `setting` it was named in
  * (null when there is none); found = siteOrbits (index lists into
- * structure.basis); positions = one { letter, multiplicity } per orbit in that setting.
+ * the returned basis); positions = one { letter, multiplicity } per orbit in that setting.
  * Returns null without a basis, and the card's 'not analysed' description (skipped: true)
  * when the structure is too large (its basis, or a server folder's `basisOmitted` count,
  * holds more than MAX_SYMMETRY_SITES sites) or over the operation budget.
  */
-export function analyseSymmetry(structure, tol = 0.2, tolMax = LADDER_TOL_MAX) {
+export function analyseSymmetry(structure, tol = 0.2, tolMax = LADDER_TOL_MAX, { fileSites } = {}) {
   const loosest = Math.max(tol, tolMax);
   // The cell repeats ask for a cell that could not be made (cellFold.js): no group of the file's cell under them.
   if (structure?.fold?.refused) return notAnalysed('cell not divided', `The cell is not divided: ${structure.fold.refused}.`);
@@ -149,9 +193,9 @@ export function analyseSymmetry(structure, tol = 0.2, tolMax = LADDER_TOL_MAX) {
       + 'a unit-cell configuration).');
   }
   if (!structure.basis?.length) return null;   // a count at or below the cap comes with its rows
-  const A = conventionalCell(structure);
-  const N = cellCount(structure);
-  const basis = structure.basis.map(s => withSiteCounts(s, N));
+  let A = conventionalCell(structure);
+  let N = cellCount(structure);
+  let basis = structure.basis.map(s => withSiteCounts(s, N));
   const { allow, budget } = chooseRule(A, basis, loosest, N);
   if (budget) {
     const t = budget.translations;
@@ -166,9 +210,8 @@ export function analyseSymmetry(structure, tol = 0.2, tolMax = LADDER_TOL_MAX) {
       + `"Supercell dimensions"), or ${loosest} Å is too loose for atoms this close. ` + 'With its lattice rotations that is more than '
       + `${MAX_SYMMETRY_OPS} candidate operations, too many to analyse on the page.`);
   }
-  // Detected in the ladder's own pass (pairing and near-duplicate radii of `tolMax`),
-  // then walked to tol: the headline is then exactly the ladder's group at tol.
-  const sg = spaceGroupAtTolerance(A, basis, tol, loosest, N, allow);   // an exact group, or 'undetermined'
+  const sg = spaceGroupAtTolerance(A, basis, tol, loosest, N, allow, fileSites ? {} : { primitiveCell });
+  if (sg.cell) ({ A, basis, N } = sg.cell);
   // No operation at all (a broken lattice): no orbits either — not one orbit per site.
   const found = sg.ops.length ? siteOrbits(A, basis, sg.ops, tol, sg.allow) : [];
   const positions = lettersInSetting(sg, found, basis, A, tol);
@@ -196,12 +239,12 @@ export function analyseSymmetry(structure, tol = 0.2, tolMax = LADDER_TOL_MAX) {
  *     maxResidual, positionOnlyGroup?, fillingDifference?, mixedFillings?,
  *     orbits:[{ element, size, site, rep, wyckoff, wyckoffMultiplicity, members, filling? }] }
  * Returns null when the structure has no basis (not yet loaded / no reference sites).
- * `size` is the orbit's multiplicity in the GIVEN cell; `wyckoff` is the letter in the
+ * `size` is the orbit's multiplicity in the search cell; `wyckoff` is the letter in the
  * standard cell the group is named in and `wyckoffMultiplicity` the multiplicity there
  * (they can differ from `size`: label a position with the pair, as orbitLabel does).
  */
-export function describeSymmetry(structure, tol = 0.2, tolMax = LADDER_TOL_MAX) {
-  const analysis = analyseSymmetry(structure, tol, tolMax);
+export function describeSymmetry(structure, tol = 0.2, tolMax = LADDER_TOL_MAX, options) {
+  const analysis = analyseSymmetry(structure, tol, tolMax, options);
   if (!analysis || analysis.skipped) return analysis;
   const { sg, found, positions } = analysis;
   const orbits = found.map((o, i) => ({
@@ -214,13 +257,14 @@ export function describeSymmetry(structure, tol = 0.2, tolMax = LADDER_TOL_MAX) 
     // letter is read in, which differs from `size` when that is not the given cell (4 Ga
     // in an F-cubic cell are R3m's 3a). null when there is no letter.
     wyckoffMultiplicity: positions[i].multiplicity,
-    // Indices into structure.basis, so callers can aggregate per-site data
+    // Indices into the pooled basis when present, otherwise structure.basis, so callers can aggregate per-site data
     // (e.g. rms displacements) over each orbit's member sites.
     members: o.index,
     ...(o.filling && { filling: o.filling }),
   }));
   return {
     ...analysis.fillings,
+    ...(sg.primitive && { primitive: sg.primitive, pooled: analysis.basis, fileOrbits: sg.fileOrbits }),
     spaceGroup: sg.spaceGroup,
     spaceGroupNumber: sg.spaceGroupNumber,
     pointGroup: sg.pointGroup,
@@ -239,7 +283,7 @@ export function toleranceLadder(structure, tolMax = LADDER_TOL_MAX) {
   const N = cellCount(structure);
   const basis = structure.basis.map(s => withSiteCounts(s, N));
   const { allow, budget } = chooseRule(A, basis, tolMax, N);
-  return budget ? [] : symmetryLadder(A, basis, tolMax, tolMax, N, allow);
+  return budget ? [] : symmetryLadder(A, basis, tolMax, tolMax, N, allow, { primitiveCell });
 }
 
 /**

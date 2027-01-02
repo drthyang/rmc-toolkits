@@ -12,7 +12,7 @@
 //
 //   1. The parent group at `parentTol` (analyseSymmetry: the finder's closed group, its
 //      least-squares operations and orbits).
-//   2. Each parent orbit averaged over its operations (averageStructure.js averageOrbit: the
+//   2. Each parent orbit averaged over its operations (symmetryOrbit.js averageOrbit: the
 //      representative projected onto its site symmetry), and every member's ideal position
 //      the image of that average nearest the member.
 //   3. A member's shift = its mean − its ideal position (Cartesian Å). The finder places the
@@ -25,13 +25,9 @@
 // Browser-only (the finder has no Python source of truth), as detect_symmetry.
 
 import { analyseSymmetry } from './symmetryModel.js';
-import { averageOrbit } from './averageStructure.js';
+import { matVec as mulV } from './spaceGroupSymbol.js';
+import { ZERO3, add, sub, cyc, averageOrbit } from './symmetryOrbit.js';
 
-const ZERO3 = () => [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-const add = (u, v) => [u[0] + v[0], u[1] + v[1], u[2] + v[2]];
-const sub = (u, v) => [u[0] - v[0], u[1] - v[1], u[2] - v[2]];
-const mulV = (M, v) => M.map((row) => row[0] * v[0] + row[1] * v[1] + row[2] * v[2]);
-const cyc = (x) => x - Math.round(x);
 // A fractional row vector in Cartesian Å (cell rows A).
 const toCartesian = (A, d) => [0, 1, 2].map((k) => d[0] * A[0][k] + d[1] * A[1][k] + d[2] * A[2][k]);
 const norm = (v) => Math.hypot(v[0], v[1], v[2]);
@@ -80,7 +76,7 @@ export function geometricMedian(points, { iterations = 200, tolerance = 1e-12 } 
  * `standardError` is the sampling error (Å) of the site's mean along its shift.
  */
 export function symmetryShifts(structure, parentTol = 0.2) {
-  const analysis = analyseSymmetry(structure, parentTol);
+  const analysis = analyseSymmetry(structure, parentTol, undefined, { fileSites: true });
   if (!analysis || analysis.skipped) return analysis;
   const { A, sg, basis, found } = analysis;
   const parent = { ...analysis.fillings, spaceGroup: sg.spaceGroup, spaceGroupNumber: sg.spaceGroupNumber ?? null, pointGroup: sg.pointGroup, tolerance: parentTol };

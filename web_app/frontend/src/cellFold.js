@@ -48,8 +48,9 @@ const PASSES = 5;
 /** From this share of atoms beyond halfway to the next place on, the card says so. */
 const FAR_SHARE = 0.01;
 
-/** What the card says of a fold: of atoms that may be counted at the next place, and of sites laid together from afar. */
+/** What the card says of a fold: what folding does, of atoms that may be counted at the next place, and of sites laid together from afar. */
 export const foldNotes = (fold) => [
+  fold && !fold.refused && "Folding averages the repeated cells together, so the symmetry can read higher than in the file's cell.",
   fold?.farShare >= FAR_SHARE && `${(100 * fold.farShare).toFixed(1)} % of the atoms lie more than halfway to the next place of their element and may be counted there: places, counts and U are less certain.`,
   fold?.joinedA > SAME_PLACE_A && `Average positions up to ${fold.joinedA.toFixed(1)} Å apart were laid together as one place.`,
 ].filter(Boolean);
