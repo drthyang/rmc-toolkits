@@ -553,18 +553,21 @@ describe('the card and the Copilot read the folded cell; everything else keeps t
         await act(async () => root.unmount());
     }, 60000);
 
+    const FOLDED = "Folding averages the repeated cells together, so the symmetry can read higher than in the file's cell.";
     const HALFWAY = /[23]\.\d % of the atoms lie more than halfway to the next place of their element and may be counted there: places, counts and U are less certain\./;
     const JOINED = /Average positions up to 1\.5 Å apart were laid together as one place\./;
     it.each([
         ['very broad motion', { M: 4, sd: 0.5 }, [true, false]],
         ['a site laid on its place from 1.5 Å away', { shift: (m, part) => (m === 1 && part === 3 ? [1.5, 0, 0] : [0, 0, 0]) }, [false, true]],
         ['ordinary motion and nothing laid together from afar', {}, [false, false]]
-    ])('the card with %s gets its sentence, and not the other', async (name, options, shown) => {
+    ])('the card with %s gets its sentence and not the other, and every fold says what folding does', async (name, options, shown) => {
         const { host, root } = await mount(<Card structure={boxes(PEROVSKITE, cubic(3.9), [2, 2, 2], options).file} />);
+        expect(cardOf(host).textContent).not.toContain(FOLDED);
         await toggle(host);
         for (const input of fieldsOf(host)) await set(input, '2');
         await toggle(host);
         expect([HALFWAY, /halfway/, JOINED, /laid together/].map((sentence) => sentence.test(cardOf(host).textContent))).toEqual([shown[0], shown[0], shown[1], shown[1]]);
+        expect(cardOf(host).textContent).toContain(FOLDED);
         await act(async () => root.unmount());
     });
 

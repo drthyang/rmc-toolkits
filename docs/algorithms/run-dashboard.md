@@ -4865,6 +4865,7 @@ Problems row, including the refusal of a file that would lose atoms.
   With noisy positions, a larger cell can need a looser tolerance than the usual cell before both show the same group. At 0.15 Å, 60 of 60 perovskite boxes agreed with 0.02 Å random shifts, but only 18 of 60 with 0.04 Å.
 - In a noisy cell the bar can show a lower point-group order at a looser tolerance.
 - If a split atom and another shifted atom are both displaced by exactly the tolerance, the split site can be named too symmetric.
+- A numbered group of the file's cell is never replaced by that of a smaller cell, so a box set up on a larger cell can read lower than the same atoms on the unit cell. Folding averages the repeated cells together and can read higher. The card says so.
 - Averaging can give the atoms higher symmetry in any cell. The CIF header names it when detected and keeps the selected group and its operations.
 - More than 384 candidate operations after the pairing rules still give “not analysed”.
 - The Copilot measures individual shifts before automatically pooling sites.
